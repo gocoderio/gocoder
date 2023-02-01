@@ -80,9 +80,9 @@ func main() {
 	if err != nil {
 		println("error getting fs=",err)
 	}
-	b,err := fs.ReadFile("home/main2.go")
+	b,err := fs.ReadFile("home/main.go")
 	if err != nil {
-		println("error reading home/main2.go=",err)
+		println("error reading home/main.go=",err)
 	}
 	println("INSIDE program b=",string(b))
 	fs.AddFile("home/new_testfile_here.txt","Hey")
@@ -110,7 +110,7 @@ func PrintSomethingElse() {
 `
 
 var baseFilesystem = fstest.MapFS{
-	"home/main2.go": &fstest.MapFile{
+	"home/main.go": &fstest.MapFile{
 		Data: []byte(p1),
 	},
 	"home/src/foo/bar/bar.go": &fstest.MapFile{

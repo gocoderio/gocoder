@@ -7,3 +7,6 @@
 [submodule "home/src/github.com/dougwatson/goAES"]
 	path = home/src/github.com/dougwatson/goAES
 	url = git@github.com:dougwatson/goAES.git
+[submodule "home/src/github.com/dougwatson/dfs"]
+	path = home/src/github.com/dougwatson/dfs
+	url = git@github.com:dougwatson/dfs.git
