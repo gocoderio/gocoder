@@ -4,10 +4,10 @@
 #-buildvcs=false is required for reproducible builds. otherwise the github release gets embedded in the binary
 git submodule update --init --recursive
 cd home && zip -D -x '*.git*' -r -X src.zip src 2>&1 >/dev/null && mv src.zip .. && cd ..
-GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -nf gocoder.wasm && mv gocoder.wasm.gz app/static
+GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -nf gocoder.wasm && mv gocoder.wasm.gz app/wasm
 
 if [ $# -gt 0 ]; then
-    go test && git add -u && git commit -m "$1" && git push
+    go test && git add -u && git commit -m "$1" && git push && CLOUDFLARE_ACCOUNT_ID=a014707c1efbe160ed5a8b932d4abdbc npx wrangler pages publish app
 fi
 
-#now push app/static/gocoder.wasm.gz
+
