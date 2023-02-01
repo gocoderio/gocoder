@@ -7,7 +7,8 @@ cd home && zip -D -x '*.git*' -r -X src.zip src 2>&1 >/dev/null && mv src.zip ..
 GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -nf gocoder.wasm && mv gocoder.wasm.gz app/wasm
 
 if [ $# -gt 0 ]; then
-    go test && git add -u && git commit -m "$1" && git push && git submodule update --init --recursive && CLOUDFLARE_ACCOUNT_ID=a014707c1efbe160ed5a8b932d4abdbc npx wrangler pages publish app --project-name=gocoder-static
+    go test && git add -u && git commit -m "$1" && git push && CLOUDFLARE_ACCOUNT_ID=a014707c1efbe160ed5a8b932d4abdbc npx wrangler pages publish app --project-name=gocoder-static
 fi
+#&& git submodule update --init --recursive
 
 

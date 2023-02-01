@@ -60,7 +60,7 @@ type FileSystem interface {
 	AddZip(name string, content []byte) error
 }
 */
-
+/*
 var p1 = `package main
 
 import (
@@ -120,8 +120,9 @@ var baseFilesystem = fstest.MapFS{
 		Data: []byte(p3),
 	},
 }
+*/
 
-//var baseFilesystem = fstest.MapFS{}
+var baseFilesystem = fstest.MapFS{}
 
 var dfs = &myMapFS{baseFilesystem}
 
@@ -233,7 +234,6 @@ func ls(path string) map[string]interface{} {
 	// Get the current working directory
 	m := make(map[string]interface{})
 	// Read the directory contents
-	//fmt.Printf("INSIDE ls files dfs=%+v\n", dfs)
 	fs, err := dfs.Stat(path)
 	if err != nil {
 		fmt.Println("ERROR ls=", err.Error())
@@ -271,8 +271,8 @@ func main() {
 func init() {
 	getModules := false               //because we are using vendor folder inside the zip
 	unzip(srcZip, "home", getModules) //load initial filesystem
-	println("ls home=")
-	ls("home/src/github.com/dougwatson/hello")
+	//println("ls home=")
+	//ls("home/src/github.com/dougwatson/hello")
 
 }
 
@@ -419,16 +419,8 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	}()
 	os.Setenv("YAEGI_AST_DOT", "0") //set to 1 to see the AST and build the graph
 	var myStdoutBuf, myStderrBuf bytes.Buffer
-	//println("GOCODER 0:")
-	//dfs.AddFile("DOUG.go", `package main; func main() { fmt.Println("hello world") }`)
-	//fmt.Printf("DOUG.go===%+v\n", dfs.MapFS["DOUG.go"])
-	//ptrStr := fmt.Sprintf("%p", dfs)
 
 	fmt.Printf("STEP2: filesystem dfs\n")
-	// //////////////////////
-	//for k,v:=range interp.Exports{
-	//	fmt.Println("interp.Exports ",k,v)
-	//}
 	println("=============================================")
 	println("PROXY=", PROXY)
 	println()
