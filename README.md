@@ -115,3 +115,5 @@ tour move go files into folders:
 for k in *;do  mv $k/*go $k/main.go;done
 brew install gnu-tar
 Then run gtar --exclude-vcs to skip git folders when making a tar ball
+
+time wget -v https://gocoder-static.pages.dev/gocoder.wasm.gz
