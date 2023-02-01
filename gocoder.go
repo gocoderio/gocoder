@@ -926,7 +926,12 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			if sep == "" {
 				sep = "/" //only want to print a slash separator after the first directory
 			}
+			if path == "modules.txt" {
+				println("skipping modules.txt file...")
+				goto outer //skip to the next file if this is a modules.txt file (don't need it in the zip)
+			}
 		}
+
 		dfs.AddFile(dest+"/"+fname, string(body))
 	outer:
 	}
