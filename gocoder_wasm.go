@@ -228,7 +228,7 @@ func goLsWrapper() js.Func {
 		if len(args) != 1 {
 			return "Invalid no of arguments passed"
 		}
-		fmt.Printf("goLsWrapper: starting stat call ls(%v)\n", args[0].String())
+		fmt.Printf("goLsWrapper: starting stat call ls(%s)\n", args[0].String())
 		path := args[0].String()
 		if path[0] == '/' {
 			path = path[1:] // remove leading / because FS filesystem in go cannot start with /

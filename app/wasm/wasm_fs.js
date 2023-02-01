@@ -574,6 +574,9 @@ let stat = (path, callback) => {
 //focusName is the name of the file or folder we last visited, path is where we want to go
 //at the end we set the currentPath to match the path at the top navigation
 function makeFileNavigation(path,focusName){
+    console.log("1#############")
+    console.log("2#############")
+    console.log("3#############")
     console.log("XX makeFileNavigation(",path,",",focusName,")")
     fileName=document.querySelector('#fileName').getAttribute('title')
     
@@ -591,12 +594,13 @@ function makeFileNavigation(path,focusName){
     if (fileName.length>0 && fileNamePath!=trimCurrentPath){
         console.log("clear the file editor since we are changing directories")
         saveFile()
-        document.querySelector('#fileName').setAttribute('title',"")
+        document.querySelector('#fileName').setAttribute('title','')
         document.querySelector('#fileName').innerHTML=""
         editor.setValue("")
       }  
-    console.log("FUNC makeNavigation(",path,",",focusName,")")
     path=trimSlashes(path) //remove leading and trailing slashes
+    console.log("FUNC about to call goLs",path)
+
     var myMap=goLs(path) //returns a map[string]interface{} of full-path filenames for all the files in the path
     var fileList=Object.keys(myMap)
     console.log("myMap=",myMap)
@@ -754,24 +758,28 @@ function makeFileNavigation(path,focusName){
     console.log("done nav currentPath=",currentPath)
 }
 
-//from tour of go tour/static/js/page.js
+
 function highlight(selector) {
-    var speed = 50;
-    var obj = $(selector).stop(true, true)
-    for (var i = 0; i < 5; i++) {
-        //obj.addClass("highlight", speed)
-        document.querySelector(selector).classList.add("highlight")
-        obj.delay(speed)
-        //obj.removeClass("highlight", speed)
-        document.querySelector(selector).classList.add("highlight")
-    }
+    var speed = 200;
+        setTimeout(function() {
+            document.querySelector(selector).classList.add("highlight");
+            setTimeout(function() {
+                document.querySelector(selector).classList.remove("highlight");
+                setTimeout(function() {
+                    document.querySelector(selector).classList.add("highlight");
+                    setTimeout(function() {
+                        document.querySelector(selector).classList.remove("highlight");
+                      }, speed);
+                  }, speed);
+              }, speed);
+          }, speed);
 }
 
 function highlightAndClick(selector) {
     highlight(selector);
     setTimeout(function() {
         $(selector)[0].click()
-    }, 750);
+    }, 1000);
 }
 
 function click(selector) {
