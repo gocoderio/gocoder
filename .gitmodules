@@ -1,0 +1,3 @@
+[submodule "home/src/github.com/dougwatson/tour"]
+	path = home/src/github.com/dougwatson/tour
+	url = git@github.com:dougwatson/tour.git
