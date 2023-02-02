@@ -7,3 +7,6 @@
 [submodule "home/src/github.com/dougwatson/xgoAES"]
 	path = home/src/github.com/dougwatson/xgoAES
 	url = git@github.com:dougwatson/xgoAES.git
+[submodule "home/src/github.com/dougwatson/xhello"]
+	path = home/src/github.com/dougwatson/xhello
+	url = git@github.com:dougwatson/xhello.git
