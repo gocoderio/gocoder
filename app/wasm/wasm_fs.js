@@ -253,8 +253,24 @@ function trimSlashes(filepath){
 //takes a full path to a file or directory
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
 function pathOpen(filepath,focusName){
-    console.log("FUNC pathOpen",filepath,",",focusName)
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
+    currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
+
+    console.log("FUNC pathOpen",filepath,"focusName=",focusName," currentPath=",currentPath)
+    
+    if (filepath.startsWith(currentPath) || currentPath.startsWith(filepath)){
+        console.log("$$$$$$$$$$$$$$$$$$$$$$$ fully qualified filepath $$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
+        console.log("pathOpen: filepath=",filepath,"currentPath=",currentPath)
+        
+    }else{
+        // filepath=currentPath+filepath
+        console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@")
+        console.log("new currentPath+filepath",currentPath+"/"+filepath)
+
+        filepath=currentPath+"/"+filepath //relative paths only work when going right, deeper into the filetree
+    }
+    
+    console.log("FUNC pathOpen",filepath,",",focusName)
     //saveFile() //save the current file open in the editor before opening a new one
    
     console.log("FUNC pathOpen filepath="+filepath)

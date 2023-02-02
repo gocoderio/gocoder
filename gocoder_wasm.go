@@ -328,7 +328,11 @@ func domEdit(args []string) {
 	val := args[2]  //ex: "https://www.youtube.com/watch?v=QH2-TGUlwu4"
 	doc := js.Global().Get("document")
 	body := doc.Call("getElementById", id)
-	body.Set(attr, val)
+	if attr == "class" {
+		body.Get("classList").Call("add", val)
+	} else {
+		body.Set(attr, val)
+	}
 }
 func goRunWrapper() js.Func {
 	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {

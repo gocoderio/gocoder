@@ -540,8 +540,38 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 
 		return string(out), "exit " + strconv.Itoa(result)
 	}
-
+	checkAnswer(pathName, myStdoutBuf.String())
 	return myStdoutBuf.String(), myStderrBuf.String()
+}
+
+func checkAnswer(pathName, answer string) {
+	arr := strings.Split(pathName, "/") //assuming no trailing slash because we always fix at the top of the function
+	relativePath := ""
+	if len(arr) > 1 {
+		relativePath = arr[len(arr)-2] + "/" + arr[len(arr)-1]
+	}
+	rans, err := dfs.ReadFile(pathName + "/.answer") //this is where the expected output is written
+	if err != nil {
+		println("ERROR: couldn't read answer file", err.Error())
+		return
+	}
+	reg, err := regexp.Compile(string(rans))
+	if err != nil {
+		println("ERROR: couldn't compile regex answer file", err.Error())
+	}
+	if reg.MatchString(answer) {
+		println("SUCCESS! answer is correct")
+		// arg[0] is the id of the element to be edited
+		// arg[1] is the attribute to be edited
+		// arg[2] is the value to be set
+		fmt.Printf("calling domEdit %#v\n\n", []string{relativePath, "class", "check"})
+		domEdit([]string{relativePath, "class", "check"})
+	} else {
+		println("ERROR: answer is incorrect")
+		println("user answer=", answer)
+		println("regex to match=", string(rans))
+	}
+	println("id in tour README.md is the relativePath=", relativePath)
 }
 
 // for now we require a main.go file, later will add the ability to search the contents of the file for a func main
@@ -911,9 +941,9 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			if len(path) == 0 {
 				continue //skip empty strings
 			}
-			if path[0] == '.' {
-				//println("skip to next file because path is . file (dot file)")
-				goto outer //skip to the next file if any part of the path is .github
+			if len(path) > 3 && path[:4] == ".git" {
+				//println("skip to next file because path is .git* file (dot file)")
+				goto outer //skip to the next file if any part of the path is .git because we don't need those files
 			}
 			arr := strings.Split(path, "@")
 			fname = fname + sep + arr[0] //drop the second half of the directory name if there is an @ sign
