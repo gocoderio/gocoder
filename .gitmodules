@@ -1,4 +1,9 @@
 [submodule "home/src/github.com/dougwatson/tour"]
 	path = home/src/github.com/dougwatson/tour
 	url = git@github.com:dougwatson/tour.git
-
+[submodule "home/src/github.com/dougwatson/xdfs"]
+	path = home/src/github.com/dougwatson/xdfs
+	url = git@github.com:dougwatson/xdfs.git
+[submodule "home/src/github.com/dougwatson/xgoAES"]
+	path = home/src/github.com/dougwatson/xgoAES
+	url = git@github.com:dougwatson/xgoAES.git
