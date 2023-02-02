@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"runtime"
 	"syscall/js"
-	"time"
 	"unsafe"
 )
 
@@ -311,12 +310,14 @@ func goGetterWrapper() js.Func {
 }
 
 // unused function
+/*
 func goPathOpen(fileToOpen string) {
 	time.Sleep(15 * time.Second)
 	println("TIMEOUT DONE!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
 	js.Global().Call("pathOpen", fileToOpen)
 	js.Global().Call("gotoReadme")
 }
+*/
 
 // arg[0] is the id of the element to be edited
 // arg[1] is the attribute to be edited

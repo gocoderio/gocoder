@@ -96,32 +96,11 @@ videoContainer.appendChild(video);
 function ls(path){
     console.log("FUNC ls(",path,")")
     arr=goLs(path)
-    //var arr=[]
-    //var mykeys = Object.keys(filesystem);
-    /*
-    for (var i=0; i<arr.length; i++){
-        if (mykeys[i].startsWith(path)){
-            //console.log(mykeys[i]);
-            arr.push(mykeys[i])
-        }
-    }*/
     console.log("count=",arr.length)
     return arr
 }
+
 /*
-function ls(path){
-    var arr=[]
-    var mykeys = Object.keys(filesystem);
-    for (var i=0; i<mykeys.length; i++){
-        if (mykeys[i].startsWith(path)){
-            //console.log(mykeys[i]);
-            arr.push(mykeys[i])
-        }
-    }
-    console.log("count=",mykeys.length)
-    return arr
-}
-*/
 //optional second argument if you want to write to the file
 function cat(fileName){
     console.log("FUNC cat(",fileName,")")
@@ -137,30 +116,6 @@ function cat(fileName, str){
     }else{
         //filesystem[fileName] = encoder.encode(str);
         goAddFile(fileName,str)
-    }
-}
-/*
-function rm(fileName){
-    console.log("delete",fileName)
-	delete filesystem[fileName]
-}
-*/
-/*
-function touch(fileName){
-    console.log("touch fileName="+fileName)
-    if (filesystem[fileName]===undefined){
-        filesystem[fileName] = new Uint8Array(0);
-    }
-}
-*/
-/*
-function setCurrentPath(path){
-    console.log("FUNC setCurrentPath(",path,")")
-    // need this to make sure the path isn't missing trailing /
-    if (path.lastIndexOf('/')!=path.length+1){
-    currentPath=path+1
-    }else{
-        currentPath=path
     }
 }
 */
@@ -250,6 +205,7 @@ function togglePin(){
     document.querySelector('#pinWindow').style.display = 'block';
     console.log("togglePin()")
 }
+/*
 //would be good to remove this and use pathOpen instead
 function gotoReadme(){
     console.log("FUNC gotoReadme()")
@@ -276,6 +232,8 @@ function gotoReadme(){
         }
         console.log("Done searching for README")
 }
+*/
+
 //pass in the current full directory path, get back a list of full path directories/files
 //var pwd = "/" //This is the current path that defaults to root directory at page load time
 var currentPath="/" //hacky- set a default value or else trimPath and uploads/downloads will not work at first
@@ -452,6 +410,7 @@ function makeSideNavigation(path){
     }
 }
 */
+/*
 function makeHideNavigation(path){
     console.log("FUNC makeFileNavigation(",path,")")
     //var mykeys = Object.keys(filesystem); //inefficient, but need to read all filenames to find files in pwd
@@ -539,7 +498,8 @@ function makeHideNavigation(path){
         document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
     }
 }
-
+*/
+/*
 let stat = (path, callback) => {
     console.log("wasm_fs.js stat path=",path)
     //used
@@ -570,6 +530,7 @@ let stat = (path, callback) => {
 	    isDirectory: () => !!(mode & 0x80000000),
     });
 };
+*/
 /*
     global.process = {
         cwd() {
@@ -579,7 +540,7 @@ let stat = (path, callback) => {
     };
 */
 //this creates the top path breadcrumb navigation and also the left side file and folder list
-//focusName is the name of the file or folder we last visited, path is where we want to go
+//focusName is the name of the file or folder we last visited, path is where we want to go in the horizontal navigation/filelist
 //at the end we set the currentPath to match the path at the top navigation
 function makeFileNavigation(path,focusName){
     console.log("1#############")
@@ -687,6 +648,11 @@ function makeFileNavigation(path,focusName){
                     $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' onclick=pathOpen('"+path+"/"+thisFileDir+"','')>"+thisFileDir+"</button><br\>")                
             buttonCounter++
         }
+        if (focusName=="main.go" && fileList[0]=="README.md"){
+            //if we are opening a go program, and there is a README.md file, then we want to open the README.md file instead
+            buttonFocusIndex=0 //the first item in the list should usually be README.md is that file is present
+        }
+
         console.log("path=",path," thisFileDir=",thisFileDir, "buttonCounter=",buttonCounter)
        
     }
