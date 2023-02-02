@@ -192,16 +192,21 @@ func runUrl(url, button, argString string) string {
 	return myStdout
 }
 
-/******I don't know how to fix this warning message that pops up on second run, but it works anyway
+/*
+*****I don't know how to fix this warning message that pops up on second run, but it works anyway
 
 flag provided but not defined: -url
 Usage of ./gocoder:
-  -cipher string
-    	cipher text
-  -pass string
-    	32 char password phrase- can be set to anything but keep it private (default "Password111111111111111111111111")
-  -text string
-    	plain text to encode (default "HelloWorld")
-  -verbose
-    	verbose flag
+
+	-cipher string
+	  	cipher text
+	-pass string
+	  	32 char password phrase- can be set to anything but keep it private (default "Password111111111111111111111111")
+	-text string
+	  	plain text to encode (default "HelloWorld")
+	-verbose
+	  	verbose flag
 */
+func domEdit(args []string) {
+	//noop, because amd64 does not have a dom to edit, only wasm has that
+}
