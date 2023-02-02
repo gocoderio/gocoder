@@ -308,14 +308,22 @@ function pathOpen(filepath,focusName){
         arr=goLs(filepath)
         fileList=Object.keys(arr)
         console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
+
+        
+
+        
         for (i=0;i<fileList.length;i++){
-            if (fileList[i].endsWith("main.go")){
+            if (fileList[i]=="README.md"){
+                    console.log("openInEditor: found README.md filepath=",filepath,"fileList[i]=",fileList[i])
+                    runReadme(filepath+"/README.md")
+                    openInEditor(filepath+"/main.go")
+
                 console.log("openInEditor: fileList[i]=",fileList[i])
-                openInEditor(filepath+"/"+fileList[i])
+//                openInEditor(filepath+"/"+fileList[i])
                 break
             }
         }
-         
+        
 
     }else{
         console.log("it's a file (not a directory)")
@@ -600,10 +608,12 @@ function makeFileNavigation(path,focusName){
       }  
     path=trimSlashes(path) //remove leading and trailing slashes
     console.log("FUNC about to call goLs",path)
-
+      console.log("--------------------------------------")
     var myMap=goLs(path) //returns a map[string]interface{} of full-path filenames for all the files in the path
     var fileList=Object.keys(myMap)
-    console.log("myMap=",myMap)
+    //console.log("myMap=",myMap)
+    console.log("////////////////////////////////////////")
+    console.log("//////THE LOST WORLD///////////////////")
     if (fileList.length === 0 && !goIsdir(path)){
         //something went wrong, this is an invalid path
         console.log("invalid path. myMap.length=",fileList.length)
@@ -612,16 +622,17 @@ function makeFileNavigation(path,focusName){
     var newFileDir
     var fileDirList = ""
     $('#fileDirs').empty()
-    
+    console.log(".............1")
     backPath=getBackPath(path)
-    console.log("path1="+path+" backPath="+backPath+" myMap.length="+myMap.length)
+    console.log(".............2")
+
+    console.log("path1="+path+" backPath="+backPath+" fileList.length="+fileList.length)
 	const fileMap = {}
     foundGoProgram=false
     console.log("PATH=",path)
     buttonCounter=0
     console.log("myMap=",myMap)
     console.log("fileList=",fileList)
-    console.log("fileList.size=",fileList.size)
     console.log("fileList.length=",fileList.length)
     //currentPath=path //This is important. It defines the current path we are in
     pathArr=path.split("/")
@@ -661,6 +672,7 @@ function makeFileNavigation(path,focusName){
     //end make top bar
 
     fileName=document.getElementById('fileName').getAttribute('title')
+    console.log("fileName=",fileName)
     //make side bar
     console.log("make side bar fileList=",fileList)
     fileList=fileList.sort()

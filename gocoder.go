@@ -249,7 +249,7 @@ func ls(path string) map[string]interface{} {
 		// Print the file names
 		for _, file := range files {
 			m[file.Name()] = file.Type().String()
-			fmt.Println("INSIDE LS filenName=", file.Name())
+			//fmt.Println("INSIDE LS filenName=", file.Name())
 		}
 	} else {
 		fmt.Println("ls(", path, ") is a file, not a dir")
