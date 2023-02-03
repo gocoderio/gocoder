@@ -253,6 +253,7 @@ function trimSlashes(filepath){
 //takes a full path to a file or directory
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
 function pathOpen(filepath,focusName){
+    document.querySelector("#readmeContent").innerHTML = "";
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
     currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
 
@@ -269,6 +270,7 @@ function pathOpen(filepath,focusName){
 
         //filepath=currentPath+"/"+filepath //relative paths only work when going right, deeper into the filetree
     }
+
     
     console.log("FUNC pathOpen",filepath,",",focusName)
     //saveFile() //save the current file open in the editor before opening a new one
