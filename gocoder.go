@@ -551,16 +551,21 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 var answerMap = make(map[string]string) //key is pathName, value is hash of the main.go source file submitted
 
 func checkAnswer(pathName, answer string) {
-	arr := strings.Split(pathName, "/") //assuming no trailing slash because we always fix at the top of the function
-	relativePath := ""
-	if len(arr) > 1 {
-		relativePath = arr[len(arr)-2] + "/" + arr[len(arr)-1]
-	}
+	//arr := strings.Split(pathName, "/") //assuming no trailing slash because we always fix at the top of the function
+	//relativePath := ""
+	//if len(arr) > 1 {
+	//	relativePath = arr[len(arr)-2] + "/" + arr[len(arr)-1]
+	//}
 	rans, err := dfs.ReadFile(pathName + "/.answer") //this is where the expected output is written
 	if err != nil {
 		println("ERROR: couldn't read answer file", err.Error())
 		return
 	}
+	//fmt.Printf("len  (rans)=%v\n", len(rans))
+	//fmt.Printf("len(answer)=%v\n", len(answer))
+	fmt.Printf("      rans =[%v]\n", string(rans))
+	fmt.Printf("    answer =[%v]\n", answer)
+
 	reg, err := regexp.Compile(string(rans))
 	if err != nil {
 		println("ERROR: couldn't compile regex answer file", err.Error())
@@ -578,14 +583,14 @@ func checkAnswer(pathName, answer string) {
 		// arg[0] is the id of the element to be edited
 		// arg[1] is the attribute to be edited
 		// arg[2] is the value to be set
-		fmt.Printf("calling domEdit %#v\n\n", []string{relativePath, "class", "check"})
-		domEdit([]string{relativePath, "class", "check"})
+		fmt.Printf("calling domEdit %#v\n\n", []string{pathName, "class", "check"})
+		domEdit([]string{pathName, "class", "check"})
 	} else {
 		println("ERROR: answer is incorrect")
 		println("user answer=", answer)
 		println("regex to match=", string(rans))
 	}
-	println("id in tour README.md is the relativePath=", relativePath)
+	println("id in tour README.md is the pathName=", pathName)
 }
 
 // for now we require a main.go file, later will add the ability to search the contents of the file for a func main

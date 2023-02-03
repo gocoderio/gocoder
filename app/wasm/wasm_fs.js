@@ -324,10 +324,15 @@ function pathOpen(filepath,focusName){
 
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
+//must include README.md in the filepath
 function runReadme(filepath){    
     //var result = md.render(decoder.decode(filesystem[filepath])) //(editor.getValue())
     console.log("md.options.html=",md.options.html)
-    var result = md.render(goRead(filepath)) //(editor.getValue())            
+    //parse filepath
+
+    strData=goRead(filepath)
+    
+    var result = md.render(strData) //(editor.getValue())            
     //rewrite relative links to add the current path in the file tree
     console.log("README.md result=",result)
     justPath=filepath.replace(/\/README.md$/, '')
@@ -336,11 +341,35 @@ function runReadme(filepath){
     result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\') href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
-    backButton=`<div style="white-space: nowrap; margin-bottom:8px;"><b id="backButton" class="grayscale" onclick=showFiles()>🔙</b><button id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</button></div>`
+    backButton=`<div style="white-space: nowrap; margin-bottom:8px;"><button id="backButton" class="grayscale" onclick=showFiles()>📁</button><button id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</button></div>`
     document.querySelector("#readmeContent").innerHTML = backButton+result
-    console.log("INSIDE README.md results=",result)
+    //console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
-    goDom() //update the dom with data from the go side (like completion checkmarks)
+    
+    console.log("runReadme filename=",filepath)
+
+    arr = filepath.split("/")
+    if (arr.length>3){
+        /*
+        Here, directoryPath.split("/") splits the string into an array of substrings based on the "/" separator.
+        slice(0, -3) extracts all elements of the array except for the last two elements plus the filename.
+        Finally, .join("/") joins the elements of the array back into a single string using "/" as the separator. 
+        The resulting string will be the original directory path with the last two folders removed.
+        */
+       // home/src/github.com/username/reponame
+        trimmedPath = arr[0]+"/"+arr[1]+"/"+arr[2]+"/"+arr[3]+"/"+arr[4] //if MENU.md exists, look for it in the root repo path 
+        menu=goRead(trimmedPath+"/MENU.md") //read the file from the go side (so we can get the completion checkmarks
+        if (menu!=""){
+            console.log("------------------------------------------------------------------------------")
+            console.log("menu=",menu)
+            var result = md.render(menu) //(editor.getValue())            
+            document.querySelector("#menuContent").innerHTML = result
+        }else{
+            console.log("------------------------------- NOTHING -----------------------------------------")
+        }
+    }
+    
+    goDom() //update the dom with data from the go side (like completion checkmarks and the TOC)
     //editor.display.input.focus()
     //document.getElementById("backButton").focus()
     //document.activeElement.className=="leftColumn"
