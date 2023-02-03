@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"flag"
@@ -204,26 +205,27 @@ func (f matchStringOnly) ResetCoverage()                          {}
 func (f matchStringOnly) SnapshotCoverage()                       {}
 
 var downloadURLMap = make(map[string]bool) //url and content hash value
+/*
+	func readdir(path string) string {
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Println(err)
+			return fmt.Sprintf("ERR1 readdir(%s)= %+v\n err=%v\n", path, f, err)
+		}
+		files, err := f.ReadDir(0)
+		if err != nil {
+			fmt.Println(err)
+			return fmt.Sprintf("ERR2 readDir(%s)= %+v\n err=%v\n", path, f, err)
+		}
 
-func readdir(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		fmt.Println(err)
-		return fmt.Sprintf("ERR1 readdir(%s)= %+v\n err=%v\n", path, f, err)
+		for _, v := range files {
+			fmt.Println(v.Name(), v.IsDir())
+		}
+		return fmt.Sprintf("OK readdir(%s)= %+v\n err=%v\n", path, files, err)
 	}
-	files, err := f.ReadDir(0)
-	if err != nil {
-		fmt.Println(err)
-		return fmt.Sprintf("ERR2 readDir(%s)= %+v\n err=%v\n", path, f, err)
-	}
-
-	for _, v := range files {
-		fmt.Println(v.Name(), v.IsDir())
-	}
-	return fmt.Sprintf("OK readdir(%s)= %+v\n err=%v\n", path, files, err)
-}
-
-func ls(path string) map[string]interface{} {
+*/
+//like regular unix ls command, it does not return "." dot files by default
+func ls(path string, dotFlag bool) map[string]interface{} {
 	if path[0] == '/' {
 		path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 	}
@@ -248,7 +250,9 @@ func ls(path string) map[string]interface{} {
 
 		// Print the file names
 		for _, file := range files {
-			m[file.Name()] = file.Type().String()
+			//if file.Name()[0] != '.' || dotFlag {
+			m[file.Name()] = file.Type().String() //will skip dot files if dotFlag is false
+			//}
 			//fmt.Println("INSIDE LS filenName=", file.Name())
 		}
 	} else {
@@ -544,6 +548,8 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	return myStdoutBuf.String(), myStderrBuf.String()
 }
 
+var answerMap = make(map[string]string) //key is pathName, value is hash of the main.go source file submitted
+
 func checkAnswer(pathName, answer string) {
 	arr := strings.Split(pathName, "/") //assuming no trailing slash because we always fix at the top of the function
 	relativePath := ""
@@ -561,6 +567,14 @@ func checkAnswer(pathName, answer string) {
 	}
 	if reg.MatchString(answer) {
 		println("SUCCESS! answer is correct")
+		src, err := dfs.ReadFile(pathName + "/main.go")
+		if err != nil {
+			println("ERROR: couldn't read main.go file", err.Error())
+			return
+		}
+		hash := sha256.Sum256([]byte(src))
+
+		answerMap[pathName] = fmt.Sprintf("%x", hash)
 		// arg[0] is the id of the element to be edited
 		// arg[1] is the attribute to be edited
 		// arg[2] is the value to be set
@@ -650,7 +664,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 	//fmt.Printf("GOCODER fileList=%v\n", fileList)
 	//fmt.Printf("GOCODER fileList len=%v\n", fileList.Get("length").Int())
 
-	fileMap := ls(path)
+	fileMap := ls(path, false)                 //don't need dot files here cause we are just loading go code to execute
 	rgo := regexp.MustCompile(`(?m)(.*)\.go$`) //m=multiline find all the go source files in this directory
 	//fileMap = filter(fileMap, func(fileName string) bool {
 	//	return rgo.MatchString(fileName)

@@ -338,6 +338,7 @@ function runReadme(filepath){
     document.querySelector("#readmeContent").innerHTML = backButton+result
     console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
+    goDom() //update the dom with data from the go side (like completion checkmarks)
     //editor.display.input.focus()
     //document.getElementById("backButton").focus()
     //document.activeElement.className=="leftColumn"
@@ -578,14 +579,16 @@ function makeFileNavigation(path,focusName){
     console.log("makeFileNavigation does fileNamePath=",fileNamePath," == path=",trimCurrentPath,"? focusName=",focusName)
     if (fileName.length>0 && fileNamePath!=trimCurrentPath){
         console.log("clear the file editor since we are changing directories")
+        console.log("path1=",path)
         saveFile()
+        console.log("path2=",path)
         document.querySelector('#fileName').setAttribute('title','')
         document.querySelector('#fileName').innerHTML=""
         editor.setValue("")
       }  
     path=trimSlashes(path) //remove leading and trailing slashes
     console.log("FUNC about to call goLs",path)
-      console.log("--------------------------------------")
+      console.log("----------------path=",path,"----------------------")
     var myMap=goLs(path) //returns a map[string]interface{} of full-path filenames for all the files in the path
     var fileList=Object.keys(myMap)
     //console.log("myMap=",myMap)

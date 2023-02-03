@@ -88,9 +88,9 @@ func setup() {
 	js.Global().Set("goIsdir", goIsdirWrapper())
 	js.Global().Set("goAddFile", goAddFileWrapper())
 	js.Global().Set("goGetter", goGetterWrapper())
-	js.Global().Set("clearCache", clearCacheWrapper())
+	//js.Global().Set("clearCache", clearCacheWrapper())
 	js.Global().Set("goRead", goReadWrapper())
-
+	js.Global().Set("goDom", goDomWrapper())
 	// Get the js.Value of js.Global()
 	jsGlobalValue := js.Global()
 
@@ -234,8 +234,8 @@ func goLsWrapper() js.Func {
 		if path[0] == '/' {
 			path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 		}
-		m := ls(path)
-		fmt.Printf("ls m=%+v\n", m)
+		m := ls(path, false) //don't send dot files to javascript world, it doesn't need them
+		fmt.Printf("ls path=%v m=%+v\n", path, m)
 		return m
 	})
 	return goLsFunc
@@ -250,30 +250,7 @@ func goReadWrapper() js.Func {
 		if path[0] == '/' {
 			path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 		}
-		fi, err := dfs.Stat(path)
-		if err != nil {
-			println("goReadWrapper ERROR=", err.Error())
-			return ""
-		}
 
-		//println("---------------")
-		//b, err := dfs.ReadFile("home/localfoo/foo.go")
-		//if err != nil {
-		//	println("MAIN goRead err=", err)
-		//}
-		//fmt.Printf("goRead b=%+v\n", string(b))
-		println("STAT=", fi)
-		println("IsDir=", fi.IsDir())
-		println("Name=", fi.Name())
-		println("Size=", fi.Size())
-		println("Sys=", fi.Sys())
-		println("Mode=", fi.Mode())
-		fmt.Println("STAT=", fi)
-		fmt.Println("IsDir=", fi.IsDir())
-		fmt.Println("Name=", fi.Name())
-		fmt.Println("Size=", fi.Size())
-		fmt.Println("Sys=", fi.Sys())
-		fmt.Println("Mode=", fi.Mode())
 		m, err := dfs.ReadFile(path)
 		if err != nil {
 			fmt.Printf("err=%v\n", err.Error())
@@ -281,6 +258,19 @@ func goReadWrapper() js.Func {
 		return string(m)
 	})
 	return goReadFunc
+}
+
+// update the Dom with data from the go side, like checkmarks for completed tasks in the README.md
+func goDomWrapper() js.Func {
+	goDomFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		for key, _ := range answerMap {
+			fmt.Printf("goDom calling domEdit %#v\n\n", []string{key, "class", "check"})
+
+			domEdit([]string{key, "class", "check"})
+		}
+		return nil
+	})
+	return goDomFunc
 }
 func goGetterWrapper() js.Func {
 	goGetterFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
@@ -292,7 +282,7 @@ func goGetterWrapper() js.Func {
 		if len(args) == 2 {
 			fileToOpen = args[1].String() //open the full path provided (usually to the readme)
 		}
-		fmt.Printf("input %s\n", inputURL)
+		fmt.Printf("input [%s]\n", inputURL)
 		//fmt.Printf("fileToOpen %s\n", fileToOpen)
 		go func() {
 			getMods := true
@@ -327,11 +317,13 @@ func domEdit(args []string) {
 	attr := args[1] //ex: "url"
 	val := args[2]  //ex: "https://www.youtube.com/watch?v=QH2-TGUlwu4"
 	doc := js.Global().Get("document")
-	body := doc.Call("getElementById", id)
-	if attr == "class" {
-		body.Get("classList").Call("add", val)
-	} else {
-		body.Set(attr, val)
+	element := doc.Call("getElementById", id)
+	if !element.IsNull() {
+		if attr == "class" {
+			element.Get("classList").Call("add", val)
+		} else {
+			element.Set(attr, val)
+		}
 	}
 }
 func goRunWrapper() js.Func {
@@ -441,6 +433,8 @@ func goAddFileWrapper() js.Func {
 	})
 	return goAddFileFunc
 }
+
+/*
 func clearCacheWrapper() js.Func {
 	clearCacheFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		if len(args) != 1 {
@@ -454,7 +448,7 @@ func clearCacheWrapper() js.Func {
 	})
 	return clearCacheFunc
 }
-
+*/
 /*
 func unzipWrapper() js.Func {
 	goZipFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
