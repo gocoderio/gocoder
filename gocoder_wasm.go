@@ -88,6 +88,7 @@ func setup() {
 	js.Global().Set("goIsdir", goIsdirWrapper())
 	js.Global().Set("goAddFile", goAddFileWrapper())
 	js.Global().Set("goGetter", goGetterWrapper())
+	js.Global().Set("goImport", goImportWrapper())
 	//js.Global().Set("clearCache", clearCacheWrapper())
 	js.Global().Set("goRead", goReadWrapper())
 	js.Global().Set("goDom", goDomWrapper())
@@ -271,6 +272,23 @@ func goDomWrapper() js.Func {
 		return nil
 	})
 	return goDomFunc
+}
+func goImportWrapper() js.Func {
+	goImportFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		if len(args) < 1 {
+			return "Invalid no of arguments passed"
+		}
+		inputURL := args[0].String()
+
+		fmt.Printf("input [%s]\n", inputURL)
+		go func() {
+			getMods := true
+			goGetter(inputURL, "home/src", getMods) //fetching from the begining on url bar #
+			println("REALLY DONE goImport!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+		}()
+		return "done (not really)"
+	})
+	return goImportFunc
 }
 func goGetterWrapper() js.Func {
 	goGetterFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {

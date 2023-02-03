@@ -267,7 +267,7 @@ function pathOpen(filepath,focusName){
         console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@")
         console.log("new currentPath+filepath",currentPath+"/"+filepath)
 
-        filepath=currentPath+"/"+filepath //relative paths only work when going right, deeper into the filetree
+        //filepath=currentPath+"/"+filepath //relative paths only work when going right, deeper into the filetree
     }
     
     console.log("FUNC pathOpen",filepath,",",focusName)

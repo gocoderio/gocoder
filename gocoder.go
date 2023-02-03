@@ -602,7 +602,12 @@ func findMainProgram(pathName string) (string, error) {
 			if f.Name() == "main.go" {
 				return pathName + "/main.go", nil //pathName should alread have trailing slash
 			} else {
+
+				println("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
+				println("^^^^^^^^^^^ looking  ^^^^^^^^^^^^")
+				println("^^^^^^^^^^^", f.Name(), "^^^^^^^^^^^^")
 				if strings.HasSuffix(f.Name(), ".go") {
+					println("found=", pathName+"/"+f.Name())
 					return pathName + "/" + f.Name(), nil //just takes the first go file it finds TODO: search for "func main()" in the file
 				}
 			}

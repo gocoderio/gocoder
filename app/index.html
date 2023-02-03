@@ -256,11 +256,7 @@ ul {
       </i>
     </div>
 	</div>
-	<!--div>
-    <input type="text" id="shareURL" style="display: inline;" value="https://proxy.golang.org/github.com/keep-practicing/leetcode-go/@latest" style="display:block;"><button onhover="pull in a zip file" onclick="goGetter($('#shareURL').val())">import</button></input> 
-  </div-->
-    <!--/div-->
-	<!--div src=""></div-->
+	
   <span>
 	  <span style="float:left">&nbsp;&nbsp;<b id="fileNavigation" style="cursor: pointer;">
       <b class='topRow' title='/home' onclick=showFiles();hideOutput();pathOpen('home')>/</b>
@@ -366,7 +362,7 @@ ul {
   function setConfig(){
     PROXY = document.querySelector("#PROXY").value
     if (document.querySelector("#import").value.length > 0){
-      goGetter(document.querySelector("#import").value)
+      goImport(document.querySelector("#import").value)
       document.querySelector("#import").value=""
     }
   }
