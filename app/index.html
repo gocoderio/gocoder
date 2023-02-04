@@ -259,7 +259,7 @@ ul {
 	
   <span>
 	  <span style="float:left">&nbsp;&nbsp;<b id="fileNavigation" style="cursor: pointer;">
-      <b class='topRow' title='/home' onclick=showFiles();hideOutput();pathOpen('home')>/</b>
+      <b class='topRow' title='/home' onclick=showFiles();pathOpen('home')>/</b>
     </b></span>
     <span></span>
     <span style="float:right"><b id="fileName" onClick="saveFile()" title="/main.go"></b>&nbsp;<button id="download-button" title="download this file" style="-webkit-text-stroke: 2px; text-stroke: 2px;cursor:pointer;">⬇</button>&nbsp;<b title="toggle full screen mode" style="-webkit-text-stroke: 2px; text-stroke: 2px;cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;</span>
@@ -274,7 +274,7 @@ ul {
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
           <div style="white-space: nowrap; margin-bottom:8px;">
-          <button id="backButton" onclick="hideReadme();pathOpen(backPath)">🔙</button>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput">
+          <button id="backButton" onclick="pathOpen(backPath)">🔙</button>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput">
           <!--span id="ipfsPin" onclick="togglePin()">📌</span-->
           <!--span id="ipfsPin" style=filter:grayscale(100%)" onclick="togglePin()">📝</span-->
           
@@ -284,9 +284,9 @@ ul {
 	        </div>
         </div>
         <div id="readme" style="overflow-y:hidden; height:100%">
-          <div id="readmeContent" style="height:60%;border:1px;overflow-y: scroll;"></div> 
+          <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
           <hr>
-          <div id="menuContent" style="height:40%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
+          <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
            
         </div>
         
@@ -296,15 +296,11 @@ ul {
             </div>
           <span id="pinOutput" style="padding-left:10px;">Save this folder to IPFS</span>
         </div>
-        <div id="outputWindow">
+        <!--div id="outputWindow">
           <div style="white-space: nowrap; margin-bottom:8px;margin-left:5px;">
             <b id="pinButton" onclick=hideOutput()>🔙</b>
-            </div>
-          <!-- span id="output"></span-->
-          <!--div class="btn">
-            <button id="close" onclick="hideOutput()">close</button>
-          </div-->
-        </div>
+          </div>
+        </div-->
       </div>
 	  </div>
     <!--div id="referenceFile"></div-->
