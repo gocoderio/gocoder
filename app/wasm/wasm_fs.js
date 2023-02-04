@@ -254,6 +254,15 @@ function trimSlashes(filepath){
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
 function pathOpen(filepath,focusName){
     document.querySelector("#readmeContent").innerHTML = "";
+    arr = filepath.split("/")
+    console.log("____________________________________________")
+    console.log("____________________________________________")
+    console.log("arr.length=",arr.length,"filepath=",filepath,"arr=",arr)
+    if (arr.length<7){
+        console.log("reset menuContent")
+        document.querySelector("#menuContent").innerHTML = "";//only remove the menu if we are not in a github repo    
+    }
+    //document.querySelector("#menuContent").innerHTML = "";
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
     currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
 
