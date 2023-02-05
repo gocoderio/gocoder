@@ -152,12 +152,14 @@ function runReadme(filepath){
     //rewrite relative links to add the current path in the file tree
     console.log("README.md result=",result)
     justPath=filepath.replace(/\/README.md$/, '')
+    result=result.replace(/<a .*gocoder.png.*>/,'') //remove the gocoder image of this same window to prevent inception lol
+    result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
     result=result.replace(/">[0-9]+. /g,'') //cleanup the file names that start with a number like '24. Swap Nodes in Pairs'
     result=result.replace(/\/.*\.go"/g,'/"') //remove the go source file from the link so we point just the the folder 
     result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\') href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
-    backButton=`<div style="white-space: nowrap; margin-bottom:8px;"><button id="backButton" class="grayscale" onclick=showFiles()>📁</button><button id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</button></div>`
+    backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</b></div>`
     document.querySelector("#readmeContent").innerHTML = backButton+result
     //console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
