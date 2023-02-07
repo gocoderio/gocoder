@@ -10,10 +10,9 @@ export async function onRequest(context) {
           data, // arbitrary space for passing data between middlewares
         } = context;
       const KV = context.env.ID;
-	//let value = await <YOUR_BINDING>.get("KEY");
-	KV.put("make from app","todo2")
+      KV.put("make from app","todo2")
       let value = await KV.get("make")
-	return new Response(`value=${value}`, { status: 200 })
+      return new Response(`value=${value}`, { status: 200 })
   } catch (e) {
     console.error("error=",e)
     return new Response('Error retrieving value', { status: 500 })
