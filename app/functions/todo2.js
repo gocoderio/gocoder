@@ -11,7 +11,7 @@ export async function onRequest(context) {
         } = context;
       const KV = context.env.ID;
 	//let value = await <YOUR_BINDING>.get("KEY");
-	KV.put("make","todo2")
+	KV.put("make from app","todo2")
       let value = await KV.get("make")
 	return new Response(`value=${value}`, { status: 200 })
   } catch (e) {
