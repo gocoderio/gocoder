@@ -117,3 +117,5 @@ brew install gnu-tar
 Then run gtar --exclude-vcs to skip git folders when making a tar ball
 
 time wget -v https://gocoder-static.pages.dev/gocoder.wasm.gz
+
+git submodule add git@github.com:gocoderpro/tour.git home/src/github.com/gocoderpro/tour

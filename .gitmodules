@@ -10,3 +10,6 @@
 [submodule "home/src/github.com/dougwatson/xhello"]
 	path = home/src/github.com/dougwatson/xhello
 	url = git@github.com:dougwatson/xhello.git
+[submodule "home/src/github.com/gocoderpro/tour"]
+	path = home/src/github.com/gocoderpro/tour
+	url = git@github.com:gocoderpro/tour.git
