@@ -1,5 +1,5 @@
 name = "gocoder-app"
-#type = "worker"
+type = "worker"
 
 route = [
   {
