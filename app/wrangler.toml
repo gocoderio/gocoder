@@ -4,7 +4,7 @@ name = "gocoder-app"
 route = [
   {
     path = "/todo3"
-    function = "function/todo3.js"
+    function = "functions/todo3.js"
   },
   {
     path = "/function-2"
