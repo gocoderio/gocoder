@@ -25,7 +25,7 @@ export async function onRequest(context) {
 	      const user = await KV.get(id) //id to username lookup table
 	      console.log("user=",user)
         
-        var user = "dougwatson"
+//        var user = "dougwatson"
 	      const userData =  await KV.get(user)
        
 	//        var userData="foo"
