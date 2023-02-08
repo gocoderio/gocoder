@@ -1,4 +1,5 @@
 //this runs at the bottom of every page
+//needs to match util.js from www.gocoder.io
 document.addEventListener('DOMContentLoaded', async () => {
     checkUser(1)
 })
@@ -41,7 +42,8 @@ function checkUser(x){
 	    }
 	    var appLink=document.querySelector('#appLink')
 	    if (appLink){
-		appLink.style.display="block"	    
+		appLink.style.display="block"
+		appLink.href="https://app.gocoder.io/login?code="+user.id
 	    }
 
 	    links = document.querySelectorAll('a[href="/login"]')
