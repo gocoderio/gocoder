@@ -50,6 +50,7 @@ function showFiles(){
 }
 
 //not used yet
+/*
 function checkLogin(){
     console.log("FUNC checkLogin()")
     // Read all cookies as an array of strings
@@ -75,7 +76,7 @@ function checkLogin(){
         }
     }
 }
-
+*/
 /*
 function hideOutput(){
     console.log("FUNC hideOutput()")
