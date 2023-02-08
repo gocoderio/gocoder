@@ -21,7 +21,7 @@ export async function onRequest(context) {
 	      
         //console.log("getting ",username)
 	      //KV.put(username,JSON.stringify(userData))
-        id=code //later we will xor it or something, but for now it is the userid
+        var id=code //later we will xor it or something, but for now it is the userid
 	      const user = await KV.get(id) //id to username lookup table
 	      console.log("user=",user)
         
