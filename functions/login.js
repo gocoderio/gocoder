@@ -13,24 +13,15 @@ export async function onRequest(context) {
       });
 
 //      try {
-        //const value1 = await env.ID.get(code);
-      ////  let namespace = await STORAGE.get('ID')
-        //const KV = env.ID;
-	      const value1 =  await env.ID.list()
-	      console.log("list1=",value1)
-	      
-        //console.log("getting ",username)
-	      //KV.put(username,JSON.stringify(userData))
+	const value1 =  await env.ID.list()
+	console.log("list1=",value1)
         var id=code //later we will xor it or something, but for now it is the userid
-	      const user = await env.ID.get(id) //id to username lookup table
-	      console.log("user=",user)
+	const user = await env.ID.get(id) //id to username lookup table
+	console.log("user=",user)
         
-//        var user = "dougwatson"
-	      const userData =  await env.TODO.get(user)
-       
-	//        var userData="foo"
+	const userData =  await env.TODO.get(user)
 	var data=JSON.stringify(userData)
-	      console.log("userData=",data)
+	console.log("userData=",data)
         let cookie = `user=${data}; Max-Age=3600; Path=/`
         return new Response('', {
           status: 301,
