@@ -640,9 +640,9 @@ async function downloadWASM(url) {
       goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
     }else{
       //pathOpen might be general, we'll see how this works
-      pathOpen("home/src/github.com/dougwatson/tour")
+      pathOpen("home/src/github.com/gocoderpro/tour")
       showNavigation()
-      openInEditor("home/src/github.com/dougwatson/tour") //default path if one was not provided in the url #bar
+      openInEditor("home/src/github.com/gocoderpro/tour") //default path if one was not provided in the url #bar
     }
   }).catch((err) => {
     console.error(err);
