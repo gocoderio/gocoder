@@ -60,7 +60,8 @@ function checkLogin(){
         // Trim leading whitespace from the cookie string
         var cookie = cookies[i].trim();
         console.log("i=",i)
-        console.log("cookie[i]=",cookie[i])
+        console.log("cookies[i]=",cookies[i])
+        console.log("cookies=",cookie)
         // Check if the cookie starts with "user="
         if (cookie.startsWith('user=')) {
             // Parse the cookie string as a JSON object
