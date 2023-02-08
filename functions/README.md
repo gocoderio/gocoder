@@ -3,3 +3,4 @@ The wrangler program looks for this /functions folder and uploads the scripts if
 It's all deployed by running:
 
 ./build.sh "some message"
+wrangler pages deployment tail
