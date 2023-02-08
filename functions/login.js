@@ -18,23 +18,24 @@ export async function onRequest(context) {
         const KV = env.ID;
 	      const value1 =  await KV.list()
 	      console.log("list1=",value1)
-	      /*
-        console.log("getting ",username)
+	      
+        //console.log("getting ",username)
 	      //KV.put(username,JSON.stringify(userData))
         id=code //later we will xor it or something, but for now it is the userid
-	      const user =  KV.get(id) //id to username lookup table
+	      const user = await KV.get(id) //id to username lookup table
 	      console.log("user=",user)
         
         var user = "dougwatson"
-	      const userData =  KV.get(user)
-        */
-        var userData="foo"
-	      console.log("userData=",userData)
-        //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
+	      const userData =  await KV.get(user)
+       
+	//        var userData="foo"
+	var data=JSON.stringify(userData)
+	      console.log("userData=",data)
+        let cookie = `user=${data}; Max-Age=3600; Path=/`
         return new Response('', {
           status: 301,
           headers: {
-	        //  'Set-Cookie': cookie,
+	          'Set-Cookie': cookie,
 	          'Location': '/'
           }
         })
