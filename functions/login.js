@@ -21,8 +21,8 @@ export async function onRequest(context) {
         
 	const userData =  await env.TODO.get(user)
 	var data=JSON.stringify(userData)
-	console.log("userData=",data)
-        let cookie = `user=${data}; Max-Age=3600; Path=/`
+	console.log("userData!",data)
+        let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
         return new Response('', {
           status: 301,
           headers: {
