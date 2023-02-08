@@ -17,7 +17,7 @@ export async function onRequest(context) {
       ////  let namespace = await STORAGE.get('ID')
         const KV = env.ID;
 	      const value1 =  KV.list()
-	    //  console.log("list1=",value1)
+	      console.log("list1=",value1)
 	      /*
         console.log("getting ",username)
 	      //KV.put(username,JSON.stringify(userData))
