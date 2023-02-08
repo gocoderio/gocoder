@@ -19,7 +19,7 @@ export async function onRequest(context) {
 	const user = await env.ID.get(id) //id to username lookup table
 	console.log("user=",user)
         
-	const userData =  await env.TODO.get(user)
+	const userData =  await env.LOGIN.get(user)
 	var data=JSON.stringify(userData)
 	console.log("userData1!",data)
 	console.log("userData2!",userData)
