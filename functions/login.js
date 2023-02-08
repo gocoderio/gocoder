@@ -1,6 +1,5 @@
-export default {
-  async fetch(request, env, ctx) {
- 
+export async function onRequest(context) {
+    const { request, env } = context
   //async fetch(request) { 
     const url = new URL(request.url)
     if (url.pathname === '/login') {
@@ -46,5 +45,5 @@ export default {
      // }
 
     }
-  }
+  
 }
