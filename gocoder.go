@@ -676,6 +676,14 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 
 	fileMap := ls(path, false)                 //don't need dot files here cause we are just loading go code to execute
 	rgo := regexp.MustCompile(`(?m)(.*)\.go$`) //m=multiline find all the go source files in this directory
+
+	if lookForTest {
+		//fileMap = filter(fileMap, func(fileName string) bool { //filter out all the files that don't have "_test" in the name
+		//	return strings.Contains(fileName, "_test")
+		//})
+		rgo = regexp.MustCompile(`(?m)(.*)_test\.go$`) //m=multiline find all the go source files in this directory
+
+	}
 	//fileMap = filter(fileMap, func(fileName string) bool {
 	//	return rgo.MatchString(fileName)
 	//})
@@ -684,6 +692,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 	fmt.Printf("GOCODER fileMap=%v\n", fileMap)
 	for fileName, val := range fileMap {
 		fmt.Printf("filename=%v val=%+v\n", fileName, val)
+
 		/*
 			m, err := dfs.ReadFile(path)
 			if err != nil {
@@ -694,7 +703,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 			//if it's a .go file load it into the interpreter
 			fname = fileName
 			prettyCode = val.(string)
-			fmt.Println("found go test file", fname)
+			fmt.Println("found go test file=", fname)
 			_, err = iGo.Eval(prettyCode) //Load in this code file
 			fmt.Printf("GOCODER fname=%v prettyCode=%v\n", fname, prettyCode)
 

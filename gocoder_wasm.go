@@ -264,6 +264,15 @@ func goReadWrapper() js.Func {
 // update the Dom with data from the go side, like checkmarks for completed tasks in the README.md
 func goDomWrapper() js.Func {
 	goDomFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		if len(args) < 1 {
+			return "Invalid no of arguments passed"
+		}
+		filename := args[0].String()
+		lastSlash := strings.LastIndex(filename, "/")
+		if lastSlash > 0 && lastSlash < len(filename) {
+		pathname:=filename[:lastSlash-1]
+		domEdit([]string{pathname, "class", "check"})
+		
 		for key, _ := range answerMap {
 			fmt.Printf("goDom calling domEdit %#v\n\n", []string{key, "class", "check"})
 

@@ -77,6 +77,7 @@ function checkLogin(){
     }
 }
 */
+
 /*
 function hideOutput(){
     console.log("FUNC hideOutput()")
