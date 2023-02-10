@@ -507,9 +507,14 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 
 		// v, err = iGo.Eval(packageName + "." + testName)
 		testName := pathName + "/main_test.go"
+		b, err := dfs.ReadFile(testName)
+		if err != nil {
+			fmt.Println("GOCODER 007: err=", err.Error())
+		}
+		println("b=", string(b))
 		err = iGo.EvalTest(testName) //should be full path like home/src/hello
 
-		println("GOCODER DONE------------------ pathName=", pathName, " 13:", err)
+		println("GOCODER DONE------------------ testName=", testName, " 13:", err)
 
 		if err != nil {
 			fmt.Println("GOCODER 14a: err=", err.Error())
