@@ -492,20 +492,25 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		//doFunc()
 	} else {
 		//run the tests
-		lookForTest := true
+		//lookForTest := true
 		fmt.Println("GOCODER TEST fileName=", pathName, "strings.LastIndex(testName, /)=", strings.LastIndex(pathName, "/"))
-		path := pathName[0:strings.LastIndex(pathName, "/")]
+		//path := pathName[0:strings.LastIndex(pathName, "/")]
 		fmt.Println("pathName=", pathName)
-		packageName, testName, importList, err := findAndLoadGoFiles(iGo, pathName, lookForTest)
+		//packageName, testName, importList, err := findAndLoadGoFiles(iGo, pathName, lookForTest)
 		//_ = testName
 		//_ = importList
-		if err != nil {
-			fmt.Println("findAndLoad code Failed!", err.Error())
-			return "", err.Error()
-		}
-		fmt.Println("GOCODER buttonName packageName.testName=", packageName+"."+testName, "path=", path, "importList=", importList)
+		//if err != nil {
+		//	fmt.Println("findAndLoad code Failed!", err.Error())
+		//	return "", err.Error()
+		//}
+		//fmt.Println("GOCODER buttonName packageName.testName=", packageName+"."+testName, "path=", path, "importList=", importList)
 
-		v, err = iGo.Eval(packageName + "." + testName)
+		// v, err = iGo.Eval(packageName + "." + testName)
+		testName := pathName
+		err = iGo.EvalTest(testName) //should be full path like home/src/hello
+
+		println("GOCODER DONE------------------ pathName=", pathName, " 13:", err)
+
 		if err != nil {
 			fmt.Println("GOCODER 14a: err=", err.Error())
 			return "Please select a folder with GO code.", "GOCODER Test error=[" + err.Error() + "] buttonName=" + testName + "file=" + pathName
@@ -703,8 +708,9 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 		if rgo.MatchString(fileName) {
 			//if it's a .go file load it into the interpreter
 			fname = fileName
-			prettyCode = val.(string)
-			fmt.Println("found go test file=", fname)
+			//prettyCode = val.(string)
+			//fmt.Println("found go test file=", fname)
+			//_, err = iGo.Eval(prettyCode) //Load in this code file
 			_, err = iGo.Eval(prettyCode) //Load in this code file
 			fmt.Printf("GOCODER fname=%v prettyCode=%v\n", fname, prettyCode)
 
