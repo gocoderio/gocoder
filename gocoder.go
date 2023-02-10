@@ -496,7 +496,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		fmt.Println("GOCODER TEST fileName=", pathName, "strings.LastIndex(testName, /)=", strings.LastIndex(pathName, "/"))
 		path := pathName[0:strings.LastIndex(pathName, "/")]
 		fmt.Println("path=", path)
-		packageName, testName, importList, err := findAndLoadGoFiles(iGo, path, lookForTest)
+		packageName, testName, importList, err := findAndLoadGoFiles(iGo, pathName, lookForTest)
 		_ = testName
 		_ = importList
 		if err != nil {
