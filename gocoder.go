@@ -681,7 +681,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 		//fileMap = filter(fileMap, func(fileName string) bool { //filter out all the files that don't have "_test" in the name
 		//	return strings.Contains(fileName, "_test")
 		//})
-		console.log("GOCODER findAndLoadGoFiles lookForTest=true")
+		println("GOCODER findAndLoadGoFiles lookForTest=true")
 		rgo = regexp.MustCompile(`(?m)(.*)_test\.go$`) //m=multiline find all the go source files in this directory
 
 	}
