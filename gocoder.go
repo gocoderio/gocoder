@@ -497,13 +497,13 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		path := pathName[0:strings.LastIndex(pathName, "/")]
 		fmt.Println("pathName=", pathName)
 		packageName, testName, importList, err := findAndLoadGoFiles(iGo, pathName, lookForTest)
-		_ = testName
-		_ = importList
+		//_ = testName
+		//_ = importList
 		if err != nil {
 			fmt.Println("findAndLoad code Failed!", err.Error())
 			return "", err.Error()
 		}
-		fmt.Println("GOCODER buttonName packageName.testName=", packageName+"."+testName, "path=", path)
+		fmt.Println("GOCODER buttonName packageName.testName=", packageName+"."+testName, "path=", path, "importList=", importList)
 
 		v, err = iGo.Eval(packageName + "." + testName)
 		if err != nil {
@@ -683,7 +683,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 	prettyCode := ""
 	fmt.Printf("GOCODER fileMap=%v\n", fileMap)
 	for fileName, val := range fileMap {
-		fmt.Printf("filename=%v val=%+v", fileName, val)
+		fmt.Printf("filename=%v val=%+v\n", fileName, val)
 		/*
 			m, err := dfs.ReadFile(path)
 			if err != nil {
@@ -703,6 +703,7 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 			matchArr := rp.FindStringSubmatch(prettyCode) //nil if no match
 
 			if matchArr == nil {
+				println("found nothing")
 				return "", "", []string{}, err
 			}
 
