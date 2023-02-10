@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"strings"
 	"syscall/js"
 	"unsafe"
 )
@@ -270,9 +271,9 @@ func goDomWrapper() js.Func {
 		filename := args[0].String()
 		lastSlash := strings.LastIndex(filename, "/")
 		if lastSlash > 0 && lastSlash < len(filename) {
-		pathname:=filename[:lastSlash-1]
-		domEdit([]string{pathname, "class", "check"})
-		
+			pathname := filename[:lastSlash-1]
+			domEdit([]string{pathname, "class", "check"})
+		}
 		for key, _ := range answerMap {
 			fmt.Printf("goDom calling domEdit %#v\n\n", []string{key, "class", "check"})
 
