@@ -506,7 +506,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		//fmt.Println("GOCODER buttonName packageName.testName=", packageName+"."+testName, "path=", path, "importList=", importList)
 
 		// v, err = iGo.Eval(packageName + "." + testName)
-		testName := pathName
+		testName := pathName + "/main_test.go"
 		err = iGo.EvalTest(testName) //should be full path like home/src/hello
 
 		println("GOCODER DONE------------------ pathName=", pathName, " 13:", err)

@@ -16,7 +16,7 @@ func main() {
 	//https://groups.google.com/g/golang-nuts/c/Upzqsbu2zbo
 	//Just set headers in your ServerHTTP before or after you call its ServeHTTP(rw, r)
 	flag.Parse()
-
+	println("listening on port",*port)
 	http.HandleFunc("/index.html", func(w http.ResponseWriter, r *http.Request) {
 
 		str := ""
