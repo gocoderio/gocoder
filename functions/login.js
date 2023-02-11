@@ -20,11 +20,16 @@ export async function onRequest(context) {
 	console.log("user=",user)
         
 	const userData =  await env.LOGIN.get(user)
+	const proData =  await env.PRO.get(user)
 	var data=JSON.stringify(userData)
 	console.log("userData1!",data)
 	console.log("userData2!",userData)
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
-	let cookie = `user=${userData}; Max-Age=3600; Path=/`
+
+  let cookie = `user=${userData}; Max-Age=3600; Path=/`
+  if (proData!=""){
+    cookie = cookie+ `; pro=${userData}; Max-Age=3600; Path=/; Secure; HttpOnly` //paid user, so set the pro cookie 
+  }
         return new Response('', {
           status: 301,
           headers: {

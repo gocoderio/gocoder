@@ -50,7 +50,7 @@
 			readlink(path, callback) { callback(enosys()); },
 			rename(from, to, callback) { callback(enosys()); },
 			rmdir(path, callback) { callback(enosys()); },
-			stat(path, callback) { callback(enosys()); },
+		    stat(path, callback) { console.log("calling stat!",path);callback(enosys()); },
 			symlink(path, link, callback) { callback(enosys()); },
 			truncate(path, length, callback) { callback(enosys()); },
 			unlink(path, callback) { callback(enosys()); },

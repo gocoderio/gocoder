@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -12,6 +13,7 @@ import (
 // importPath. rPath is the relative path to the directory containing the source
 // code for the package. It can also be "main" as a special value.
 func (interp *Interpreter) importSrc(rPath, importPath string, skipTest bool) (string, error) {
+	printCaller()
 	var dir string
 	var err error
 
@@ -28,21 +30,25 @@ func (interp *Interpreter) importSrc(rPath, importPath string, skipTest bool) (s
 	// was provided.
 	// In all other cases, absolute import paths are resolved from the GOPATH
 	// and the nested "vendor" directories.
+	fmt.Printf("interp.context.GOPATH=%v, rPath=%v, importPath=%v\n\n", interp.context.GOPATH, rPath, importPath)
 	if isPathRelative(importPath) {
 		if rPath == mainID {
 			rPath = "."
 		}
 		dir = filepath.Join(filepath.Dir(interp.name), rPath, importPath)
 	} else if dir, rPath, err = interp.pkgDir(interp.context.GOPATH, rPath, importPath); err != nil {
+		println("#1 failed to find package")
 		// Try again, assuming a root dir at the source location.
 		if rPath, err = interp.rootFromSourceLocation(); err != nil {
 			return "", err
 		}
+		println("#2 failed to find package")
+
 		if dir, rPath, err = interp.pkgDir(interp.context.GOPATH, rPath, importPath); err != nil {
 			return "", err
 		}
 	}
-
+	println("#3 cleared dir=", dir)
 	if interp.rdir[importPath] {
 		return "", fmt.Errorf("import cycle not allowed\n\timports %s", importPath)
 	}
@@ -199,39 +205,52 @@ func (interp *Interpreter) rootFromSourceLocation() (string, error) {
 // pkgDir returns the absolute path in filesystem for a package given its import path
 // and the root of the subtree dependencies.
 func (interp *Interpreter) pkgDir(goPath string, root, importPath string) (string, string, error) {
-	rPath := filepath.Join(root, "vendor")
+	printCaller()
+	rPath := filepath.Join(root, "vendor") //need to print the calling function
 	dir := filepath.Join(goPath, importPath)
-	fmt.Println("dir0===goPath", goPath, "importPath", importPath)
+	fmt.Println("dir0 goPath=", goPath, "root=", root, "importPath=", importPath)
+	var result fs.FileInfo
+	var err error
+	if result, err = fs.Stat(interp.opt.filesystem, dir); err == nil {
+		println("dir0 pkgDir result", result)
 
-	if _, err := fs.Stat(interp.opt.filesystem, dir); err == nil {
 		return dir, rPath, nil // found!
 	}
-
 	dir = filepath.Join(goPath, "src", rPath, importPath)
-	fmt.Println("dir1===", dir, "rPath=", rPath)
+	fmt.Println("dir1===", dir, "rPath=", rPath, "err=", err)
 
-	if _, err := fs.Stat(interp.opt.filesystem, dir); err == nil {
+	if result, err = fs.Stat(interp.opt.filesystem, dir); err == nil {
+		println("dir1 pkgDir result", result)
+
 		return dir, rPath, nil // found!
 	}
 
 	dir = filepath.Join(goPath, "src", effectivePkg(root, importPath))
-	fmt.Println("dir2===", dir, "rPath=", effectivePkg(root, importPath))
-	if _, err := fs.Stat(interp.opt.filesystem, dir); err == nil {
+	fmt.Println("dir2===", dir, "rPath=", effectivePkg(root, importPath), "err=", err)
+	if result, err = fs.Stat(interp.opt.filesystem, dir); err == nil {
+		println("dir2 pkgDir result", result)
+
 		return dir, root, nil // found!
 	}
+	fmt.Println("dir3===", dir, "rPath=", effectivePkg(root, importPath), "err=", err)
 
 	if len(root) == 0 {
+		fmt.Println("dir len(root)")
 		if interp.context.GOPATH == "" {
+			fmt.Println("dir  interp.context.GOPATH == \"\"")
 			return "", "", fmt.Errorf("unable to find source related to: %q. Either the GOPATH environment variable, or the Interpreter.Options.GoPath needs to be set", importPath)
 		}
+		fmt.Println("dir unable to find source related to: q.", importPath)
 		return "", "", fmt.Errorf("unable to find source related to: %q", importPath)
 	}
+	fmt.Println("dir4===", dir, "rPath=", effectivePkg(root, importPath))
 
 	rootPath := filepath.Join(goPath, "src", root)
 	prevRoot, err := previousRoot(interp.opt.filesystem, rootPath, root)
 	if err != nil {
 		return "", "", err
 	}
+	fmt.Println("dir100===", dir, "rPath=", effectivePkg(root, importPath))
 
 	return interp.pkgDir(goPath, prevRoot, importPath)
 }
@@ -331,4 +350,11 @@ func effectivePkg(root, path string) string {
 // It is intended for use on import paths, where "/" is always the directory separator.
 func isPathRelative(s string) bool {
 	return strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../")
+}
+func printCaller() {
+	_, file, line, _ := runtime.Caller(2)
+	pc, _, _, _ := runtime.Caller(1)
+	funcInfo := runtime.FuncForPC(pc)
+
+	fmt.Printf("FUNC %v Called from %s:%d\n", funcInfo.Name(), file, line)
 }

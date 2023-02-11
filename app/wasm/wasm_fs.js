@@ -438,5 +438,24 @@ function highlightAndClick(selector) {
 function click(selector) {
     $(selector)[0].click();
 }
+function highlightCodeMirrorRow(editor, rowNumber) {
+    let lineHandle = editor.getLineHandle(rowNumber);
+    editor.addLineClass(lineHandle, 'wrap', 'highlight-line');
+}
+/*
+let timer;
+editor.on("change", function(cm, change) {
+clearTimeout(timer);
 
+let line = cm.getLine(change.from.line);
+if (!line.startsWith("//")) return;
 
+timer = setTimeout(function() {
+    let comment = line.slice(2).trim();
+    if (comment.length === 0) return;
+
+    let newLine = "// Inserted text: " + comment;
+    cm.replaceRange(newLine + "\n", { line: change.from.line + 1, ch: 0 });
+}, 2000);
+});
+*/

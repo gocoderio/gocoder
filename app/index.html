@@ -220,7 +220,13 @@ ul {
   left: -18px;
   font-size: 18px;
 }
+.highlight-line {
+  background-color: red;
+}
 
+.CodeMirror .inserted-text {
+  color: #ddd;
+}
   </style>
   <script>
   var buttonBoxHeight = 200 //(was 140) because the header is displayed by default on page load
@@ -778,7 +784,17 @@ function goRunnerCallback(pathName,arr){
 	  errCol=12-1
 	  editor.setCursor({line:errRow, ch: errCol})
   }
-
+  console.log("A myStderr="+myStderr)
+                        
+  if (myStderr.startsWith("Program error=")){
+    console.log("B Program error myStdout=",myStdout)
+    let arr = myStderr.split(":");
+    buggyLine=Number(arr[1])
+    if ( typeof buggyLine === "number"){ //if it is a number, then it is a line number
+      console.log("C Program error: "+buggyLine)
+      highlightCodeMirrorRow(editor,buggyLine - 1) //mark the first buggy line
+    }
+  }
   //editor.setValue(goRead(fileName))
 }
 console.log("-------------------")

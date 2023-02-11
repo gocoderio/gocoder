@@ -551,6 +551,7 @@ func (interp *Interpreter) EvalPathWithContext(ctx context.Context, path string)
 // The main function, test functions and benchmark functions are internally compiled but not
 // executed. Test functions can be retrieved using the Symbol() method.
 func (interp *Interpreter) EvalTest(path string) error {
+	printCaller()
 	_, err := interp.importSrc(mainID, path, Test)
 	return err
 }

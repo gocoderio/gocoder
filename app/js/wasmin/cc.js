@@ -1,8 +1,68 @@
-	  var start
+var start
 var editor
 var fromEditor=false
-	  $(document).ready(function(){
+var aiString=""
+let originalPos
 
+function removeText(editor, offset) {
+    let from = editor.getCursor();
+    to = getNewCursorPosition(editor, offset)
+    console.log("removeText offset=",offset,"from=",from,"to=",to)
+      editor.replaceRange("", from, to);
+}
+function getNewCursorPosition(editor, offset) {
+    let cursor = editor.getCursor();
+    let line = editor.getLine(cursor.line);
+    let newCh = cursor.ch + offset;
+    if (newCh > line.length) {
+      cursor.line += Math.floor(newCh / line.length);
+      cursor.ch = newCh % line.length;
+    } else {
+      cursor.ch = newCh;
+    }
+    return cursor;
+}
+
+function getNewPos(pos, offset) {
+//    let cursor = pos.line
+  //  let line = editor.getLine(cursor.line);
+    //console.log("getNewPos cursor.line=",cursor.line,"cursor.ch=",cursor.ch,"offset=",offset,"line.length=",line.length,"line=",line)
+    let newCh = pos.ch + offset;
+    if (newCh > pos.line.length) {
+      pos.line += Math.floor(newCh / pos.line.length);
+      pos.ch = newCh % pos.line.length;
+    } else {
+      pos.ch = newCh;
+    }
+    return pos;
+}
+function calculateNewCursorPosition(cursor, charactersToMove) {
+    let line = cursor.line;
+    let ch = cursor.ch + charactersToMove;
+    if (ch < 0) {
+      line = line - 1;
+      ch = ch + editor.getLine(line).length + 1;
+    }
+    return {
+      line,
+      ch
+    };
+  }
+  function calculateEndingCursorPosition(cursorPosition, n) {
+    let line = cursorPosition.line;
+    let ch = cursorPosition.ch;
+  
+    let lineText = editor.getLine(line);
+    let lineTextLength = lineText.length;
+    while (n > lineTextLength) {
+      n -= lineTextLength + 1; // +1 to account for the line break
+      line++;
+      lineText = editor.getLine(line);
+      lineTextLength = lineText.length;
+    }
+    return { line: line, ch: ch + n };
+  }
+$(document).ready(function(){
     var codeText = $(".codemirror-textarea")[0];
     editor = CodeMirror.fromTextArea(codeText, {
         lineNumbers : true,
@@ -10,58 +70,158 @@ var fromEditor=false
         matchBrackets: true,
         indentUnit: 2,
         tabSize: 2,
-	indentWithTabs: true,
-        //mode: "text/x-go"
-	highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
-	mode: {name: "go", globalVars: true}
+        indentWithTabs: true,
+        highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
+        mode: {name: "go", globalVars: true}
     });
+
     editor.on("keydown", function (cm, event) {
-	//alert("code="+window.event.keyCode)
-    console.log("key=",event.keyCode,"editor.getCursor=",editor.getCursor())
+        //alert("code="+window.event.keyCode)
+        //console.log("key=",event.keyCode,"editor.getCursor=",editor.getCursor(),"aiString.length=",aiString.length)
+        rowNumber = editor.getCursor().line;
+        //oPos=editor.getCursor()
+        
 
-	if (event.keyCode == 13) {
-	    //13 is enter key. control-key command-enter / command-return to run the code. escape key to close the file menu
-	    var char = (event.metaKey ? '⌘-' : '') + String.fromCharCode(event.keyCode) //keycode mapping keymap command-enter in the editor so the meta-enter key to call runner
+        //console.log("START oPos=",oPos)
+        let lineHandle = editor.getLineHandle(rowNumber);
+        editor.removeLineClass(lineHandle, 'wrap', 'highlight-line'); //cleanup red highlight from prior run of buggy code
+        if (event.keyCode == 9 && aiString.length>0){
+            //tab key - aiString will only get set for pro users
+            event.preventDefault();
+            console.log("keep ai suggestion: tab key aiString=",aiString)
+            let newCursor = getNewCursorPosition(cm, aiString.length);
+            // Set the cursor to the new position
+            console.log("old cursor pos=",editor.getCursor())
+            console.log("new cursor pos=",newCursor)
+            cm.setCursor(newCursor);
+
+            aiString="" //reset
+        }else if(aiString.length>0){
+            //any other key - aiString will only get set for pro users
+            
+            //clear ai suggestion if user does not hit tab key
+            console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor(),"getNewCursorPosition(cm, aiString.length)=",getNewCursorPosition(cm, aiString.length))
+            line=editor.getCursor().line
+        ch=editor.getCursor().line
+        let oPos = {line: line, ch: ch};
+        console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
+        console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",calculateNewCursorPosition(oPos, aiString.length))
+        console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
+            cm.replaceRange("", originalPos,calculateEndingCursorPosition(originalPos, aiString.length+1))
+            aiString="" //reset
+            cm.setCursor(originalPos);
+        }
+
+        if (event.keyCode == 13) {
+            //13 is enter key. control-key command-enter / command-return to run the code. escape key to close the file menu
+            var char = (event.metaKey ? '⌘-' : '') + String.fromCharCode(event.keyCode) //keycode mapping keymap command-enter in the editor so the meta-enter key to call runner
+                console.log('char='+char+' keyConde='+event.keyCode+' char[0]='+char.charCodeAt(0)+' char[1]='+char.charCodeAt(1)+"char[2]="+char.charCodeAt(2)+"char.len="+char.length)
+            if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r' && event.shiftKey ){
+            //with shift key means to run test
+            console.log("----------------------------")
+            console.log("call gorunner test!!"+event.keyCode)
+            runner("test")
+            }else if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r'){
+            console.log("----------------------------")
+            console.log("call gorunner run!!"+event.keyCode)
+            runner("run")
+            }
+        }else if (event.keyCode == 83){
+            //116='s' 83=S
+            var char = (event.metaKey ? '⌘-' : '') + String.fromCharCode(event.keyCode)
             console.log('char='+char+' keyConde='+event.keyCode+' char[0]='+char.charCodeAt(0)+' char[1]='+char.charCodeAt(1)+"char[2]="+char.charCodeAt(2)+"char.len="+char.length)
-	    if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r' && event.shiftKey ){
-		//with shift key means to run test
-		console.log("----------------------------")
-		console.log("call gorunner test!!"+event.keyCode)
-		runner("test")
-	    }else if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r'){
-		console.log("----------------------------")
-		console.log("call gorunner run!!"+event.keyCode)
-		runner("run")
-	    }
-	}else if (event.keyCode == 83){
-	    //116='s' 83=S
-	    var char = (event.metaKey ? '⌘-' : '') + String.fromCharCode(event.keyCode)
-	    console.log('char='+char+' keyConde='+event.keyCode+' char[0]='+char.charCodeAt(0)+' char[1]='+char.charCodeAt(1)+"char[2]="+char.charCodeAt(2)+"char.len="+char.length)
-	    if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == 'S'){
-		event.preventDefault();
-		console.log("----------------------------")
-		console.log("call gorunner save!!"+event.keyCode)
-		//save file
-		saveFile()
+            if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == 'S'){
+            event.preventDefault();
+            console.log("----------------------------")
+            console.log("call gorunner save!!"+event.keyCode)
+            //save file
+            saveFile()
 
-	    }
-	}else if (event.keyCode == 37 && editor.getCursor().line==0 && editor.getCursor().ch==0) {
-        //if cursor is in top left corner and user presses left arrow, then go back to the file menu
-        //alert("1classname="+document.activeElement.className+" id="+document.activeElement.id+" tagname="+document.activeElement.tagName)
+            }
+        }else if (event.keyCode == 37 && editor.getCursor().line==0 && editor.getCursor().ch==0) {
+            //if cursor is in top left corner and user presses left arrow, then go back to the file menu
+            //alert("1classname="+document.activeElement.className+" id="+document.activeElement.id+" tagname="+document.activeElement.tagName)
+        
+            showFiles(); //show the file menu on the left (first time it will be hidden)
+            fromEditor=true
+        }else if (
+            !(event.ctrlKey) &&
+            (event.keyCode >= 65 && event.keyCode <= 90) || 
+            (event.keyCode >= 97 && event.keyCode <= 122) || 
+            (event.keyCode >= 46 && event.keyCode <= 57)
+            ||(event.keyCode == 190)
+        ) {
+            CodeMirror.commands.autocomplete(cm, null, {completeSingle: false});
+        }
+    });  
     
-        showFiles(); //show the file menu on the left (first time it will be hidden)
-        fromEditor=true
-	}else if (
-	    !(event.ctrlKey) &&
-		(event.keyCode >= 65 && event.keyCode <= 90) || 
-		(event.keyCode >= 97 && event.keyCode <= 122) || 
-		(event.keyCode >= 46 && event.keyCode <= 57)
-	    ||(event.keyCode == 190)
-	) {
-	    CodeMirror.commands.autocomplete(cm, null, {completeSingle: false});
-	}
-    });    
-});
+    //////////////////
+    // CodeMirror editor for cleaning up coloring a buggy line red bug after it is fixed
+    editor.on('change', (cm, changeObj) => {
+       //if (changeObj && changeObj.from && changeObj.from.line) {
+        let lineHandle = editor.getLineHandle(changeObj.from.line);
+        editor.removeLineClass(lineHandle, 'wrap', 'highlight-line');  
+        //}
+    });
+
+    if(checkPro()){
+        let timer
+        let prevLine
+        editor.on("change", function(cm, change) {
+            clearTimeout(timer);
+            let line = cm.getLine(change.from.line);
+            if (!line.startsWith("//")) return;
+            if(line===prevLine) return
+
+            timer = setTimeout(function() {
+                let comment = line.slice(2).trim();
+                console.log("line=",line,"comment=",comment)
+                if (comment.length === 0 || comment===prevLine) return
+                aiString="A.I. says\nsomethingz"
+                let newLine = "\n"+aiString;
+                let pos = { line: change.from.line, ch: line.length };
+                line=cm.getCursor().line
+                ch=cm.getCursor().ch
+                let poso = { line: line, ch: ch };
+                originalPos = { line: line, ch: ch };
+                
+                cm.replaceRange(newLine, pos);
+                //let pos = { line: change.from.line + 1, ch: 0 };
+                //cm.replaceRange(newLine + "\n", pos);
+                cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
+                    className: "inserted-text"
+                });
+                //aiStart=pos.line
+                //aiEnd=newLine.length
+
+                cm.setCursor(poso);
+                
+                prevLine=comment
+            }, 2000);
+        });
+    }
+
+}); //end OnReady
+
+/*
+function replaceSelection(cm, active, startEnd, url) {
+    if (url) {
+        var text = url;
+    } else {
+        var text = cm.getLine(active.line);
+    }
+    var start = {
+        line: active.line,
+        ch: text.length
+    };
+    var end = {
+        line: active.line,
+        ch: text.length
+    };
+    cm.replaceRange(text, start, end);
+}
+*/
+
 
 document.onkeydown = function(evt) {
     console.log("FUNC key=",evt.keyCode,"num buttons=",document.getElementById('fileDirs').getElementsByTagName('button').length)
@@ -125,7 +285,7 @@ document.onkeydown = function(evt) {
             document.activeElement.click()
         }
     }
-    console.log("FUNC YO cc.js ",evt.keyCode);
+    //console.log("FUNC YO cc.js ",evt.keyCode);
 }
 
 function findActiveButton() {
@@ -184,3 +344,25 @@ $(document).ready(function() {
     
 		    $('#controls input').attr('disabled', false);                   
 });
+
+
+
+/*
+let timer
+editor.on("change", function(cm, change) {
+    clearTimeout(timer);
+  
+    let line = cm.getLine(change.from.line);
+    if (!line.startsWith("// ")) return;
+  
+    timer = setTimeout(function() {
+      let comment = line.slice(2).trim();
+      console.log("comment=",comment)
+      if (comment.length === 0) return;
+  
+      let newLine = " Inserted text: " + comment;
+      cm.replaceRange(newLine + "\n", { line: change.from.line + 1, ch: 0 });
+    }, 2000);
+  });
+  */
+

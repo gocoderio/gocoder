@@ -205,27 +205,10 @@ func (f matchStringOnly) ResetCoverage()                          {}
 func (f matchStringOnly) SnapshotCoverage()                       {}
 
 var downloadURLMap = make(map[string]bool) //url and content hash value
-/*
-	func readdir(path string) string {
-		f, err := os.Open(path)
-		if err != nil {
-			fmt.Println(err)
-			return fmt.Sprintf("ERR1 readdir(%s)= %+v\n err=%v\n", path, f, err)
-		}
-		files, err := f.ReadDir(0)
-		if err != nil {
-			fmt.Println(err)
-			return fmt.Sprintf("ERR2 readDir(%s)= %+v\n err=%v\n", path, f, err)
-		}
 
-		for _, v := range files {
-			fmt.Println(v.Name(), v.IsDir())
-		}
-		return fmt.Sprintf("OK readdir(%s)= %+v\n err=%v\n", path, files, err)
-	}
-*/
-//like regular unix ls command, it does not return "." dot files by default
+// like regular unix ls command, it does not return "." dot files by default
 func ls(path string, dotFlag bool) map[string]interface{} {
+	printCaller()
 	if path[0] == '/' {
 		path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 	}
@@ -275,9 +258,6 @@ func main() {
 func init() {
 	getModules := false               //because we are using vendor folder inside the zip
 	unzip(srcZip, "home", getModules) //load initial filesystem
-	//println("ls home=")
-	//ls("home/src/github.com/dougwatson/hello")
-
 }
 
 // ex: 0x1150050, use fmt.Sprintf("%p", fs) to get the pointer as a string
@@ -376,6 +356,7 @@ func runRemote(ptrString string,args []string) {
 
 // try to remove this function
 func formatGoCode(str string) (stdout, stderr string) {
+	printCaller()
 	p, err := format.Source([]byte(str))
 	if err != nil {
 		fmt.Println("format failed", err.Error())
@@ -403,6 +384,7 @@ func printValue(value reflect.Value, indent string) {
 
 // fileName should include the path without trailing /, like home/src/github.com/udhos/xrun
 func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
+	printCaller()
 	//args := strings.Split(argString, " ") //for now, flags arent working so just pass in 1 argument in the browser
 	args := []string{pathName, argString} //just take the first argumetnt for now
 	fmt.Printf("STEP0: XRUNNER gorun pathName=%v buttonName=%v args[0]=%v\n\n", pathName, buttonName, args[0])
@@ -478,7 +460,12 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 			if r.MatchString(err.Error()) {
 				return "", "Error: 'func main' is required.\n" + err.Error()
 			}
-			return "", "GOCODER error2b=[" + err.Error() + "]"
+			//			errSplit := strings.Split(err.Error(), ":")
+			//			lineNumber := "-1" //default to -1 if no line number is found
+			////			if len(errSplit) > 1 {
+			//				lineNumber = errSplit[1]
+			//		}
+			return "", "Program error=[" + err.Error() + "]"
 		}
 
 		//make sure flags have been reset before each run to avoid flag redefined errors
@@ -512,7 +499,8 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 			fmt.Println("GOCODER 007: err=", err.Error())
 		}
 		println("b=", string(b))
-		err = iGo.EvalTest(testName) //should be full path like home/src/hello
+		packageName := strings.TrimPrefix(testName, "home/src/")
+		err = iGo.EvalTest(packageName) //should be full path like home/src/hello
 
 		println("GOCODER DONE------------------ testName=", testName, " 13:", err)
 
@@ -561,6 +549,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 var answerMap = make(map[string]string) //key is pathName, value is hash of the main.go source file submitted
 
 func checkAnswer(pathName, answer string) {
+	printCaller()
 	//arr := strings.Split(pathName, "/") //assuming no trailing slash because we always fix at the top of the function
 	//relativePath := ""
 	//if len(arr) > 1 {
@@ -605,6 +594,7 @@ func checkAnswer(pathName, answer string) {
 
 // for now we require a main.go file, later will add the ability to search the contents of the file for a func main
 func findMainProgram(pathName string) (string, error) {
+	printCaller()
 	println("findMainProgram pathName=", pathName)
 	arr, err := dfs.ReadDir(pathName)
 	if err != nil {
@@ -638,6 +628,7 @@ func findMainProgram(pathName string) (string, error) {
 // -----------------
 // .
 func countGoFiles(path string) (count int) {
+	printCaller()
 	arr, err := dfs.ReadDir(path)
 	if err != nil {
 		fmt.Println("checkGoFiles err=", err.Error())
@@ -678,6 +669,7 @@ func countGoFiles(path string) (count int) {
 // only look for tests in the main package. do this by setting lookForTest=true
 // otherwise for loading modules or running main, set lookForTest=false
 func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) (packageName string, testName string, importList []string, err error) {
+	printCaller()
 	fmt.Println("GOCODER findAndLoadGoFiles path=", path)
 	//find and load the go files in this directory into the interpreter
 	//fileList := js.Global().Call("ls", path) //FIXME: this is a js function in the browser
@@ -780,6 +772,7 @@ func getExt(path string) string {
 
 // fetch zip files from the go.mod input string
 func fetchURLsInModFile(str string) {
+	printCaller()
 	fmt.Println("GOCODER fetchURLsInModFile", str)
 	/*
 		module github.com/stretchr/testify
@@ -861,6 +854,7 @@ func replaceUpperCase(input string) string {
 
 // example inputURL=github.com/dougwatson/hello
 func goGetter(inputURL, path string, getMods bool) {
+	printCaller()
 	if inputURL[:10] == "github.com" {
 		inputURL = "https://proxy.golang.org/" + inputURL + "/@latest"
 	}
@@ -948,6 +942,7 @@ func clearCache() {
 // /pkg/mod/$module@$version/ #Directory containing extracted contents of a module .zip file
 // /pkg/mod/cache/download/$module #for modules that satisfy imports
 func unzip(content_zipped []byte, dest string, getMods bool) error {
+	printCaller()
 	fmt.Println("unzip func dest=", dest, "recursive=", getMods)
 	r, err := zip.NewReader(bytes.NewReader(content_zipped), int64(len(content_zipped)))
 	if err != nil {
@@ -1012,6 +1007,14 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 	outer:
 	}
 	return nil
+}
+
+func printCaller() {
+	_, file, line, _ := runtime.Caller(1)
+	pc, _, _, _ := runtime.Caller(0)
+	funcInfo := runtime.FuncForPC(pc)
+
+	fmt.Printf("func %v Called from %s:%d\n", funcInfo.Name(), file, line)
 }
 
 // use archive.zip to zip up files in the sourcePath directory and write to zipOutput

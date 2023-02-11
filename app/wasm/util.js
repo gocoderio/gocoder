@@ -11,6 +11,19 @@ function logout() {
   document.cookie = cookieName + "=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
   location.reload();
 }
+function checkPro(){
+    var pro=false
+    var cookies = document.cookie.split(';');
+    for (var i = 0; i < cookies.length; i++) {
+        var cookie = cookies[i].trim();
+        if (cookie.startsWith('pro=')) {
+            //var user = JSON.parse(cookie.substring(5));
+            //if (user.pro)
+            pro=true
+        }
+    }
+    return pro
+}
 function checkUser(x){
     var x=x+1 //x cache buster
     console.log("x=",x)
