@@ -128,7 +128,7 @@ var baseFilesystem = fstest.MapFS{}
 var dfs = &myMapFS{baseFilesystem}
 
 func (m myMapFS) AddFile(name, content string) error {
-	fmt.Printf("AddFile: name=%s len(content)=%d\n\n", name, len(content))
+	//fmt.Printf("AddFile: name=%s len(content)=%d\n\n", name, len(content))
 	if name[0] == '/' {
 		name = name[1:] // remove leading / because FS filesystem in go cannot start with /
 	}
