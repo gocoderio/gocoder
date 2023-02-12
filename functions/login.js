@@ -38,14 +38,19 @@ export async function onRequest(context) {
     //cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
     cookies.push(`pro=${jid}; Max-Age=3600; Path=/;`); //add another cookie
   }
-//  console.log("cookie=",cookie)
-        return new Response('', {
-          status: 301,
-          headers: {
-	          'Location': '/',
-            ...cookies.map(cookie => ({ 'Set-Cookie': cookie }))
-          }
-        })
+
+  var headers=[
+    {'Set-Cookie': 'cookie1=value1; Max-Age=3600'},
+    {'Set-Cookie': 'cookie2=value2; Max-Age=3600'},
+    {'Set-Cookie': 'cookie3=value3; Max-Age=3600'},
+    {'Location': '/'}
+  ]
+
+  console.log("headers=",headers)
+  return new Response('', {
+    status: 301,
+    headers: headers
+  })
     
   //    } catch (e) {
     //    console.error("error=",e)
