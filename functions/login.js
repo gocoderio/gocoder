@@ -26,11 +26,12 @@ export async function onRequest(context) {
 	console.log("userData2!",userData)
 	console.log("proData!",proData)
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
+  id=userData.json().id
 
-  let cookie = `user=${userData}; Max-Age=3600; Path=/;`
+  let cookie = `user=${id}; Max-Age=3600; Path=/;`
   if (proData!=""){
     //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    cookie = `bs=56; Max-Age=3600; Path=/; pro=${proData}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
+    cookie = `bs=56; Max-Age=3600; Path=/; pro=${id}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
   }
   console.log("cookie=",cookie)
         return new Response('', {
