@@ -15,8 +15,8 @@ export async function onRequest(context) {
 //      try {
 	const value1 =  await env.ID.list()
 	console.log("list1=",value1)
-        var id=code //later we will xor it or something, but for now it is the userid
-	const user = await env.ID.get(id) //id to username lookup table
+  //      var id=code //later we will xor it or something, but for now it is the userid
+	const user = await env.ID.get(code) //id to username lookup table
 	console.log("user=",user)
         
 	const userData =  await env.LOGIN.get(user) //this is json
@@ -27,12 +27,13 @@ export async function onRequest(context) {
 	console.log("proData!",proData)
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
   let jdata=JSON.parse(userData)
-  let jid=jdata.id
+  let id=jdata.id
+  let login=jdata.login
 
   
-  let obj = {id: jid, level: "free"};
+  let obj = {login: login, id: id, level: "free"};
   if (proData!=""){
-    obj = {id: jid, level: "free"};
+    obj = {login: login, id: id, level: "free"};
   }
   
   let cookieString = JSON.stringify(obj)+"; Path=/;";
