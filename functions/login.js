@@ -32,7 +32,7 @@ export async function onRequest(context) {
   let cookie = `user=${jid}; Max-Age=3600; Path=/;`
   if (proData!=""){
     //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    cookie = `bs=56; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
+    cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
   }
   console.log("cookie=",cookie)
         return new Response('', {
