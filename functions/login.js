@@ -46,7 +46,7 @@ export async function onRequest(context) {
     'Location': '/'
 };
 
-headers['Set-Cookie'] = 'cookie4=value4; Max-Age=3600';
+//headers['Set-Cookie'] = 'cookie4=value4; Max-Age=3600';
   console.log("headers=",headers)
   return new Response('', {
     status: 301,
