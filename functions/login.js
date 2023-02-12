@@ -24,6 +24,7 @@ export async function onRequest(context) {
 	var data=JSON.stringify(userData)
 	console.log("userData1!",data)
 	console.log("userData2!",userData)
+	console.log("proData!",proData)
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
 
   let cookie = `user=${userData}; Max-Age=3600; Path=/`
