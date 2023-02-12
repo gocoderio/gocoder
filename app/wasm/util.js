@@ -25,7 +25,7 @@ function checkPro(){
     return pro
 }
 function checkUser(x){
-    var x=x+1 //x cache buster
+    var x=x+1 //x cache buster, NOT LOL 
     console.log("x=",x)
     // Read all cookies as an array of strings
     var cookies = document.cookie.split(';');

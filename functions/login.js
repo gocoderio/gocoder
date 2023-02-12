@@ -27,8 +27,8 @@ export async function onRequest(context) {
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
 
   let cookie = `user=${userData}; Max-Age=3600; Path=/`
-  if (proData!=""){
-    cookie = cookie+ `; pro=${userData}; Max-Age=3600; Path=/; Secure; HttpOnly` //paid user, so set the pro cookie 
+  if (proData.length>0){
+    cookie = cookie+ `; pro=${userData}; Max-Age=3600; Path=/; Secure;` //paid user, so set the pro cookie 
   }
         return new Response('', {
           status: 301,
