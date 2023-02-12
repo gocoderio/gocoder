@@ -27,7 +27,7 @@ export async function onRequest(context) {
         //let cookie = `user=${JSON.stringify(userData)}; Max-Age=3600; Path=/`
 
   let cookie = `user=${userData}; Max-Age=3600; Path=/`
-  if (proData.length>0){
+  if (proData!=""){
     cookie = cookie+ `; pro=${userData}; Max-Age=3600; Path=/; Secure;` //paid user, so set the pro cookie 
   }
         return new Response('', {
