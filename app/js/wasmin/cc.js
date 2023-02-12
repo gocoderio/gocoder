@@ -100,7 +100,7 @@ $(document).ready(function(){
             //any other key - aiString will only get set for pro users
             
             //clear ai suggestion if user does not hit tab key
-            console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor(),"getNewCursorPosition(cm, aiString.length)=",getNewCursorPosition(cm, aiString.length))
+            //console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor(),"getNewCursorPosition(cm, aiString.length)=",getNewCursorPosition(cm, aiString.length))
             line=editor.getCursor().line
             ch=editor.getCursor().line
             let oPos = {line: line, ch: ch};
@@ -109,8 +109,8 @@ $(document).ready(function(){
             //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
         
             endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
-            console.log("calculateEndingCursorPosition(originalPos, aiString.length))",originalPos,aiString.length+1)
-            console.log("cm.replaceRange(\"\", originalPos,endingPos)",oPos, originalPos,endingPos)
+            console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))",originalPos,aiString.length+1)
+            console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
