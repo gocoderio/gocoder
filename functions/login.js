@@ -38,7 +38,7 @@ export async function onRequest(context) {
     //cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
     cookies.push(`pro=${jid}; Max-Age=3600; Path=/;`); //add another cookie
   }
-  console.log("cookie=",cookie)
+//  console.log("cookie=",cookie)
         return new Response('', {
           status: 301,
           headers: {
