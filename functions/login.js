@@ -19,7 +19,7 @@ export async function onRequest(context) {
 	const user = await env.ID.get(id) //id to username lookup table
 	console.log("user=",user)
         
-	const userData =  await env.LOGIN.get(user)
+	const userData =  await env.LOGIN.get(user) //this is json
 	const proData =  await env.PRO.get(user)
 	var data=JSON.stringify(userData)
 	console.log("userData1!",data)
@@ -35,7 +35,7 @@ export async function onRequest(context) {
 
   if (proData!=""){
     //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    role_cookie = `role=${pro}; Max-Age=3600; Path=/; `    //paid user, so set the pro cookie 
+    role_cookie = `role=${proData}; Max-Age=3600; Path=/; `    //paid user, so set the pro cookie 
   }
   console.log("cookie=",cookie)
   return new Response('', {
