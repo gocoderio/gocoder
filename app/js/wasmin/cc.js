@@ -109,8 +109,8 @@ $(document).ready(function(){
             //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
         
             endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
-            console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))",originalPos,aiString.length+1)
-            console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
+            console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))=endingPos",originalPos,aiString.length+1,endingPos)
+            //console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
@@ -228,7 +228,7 @@ function replaceSelection(cm, active, startEnd, url) {
 
 
 document.onkeydown = function(evt) {
-    console.log("FUNC key=",evt.keyCode,"num buttons=",document.getElementById('fileDirs').getElementsByTagName('button').length)
+    //console.log("FUNC key=",evt.keyCode,"num buttons=",document.getElementById('fileDirs').getElementsByTagName('button').length)
 
     if (event.keyCode == 27 ) {
         //esc-key escape key to toggle the file menu
@@ -236,7 +236,7 @@ document.onkeydown = function(evt) {
     }
    // alert("classname="+document.activeElement.className+" id="+document.activeElement.id+" tagname="+document.activeElement.tagName)
     if (document.activeElement.className=="leftColumn") {
-        console.log("FUNC key=",evt.keyCode)
+        //console.log("FUNC key=",evt.keyCode)
         if (event.keyCode == 38 ) {
             //up-key to move up the file menu
             event.preventDefault();
