@@ -105,7 +105,7 @@ $(document).ready(function(){
         ch=editor.getCursor().line
         let oPos = {line: line, ch: ch};
         console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
-        console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",calculateNewCursorPosition(oPos, aiString.length))
+        console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",originalPos,aiString.length,calculateNewCursorPosition(oPos, aiString.length))
         console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
             cm.replaceRange("", originalPos,calculateEndingCursorPosition(originalPos, aiString.length+1))
             aiString="" //reset
