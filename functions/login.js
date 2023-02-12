@@ -29,28 +29,22 @@ export async function onRequest(context) {
   let jdata=JSON.parse(userData)
   let jid=jdata.id
 
-  let cookies = [];
-  cookies.push(`user=${jid}; Max-Age=3600; Path=/;`);
+  
+  let user_cookie = `user=${jid}; Path=/;`
+  let role_cookie = `role=free; Path=/;`
 
-//  let cookie = `user=${jid}; Max-Age=3600; Path=/;`
   if (proData!=""){
     //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    //cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
-    cookies.push(`pro=${jid}; Max-Age=3600; Path=/;`); //add another cookie
+    role_cookie = `role=${pro}; Max-Age=3600; Path=/; `    //paid user, so set the pro cookie 
   }
-
-  var headers = {
-    'Set-Cookie': 'cookie1=value1; Max-Age=3600',
-    'Set-Cookie': 'cookie2=value2; Max-Age=3600',
-    'Set-Cookie': 'cookie3=value3; Max-Age=3600',
-    'Location': '/'
-};
-
-//headers['Set-Cookie'] = 'cookie4=value4; Max-Age=3600';
-  console.log("headers=",headers)
+  console.log("cookie=",cookie)
   return new Response('', {
     status: 301,
-    headers: headers
+    headers: {
+      'Set-Cookie': user_cookie,
+      'Set-Cookie': role_cookie,
+      'Location': '/'
+    }
   })
     
   //    } catch (e) {
