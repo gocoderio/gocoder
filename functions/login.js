@@ -30,19 +30,18 @@ export async function onRequest(context) {
   let jid=jdata.id
 
   
-  let user_cookie = `user=${jid}; Path=/;`
-  let role_cookie = `role=free; Path=/;`
-
+  let obj = {id: jid, level: "free"};
   if (proData!=""){
-    //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    role_cookie = `role=${proData}; Max-Age=3600; Path=/; `    //paid user, so set the pro cookie 
+    obj = {id: jid, level: "free"};
   }
-  console.log("cookie=",cookie)
+  
+  let cookieString = JSON.stringify(obj)+"; Path=/;";
+
+  console.log("cookieString=",cookieString)
   return new Response('', {
     status: 301,
     headers: {
-      'Set-Cookie': user_cookie,
-      'Set-Cookie': role_cookie,
+      'Set-Cookie': 'user='+cookieString,
       'Location': '/'
     }
   })
