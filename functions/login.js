@@ -29,17 +29,21 @@ export async function onRequest(context) {
   let jdata=JSON.parse(userData)
   let jid=jdata.id
 
-  let cookie = `user=${jid}; Max-Age=3600; Path=/;`
+  let cookies = [];
+  cookies.push(`user=${jid}; Max-Age=3600; Path=/;`);
+
+//  let cookie = `user=${jid}; Max-Age=3600; Path=/;`
   if (proData!=""){
     //cookie = cookie + ` pro=${userData}; Max-Age=3600; Path=/;` //paid user, so set the pro cookie 
-    cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
+    //cookie = `bs=57; Max-Age=3600; Path=/; pro=${jid}; Max-Age=3600; Path=/; `+ cookie    //paid user, so set the pro cookie 
+    cookies.push(`pro=${jid}; Max-Age=3600; Path=/;`); //add another cookie
   }
   console.log("cookie=",cookie)
         return new Response('', {
           status: 301,
           headers: {
-	          'Set-Cookie': cookie,
-	          'Location': '/'
+	          'Location': '/',
+            ...cookies.map(cookie => ({ 'Set-Cookie': cookie }))
           }
         })
     
