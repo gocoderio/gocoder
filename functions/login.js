@@ -31,6 +31,7 @@ export async function onRequest(context) {
   if (proData!=""){
     cookie = cookie+ `; pro=${userData}; Max-Age=3600; Path=/; Secure;` //paid user, so set the pro cookie 
   }
+  console.log("cookie=",cookie)
         return new Response('', {
           status: 301,
           headers: {
