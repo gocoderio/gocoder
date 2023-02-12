@@ -102,12 +102,16 @@ $(document).ready(function(){
             //clear ai suggestion if user does not hit tab key
             console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor(),"getNewCursorPosition(cm, aiString.length)=",getNewCursorPosition(cm, aiString.length))
             line=editor.getCursor().line
-        ch=editor.getCursor().line
-        let oPos = {line: line, ch: ch};
-        console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
-        console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",originalPos,aiString.length,calculateNewCursorPosition(oPos, aiString.length))
-        console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
-            cm.replaceRange("", originalPos,calculateEndingCursorPosition(originalPos, aiString.length+1))
+            ch=editor.getCursor().line
+            let oPos = {line: line, ch: ch};
+            //console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
+            //console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",originalPos,aiString.length,calculateNewCursorPosition(oPos, aiString.length))
+            //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
+        
+            endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
+            console.log("calculateEndingCursorPosition(originalPos, aiString.length))",originalPos,aiString.length+1)
+            console.log("cm.replaceRange(\"\", originalPos,endingPos)",oPos, originalPos,endingPos)
+            cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
         }
