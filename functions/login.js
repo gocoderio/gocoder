@@ -33,7 +33,7 @@ export async function onRequest(context) {
   
   let obj = {login: login, id: id, level: "free"};
   if (proData!=""){
-    obj = {login: login, id: id, level: "free"};
+    obj = {login: login, id: id, level: "pro"};
   }
   
   let cookieString = JSON.stringify(obj)+"; Path=/;";

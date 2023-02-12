@@ -16,10 +16,11 @@ function checkPro(){
     var cookies = document.cookie.split(';');
     for (var i = 0; i < cookies.length; i++) {
         var cookie = cookies[i].trim();
-        if (cookie.startsWith('pro=')) {
-            //var user = JSON.parse(cookie.substring(5));
-            //if (user.pro)
-            pro=true
+        if (cookie.startsWith('user=')) {
+            var user = JSON.parse(cookie.substring(5));
+            if (user.level=="pro"){
+                pro=true
+            }
         }
     }
     return pro
