@@ -42,6 +42,7 @@ export async function onRequest(context) {
     status: 301,
     headers: {
       'Set-Cookie': user_cookie,
+      'Set-Cookie': role_cookie,
       'Location': '/'
     }
   })
