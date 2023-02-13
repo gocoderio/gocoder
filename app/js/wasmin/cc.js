@@ -144,7 +144,8 @@ $(document).ready(function(){
             console.log("key=",key)
             if (key !== '\t') return;
 //            if(!line.endsWith("\t")) return //only trigger on tab key
-
+            let comment = line.trim();
+                
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
             let newLine = aiString; //gets a newline automatically from the api response
             let pos = { line: change.from.line, ch: line.length };
