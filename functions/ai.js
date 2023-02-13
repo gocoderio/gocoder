@@ -38,7 +38,7 @@ export async function onRequest(context) {
       "prompt": question, //we assume this is already url encoded
       "max_tokens": 100,
       "temperature": 0,
-      "repetition_penalty": 10.0 // can go to infinity. 0 means not penalized at all for repitition
+      "repetition_penalty": 1.0 // can go to infinity. 0 means not penalized at all for repitition
     };
     const init = {
       method: "POST",
