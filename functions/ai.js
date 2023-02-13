@@ -40,8 +40,8 @@ export async function onRequest(context) {
       "temperature": 0,
     };
     console.log("00")
-    const params = new URLSearchParams(queryParams).toString();
-    console.log("01 params toString=",params)
+    const params = new URLSearchParams(queryParams);
+    console.log("01 params=",params)
     const fetchUrl = `${API_ENDPOINT}?${params}`;
     console.log("11")
   
