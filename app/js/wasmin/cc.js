@@ -136,7 +136,7 @@ $(document).ready(function(){
         editor.on("change", function(cm, change) {
             clearTimeout(timer);
             let line = cm.getLine(change.from.line);
-            if (!line.startsWith("//")) return;
+            if (!line.startsWith("// ") && !line.startsWith("func ")) return;
             if(line===prevLine) return
 
             timer = setTimeout(async function() {
