@@ -16,6 +16,13 @@ let originalPos
     return {line: originalLine, ch: str.length + originalCh};
   }
 
+function findBugs(){
+    var comment=editor.Body()
+    console.log("findBugs: comment=",comment)
+    const aiString=fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Find the bug in this Go program: "+comment)).then(res => res.text())            
+    console.log("findBugs: aiString=",aiString)
+    document.querySelector('#output').innerHTML=aiString
+} 
 $(document).ready(function(){
     var codeText = $(".codemirror-textarea")[0];
     editor = CodeMirror.fromTextArea(codeText, {
