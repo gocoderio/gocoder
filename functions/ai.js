@@ -35,7 +35,7 @@ export async function onRequest(context) {
     const API_ENDPOINT = `https://api.openai.com/v1/completions`;
     const requestBody = {
       "model": "text-davinci-003",
-      "prompt": "In Go,write a function that adds two numbers",
+      "prompt": question, //we assume this is already url encoded
       "max_tokens": 100,
       "temperature": 0,
     };
