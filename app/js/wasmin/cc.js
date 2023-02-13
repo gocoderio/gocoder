@@ -48,9 +48,15 @@ function calculateNewCursorPosition(cursor, charactersToMove) {
       ch
     };
   }
-  function getLineAndCharPos(str) {
-    let lines = str.split("\n"); 
-    return {line: lines.length - 1, ch: lines[lines.length - 1].length};
+  function getLineAndCharPos(cursorPosition,str) {   
+    let lines = str.split("\n");
+    let originalLine = cursorPosition.line;
+    let originalCh = cursorPosition.ch;
+    if(lines.length > 1) {
+        //no need to include originalCh here because we are replacing the entire line
+        return {line: lines.length - 1 + originalLine, ch: lines[lines.length - 1].length};
+    }
+    return {line: originalLine, ch: str.length + originalCh};
   }
   function calculateEndingCursorPosition(cursorPosition, message) {
     let line = cursorPosition.line;
