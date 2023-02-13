@@ -80,6 +80,7 @@ $(document).ready(function(){
             let line = editor.getLine(lineNo)
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
+            
             let newLine = aiString.trim(); 
             
             //let pos = { line: change.from.line, ch: line.length };
