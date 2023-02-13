@@ -81,8 +81,12 @@ $(document).ready(function(){
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
             
-            let newLine = aiString.trim(); 
+            /*
+            removes all the characters before the word "^func ",then trims the string of trailing whitespace
+            */
+            let newLine = newLine.replace(/^(.*\n)*(?=^func )/gms, "").trim();
             
+
             //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
             console.log("line=",line)

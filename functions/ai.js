@@ -36,8 +36,8 @@ export async function onRequest(context) {
     const requestBody = {
       "model": "text-davinci-003",
       "prompt": question, //we assume this is already url encoded
-      "max_tokens": 200,
-      "temperature": 0,
+      "max_tokens": 256,
+      "temperature": 0.7,
       //"repetition_penalty": 1.0 // can go to infinity. 0 means not penalized at all for repitition
     };
     const init = {
@@ -50,6 +50,6 @@ export async function onRequest(context) {
     };
     const response = await fetch(API_ENDPOINT, init);
     const data = await response.json();
-    env.CACHE.put(question, data.choices[0].text, { expirationTtl: 60 * 60 }) //expire in 1 hour
+    env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 }) //expire in 1 hour
     return new Response(data.choices[0].text);
   }
