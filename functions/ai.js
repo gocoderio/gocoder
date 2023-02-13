@@ -10,26 +10,26 @@ curl -v https://api.openai.com/v1/completions -H "Content-Type: application/json
 export async function onRequest(context) {
     const { request, env } = context;
     const url = new URL(request.url);
-        let question = url.searchParams.get('question')
-        if (!question) {
-            return new Response('Code not found in URL', { status: 400 })
+    let question = url.searchParams.get('q')
+    if (!question) {
+        return new Response('Code not found in URL', { status: 400 })
+    }
+    console.log("REQUEST HEADERS=")
+    request.headers.forEach((value, key) => {
+        console.log(key, value)
+    });
+    try {
+        const cacheHit = await env.CACHE.get(question)
+        if (cacheHit!==null) {
+            console.log("cacheHit=",cacheHit)
+            return new Response(cacheHit)
         }
-        console.log("REQUEST HEADERS=")
-        request.headers.forEach((value, key) => {
-            console.log(key, value)
-        });
-        try {
-            const cacheHit = await env.CACHE.get(question)
-            if (cacheHit!==null) {
-                console.log("cacheHit=",cacheHit)
-                return new Response(cacheHit)
-            }
 
-        } catch (e) {
-            console.error("error=", e)
-            return new Response(`Login error ${e}`, { status: 500 })
-        }
-        console.log("API lookup question=", question)
+    } catch (e) {
+        console.error("error=", e)
+        return new Response(`Login error ${e}`, { status: 500 })
+    }
+    console.log("API lookup question=", question)
     //const API_KEY = env.YOUR_API_KEY;
     const API_KEY="YOUR_OPENAI_API_KEY"
     const API_ENDPOINT = `https://api.openai.com/v1/completions`;
@@ -38,13 +38,7 @@ export async function onRequest(context) {
       "prompt": "In Go,write a function that adds two numbers",
       "max_tokens": 100,
       "temperature": 0,
-      //"text": 'Short text prompt',
-      //"engine": 'davinci',
-      //prompt: 'text-davinci-003',
-  
     };
-    console.log("11")
-  
     const init = {
       method: "POST",
       headers: {
@@ -53,17 +47,8 @@ export async function onRequest(context) {
       },
       body: JSON.stringify(requestBody)
     };
-console.log("22")
     const response = await fetch(API_ENDPOINT, init);
-    
-    console.log("33 respone=",response)
-
     const data = await response.json();
-    console.log("44 data=",data)
-
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
-    console.log("55")
-    //return response.json();
-
     return new Response(data.choices[0].text);
   }

@@ -139,11 +139,12 @@ $(document).ready(function(){
             if (!line.startsWith("//")) return;
             if(line===prevLine) return
 
-            timer = setTimeout(function() {
+            timer = setTimeout(async function() {
                 let comment = line.slice(2).trim();
                 console.log("line=",line,"comment=",comment)
                 if (comment.length === 0 || comment===prevLine) return
-                aiString="A.I. says\nsomethingz"
+                //aiString="A.I. says\nsomethingz"
+                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent(comment)) //.then(res => res.text())
                 let newLine = "\n"+aiString;
                 let pos = { line: change.from.line, ch: line.length };
                 line=cm.getCursor().line
