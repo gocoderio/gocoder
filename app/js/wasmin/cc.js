@@ -48,6 +48,25 @@ function calculateNewCursorPosition(cursor, charactersToMove) {
       ch
     };
   }
+  function getLineAndCharPos(str) {
+    let lines = str.split("\n"); 
+    return {line: lines.length - 1, ch: lines[lines.length - 1].length};
+  }
+  function calculateEndingCursorPosition(cursorPosition, message) {
+    let line = cursorPosition.line;
+    let ch = cursorPosition.ch;
+  
+    let lineText = editor.getLine(line);
+    let lineTextLength = lineText.length;
+    while (n > lineTextLength) {
+      n -= lineTextLength + 1; // +1 to account for the line break
+      line++;
+      lineText = editor.getLine(line);
+      lineTextLength = lineText.length;
+    }
+    return { line: line, ch: ch + n };
+  }
+
   function calculateEndingCursorPosition(cursorPosition, n) {
     let line = cursorPosition.line;
     let ch = cursorPosition.ch;
@@ -107,9 +126,11 @@ $(document).ready(function(){
             //console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
             //console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",originalPos,aiString.length,calculateNewCursorPosition(oPos, aiString.length))
             //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
-        
-            endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
-            console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))=endingPos",originalPos,aiString.length+1,endingPos)
+            
+            endingPos=getLineAndCharPos(aiString)
+            console.log("clear ai - getLineAndCharPos(aiString)=endingPos",aiString,endingPos)
+            //endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
+            //console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))=endingPos",originalPos,aiString.length+1,endingPos)
             //console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
