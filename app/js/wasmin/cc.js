@@ -79,7 +79,8 @@ $(document).ready(function(){
         }else if(checkPro() && event.keyCode == 9 && editor.getLine(editor.getCursor().line).startsWith("func ")){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
-            
+            //let line = cm.getLine(change.from.line);
+            let line = editor.getLine(editor.getCursor().line)
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
             let newLine = aiString; //gets a newline automatically from the api response
