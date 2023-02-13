@@ -94,6 +94,7 @@ $(document).ready(function(){
             //let poso = { line: line, ch: ch };
             originalPos = { line: line, ch: ch };
             cm.replaceRange(newLine, pos);
+            console.log("pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos)
             cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
                 className: "inserted-text"
             });
