@@ -16,12 +16,19 @@ let originalPos
     return {line: originalLine, ch: str.length + originalCh};
   }
 
-function findBugs(){
+async function findBugs(){
     var comment=editor.getValue()
     console.log("findBugs: comment=",comment)
-    const aiString=fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Find the bug in this Go program: "+comment)).then(res => res.text())            
-    console.log("findBugs: aiString=",aiString)
-    document.querySelector('#output').innerHTML=aiString
+    try {
+    //const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Find the bug in this Go program: "+comment)).then(res => res.text())            
+        console.log("findBugs: aiString=",aiString)
+        const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent("Find the bug in this Go program: " + comment));
+        const aiString = await res.text();
+        console.log("findBugs: aiString=", aiString);
+        document.querySelector('#output').innerHTML = aiString;
+    } catch (error) {
+        console.error(error);
+    }
 } 
 $(document).ready(function(){
     var codeText = $(".codemirror-textarea")[0];
