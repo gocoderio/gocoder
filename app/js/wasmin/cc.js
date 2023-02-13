@@ -114,6 +114,10 @@ $(document).ready(function(){
         if (event.keyCode == 9 && aiString.length>0){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
+            line=editor.getCursor().line
+            ch=editor.getCursor().line
+            let oPos = {line: line, ch: ch};
+
             let endingPos=getLineAndCharPos(oPos,aiString)
             
             console.log("keep ai suggestion: tab key aiString=",aiString)
