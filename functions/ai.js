@@ -38,6 +38,10 @@ export async function onRequest(context) {
       "prompt": "In Go,write a function that adds two numbers",
       "max_tokens": 100,
       "temperature": 0,
+      "text": 'Short text prompt',
+      "engine": 'davinci',
+      //prompt: 'text-davinci-003',
+  
     };
     console.log("00")
     const params = new URLSearchParams(queryParams);
@@ -47,13 +51,14 @@ export async function onRequest(context) {
   
     const init = {
       headers: {
-        Authorization: `Bearer ${API_KEY}`
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${API_KEY}`
       }
     };
     //Content-Type: application/json
    console.log("22")
     const response = await fetch(fetchUrl, init);
-    console.log("33 respone=",response)
+    //console.log("33 respone=",response)
 
     const data = await response.json();
     console.log("44 data=",data)
