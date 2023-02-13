@@ -58,21 +58,16 @@ $(document).ready(function(){
             aiString="" //reset
         }else if(aiString.length>0){
             //any other key - aiString will only get set for pro users
-            
             //clear ai suggestion if user does not hit tab key
-            //console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor(),"getNewCursorPosition(cm, aiString.length)=",getNewCursorPosition(cm, aiString.length))
+            console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor())
             line=editor.getCursor().line
             ch=editor.getCursor().line
+            console.log("clear ai suggestion aiString.length=",aiString.length,"line=",line,"ch=",ch)
+            
             let oPos = {line: line, ch: ch};
-            //console.log("XX originalPos=",originalPos,"aiString.length=",aiString.length)
-            //console.log("XX calculateNewCursorPosition(oPos, aiString.length)=",originalPos,aiString.length,calculateNewCursorPosition(oPos, aiString.length))
-            //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
             
             endingPos=getLineAndCharPos(oPos,aiString)
             console.log("clear ai = getLineAndCharPos(aiString)=endingPos",aiString,endingPos)
-            //endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
-            //console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))=endingPos",originalPos,aiString.length+1,endingPos)
-            //console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
@@ -85,7 +80,7 @@ $(document).ready(function(){
             let line = editor.getLine(lineNo)
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
-            let newLine = trim(aiString); //gets a newline automatically from the api response
+            let newLine = trim(aiString); 
             
             //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
@@ -96,9 +91,9 @@ $(document).ready(function(){
             originalPos = { line: line, ch: ch };
             cm.replaceRange(newLine, pos);
             console.log("pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos)
-            cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
-                className: "inserted-text"
-            });
+           // cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
+           //     className: "inserted-text"
+           // });
         }
 
         if (event.keyCode == 13) {
