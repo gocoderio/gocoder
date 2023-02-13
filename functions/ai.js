@@ -36,7 +36,7 @@ export async function onRequest(context) {
     const requestBody = {
       "model": "text-davinci-003",
       "prompt": question, //we assume this is already url encoded
-      "max_tokens": 100,
+      "max_tokens": 200,
       "temperature": 0,
       //"repetition_penalty": 1.0 // can go to infinity. 0 means not penalized at all for repitition
     };

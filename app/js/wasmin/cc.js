@@ -87,8 +87,8 @@ $(document).ready(function(){
             //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
             ch=editor.getCursor().ch
-            let pos = { line: line, ch: line.length };
-            let poso = { line: line, ch: ch };
+            let pos = { line: line, ch: 0}; //line.length }; //replace the entire line
+            //let poso = { line: line, ch: ch };
             originalPos = { line: line, ch: ch };
             cm.replaceRange(newLine, pos);
             cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
