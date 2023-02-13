@@ -50,7 +50,7 @@ export async function onRequest(context) {
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${API_KEY}`
-      }
+      },
       body: JSON.stringify(requestBody)
     };
 
