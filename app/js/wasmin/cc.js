@@ -19,7 +19,7 @@ let originalPos
  // async function findBugs() {
  //   await handleFindBugs();
  // }
-async function findBugs(){
+async function xfindBugs(){
     var comment=editor.getValue()
     console.log("findBugs:: comment=",comment)
     try {
