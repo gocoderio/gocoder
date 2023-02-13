@@ -79,15 +79,11 @@ $(document).ready(function(){
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
             let comment = line.trim();
-            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
-            
+            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
             /*
             removes all the characters before the word "^func ",then trims the string of trailing whitespace
             */
             let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "").trim();
-            
-
-            //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
             console.log("line=",line)
             ch=editor.getCursor().ch
@@ -96,8 +92,8 @@ $(document).ready(function(){
             originalPos = { line: line, ch: ch };
             endingPos=getLineAndCharPos(pos,newLine)
             
-            editor.replaceRange(newLine, pos,endingPos);
-            console.log("EDITOR pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos,"endingPos=",endingPos)
+            editor.replaceRange(newLine, pos,pos);
+            console.log("EDITOR: pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos,"endingPos=",endingPos)
            // cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
            //     className: "inserted-text"
            // });
