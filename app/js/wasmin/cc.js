@@ -18,7 +18,7 @@ let originalPos
 
 async function findBugs(){
     var comment=editor.getValue()
-    console.log("findBugs: comment=",comment)
+    console.log("findBugs:: comment=",comment)
     try {
     //const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Find the bug in this Go program: "+comment)).then(res => res.text())            
         console.log("findBugs: aiString=",aiString)
