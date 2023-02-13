@@ -92,8 +92,8 @@ $(document).ready(function(){
             originalPos = { line: line, ch: ch };
             endingPos=getLineAndCharPos(pos,newLine)
             
-            editor.replaceRange(newLine, pos,pos);
-            console.log("EDITOR: pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos,"endingPos=",endingPos)
+            editor.replaceRange(newLine, pos,{line: line+1, ch: 0});
+            console.log("EDITOR, pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos,"endingPos=",endingPos)
            // cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
            //     className: "inserted-text"
            // });
