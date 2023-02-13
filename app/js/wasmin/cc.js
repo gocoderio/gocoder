@@ -94,7 +94,9 @@ $(document).ready(function(){
             let pos = { line: line, ch: 0}; //line.length }; //replace the entire line
             //let poso = { line: line, ch: ch };
             originalPos = { line: line, ch: ch };
-            editor.replaceRange(newLine, pos);
+            endingPos=getLineAndCharPos(pos,newLine)
+            
+            editor.replaceRange(newLine, pos,endingPos);
             console.log("EDITOR pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos)
            // cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
            //     className: "inserted-text"
