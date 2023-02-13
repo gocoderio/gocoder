@@ -120,7 +120,7 @@ $(document).ready(function(){
 
             let endingPos=getLineAndCharPos(oPos,aiString)
             
-            console.log("keep ai suggestion: tab key aiString=",aiString)
+            console.log("KEEP ai suggestion: tab key aiString=",aiString)
             //let newCursor = getNewCursorPosition(cm, aiString.length);
             // Set the cursor to the new position
             //console.log("old cursor pos=",editor.getCursor())
