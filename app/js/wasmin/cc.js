@@ -84,7 +84,7 @@ $(document).ready(function(){
             /*
             removes all the characters before the word "^func ",then trims the string of trailing whitespace
             */
-            let newLine = newLine.replace(/^(.*\n)*(?=^func )/gms, "").trim();
+            let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "").trim();
             
 
             //let pos = { line: change.from.line, ch: line.length };
