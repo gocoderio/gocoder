@@ -37,16 +37,26 @@ export async function onRequest(context) {
       "max_tokens": 100,
       "temperature": 0,
     };
+    console.log("00")
+
     const fetchUrl = `${API_ENDPOINT}?${new URLSearchParams(queryParams)}`;
+    console.log("11")
   
     const init = {
       headers: {
         Authorization: `Bearer ${API_KEY}`
       }
     };
-  
-    const response = await fetch(url, init);
+    //Content-Type: application/json
+   console.log("22")
+    const response = await fetch(fetchUrl, init);
+    console.log("33")
+
     const data = await response.json();
+    console.log("44")
+
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
+    console.log("55")
+
     return new Response(data.choices[0].text);
   }
