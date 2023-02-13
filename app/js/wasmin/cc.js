@@ -145,7 +145,7 @@ $(document).ready(function(){
                 if (comment.length === 0 || comment===prevLine) return
                 //aiString="A.I. says\nsomethingz"
                 console.log("try to fetch")
-                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Write a short function in Go: "+comment)).then(res => res.text())
+                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("In Go, "+comment)).then(res => res.text())
 
                 //let newLine = "\n"+aiString;
                 let newLine = aiString; //gets a newline automatically from the api response
