@@ -32,8 +32,8 @@ export async function onRequest(context) {
     const API_KEY="YOUR_OPENAI_API_KEY"
     const API_ENDPOINT = `https://api.openai.com/v1/completions`;
     const queryParams = {
-      model: "text-davinci-003",
-      prompt: "In Go,write a function that adds two numbers",
+      "model": "text-davinci-003",
+      "prompt": "In Go,write a function that adds two numbers",
       "max_tokens": 100,
       "temperature": 0,
     };
