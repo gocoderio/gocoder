@@ -33,7 +33,7 @@ export async function onRequest(context) {
     //const API_KEY = env.YOUR_API_KEY;
     const API_KEY="YOUR_OPENAI_API_KEY"
     const API_ENDPOINT = `https://api.openai.com/v1/completions`;
-    const queryParams = {
+    const requestBody = {
       "model": "text-davinci-003",
       "prompt": "In Go,write a function that adds two numbers",
       "max_tokens": 100,
@@ -43,29 +43,27 @@ export async function onRequest(context) {
       //prompt: 'text-davinci-003',
   
     };
-    console.log("00")
-    const params = new URLSearchParams(queryParams);
-    console.log("01 params=",params)
-//    const fetchUrl = `${API_ENDPOINT}?${params}`;
-    const fetchUrl = `${API_ENDPOINT}`;
     console.log("11")
   
     const init = {
+      method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${API_KEY}`
       }
+      body: JSON.stringify(requestBody)
     };
-    //Content-Type: application/json
-   console.log("22")
-    const response = await fetch(fetchUrl, init);
+
+    const response = await fetch(API_ENDPOINT, init);
+    
     //console.log("33 respone=",response)
 
     const data = await response.json();
-    console.log("44 data=",data)
+    //console.log("44 data=",data)
 
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
     console.log("55")
+    return response.json();
 
-    return new Response(data.choices[0].text);
+//    return new Response(data.choices[0].text);
   }
