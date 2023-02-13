@@ -19,10 +19,12 @@ export async function onRequest(context) {
         console.log(key, value)
     });
     try {
-        const cacheHit = await env.CACHE.get(question)
-        if (cacheHit!==null) {
+        if(question.length<513){
+          const cacheHit = await env.CACHE.get(question) //KV CAN ONLY STORE A KEY OF 512 BYTES
+          if (cacheHit!==null) {
             console.log("cacheHit=",cacheHit)
             return new Response(cacheHit)
+          }
         }
 
     } catch (e) {
