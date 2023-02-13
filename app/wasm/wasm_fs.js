@@ -440,7 +440,8 @@ function click(selector) {
 }
 function highlightCodeMirrorRow(editor, rowNumber) {
     let lineHandle = editor.getLineHandle(rowNumber);
-    editor.addLineClass(lineHandle, 'wrap', 'highlight-line');
+    editor.addLineClass(lineHandle, 'wrap', 'highlight-line'); //red bug line
+    editor.setCursor({ line: rowNumber, ch: 0 });
 }
 /*
 let timer;
