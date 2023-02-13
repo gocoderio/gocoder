@@ -55,7 +55,7 @@ function calculateNewCursorPosition(cursor, charactersToMove) {
     console.log("lines.lemgth=",lines.length)
     if(lines.length > 1) {
         //no need to include originalCh here because we are replacing the entire line
-        return {line: lines.length - 1 + originalLine, ch: lines[lines.length - 1].length};
+        return {line: lines.length  + originalLine, ch: lines[lines.length - 1].length};
     }
     return {line: originalLine, ch: str.length + originalCh};
   }
