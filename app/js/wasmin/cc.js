@@ -144,7 +144,9 @@ $(document).ready(function(){
                 console.log("line=",line,"comment=",comment)
                 if (comment.length === 0 || comment===prevLine) return
                 //aiString="A.I. says\nsomethingz"
-                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent(comment)) //.then(res => res.text())
+                console.log("try to fetch")
+                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent(comment)).then(res => res.text())
+
                 let newLine = "\n"+aiString;
                 let pos = { line: change.from.line, ch: line.length };
                 line=cm.getCursor().line
