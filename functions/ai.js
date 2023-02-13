@@ -39,7 +39,7 @@ export async function onRequest(context) {
       "max_tokens": 100,
       "temperature": 0,
       //"text": 'Short text prompt',
-      "engine": 'davinci',
+      //"engine": 'davinci',
       //prompt: 'text-davinci-003',
   
     };
