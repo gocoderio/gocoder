@@ -53,13 +53,13 @@ export async function onRequest(context) {
       },
       body: JSON.stringify(requestBody)
     };
-
+console.log("22")
     const response = await fetch(API_ENDPOINT, init);
     
-    //console.log("33 respone=",response)
+    console.log("33 respone=",response)
 
     const data = await response.json();
-    //console.log("44 data=",data)
+    console.log("44 data=",data)
 
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
     console.log("55")
