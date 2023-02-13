@@ -29,7 +29,7 @@ $(document).ready(function(){
         mode: {name: "go", globalVars: true}
     });
 
-    editor.on("keydown", function (cm, event) {
+    editor.on("keydown", async function (cm, event) {
         //alert("code="+window.event.keyCode)
         //console.log("key=",event.keyCode,"editor.getCursor=",editor.getCursor(),"aiString.length=",aiString.length)
         rowNumber = editor.getCursor().line;
@@ -76,6 +76,22 @@ $(document).ready(function(){
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
+        }else if(checkPro() && event.keyCode == 9 && editor.getLine(editor.getCursor().line).startsWith("func ")){
+            //tab key - aiString will only get set for pro users
+            event.preventDefault();
+            
+            let comment = line.trim();
+            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
+            let newLine = aiString; //gets a newline automatically from the api response
+            let pos = { line: change.from.line, ch: line.length };
+            line=cm.getCursor().line
+            ch=cm.getCursor().ch
+            let poso = { line: line, ch: ch };
+            originalPos = { line: line, ch: ch };
+            cm.replaceRange(newLine, pos);
+            cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
+                className: "inserted-text"
+            });
         }
 
         if (event.keyCode == 13) {
@@ -129,12 +145,12 @@ $(document).ready(function(){
         editor.removeLineClass(lineHandle, 'wrap', 'highlight-line');  
         //}
     });
-
+/*
     if(checkPro()){
         let timer
         let prevLine
         editor.on("change", async function(cm, change) {
-            clearTimeout(timer);
+            //clearTimeout(timer);
             let line = cm.getLine(change.from.line);
             if (!line.startsWith("// ") && !line.startsWith("func ")) return;
             if(line===prevLine) return
@@ -155,45 +171,13 @@ $(document).ready(function(){
             originalPos = { line: line, ch: ch };
             
             cm.replaceRange(newLine, pos);
-            //let pos = { line: change.from.line + 1, ch: 0 };
-            //cm.replaceRange(newLine + "\n", pos);
             cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
                 className: "inserted-text"
             });
-            /*
-            timer = setTimeout(async function() {
-                //let comment = line.slice(2).trim(); //remove the // from the beginning of the line
-                let comment = line.trim();
-                console.log("line=",line,"comment=",comment)
-                if (comment.length === 0 || comment===prevLine) return
-                //aiString="A.I. says\nsomethingz"
-                console.log("try to fetch")
-                const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
 
-                //let newLine = "\n"+aiString;
-                let newLine = aiString; //gets a newline automatically from the api response
-                let pos = { line: change.from.line, ch: line.length };
-                line=cm.getCursor().line
-                ch=cm.getCursor().ch
-                let poso = { line: line, ch: ch };
-                originalPos = { line: line, ch: ch };
-                
-                cm.replaceRange(newLine, pos);
-                //let pos = { line: change.from.line + 1, ch: 0 };
-                //cm.replaceRange(newLine + "\n", pos);
-                cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
-                    className: "inserted-text"
-                });
-                //aiStart=pos.line
-                //aiEnd=newLine.length
-
-                cm.setCursor(poso);
-                
-                prevLine=comment
-            }, 2000);
-            */
         });
     }
+    */
 
 }); //end OnReady
 
