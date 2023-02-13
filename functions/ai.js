@@ -46,7 +46,8 @@ export async function onRequest(context) {
     console.log("00")
     const params = new URLSearchParams(queryParams);
     console.log("01 params=",params)
-    const fetchUrl = `${API_ENDPOINT}?${params}`;
+//    const fetchUrl = `${API_ENDPOINT}?${params}`;
+    const fetchUrl = `${API_ENDPOINT}`;
     console.log("11")
   
     const init = {
