@@ -19,7 +19,9 @@ let originalPos
  // async function findBugs() {
  //   await handleFindBugs();
  // }
-async function xfindBugs(){
+
+ //for some reason, the word handle needs to be in the function name
+async function handleFindBugs(){
     var comment=editor.getValue()
     console.log("findBugs:: comment=",comment)
     try {
