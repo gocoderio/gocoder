@@ -134,7 +134,7 @@ $(document).ready(function(){
             //console.log("calculateEndingCursorPosition=",calculateEndingCursorPosition(originalPos, aiString.length))
             
             endingPos=getLineAndCharPos(aiString)
-            console.log("clear ai - getLineAndCharPos(aiString)=endingPos",aiString,endingPos)
+            console.log("clear ai = getLineAndCharPos(aiString)=endingPos",aiString,endingPos)
             //endingPos=calculateEndingCursorPosition(originalPos, aiString.length+1) 
             //console.log("clear ai - calculateEndingCursorPosition(originalPos, aiString.length))=endingPos",originalPos,aiString.length+1,endingPos)
             //console.log("cm.replaceRange(\"\", originalPos,endingPos)", originalPos,endingPos)
