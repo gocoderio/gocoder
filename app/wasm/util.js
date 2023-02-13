@@ -49,7 +49,7 @@ function checkUser(){
             console.log("pro- enable findBugs")
             findBugs=document.querySelector('#findBugs')
             if (findBugs){
-                findBugs.style.display="block"
+                findBugs.style.display="inline-block"
             }
             
         }
