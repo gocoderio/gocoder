@@ -18,24 +18,17 @@ export async function onRequest(context) {
                 console.log("cacheHit=",cacheHit)
                 return new Response(cacheHit)
             }
-            //console.log("list1=", value1)
-            var id = code //later we will xor it or something, but for now it is the userid
-            const user = await env.ID.get(id) //id to username lookup table
-            console.log("user=", user)
-            const userData = await env.LOGIN.get(user)
-            var data = JSON.stringify(userData)
-            console.log("userData1!", data)
-            console.log("userData2!", userData)
+
         } catch (e) {
             console.error("error=", e)
             return new Response(`Login error ${e}`, { status: 500 })
         }
-
+        console.log("API lookup question=", question)
     //const API_KEY = env.YOUR_API_KEY;
     const API_KEY="YOUR_OPENAI_API_KEY"
     const API_ENDPOINT = `https://api.openai.com/v1/engines/davinci/completions`;
     const queryParams = {
-      text: 'Short text prompt',
+      text: question,
       max_tokens: 10,
       temperature: 0.7,
       engine: 'davinci',

@@ -4,50 +4,6 @@ var fromEditor=false
 var aiString=""
 let originalPos
 
-function removeText(editor, offset) {
-    let from = editor.getCursor();
-    to = getNewCursorPosition(editor, offset)
-    console.log("removeText offset=",offset,"from=",from,"to=",to)
-      editor.replaceRange("", from, to);
-}
-function getNewCursorPosition(editor, offset) {
-    let cursor = editor.getCursor();
-    let line = editor.getLine(cursor.line);
-    let newCh = cursor.ch + offset;
-    if (newCh > line.length) {
-      cursor.line += Math.floor(newCh / line.length);
-      cursor.ch = newCh % line.length;
-    } else {
-      cursor.ch = newCh;
-    }
-    return cursor;
-}
-
-function getNewPos(pos, offset) {
-//    let cursor = pos.line
-  //  let line = editor.getLine(cursor.line);
-    //console.log("getNewPos cursor.line=",cursor.line,"cursor.ch=",cursor.ch,"offset=",offset,"line.length=",line.length,"line=",line)
-    let newCh = pos.ch + offset;
-    if (newCh > pos.line.length) {
-      pos.line += Math.floor(newCh / pos.line.length);
-      pos.ch = newCh % pos.line.length;
-    } else {
-      pos.ch = newCh;
-    }
-    return pos;
-}
-function calculateNewCursorPosition(cursor, charactersToMove) {
-    let line = cursor.line;
-    let ch = cursor.ch + charactersToMove;
-    if (ch < 0) {
-      line = line - 1;
-      ch = ch + editor.getLine(line).length + 1;
-    }
-    return {
-      line,
-      ch
-    };
-  }
   function getLineAndCharPos(cursorPosition,str) {   
     let lines = str.split("\n");
     let originalLine = cursorPosition.line;
@@ -59,35 +15,7 @@ function calculateNewCursorPosition(cursor, charactersToMove) {
     }
     return {line: originalLine, ch: str.length + originalCh};
   }
-  function calculateEndingCursorPosition(cursorPosition, message) {
-    let line = cursorPosition.line;
-    let ch = cursorPosition.ch;
-  
-    let lineText = editor.getLine(line);
-    let lineTextLength = lineText.length;
-    while (n > lineTextLength) {
-      n -= lineTextLength + 1; // +1 to account for the line break
-      line++;
-      lineText = editor.getLine(line);
-      lineTextLength = lineText.length;
-    }
-    return { line: line, ch: ch + n };
-  }
 
-  function calculateEndingCursorPosition(cursorPosition, n) {
-    let line = cursorPosition.line;
-    let ch = cursorPosition.ch;
-  
-    let lineText = editor.getLine(line);
-    let lineTextLength = lineText.length;
-    while (n > lineTextLength) {
-      n -= lineTextLength + 1; // +1 to account for the line break
-      line++;
-      lineText = editor.getLine(line);
-      lineTextLength = lineText.length;
-    }
-    return { line: line, ch: ch + n };
-  }
 $(document).ready(function(){
     var codeText = $(".codemirror-textarea")[0];
     editor = CodeMirror.fromTextArea(codeText, {
