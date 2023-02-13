@@ -1,7 +1,9 @@
 
 //curl -v https://api.openai.com/v1/models/text-davinci-003 -H "Content-Type: application/json" -H "Authorization: Bearer YOUR_OPENAI_API_KEY"
 /*
-curl -v https://api.openai.com/v1/completions -H "Content-Type: application/json" -H "Authorization: Bearer YOUR_OPENAI_API_KEY" -d '{ "model": "text-davinci-003","prompt": "In Go, write a function that adds two numbers","max_tokens": 100,"temperature": 0}'
+curl -v https://api.openai.com/v1/completions -H "Content-Type: application/json" 
+-H "Authorization: Bearer YOUR_OPENAI_API_KEY" 
+-d '{ "model": "text-davinci-003","prompt": "In Go, write a function that adds two numbers","max_tokens": 100,"temperature": 0}'
 {"id":"cmpl-6jKczbooTGe3PrZ6gdaJnwpy4trWe","object":"text_completion","created":1676262073,"model":"text-davinci-003","choices":[{"text":"\n\nfunc addTwoNumbers(a int, b int) int {\n\treturn a + b\n}","index":0,"logprobs":null,"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":23,"total_tokens":33}}
 
 */
@@ -38,8 +40,9 @@ export async function onRequest(context) {
       "temperature": 0,
     };
     console.log("00")
-
-    const fetchUrl = `${API_ENDPOINT}?${new URLSearchParams(queryParams)}`;
+    const params = new URLSearchParams(queryParams).toString();
+    console.log("01 params toString=",params)
+    const fetchUrl = `${API_ENDPOINT}?${params}`;
     console.log("11")
   
     const init = {
