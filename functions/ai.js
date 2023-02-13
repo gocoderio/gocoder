@@ -63,7 +63,7 @@ console.log("22")
 
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
     console.log("55")
-    return response.json();
+    //return response.json();
 
-//    return new Response(data.choices[0].text);
+    return new Response(data.choices[0].text);
   }
