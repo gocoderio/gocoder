@@ -1,7 +1,7 @@
 //this runs at the bottom of every page
 //needs to match util.js from www.gocoder.io
 document.addEventListener('DOMContentLoaded', async () => {
-    checkUser(1)
+    checkUser()
 })
 
 function logout() {
@@ -25,9 +25,7 @@ function checkPro(){
     }
     return pro
 }
-function checkUser(x){
-    var x=x+1 //x cache buster, NOT LOL 
-    console.log("x=",x)
+function checkUser(){
     // Read all cookies as an array of strings
     var cookies = document.cookie.split(';');
     console.log("cookies=================================",cookies)
@@ -48,6 +46,7 @@ function checkUser(x){
        		document.querySelector('#userPage').style.display="block"
 	    }
         if (checkPro()){
+            console.log("pro- enable findBugs")
             document.querySelector('#findBugs').style.display="block"
         }
 //	    var formUser=document.querySelector("#appForm input[name='user']")
