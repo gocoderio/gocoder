@@ -133,14 +133,35 @@ $(document).ready(function(){
     if(checkPro()){
         let timer
         let prevLine
-        editor.on("change", function(cm, change) {
+        editor.on("change", async function(cm, change) {
             clearTimeout(timer);
             let line = cm.getLine(change.from.line);
             if (!line.startsWith("// ") && !line.startsWith("func ")) return;
             if(line===prevLine) return
 
+            // read key press
+            let key = change.text[0];
+            console.log("key=",key)
+            if (key !== '\t') return;
+//            if(!line.endsWith("\t")) return //only trigger on tab key
+
+            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
+            let newLine = aiString; //gets a newline automatically from the api response
+            let pos = { line: change.from.line, ch: line.length };
+            line=cm.getCursor().line
+            ch=cm.getCursor().ch
+            let poso = { line: line, ch: ch };
+            originalPos = { line: line, ch: ch };
+            
+            cm.replaceRange(newLine, pos);
+            //let pos = { line: change.from.line + 1, ch: 0 };
+            //cm.replaceRange(newLine + "\n", pos);
+            cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
+                className: "inserted-text"
+            });
+            /*
             timer = setTimeout(async function() {
-                //let comment = line.slice(2).trim();
+                //let comment = line.slice(2).trim(); //remove the // from the beginning of the line
                 let comment = line.trim();
                 console.log("line=",line,"comment=",comment)
                 if (comment.length === 0 || comment===prevLine) return
@@ -169,6 +190,7 @@ $(document).ready(function(){
                 
                 prevLine=comment
             }, 2000);
+            */
         });
     }
 
