@@ -48,7 +48,7 @@ $(document).ready(function(){
 
             let endingPos=getLineAndCharPos(oPos,aiString)
             
-            console.log("KEEP ai suggestion: tab key aiString=",aiString)
+            console.log("KEEP ai suggestion: tab key aiString=",aiString,endingPos)
             //let newCursor = getNewCursorPosition(cm, aiString.length);
             // Set the cursor to the new position
             //console.log("old cursor pos=",editor.getCursor())
@@ -140,7 +140,8 @@ $(document).ready(function(){
             if(line===prevLine) return
 
             timer = setTimeout(async function() {
-                let comment = line.slice(2).trim();
+                //let comment = line.slice(2).trim();
+                let comment = line.trim();
                 console.log("line=",line,"comment=",comment)
                 if (comment.length === 0 || comment===prevLine) return
                 //aiString="A.I. says\nsomethingz"
