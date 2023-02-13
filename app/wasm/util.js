@@ -47,7 +47,11 @@ function checkUser(){
 	    }
         if (checkPro()){
             console.log("pro- enable findBugs")
-            document.querySelector('#findBugs').style.display="block"
+            findBugs=document.querySelector('#findBugs')
+            if (findBugs){
+                findBugs.style.display="block"
+            }
+            
         }
 //	    var formUser=document.querySelector("#appForm input[name='user']")
 //	    if ( formUser ) {
