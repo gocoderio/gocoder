@@ -80,12 +80,15 @@ $(document).ready(function(){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
             //let line = cm.getLine(change.from.line);
-            let line = editor.getLine(editor.getCursor().line)
+            const lineNo=editor.getCursor().line
+            console.log("lineNo=",lineNo)
+            let line = editor.getLine(lineNo)
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
             let newLine = aiString; //gets a newline automatically from the api response
             //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
+            console.log("line=",line)
             ch=editor.getCursor().ch
             let pos = { line: line, ch: 0}; //line.length }; //replace the entire line
             //let poso = { line: line, ch: ch };
