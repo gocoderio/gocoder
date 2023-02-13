@@ -50,10 +50,10 @@ export async function onRequest(context) {
     //Content-Type: application/json
    console.log("22")
     const response = await fetch(fetchUrl, init);
-    console.log("33")
+    console.log("33 respone=",response)
 
     const data = await response.json();
-    console.log("44")
+    console.log("44 data=",data)
 
     env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
     console.log("55")
