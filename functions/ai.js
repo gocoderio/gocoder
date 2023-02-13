@@ -13,7 +13,7 @@ export async function onRequest(context) {
             console.log(key, value)
         });
         try {
-            const cacheHit = await env.AI_CACHE.get(question)
+            const cacheHit = await env.CACHE.get(question)
             if (cacheHit!==null) {
                 console.log("cacheHit=",cacheHit)
                 return new Response(cacheHit)
