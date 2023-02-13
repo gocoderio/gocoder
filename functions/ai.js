@@ -49,6 +49,6 @@ export async function onRequest(context) {
     };
     const response = await fetch(API_ENDPOINT, init);
     const data = await response.json();
-    env.CACHE.put(question, data.choices[0].text) //, { expirationTtl: 60 * 60 })
+    env.CACHE.put(question, data.choices[0].text, { expirationTtl: 60 * 60 })
     return new Response(data.choices[0].text);
   }
