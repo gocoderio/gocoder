@@ -84,9 +84,10 @@ $(document).ready(function(){
             let comment = line.trim();
             const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())
             let newLine = aiString; //gets a newline automatically from the api response
-            let pos = { line: change.from.line, ch: line.length };
+            //let pos = { line: change.from.line, ch: line.length };
             line=editor.getCursor().line
             ch=editor.getCursor().ch
+            let pos = { line: line, ch: line.length };
             let poso = { line: line, ch: ch };
             originalPos = { line: line, ch: ch };
             cm.replaceRange(newLine, pos);
