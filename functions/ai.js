@@ -38,7 +38,7 @@ export async function onRequest(context) {
       "prompt": "In Go,write a function that adds two numbers",
       "max_tokens": 100,
       "temperature": 0,
-      "text": 'Short text prompt',
+      //"text": 'Short text prompt',
       "engine": 'davinci',
       //prompt: 'text-davinci-003',
   
