@@ -38,6 +38,7 @@ export async function onRequest(context) {
       "prompt": question, //we assume this is already url encoded
       "max_tokens": 100,
       "temperature": 0,
+      "repetition_penalty": 1.0 // can go to infinity. 0 means not penalized at all for repitition
     };
     const init = {
       method: "POST",
@@ -49,6 +50,6 @@ export async function onRequest(context) {
     };
     const response = await fetch(API_ENDPOINT, init);
     const data = await response.json();
-    env.CACHE.put(question, data.choices[0].text, { expirationTtl: 60 * 60 })
+    env.CACHE.put(question, data.choices[0].text, { expirationTtl: 60 * 60 }) //expire in 1 hour
     return new Response(data.choices[0].text);
   }
