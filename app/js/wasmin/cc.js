@@ -16,7 +16,10 @@ let originalPos
     return {line: originalLine, ch: str.length + originalCh};
   }
 
-async function findBugs(){
+  async function findBugs() {
+    await handleFindBugs();
+  }
+async function handleFindBugs(){
     var comment=editor.getValue()
     console.log("findBugs:: comment=",comment)
     try {
