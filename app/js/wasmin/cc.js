@@ -114,12 +114,14 @@ $(document).ready(function(){
         if (event.keyCode == 9 && aiString.length>0){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
+            let endingPos=getLineAndCharPos(oPos,aiString)
+            
             console.log("keep ai suggestion: tab key aiString=",aiString)
-            let newCursor = getNewCursorPosition(cm, aiString.length);
+            //let newCursor = getNewCursorPosition(cm, aiString.length);
             // Set the cursor to the new position
-            console.log("old cursor pos=",editor.getCursor())
-            console.log("new cursor pos=",newCursor)
-            cm.setCursor(newCursor);
+            //console.log("old cursor pos=",editor.getCursor())
+            //console.log("new cursor pos=",newCursor)
+            cm.setCursor(endingPos);
 
             aiString="" //reset
         }else if(aiString.length>0){
