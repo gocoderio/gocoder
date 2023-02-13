@@ -17,7 +17,7 @@ let originalPos
   }
 
 function findBugs(){
-    var comment=editor.Body()
+    var comment=editor.getValue()
     console.log("findBugs: comment=",comment)
     const aiString=fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Find the bug in this Go program: "+comment)).then(res => res.text())            
     console.log("findBugs: aiString=",aiString)
