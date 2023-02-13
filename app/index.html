@@ -294,6 +294,7 @@ ul {
           <!--span id="ipfsPin" onclick="togglePin()">📌</span-->
           <!--span id="ipfsPin" style=filter:grayscale(100%)" onclick="togglePin()">📝</span-->
           
+          
           </div>
           <div id="fileDirs" style="border:1px;">
 	    	      <button class="leftColumn" onclick=pathOpen('home')>/</button>
@@ -341,8 +342,9 @@ ul {
               <span id="status"></span>
             </div>
             <div style="float: right;padding-right:10px;">
+              <b id="findBugs" style="vertical-align: middle;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="findBugs()">🐞</b>
               <input type="button" id="modal-button" style="width:50px;vertical-align: middle;visibility: hidden;" onclick="setConfig()" value="Save">
-              <b id="settings-btn" name="config" style="vertical-align: middle;cursor: pointer;" onclick="toggleModal()">⚙</b>
+              <b id="settings-btn" name="config" style="font-size:x-large; vertical-align: middle;cursor: pointer;" onclick="toggleModal()">⚙</b>
             </div>
             
             <div  style="float:clear;float:left;height: 75px;width:100%;">

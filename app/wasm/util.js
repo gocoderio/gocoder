@@ -47,7 +47,9 @@ function checkUser(x){
     		document.querySelector('#loginPage').style.display="none"
        		document.querySelector('#userPage').style.display="block"
 	    }
-
+        if (checkPro()){
+            document.querySelector('#findBugs').style.display="block"
+        }
 //	    var formUser=document.querySelector("#appForm input[name='user']")
 //	    if ( formUser ) {
 //		formUser.value=user.login
