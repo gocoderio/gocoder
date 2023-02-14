@@ -29,6 +29,7 @@ async function handleFindBugs(){
         const aiString = await res.text();
         console.log("findBugs: aiString=", aiString);
         document.querySelector('#output').innerHTML = aiString;
+        //document.querySelector('#output').style.overflow="auto"
     } catch (error) {
         console.error(error);
     }

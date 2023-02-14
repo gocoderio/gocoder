@@ -227,6 +227,67 @@ ul {
 .CodeMirror .inserted-text {
   color: #ddd;
 }
+
+/*
+.container {
+  display: grid;
+  grid-template-columns: 2fr 200px 1fr 1fr;
+}
+@media (max-width: 800px) {
+  .container {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+}
+@media (max-width: 500px) {
+  .item1 {
+    grid-column: 1 / span 1;
+    max-width: 100px;
+  }
+  .item2 {
+    grid-column: 2 / span 1;
+    max-width: 100px;
+  }
+  .item3 {
+    grid-column: 1 / span 1;
+  }
+  .item4 {
+    grid-column: 2 / span 1;
+  }
+}
+*/
+.controls {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto auto auto;
+  /*grid-template-columns: repeat(4, 1fr);*/
+
+  grid-template-rows: auto auto;
+  grid-gap: 5px;
+  width: 100%;
+}
+/*
+.item1 {
+   background-color: #fed9ff;
+}
+
+.item2 {
+  background-color: green;
+}
+
+.item3 {
+  background-color: whitesmoke;
+}
+.item4 {
+  background-color: teal;
+}
+.item5 {
+  background-color: lightpink;
+}
+.item6 {
+  background-color: blueviolet;
+}
+.item7 {
+  background-color: bisque;
+}*/
   </style>
   <script>
   var buttonBoxHeight = 200 //(was 140) because the header is displayed by default on page load
@@ -256,9 +317,9 @@ ul {
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>
 		    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-		    <b id="statIPFS"></b>         
-
-        <a target="_blank" class="loginLink" title="open your account settings in a new window" href="https://www.gocoder.io/login" style="color: grey;padding-right: 20px;font-weight: 100;padding-top: 0px;float: right;">
+		    <b id="statIPFS"></b>  
+               
+       <a target="_blank" class="loginLink" title="open your account settings in a new window" href="https://www.gocoder.io/login" style="color: grey;padding-right: 20px;font-weight: 100;padding-top: 0px;float: right;">
         </a>
         
 
@@ -324,27 +385,75 @@ ul {
 	  <div id="separator" ></div>	    
 	  <div id="second" style="float: left;display:block">
 	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea>
-      <div style="clear: both; padding-left: 30px;">
-        
+
+      <div class="controls">
+        <div class="item1" >
+            <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
+            <input id="testButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
+            <input id="argString" title="First argument, os.Args[1]" type="text" name="argString" value=""  />
+        </div>
+        <div class="item2" >
+          <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
+            <img src="img/startup.png"  alt="My super animation" />
+          </span>
+          <span id="status"></span>
+        </div>
+        <div class="item3"></div>
+        <div class="item4" >
+          <b id="findBugs" style="vertical-align: middle;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="handleFindBugs()">🐞</b>
+        </div>
+        <div class="item5" >  
+          <input type="button" id="modal-button" style="width:50px;vertical-align: middle;display:inline-block;visibility: hidden;" onclick="setConfig()" value="Save">   
+        </div>
+        <div class="item6" >
+          <i class="PRO" style="color:#999;">Upgrade to PRO</i>
+        </div>
+        <div class="item7" >
+          <span id="settings-btn" name="config" style="font-size:xx-large;cursor: pointer;" onclick="toggleModal()">
+            <b style="font-size: small;">⚙</b>
+          </span>
+        </div>  
+      
+        <div class="item8" style="height: 75px;width:100%;">
+          <pre id="output" style="margin:0px;height: 100%;overflow: scroll;">output</pre>
+        </div>
+
+        <div id="modal-container" class="modal-container" style="display: none;">
+          <div id="modal-content">
+            <form>
+              <label for="import">Github Import</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;verticle-align:middle;">"</span>
+              </div>
+              <label for="proxy">CORS Proxy</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      
+      <!--div style="clear: both; padding-left: 30px;">  
         <div id="controls" style="width:100%;" border="1">
           <div>
-            <div style="float: left;">
+            <div style="float: left;background-color:blueviolet">
               <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
               <input id="testButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
               <input id="argString" title="First argument, os.Args[1]" type="text" name="argString" value=""  />
             </div>
             <div style="float: left;">
-              <span id="container" style="width:100%;height:16px;overflow:hidden;display:block">
+              <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
                 <img src="img/startup.png"  alt="My super animation" />
               </span>
             </div>
             <div style="float: left;">
               <span id="status"></span>
             </div>
-            <div style="float: right;padding-right:10px; line-height: 1.5;">
+            <div style="background-color:aqua; float: right;padding-right:10px; line-height: 1.5;">
               <b id="findBugs" style="vertical-align: middle;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="handleFindBugs()">🐞</b>
-              <input type="button" id="modal-button" style="width:50px;vertical-align: middle;display:inline-block;visibility: hidden;" onclick="setConfig()" value="Save">
-              <b id="settings-btn" name="config" style="font-size:x-large; vertical-align: middle;display:inline-block;cursor: pointer;" onclick="toggleModal()">⚙</b>
+              <input type="button" id="modal-button" style="width:50px;vertical-align: middle;display:inline-block;visibility: hidden;" onclick="setConfig()" value="Save">   
+              <span id="settings-btn" name="config" style="font-size:x-large; vertical-align: middle;display:inline-block;cursor: pointer;" onclick="toggleModal()"><i class="PRO" style="vertical-align: middle;display:inline-block;color:#999;font-size: small;">Upgrade to PRO</i> <b style="vertical-align: middle;display:inline-block;font-size: small;">⚙</b></span>
             </div>
             
             <div  style="float:clear;float:left;height: 75px;width:100%;">
@@ -357,17 +466,18 @@ ul {
               <form>
                 <label for="import">Github Import</label>
                 <div >
-                  <span style="color: darkgray;verticle-align:middle;">import "</span><input style="padding-top:5px;verticle-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;verticle-align:middle;">"</span>
+                  <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;verticle-align:middle;">"</span>
                 </div>
                 <label for="proxy">CORS Proxy</label>
                 <div >
-                  <span style="color: darkgray;verticle-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;verticle-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
+                  <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
                 </div>
               </form>
             </div>
           </div>
         </div>        
-      </div>
+      </div-->
+
     </div>
 	</div>
 

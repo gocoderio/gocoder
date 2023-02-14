@@ -51,7 +51,14 @@ function checkUser(){
             if (findBugs){
                 findBugs.style.display="inline-block"
             }
-            
+            proItems=document.querySelectorAll('.PRO')
+            if (proItems){
+                for (var i = 0; i < proItems.length; i++) {
+                    var item = proItems[i];
+                    item.style.innerHTML="<i>PRO</i>"
+                    item.style.color="#2ECC71"
+                }
+            }   
         }
 //	    var formUser=document.querySelector("#appForm input[name='user']")
 //	    if ( formUser ) {
