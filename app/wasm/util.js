@@ -57,7 +57,7 @@ function checkUser(){
                 console.log("pro- enable PRO items")
             
                 for (var i = 0; i < proItems.length; i++) {
-                    console.log("pro- i=",i)
+                    console.log("pro- i=",i,"item=",item)
             
                     var item = proItems[i];
                     item.style.innerHTML="<i>PRO</i>"
