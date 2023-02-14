@@ -116,13 +116,7 @@ $(document).ready(function(){
             const lineNo=editor.getCursor().line
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
-            let comment = line.trim();
-            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
-            /*
-            removes all the characters before the word "^func ",then trims the string of trailing whitespace
-            */
-            console.log("aiString=",aiString)
-            let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
+            newLine=getAI(line)
             line=editor.getCursor().line
             console.log("line=",line)
             ch=editor.getCursor().ch
@@ -225,6 +219,16 @@ $(document).ready(function(){
 
 }); //end OnReady
 
+getAI(comment){
+    let comment = line.trim();
+    const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
+    /*
+    removes all the characters before the word "^func ",then trims the string of trailing whitespace
+    */
+    console.log("aiString2=",aiString)
+    let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
+    return newLine
+}
 /*
 function replaceSelection(cm, active, startEnd, url) {
     if (url) {
