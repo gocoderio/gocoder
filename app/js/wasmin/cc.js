@@ -51,6 +51,22 @@ $(document).ready(function(){
             alert('linex='+lineNumber);
         }
     });
+
+    parent=document.querySelector('.CodeMirror-code')
+    parent.addEventListener('mouseover', function(event) {
+        const element = event.target.closest('.CodeMirror-linenumber');
+        if (element) {
+            element.setAttribute("rowNumber", element.innerHTML)
+            element.innerHTML='🤔';
+        }
+        });
+    parent.addEventListener('mouseout', function(event) {
+        const element = event.target.closest('.CodeMirror-linenumber');
+        if (element) {
+            element.innerHTML=element.getAttribute("rowNumber")
+        }
+    });
+
     editor.on("keydown", async function (cm, event) {
         //alert("code="+window.event.keyCode)
         //console.log("key=",event.keyCode,"editor.getCursor=",editor.getCursor(),"aiString.length=",aiString.length)
