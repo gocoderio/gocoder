@@ -346,27 +346,10 @@ $(document).ready(function() {
 		    $('#controls input').attr('disabled', false);                   
 });
 
-function addCharacterToLineNumber(editor, lineNumber, character) {
-    // Get the line number gutter element from the editor
-    var lineNumberGutter = editor.display.gutters.lineNumber;
-  
-    // Get the DOM node for the line number at the specified line number
-    var lineNumberNode = lineNumberGutter.childNodes[lineNumber - 1];
-  
-    // Create a new span element to display the character
-    var characterNode = document.createElement("span");
-    characterNode.textContent = character;
-  
-    // Set the CSS properties for the character element
-    characterNode.style.position = "absolute";
-    characterNode.style.top = lineNumberNode.offsetTop + "px";
-    characterNode.style.left = "0";
-    characterNode.style.fontWeight = "bold";
-    characterNode.style.color = "red";
-  
-    // Add the character element to the line number gutter
-    lineNumberGutter.appendChild(characterNode);
-  }
+function addLinkToLineNumber(lineNumber, character) {
+    var link="<a title='explain function' class='.grayscale' onclick='alert(\"hello\"+lineNumber)'>"+character+"</a>"
+    document.querySelector('.CodeMirror-code > div:nth-child('+lineNumber+') >div >div').innerHTML=link
+}
   
 
 /*
