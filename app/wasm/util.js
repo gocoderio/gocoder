@@ -25,6 +25,7 @@ function checkPro(){
     }
     return pro
 }
+//will need to do this more often- not just when /login is called
 function checkUser(){
     // Read all cookies as an array of strings
     var cookies = document.cookie.split(';');
@@ -53,7 +54,11 @@ function checkUser(){
             }
             proItems=document.querySelectorAll('.PRO')
             if (proItems){
+                console.log("pro- enable PRO items")
+            
                 for (var i = 0; i < proItems.length; i++) {
+                    console.log("pro- i=",i)
+            
                     var item = proItems[i];
                     item.style.innerHTML="<i>PRO</i>"
                     item.style.color="#2ECC71"
