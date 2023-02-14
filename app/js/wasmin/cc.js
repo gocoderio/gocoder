@@ -347,7 +347,7 @@ $(document).ready(function() {
 });
 
 function addLinkToLineNumber(lineNumber, character) {
-    var link="<a title='explain function' class='.grayscale' onclick='alert(\"hello\"+lineNumber)'>"+character+"</a>"
+    var link="<a title='explain function' class='.grayscale' onclick='alert(\"hello "+lineNumber+"\")'>"+character+"</a>"
     document.querySelector('.CodeMirror-code > div:nth-child('+lineNumber+') >div >div').innerHTML=link
 }
   
