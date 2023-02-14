@@ -116,7 +116,9 @@ $(document).ready(function(){
             const lineNo=editor.getCursor().line
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
-            newLine=getAI(line)
+            
+            var newLine=getAI(line)
+
             line=editor.getCursor().line
             console.log("line=",line)
             ch=editor.getCursor().ch
@@ -226,7 +228,7 @@ getAI(comment){
     removes all the characters before the word "^func ",then trims the string of trailing whitespace
     */
     console.log("aiString2=",aiString)
-    let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
+    newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
     return newLine
 }
 /*
