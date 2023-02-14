@@ -39,11 +39,15 @@ export async function onRequest(context) {
   let cookieString = JSON.stringify(obj)+"; Path=/;";
 
   console.log("cookieString=",cookieString)
+  // login page must never cache
   return new Response('', {
     status: 301,
     headers: {
       'Set-Cookie': 'user='+cookieString,
-      'Location': '/'
+      'Location': '/',
+      'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+      'Expires': '0',
+      'Pragma': 'no-cache'
     }
   })
     
