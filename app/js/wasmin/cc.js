@@ -117,7 +117,7 @@ $(document).ready(function(){
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
             
-            var newLine=getAI(line)
+            //var newLine=getAI(line)
 
             line=editor.getCursor().line
             console.log("line=",line)
