@@ -221,7 +221,7 @@ $(document).ready(function(){
 
 }); //end OnReady
 
-getAI(comment){
+function getAI(comment){
     let comment = line.trim();
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
     /*
