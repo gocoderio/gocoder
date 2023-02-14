@@ -60,7 +60,7 @@ function checkUser(){
                     console.log("pro- i=",i,"item=",item)
             
                     var item = proItems[i];
-                    item.innerHTML='<i style="margin-top:3px;color:#999">PRO</i>'
+                    item.innerHTML='<i style="margin-top:5px;color:#999">PRO</i>'
                     item.style.color="#2ECC71"
                 }
             }   
