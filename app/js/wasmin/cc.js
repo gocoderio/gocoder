@@ -46,7 +46,11 @@ $(document).ready(function(){
         highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
         mode: {name: "go", globalVars: true}
     });
-
+    editor.on('gutterClick', function(cm, lineNumber, gutter) {
+        if (gutter === 'CodeMirror-linenumbers') {
+            alert('linex='+lineNumber);
+        }
+    });
     editor.on("keydown", async function (cm, event) {
         //alert("code="+window.event.keyCode)
         //console.log("key=",event.keyCode,"editor.getCursor=",editor.getCursor(),"aiString.length=",aiString.length)
@@ -350,13 +354,14 @@ function addLinkToLineNumber(lineNumber, character) {
     var link="<a title='explain function' style='filter:grayscale(100%)' onclick='alert(\"hello "+lineNumber+"\")'>"+character+"</a>"
     document.querySelector('.CodeMirror-code > div:nth-child('+lineNumber+') >div >div').innerHTML=link
 }
+/*
 editor.addLineClass(lineNumber, 'background', 'my-custom-class');
 editor.on('gutterClick', function(cm, lineNumber, gutter) {
     if (gutter === 'CodeMirror-linenumbers') {
         alert('line='+lineNumber);
     }
 });
-
+*/
 function addLinksToLineNumbers(character) {
     var lineNumber=1
     //var character="a"
