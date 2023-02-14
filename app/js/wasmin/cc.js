@@ -121,6 +121,7 @@ $(document).ready(function(){
             /*
             removes all the characters before the word "^func ",then trims the string of trailing whitespace
             */
+            console.log("aiString=",aiString)
             let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
             line=editor.getCursor().line
             console.log("line=",line)
