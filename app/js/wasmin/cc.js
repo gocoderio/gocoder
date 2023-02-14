@@ -347,10 +347,48 @@ $(document).ready(function() {
 });
 
 function addLinkToLineNumber(lineNumber, character) {
-    var link="<a title='explain function' class='.grayscale' onclick='alert(\"hello "+lineNumber+"\")'>"+character+"</a>"
+    var link="<a title='explain function' style='filter:grayscale(100%)' onclick='alert(\"hello "+lineNumber+"\")'>"+character+"</a>"
     document.querySelector('.CodeMirror-code > div:nth-child('+lineNumber+') >div >div').innerHTML=link
 }
-  
+editor.addLineClass(lineNumber, 'background', 'my-custom-class');
+editor.on('gutterClick', function(cm, lineNumber, gutter) {
+    if (gutter === 'CodeMirror-linenumbers') {
+        alert('line='+lineNumber);
+    }
+});
+
+function addLinksToLineNumbers(character) {
+    var lineNumber=1
+    //var character="a"
+    for (i=0;i<document.querySelector('.CodeMirror-code').childElementCount;i++) {
+        addLinkToLineNumber(lineNumber,character)
+        lineNumber++
+      //  character=String.fromCharCode(character.charCodeAt(0) + 1);
+    }
+}
+
+/*
+const editor = CodeMirror(document.body);
+const lines = editor.getDoc().lineCount();
+
+for (let i = 0; i < lines; i++) {
+  const lineNumber = i + 1;
+  const lineNumberNode = document.querySelector('.CodeMirror-code > div:nth-child(' + lineNumber + ') > div > div');
+
+  if (lineNumberNode) {
+    lineNumberNode.style.cursor = 'pointer';
+    lineNumberNode.title = 'Line ' + lineNumber;
+
+    lineNumberNode.addEventListener('mouseenter', function() {
+      this.style.backgroundColor = '#eee';
+    });
+
+    lineNumberNode.addEventListener('mouseleave', function() {
+      this.style.backgroundColor = '';
+    });
+  }
+}
+*/
 
 /*
 let timer
