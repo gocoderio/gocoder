@@ -803,6 +803,7 @@ function run(){
 }
 */
 async function goRunner(fileName,buttonName) {
+  document.querySelector('#output').innerHTML = '' //clear old results
   console.log("goRunner(",fileName,buttonName,")")  
     try {
         //const response = await MyGoFunc('https://api.taylor.rest/')
