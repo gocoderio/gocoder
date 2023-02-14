@@ -123,7 +123,6 @@ function pathOpen(filepath,focusName){
         console.log("pathOpen: filepath=",filepath,"currentPath=",currentPath)
         
     }else{
-        console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@")
         console.log("new currentPath+filepath",currentPath+"/"+filepath)
    }
   
@@ -363,6 +362,8 @@ function makeFileNavigation(path,focusName){
         if (end>0){
             trimmed=pathArr[i].substring(0,end) //truncate anything past the @ character
         }
+        trimmed = pathArr[i].replace(/_\d+_/g, "")
+
         //build the top horizontal file path
         console.log("build the top horizontal file path thisPath=",thisPath)
         htmlStr+="/<b class='topRow' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','')>"+trimmed+"</b>"
@@ -398,6 +399,8 @@ function makeFileNavigation(path,focusName){
         }
         console.log("path=",path," thisFileDir=",thisFileDir, "buttonCounter=",buttonCounter)      
     }
+    //add a new file button at the bottom of the file list
+    $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=pathOpen('"+path+"/new','')>+</button><br\>")                
         
     if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
         document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
