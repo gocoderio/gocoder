@@ -32,7 +32,7 @@ export async function onRequest(context) {
 
   
   let obj = {login: login, id: id, level: "free"};
-  if (proData!=""){
+  if (!proData){
     obj = {login: login, id: id, level: "pro"};
   }
   
