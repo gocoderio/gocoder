@@ -264,7 +264,9 @@ function extractBlock(str, prefix) {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
       console.log("line=",line)
-      if (line.startsWith(prefix)) {
+      const lineStripped = line.replace(/\s+/g, ''); //strip whitespace
+      const prefixStripped = prefix.replace(/\s+/g, ''); //strip whitespace funcreverseString(sstring)string
+      if (lineStripped.startsWith(prefixStripped)) {
         console.log("x")
         output += line+"\n"
         //output += line.substring(prefix.length).trim();
