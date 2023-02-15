@@ -249,7 +249,7 @@ function replaceSelection(cm, active, startEnd, url) {
 
 async function getAiString(comment){
     comment = comment.trim();
-    const encodedComment=encodeURIComponent("Complete the fuction in Go: "+comment)
+    const encodedComment=encodeURIComponent("Complete the function in Go: "+comment)
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
     const newLine = aiString.replace(/^(.*\n)*(?=^func )/ms, ""); //don't use g, removes all the characters before the word "^func ",then trims the string of trailing whitespace
