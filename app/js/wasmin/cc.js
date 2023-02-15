@@ -46,14 +46,15 @@ $(document).ready(function(){
         highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
         mode: {name: "go", globalVars: true}
     });
-    editor.on('gutterClick', function(cm, lineNumber, gutter) {
+    editor.on('gutterClick', async function(cm, lineNumber, gutter) {
         if (gutter === 'CodeMirror-linenumbers') {
             var line=cm.getLine(lineNumber)
+            var data=line
             if (line.startsWith("func ")){
-                extractBlock(cm.getValue(),line) //line is the prefix to search
+                data=extractBlock(cm.getValue(),line) //line is the prefix to search
             }
-
-            alert();
+            ai=await getAiString("Complete the function in Go: "+ data)
+            alert(ai);
         }
     });
 
@@ -122,7 +123,7 @@ $(document).ready(function(){
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
 
-            const newLine = await getAiString(line)
+            const newLine = await getAiString("What does this Go code do?"+line)
             console.log("newLine=",newLine)
             /*
             let comment = line.trim();
@@ -254,7 +255,7 @@ function replaceSelection(cm, active, startEnd, url) {
 
 async function getAiString(comment){
     comment = comment.trim();
-    const encodedComment=encodeURIComponent("Complete the function in Go: "+comment)
+    const encodedComment=encodeURIComponent(comment)
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
 
