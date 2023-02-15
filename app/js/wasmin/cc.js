@@ -263,13 +263,16 @@ function extractBlock(str, prefix) {
   
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
+      console.log("line=",line)
       if (line.startsWith(prefix)) {
+        console.log("x")
         output += line.substring(prefix.length).trim();
       } else if (output && line.startsWith('}')) {
+        console.log("y")
         break;
       }
     }
-  
+  console.log("output=",output)
     return output;
 }
 
