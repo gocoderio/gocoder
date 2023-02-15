@@ -252,7 +252,7 @@ async function getAiString(comment){
     const encodedComment=encodeURIComponent("Complete the fuction in Go: "+comment)
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
-    const newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, ""); //removes all the characters before the word "^func ",then trims the string of trailing whitespace
+    const newLine = aiString.replace(/^(.*\n)*(?=^func )/ms, ""); //don't use g, removes all the characters before the word "^func ",then trims the string of trailing whitespace
     return newLine
 }
 
