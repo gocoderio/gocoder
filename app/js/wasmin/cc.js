@@ -252,8 +252,25 @@ async function getAiString(comment){
     const encodedComment=encodeURIComponent("Complete the function in Go: "+comment)
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
-    const newLine = aiString.replace(/^(.*\n)*(?=^func )/ms, ""); //don't use g, removes all the characters before the word "^func ",then trims the string of trailing whitespace
-    return newLine
+
+    //const newLine = aiString.replace(/^(.*\n)*(?=^func )/ms, ""); //don't use g, removes all the characters before the word "^func ",then trims the string of trailing whitespace
+    return extractBlock(aiString,comment)
+}
+//block ends with a }
+function extractBlock(str, prefix) {
+    const lines = str.split('\n');
+    let output = '';
+  
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (line.startsWith(prefix)) {
+        output += line.substring(prefix.length).trim();
+      } else if (output && line.startsWith('}')) {
+        break;
+      }
+    }
+  
+    return output;
 }
 
 document.onkeydown = function(evt) {
