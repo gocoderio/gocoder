@@ -53,7 +53,7 @@ $(document).ready(function(){
             if (line.startsWith("func ")){
                 data=extractBlock(cm.getValue(),line) //line is the prefix to search
             }
-            ai=await getAiString("Complete the function in Go: "+ data)
+            ai=await getAiString("What does this Go code do? ", data)
             alert(ai);
         }
     });
@@ -123,7 +123,7 @@ $(document).ready(function(){
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
 
-            const newLine = await getAiString("What does this Go code do?"+line)
+            const newLine = await getAiString("Complete the function in Go: ",line)
             console.log("newLine=",newLine)
             /*
             let comment = line.trim();
@@ -253,9 +253,9 @@ function replaceSelection(cm, active, startEnd, url) {
 }
 */
 
-async function getAiString(comment){
+async function getAiString(prompt,comment){
     comment = comment.trim();
-    const encodedComment=encodeURIComponent(comment)
+    const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
 
