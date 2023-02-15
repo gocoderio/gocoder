@@ -269,9 +269,13 @@ function extractBlock(str, prefix) {
         output += line
         //output += line.substring(prefix.length).trim();
       } else if (output && line.startsWith('}')) {
+        output += line
         console.log("y")
         break;
-      }
+      } else if (output) {
+        console.log("z")
+        output += line
+      } 
     }
   console.log("output=",output)
     return output;
