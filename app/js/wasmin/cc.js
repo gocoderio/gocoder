@@ -266,7 +266,8 @@ function extractBlock(str, prefix) {
       console.log("line=",line)
       if (line.startsWith(prefix)) {
         console.log("x")
-        output += line.substring(prefix.length).trim();
+        output += line
+        //output += line.substring(prefix.length).trim();
       } else if (output && line.startsWith('}')) {
         console.log("y")
         break;
