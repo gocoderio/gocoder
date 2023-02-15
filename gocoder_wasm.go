@@ -93,6 +93,8 @@ func setup() {
 	//js.Global().Set("clearCache", clearCacheWrapper())
 	js.Global().Set("goRead", goReadWrapper())
 	js.Global().Set("goDom", goDomWrapper())
+	js.Global().Set("goCheckSyntax", goCheckSyntaxWrapper())
+
 	// Get the js.Value of js.Global()
 	jsGlobalValue := js.Global()
 
@@ -224,6 +226,37 @@ func setup() {
 
 }
 
+func goCheckSyntaxWrapper() js.Func {
+	goCheckSyntaxFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		if len(args) != 1 {
+			return "Invalid no of arguments passed"
+		}
+		println("============================")
+		codeString := args[0].String()
+		err := checkSyntax(codeString)
+		if err != nil {
+			return js.Error(err.Error())
+		}
+		return nil
+	})
+	return goCheckSyntaxFunc
+}
+
+func checkSyntax(code string) error {
+	//check syntax of go code
+
+	//NICE TO HAVES :)
+	//return line number of error and true if error
+	//return 0 and false if no error
+	//return -1 and false if error parsing go code
+	//return -2 and false if error compiling go code
+	//return -3 and false if error running go code
+	//return -4 and false if error parsing json
+
+	fset := token.NewFileSet()
+	_, err := parser.ParseExprFrom(fset, "", code, 0)
+	return err
+}
 func goLsWrapper() js.Func {
 	goLsFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		if len(args) != 1 {
