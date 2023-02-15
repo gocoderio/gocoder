@@ -48,7 +48,12 @@ $(document).ready(function(){
     });
     editor.on('gutterClick', function(cm, lineNumber, gutter) {
         if (gutter === 'CodeMirror-linenumbers') {
-            alert('linex='+lineNumber);
+            var line=cm.getLine(lineNumber)
+            if (line.startsWith("func ")){
+                extractBlock(cm.getValue(),line) //line is the prefix to search
+            }
+
+            alert();
         }
     });
 
@@ -282,6 +287,7 @@ function extractBlock(str, prefix) {
   console.log("output=",output)
     return output;
 }
+
 
 document.onkeydown = function(evt) {
     //console.log("FUNC key=",evt.keyCode,"num buttons=",document.getElementById('fileDirs').getElementsByTagName('button').length)

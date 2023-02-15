@@ -265,8 +265,6 @@ ul {
 .controls {
   display: grid;
   grid-template-columns: auto auto 1fr auto auto auto auto;
-  /*grid-template-columns: repeat(4, 1fr);*/
-
   grid-template-rows: auto auto;
   grid-gap: 5px;
   width: 100%;
@@ -421,7 +419,7 @@ ul {
           </span>
         </div>  
       
-        <div class="item8" style="height: 75px;width:100%;">
+        <div class="item8" style="height: 75px;width:100%;grid-column: 1 / -1;">
           <pre id="output" style="margin:0px;height: 100%;overflow: scroll;">output</pre>
         </div>
 
