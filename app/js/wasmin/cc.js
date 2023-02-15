@@ -53,7 +53,8 @@ $(document).ready(function(){
             if (line.startsWith("func ")){
                 data=extractBlock(cm.getValue(),line) //line is the prefix to search
             }
-            ai=await getAiString("What does this Go code do? ", data)
+            returnAll=true //return the entire message
+            ai=await getAiString("What does this Go code do? ", data,returnAll)
             alert(ai);
         }
     });
@@ -122,7 +123,7 @@ $(document).ready(function(){
             const lineNo=editor.getCursor().line
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
-
+            returnAll=false //we just want the function block back
             const newLine = await getAiString("Complete the function in Go: ",line)
             console.log("newLine=",newLine)
             /*
@@ -253,14 +254,14 @@ function replaceSelection(cm, active, startEnd, url) {
 }
 */
 
-async function getAiString(prompt,comment){
+async function getAiString(prompt,comment,returnAll=false){
     comment = comment.trim();
     const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
     const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     console.log("aiString=",aiString)
+    if(returnAll) return aiString //return the whole string
 
-    //const newLine = aiString.replace(/^(.*\n)*(?=^func )/ms, ""); //don't use g, removes all the characters before the word "^func ",then trims the string of trailing whitespace
-    return extractBlock(aiString,comment)
+    return extractBlock(aiString,comment) //return just the block of code that matches the comment
 }
 //block ends with a }
 function extractBlock(str, prefix) {
