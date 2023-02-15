@@ -116,9 +116,16 @@ $(document).ready(function(){
             const lineNo=editor.getCursor().line
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
-            
-            //var newLine=getAI(line)
 
+            let newLine = await getAI(line)
+
+            /*
+            let comment = line.trim();
+            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
+            let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, ""); //removes all the characters before the word "^func ",then trims the string of trailing whitespace
+            */
+            
+            
             line=editor.getCursor().line
             console.log("line=",line)
             ch=editor.getCursor().ch
@@ -221,16 +228,6 @@ $(document).ready(function(){
 
 }); //end OnReady
 
-function getAI(comment){
-    let comment = line.trim();
-    const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
-    /*
-    removes all the characters before the word "^func ",then trims the string of trailing whitespace
-    */
-    console.log("aiString2=",aiString)
-    newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, "");
-    return newLine
-}
 /*
 function replaceSelection(cm, active, startEnd, url) {
     if (url) {
@@ -250,6 +247,12 @@ function replaceSelection(cm, active, startEnd, url) {
 }
 */
 
+async function getAI(line){
+    let comment = line.trim();
+    const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
+    let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, ""); //removes all the characters before the word "^func ",then trims the string of trailing whitespace
+
+}
 
 document.onkeydown = function(evt) {
     //console.log("FUNC key=",evt.keyCode,"num buttons=",document.getElementById('fileDirs').getElementsByTagName('button').length)
