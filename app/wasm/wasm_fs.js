@@ -179,7 +179,7 @@ function runReadme(filepath){
     
     var result = md.render(strData) //(editor.getValue())            
     //rewrite relative links to add the current path in the file tree
-    console.log("README.md result=",result)
+    //console.log("README.md result=",result)
     justPath=filepath.replace(/\/README.md$/, '')
     result=result.replace(/<a .*gocoder.png.*>/,'') //remove the gocoder image of this same window to prevent inception lol
     result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
@@ -193,7 +193,7 @@ function runReadme(filepath){
     //console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
     
-    console.log("runReadme filename=",filepath)
+    //console.log("runReadme filename=",filepath)
 
     arr = filepath.split("/")
     if (arr.length>3){
@@ -207,8 +207,8 @@ function runReadme(filepath){
         trimmedPath = arr[0]+"/"+arr[1]+"/"+arr[2]+"/"+arr[3]+"/"+arr[4] //if MENU.md exists, look for it in the root repo path 
         menu=goRead(trimmedPath+"/MENU.md") //read the file from the go side (so we can get the completion checkmarks
         if (menu!=""){
-            console.log("------------------------------------------------------------------------------")
-            console.log("menu=",menu)
+            //console.log("------------------------------------------------------------------------------")
+            //console.log("menu=",menu)
             var result = md.render(menu) //(editor.getValue())            
             document.querySelector("#menuContent").innerHTML = result
         }else{
@@ -344,11 +344,11 @@ function makeFileNavigation(path,focusName){
     console.log("path1="+path+" backPath="+backPath+" fileList.length="+fileList.length)
 	const fileMap = {}
     foundGoProgram=false
-    console.log("PATH=",path)
+    //console.log("PATH=",path)
     buttonCounter=0
-    console.log("myMap=",myMap)
-    console.log("fileList=",fileList)
-    console.log("fileList.length=",fileList.length)
+    //console.log("myMap=",myMap)
+    //console.log("fileList=",fileList)
+    //console.log("fileList.length=",fileList.length)
     pathArr=path.split("/") 
     buttonCounter=0
     
@@ -378,14 +378,14 @@ function makeFileNavigation(path,focusName){
     //end make top bar
 
     fileName=document.getElementById('fileName').getAttribute('title')
-    console.log("fileName=",fileName)
+    //console.log("fileName=",fileName)
     //make side bar
     console.log("make side bar fileList=",fileList)
     fileList=fileList.sort()
     for (var i=0;i<fileList.length; i++){
        thisFileDir=fileList[i]
         if (thisFileDir!="/"){
-                console.log("fileName=",fileName," path/fileName=",path+"/"+fileName,"thisFileDir=",thisFileDir,"buttonCounter=",buttonCounter)
+                //console.log("fileName=",fileName," path/fileName=",path+"/"+fileName,"thisFileDir=",thisFileDir,"buttonCounter=",buttonCounter)
                     if (focusName==thisFileDir){
                         buttonFocusIndex=buttonCounter //save the index of the file that is currently open because we will come back and focus on it later
                     }
@@ -400,8 +400,11 @@ function makeFileNavigation(path,focusName){
         console.log("path=",path," thisFileDir=",thisFileDir, "buttonCounter=",buttonCounter)      
     }
     //add a new file button at the bottom of the file list
-    $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=pathOpen('"+path+"/new','')>+</button><br\>")                
-        
+    $('#fileDirs').append("<span id='buttonContainer' style='display: inline-block'><button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=openTextInput('"+path+"')>+</button></span><br\>")                
+     
+    
+
+    
     if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
         document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
        console.log("FUNC After makeFileNavigation focusIndex=",buttonFocusIndex)
@@ -414,6 +417,39 @@ function makeFileNavigation(path,focusName){
     console.log("done nav currentPath=",currentPath)
 }
 
+function openTextInput(path) {
+    // Create a new text input element
+    var input = document.createElement("input");
+    input.type = "text";
+    
+    // Set the input's placeholder text and styles
+    input.placeholder = "Enter a filename";
+    input.style.marginLeft = "10px";
+    
+    // Add an event listener to the input to save the value on Enter
+    input.addEventListener("keydown", function(event) {
+      if (event.keyCode === 13) {
+        // Save the input's value to a variable or call a function to handle it
+        var filename = input.value;
+        //console.log("path=",path,"filename=",filename);
+        
+        // Remove the input from the page
+        input.parentNode.removeChild(input);
+        pathOpen(path+'/'+filename,'')
+      }
+    });
+    
+    // Insert the input after the button
+    //var button = document.querySelector(".leftColumn");
+    //button.parentNode.insertBefore(input, button.nextSibling);
+      // Create the input and add it to the container
+      //buttonContainer.removeChild(this.button);
+    while (buttonContainer.firstChild) {
+        buttonContainer.removeChild(buttonContainer.firstChild);
+    }
+    buttonContainer.appendChild(input);
+    input.focus();
+}
 
 function highlight(selector) {
     var speed = 200;

@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"fmt"
 	"go/format"
 	"path/filepath"
-	"testing/fstest"
 
 	//"internal/fuzz"
 	"io"
@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gocoderpro/easyfs"
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
 
@@ -48,109 +49,9 @@ var (
 	domPointer = ""                 //set in gocoder_wasm.go. it's the pointer to the function that can control the dom
 )
 
-type myMapFS struct {
-	fstest.MapFS
-}
-
-// useful if I break this out into a new package, otherwise it is not really needed
-/*
-type FileSystem interface {
-	fstest.MapFS
-	AddFile(name, content string) error
-	AddDir(name string) error
-	AddZip(name string, content []byte) error
-}
-*/
-/*
-var p1 = `package main
-
-import (
-	"foo/bar"
-	"./localfoo"
-	"unsafe"
-	"strconv"
-	"os"
-)
-
-func main() {
-	bar.PrintSomething()
-	localfoo.PrintSomethingElse()
-
-	// Retrieve the pointer from interp.opt.filesystem
-	fs,err:=GetFS()
-	if err != nil {
-		println("error getting fs=",err)
-	}
-	b,err := fs.ReadFile("home/main.go")
-	if err != nil {
-		println("error reading home/main.go=",err)
-	}
-	println("INSIDE program b=",string(b))
-	fs.AddFile("home/new_testfile_here.txt","Hey")
-}
-`
-var p2 = `package bar
-
-import (
-	"fmt"
-)
-
-func PrintSomething() {
-	fmt.Println("I am a virtual filesystem printing something from _pkg/src/foo/bar/bar.go!")
-}
-`
-var p3 = `package localfoo
-
-import (
-	"fmt"
-)
-
-func PrintSomethingElse() {
-	fmt.Println("I am virtual filesystem printing else from localfoo/foo.go!")
-}
-`
-
-var baseFilesystem = fstest.MapFS{
-	"home/main.go": &fstest.MapFile{
-		Data: []byte(p1),
-	},
-	"home/src/foo/bar/bar.go": &fstest.MapFile{
-		Data: []byte(p2),
-	},
-	"home/localfoo/foo.go": &fstest.MapFile{
-		Data: []byte(p3),
-	},
-}
-*/
-
-var baseFilesystem = fstest.MapFS{}
-
-var dfs = &myMapFS{baseFilesystem}
-
-func (m myMapFS) AddFile(name, content string) error {
-	//fmt.Printf("AddFile: name=%s len(content)=%d\n\n", name, len(content))
-	if name[0] == '/' {
-		name = name[1:] // remove leading / because FS filesystem in go cannot start with /
-	}
-	m.MapFS[name] = &fstest.MapFile{
-		Data: []byte(content),
-	}
-	return nil
-}
-
-func (m myMapFS) AddDir(name string) error {
-	m.MapFS[name] = &fstest.MapFile{
-		Mode: os.ModeDir,
-	}
-	return nil
-}
-
-func (m myMapFS) AddZip(name string, content []byte) error {
-	m.MapFS[name] = &fstest.MapFile{
-		Data: content,
-	}
-	return nil
-}
+// var baseFilesystem = fstest.MapFS{}
+// var dfs = &myMapFS{baseFilesystem}
+var dfs = easyfs.NewFS()
 
 // from https://go.dev/src/internal/fuzz/fuzz.go
 // including here to get around this error
@@ -264,68 +165,56 @@ func init() {
 var builtIn = `
 import (
 	"fmt"
-	"testing/fstest"
+	//"testing/fstest"
 	"unsafe"
-	"os"
+	//"os"
 	"strconv"
-	"strings"
-	"reflect"
-	"github.com/traefik/yaegi/interp"
+	//"strings"
+	//"reflect"
+	//"github.com/traefik/yaegi/interp"
+	"github.com/gocoderpro/easyfs"
 )
-type myMapFS struct {
-	fstest.MapFS
-}
-func littlePrint() {
-	println("littlePrint a")
-	println("littlePrint b")
-	println("littlePrint c")
+/*
+var FS = easyfs.EasyFS{}
 
-	fmt.Println("littlePrint 1")
-	fmt.Println("littlePrint 2")
-	fmt.Println("littlePrint 3")
-}
-func GetFS() (myMapFS, error){
-	//ptrStr := os.Getenv("ptrStr")
+func init() {
+	fmt.Println("init() called")
 	ptrStr := reflect.ValueOf(*interp.Self).FieldByName("opt").FieldByName("filesystem")
-	s:=fmt.Sprintf("%v",ptrStr)
-	
-	return StrPointerToFS(s)
+	s := fmt.Sprintf("%v", ptrStr)
+	FS=strPointerToFS(s)
 }
-func StrPointerToFS(s string) (fs myMapFS, err error) {
-	p, _ := strconv.ParseUint(s, 0, 64) //should be the address in hex
+
+	s := fmt.Sprintf("%v", ptrStr)
+	println("ptrStr=", s)
+
+	ifs, err := strPointerToFS(s)
+*/	
+
+// returns an existing filesystem from an environment variable
+func GetFS() (EasyFS, error) {
+	ptrStr := os.Getenv("EASYFS") //this is the pointer address of an existing easyFS filesystem in hex
+	if ptrStr == "" {
+		return NewFS(), fmt.Errorf("EASYFS environment variable not set so creating new filesystem")
+	}
+	s := fmt.Sprintf("%v", ptrStr)
+	return strPointerToFS(s)
+}
+
+func (m EasyFS) GetFSAddress() string {
+	return fmt.Sprintf("%v", unsafe.Pointer(&m))
+}
+
+// returns an filesystem from a string pointer
+func strPointerToFS(s string) (fs EasyFS, err error) {
+	p, err := strconv.ParseUint(s, 0, 64) //should be the address in hex
 	// convert the unsigned integer to a pointer
 	pptr := unsafe.Pointer(uintptr(p))
 	// Use type assertion to convert the pointer to a pointer to myMapFS
-	x := (*myMapFS)(pptr)
-	fs = *x  // dereference the pointer to get the value
-	return fs //you can use this value to call methods on it like ReadFile
+	x := (*EasyFS)(pptr)
+	fs = *x        // dereference the pointer to get the value
+	return fs, err //you can use this value to call methods on it like ReadFile
 }
-func (m myMapFS) AddFile(name, content string) error {
-	if name[0] == '/' {
-		name = name[1:] // remove leading / because FS filesystem in go cannot start with /
-	}
-	//build path if needed
-	arr := strings.Split(name, "/")
-	for i, p := range arr {
-		if i < len(arr)-1 {
-			_, err := m.Stat(p) //fixme in other spot
-			if err != nil {
-				m.AddDir(p)
-				println("m.AddDir(" + p + ")")
-			}
-		}
-	}
-	m.MapFS[name] = &fstest.MapFile{
-		Data: []byte(content),
-	}
-	return nil
-}
-func (m myMapFS) AddDir(name string) error {
-	m.MapFS[name] = &fstest.MapFile{
-		Mode: os.ModeDir,
-	}
-	return nil
-}
+
 //Inception- this is working but an alternate posibility is https://github.com/traefik/yaegi/issues/262
 func runRemote(ptrString string,args []string) {
 	fmt.Printf("runRemote ptrString=%s args=%+v\n", ptrString, args)
@@ -349,9 +238,6 @@ func runRemote(ptrString string,args []string) {
 	//Run the function
 	(*funcPtr)(args)
 }
-//func writeFile(destFile string, b []byte) error {
-//	return dfs.AddFile(destFile, string(b))
-//}
 `
 
 // try to remove this function
@@ -410,13 +296,15 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	println("=============================================")
 	println("PROXY=", PROXY)
 	println()
+	dfsPointer := fmt.Sprintf("%v", dfs) //convert the filesystem pointer to a string so programs inside yaegi can use it
+
 	options := interp.Options{
 		GoPath:               goPath, //home/src for GOPATH
 		Stdout:               &myStdoutBuf,
 		Stderr:               &myStderrBuf,
 		SourcecodeFilesystem: dfs,  //try to get the pointer address of this from the running script
 		Args:                 args, //weird but, args[0] will be the command name in the script and args[1] is the argument
-		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer},
+		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer, "EASYFS=" + dfsPointer},
 		//		Globals:			  map[string]interface{}{"ptrStr": ptrStr},
 	}
 
@@ -435,7 +323,37 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		fmt.Println(err)
 	}
 
-	err := os.Remove("main.dot")
+	//Setup the filesystem. To use in the script, import "fs/fs" and then use fs.val
+	//fmt.Printf("USE fs type=%T\n", dfs)
+
+	//sfs, err := dfs.Sub(pathName) //only grant access to the pathName directory
+	//fmt.Printf("USE fs.Sub fs type=%T\n", sfs)
+
+	//subfs := sfs.(*easyfs.EasyFS)
+	//subfs := sfs.(fs.FS)
+	//interface conversion: fs.FS is *fs.subFS, not *easyfs.EasyFS
+	//	easyfs.EasyFS{fs.(fstest.MapFS)}
+	//if err != nil {
+	//	fmt.Println("ERROR: dfs.Sub", err)
+	//} else {
+	//	fmt.Printf("USE dfs.Sub success sfs type=%T\n", subfs)
+	//}
+	err := iGo.Use(interp.Exports{
+		"fs/fs": map[string]reflect.Value{
+			"easyFS": reflect.ValueOf(dfs), //was val but now we are giving access to the whole filesystem
+		},
+	})
+	if err != nil {
+		fmt.Println("ERROR: iGo.Use", err)
+	}
+
+	//	_, err = iGo.Eval(`package main\nimport "fs"\nfs:=fs.Val\nprintln("fs=",fs)`)
+	//	if err != nil {
+	//		fmt.Println("ERROR: import fs/fs iGo.Eval", err)
+	//	} else {
+	//		fmt.Println("import fs/fs success")
+	//	}
+	err = os.Remove("main.dot")
 	//println("GOCODER 11:")
 	if err != nil {
 		fmt.Println("warning: couldn't remove main.dot (maybe it wasn't there though)")
@@ -444,17 +362,52 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	var v reflect.Value
 	if buttonName == "run" {
 		//v, err = iGo.Eval(packageName + ".GoCoder")
-		_, err := iGo.Eval(builtIn)
-		if err != nil {
-			fmt.Println("ERROR builtIn", err)
-		}
+		//_, err := iGo.Eval(builtIn)
+		//if err != nil {
+		//	fmt.Println("ERROR builtIn", err)
+		//}
 		println("calling findMainProgram", pathName)
 		fileName, err := findMainProgram(pathName)
 		if err != nil {
 			println("ERROR: findMainProgram", err.Error())
 			return "", err.Error()
 		}
-		_, err = iGo.EvalPath(fileName) //should be full path like home/src/hello
+		GoModBytes, err := dfs.ReadFile(pathName + "/go.mod")
+		if err != nil {
+			println("ERROR: go.mod not found")
+		}
+		if len(GoModBytes) > 0 {
+			fmt.Printf("go.mod=[%v]\n", string(GoModBytes))
+			fetchURLsInModFile(string(GoModBytes))
+			fmt.Printf("DONE with fetchURLsInModFile\n")
+		}
+		// Define a context with a timeout of 5 seconds
+		//timeout := 5 * time.Second
+		//ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		//defer cancel()
+
+		// Set a timeout of 5 seconds
+		timeoutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		// Set a value on the context
+		type favContextKey string
+		key := favContextKey("language")
+		//key := "dfs"
+		//value := "dfs test string"
+		ctx := context.WithValue(timeoutCtx, key, "go")
+		/*
+				iGo.SetContext(ctx)
+
+			// Evaluate an expression that reads the value from the context
+			v, err := i.Eval("ctx := Context(); foo := ctx.Value(\"foo\"); foo")
+			if err != nil {
+				fmt.Println("Error:", err)
+			} else {
+				fmt.Println("Value:", v.Interface())
+			}
+		*/
+		_, err = iGo.EvalPathWithContext(ctx, fileName) //should be full path like home/src/hello
 		if err != nil {
 			r := regexp.MustCompile(`(.*)undefined selector: `)
 			if r.MatchString(err.Error()) {
@@ -535,7 +488,8 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		os.Stdout = old // restoring the real stdout
 		// reading our temp stdout
 		fmt.Println("previous output:")
-		out, _ := ioutil.ReadFile(fname)
+		//out, _ := ioutil.ReadFile(fname)
+		out, _ := os.ReadFile(fname)
 		fmt.Print(string(out))
 		////////
 		fmt.Println("GOCODER 19:")
@@ -696,12 +650,6 @@ func findAndLoadGoFiles(iGo *interp.Interpreter, path string, lookForTest bool) 
 	for fileName, val := range fileMap {
 		fmt.Printf("filename=%v val=%+v\n", fileName, val)
 
-		/*
-			m, err := dfs.ReadFile(path)
-			if err != nil {
-				fmt.Printf("err=%v\n", err.Error())
-			}
-		*/
 		if rgo.MatchString(fileName) {
 			//if it's a .go file load it into the interpreter
 			fname = fileName
@@ -773,7 +721,7 @@ func getExt(path string) string {
 // fetch zip files from the go.mod input string
 func fetchURLsInModFile(str string) {
 	printCaller()
-	fmt.Println("GOCODER fetchURLsInModFile", str)
+	fmt.Println("GOCODER fetchURLsInModFile!", str)
 	/*
 		module github.com/stretchr/testify
 
@@ -797,6 +745,29 @@ func fetchURLsInModFile(str string) {
 	}
 }
 
+/*
+	func fetchImportURLsFromSource(sourceCode string) {
+		printCaller()
+		fmt.Println("GOCODER fetchImportURLsInSource", sourceCode)
+		f, err := modfile.Parse("go.mod", []byte(sourceCode), nil)
+		if err != nil {
+			fmt.Println("GOCODER fetchURLsInModFile error=", err.Error())
+			return
+		}
+
+		fset := token.NewFileSet()
+		node, err := parser.ParseFile(fset, "main.go", []byte(sourceCode), parser.ImportsOnly)
+		if err != nil {
+			panic(err)
+		}
+		var imports []string
+		for _, i := range node.Imports {
+			//imports = append(imports, i.Path.Value)
+			nextURL := "https://proxy.golang.org/" + i.Path.Value + "/@v/" + val.Mod.Version + ".zip"
+			goGetter(nextURL, "/home/src", false)
+		}
+	}
+*/
 func replaceUpperCase(input string) string {
 	runes := []rune(input)
 	output := make([]rune, 0, len(runes))
@@ -888,7 +859,14 @@ func goGetter(inputURL, path string, getMods bool) {
 				fmt.Println("error unzipping:[", err.Error(), "]")
 			} else {
 				fmt.Println("XRUNNER goGetter: save to hashmap", inputURL)
+				if downloadURLMap == nil {
+					fmt.Println("downloadURLMap has not been initialized")
+				} else {
+					fmt.Println("downloadURLMap has been initialized")
+				}
 				downloadURLMap[inputURL] = true
+				fmt.Println("XRUNNER goGetter: DONE save to hashmap")
+
 			}
 		} else if ext == "latest" {
 			//@latest
@@ -1003,7 +981,7 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			}
 		}
 
-		dfs.AddFile(dest+"/"+fname, string(body))
+		dfs.WriteFile(dest+"/"+fname, body, 0666)
 	outer:
 	}
 	return nil

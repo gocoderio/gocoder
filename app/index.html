@@ -74,7 +74,7 @@
       left: 0px;
     }
     #first {
-      background-color: #grey;
+      background-color: #eee;
       width: 0%;
       height: 100%;
       min-width: 5px;
@@ -341,10 +341,10 @@ ul {
 	
   <span>
 	  <span style="float:left">&nbsp;&nbsp;<b id="fileNavigation" style="cursor: pointer;">
-      <b class='topRow' title='/home' onclick=showFiles();pathOpen('home')>/</b>
+      <b class='topRow' title='/home' onclick="showFiles();pathOpen('home')">/</b>
     </b></span>
     <span></span>
-    <span style="float:right"><b id="fileName" onClick="saveFile()" title="/main.go"></b>&nbsp;&nbsp;<b id="download-button" title="download this file" style="-webkit-text-stroke: 1px; text-stroke: 2px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;<b title="toggle full screen mode" style="-webkit-text-stroke: 2px; text-stroke: 2px;cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;</span>
+    <span style="float:right"><b id="fileName" onClick="saveFile()" title="/main.go"></b>&nbsp;&nbsp;<b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;<b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;</span>
   </span>
 
   &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
@@ -363,7 +363,7 @@ ul {
           
           </div>
           <div id="fileDirs" style="border:1px;">
-	    	      <button class="leftColumn" onclick=pathOpen('home')>/</button>
+	    	      <button class="leftColumn" onclick="pathOpen('home')">/</button>
 	        </div>
         </div>
         <div id="readme" style="overflow-y:hidden; height:100%">
@@ -375,7 +375,7 @@ ul {
         
         <div id="pinWindow">
           <div style="white-space: nowrap; margin-bottom:8px;margin-left:5px;">
-            <b id="pinButton" onclick=document.querySelector("#pinWindow").style.display="none">🔙</b>
+            <b id="pinButton" onclick="document.querySelector('#pinWindow').style.display='none'">🔙</b>
             </div>
           <span id="pinOutput" style="padding-left:10px;">Save this folder to IPFS</span>
         </div>
@@ -591,11 +591,14 @@ function dragElement(element, direction){
             second.style.width = (md.secondWidth - delta.x) + "px";
         }
         //if(element.getBoundingClientRect().left+window.scrollX<270){
+
+        /*
         if(element.getBoundingClientRect().left+window.scrollX<70){
           document.querySelector("#ipfsPin").style.display = 'none'
         }else{
           document.querySelector("#ipfsPin").style.display = 'block'  
         }
+        */
     }
 }
 dragElement( document.getElementById("separator"), "H" );

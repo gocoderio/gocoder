@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"reflect"
 	"runtime"
@@ -180,7 +182,7 @@ func setup() {
 					}
 
 				} else {
-					dfs.AddFile(currentPath+"/"+filename, string(dst))
+					dfs.WriteFile(currentPath+"/"+filename, dst, 0777)
 				}
 				js.Global().Call("makeFileNavigation", currentPath) //refresh the leftColumn file list
 				return nil
@@ -233,29 +235,29 @@ func goCheckSyntaxWrapper() js.Func {
 		}
 		println("============================")
 		codeString := args[0].String()
-		err := checkSyntax(codeString)
-		if err != nil {
-			return js.Error(err.Error())
-		}
-		return nil
+		result := checkSyntax(codeString)
+		return js.ValueOf(result) //return 0 if no error
 	})
 	return goCheckSyntaxFunc
 }
 
-func checkSyntax(code string) error {
+func checkSyntax(code string) int {
 	//check syntax of go code
+	//return 0 if no error
+	//return -1 and false if error parsing go code
 
 	//NICE TO HAVES :)
-	//return line number of error and true if error
-	//return 0 and false if no error
-	//return -1 and false if error parsing go code
 	//return -2 and false if error compiling go code
 	//return -3 and false if error running go code
 	//return -4 and false if error parsing json
 
 	fset := token.NewFileSet()
 	_, err := parser.ParseExprFrom(fset, "", code, 0)
-	return err
+	if err != nil {
+		println("checkSyntax error=", err.Error())
+		return -1
+	}
+	return 0
 }
 func goLsWrapper() js.Func {
 	goLsFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
@@ -458,7 +460,7 @@ func goMkdirWrapper() js.Func {
 		if path[0] == '/' {
 			path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 		}
-		err := dfs.AddDir(path)
+		err := dfs.Mkdir(path)
 		if err != nil {
 			return "mkdir err=" + err.Error()
 		}
@@ -488,8 +490,8 @@ func goAddFileWrapper() js.Func {
 		if len(args) != 2 {
 			return "Invalid no of arguments passed"
 		}
-		dfs.AddFile(args[0].String(), args[1].String())
-		fmt.Printf("goAddFileWrapper: finished addFile=\n", args[0].String())
+		dfs.WriteFile(args[0].String(), []byte(args[1].String()), 0777)
+		fmt.Printf("goAddFileWrapper: finished addFile (really WriteFile)=\n", args[0].String())
 		return "Done"
 	})
 	return goAddFileFunc

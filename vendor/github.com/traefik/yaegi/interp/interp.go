@@ -494,14 +494,10 @@ func (interp *Interpreter) Eval(src string) (res reflect.Value, err error) {
 	return interp.eval(src, "", true)
 }
 
-var srcMap = map[string]string{} //directory name is the key and value is \n separated list of files
-
 // EvalPath evaluates Go code located at path and returns the last result computed
 // by the interpreter, and a non nil error in case of failure.
 // The main function of the main package is executed if present.
 func (interp *Interpreter) EvalPath(path string) (res reflect.Value, err error) {
-	srcMap = make(map[string]string) //used in src.go to print the dir/files imported for debugging
-	fmt.Println("EvalPath", path, "------------------------------")
 	if !isFile(interp.opt.filesystem, path) {
 		_, err := interp.importSrc(mainID, path, NoTest)
 		return res, err
@@ -511,15 +507,7 @@ func (interp *Interpreter) EvalPath(path string) (res reflect.Value, err error) 
 	if err != nil {
 		return res, err
 	}
-	fmt.Println("EvalPath", path, "0000000000000000000000000000000000")
-	res, err = interp.eval(string(b), path, false)
-	//fmt.Printf("srcMap=%+v\n", srcMap)
-	fmt.Println("EvalPath", path, "1111111111111111111111111111111111")
-	for k, v := range srcMap {
-		fmt.Printf("srcMap[%s]=\n%s\n", k, v)
-	}
-	//os.Exit(1)
-	return
+	return interp.eval(string(b), path, false)
 }
 
 // EvalPathWithContext evaluates Go code located at path and returns the last
@@ -551,23 +539,12 @@ func (interp *Interpreter) EvalPathWithContext(ctx context.Context, path string)
 // The main function, test functions and benchmark functions are internally compiled but not
 // executed. Test functions can be retrieved using the Symbol() method.
 func (interp *Interpreter) EvalTest(path string) error {
-	printCaller()
 	_, err := interp.importSrc(mainID, path, Test)
 	return err
 }
 
 func isFile(filesystem fs.FS, path string) bool {
-	fmt.Printf("isFile path=%s\n", path)
-	//require.NoError(t, fs.Mkdir("home/src/github.com/dougwatson/ytd", 0755))
-	//if !strings.HasPrefix(path, "home/src") {
-	//	path = "home/src/" + path
-	//}
 	fi, err := fs.Stat(filesystem, path)
-	if err != nil {
-		fmt.Printf("isFile err=%v\n", err.Error())
-	} else {
-		fmt.Printf("isFile fi=%+v\n", fi)
-	}
 	return err == nil && fi.Mode().IsRegular()
 }
 
