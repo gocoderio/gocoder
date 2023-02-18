@@ -97,6 +97,8 @@ func setup() {
 	js.Global().Set("goDom", goDomWrapper())
 	js.Global().Set("goCheckSyntax", goCheckSyntaxWrapper())
 
+	//js.Global().Set("goOpen", goOpenWrapper())
+
 	// Get the js.Value of js.Global()
 	jsGlobalValue := js.Global()
 
@@ -228,6 +230,25 @@ func setup() {
 
 }
 
+/*
+	func goOpenWrapper() js.Func {
+		goOpenFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+			if len(args) != 1 {
+				return "Invalid no of arguments passed"
+			}
+			println("============================")
+			filename := args[0].String()
+			fd, err := dfs.Open(filename)
+			if err != nil {
+				println("error opening file=", err.Error())
+				return 0
+			}
+
+			return js.ValueOf(fd)
+		})
+		return goOpenFunc
+	}
+*/
 func goCheckSyntaxWrapper() js.Func {
 	goCheckSyntaxFunc := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 		if len(args) != 1 {

@@ -1,4 +1,4 @@
-# github.com/gocoderpro/easyfs v0.0.2
+# github.com/gocoderpro/easyfs v0.0.7
 ## explicit; go 1.19
 github.com/gocoderpro/easyfs
 # github.com/traefik/yaegi v0.14.3

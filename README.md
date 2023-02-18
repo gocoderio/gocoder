@@ -119,3 +119,27 @@ Then run gtar --exclude-vcs to skip git folders when making a tar ball
 time wget -v https://gocoder-static.pages.dev/gocoder.wasm.gz
 
 git submodule add git@github.com:gocoderpro/tour.git home/src/github.com/gocoderpro/tour
+
+go work use -r .
+doug@Dylans-MBP gocoder-app % git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
+fatal: 'home/src/github.com/gocoderpro/easyfs' already exists in the index
+doug@Dylans-MBP gocoder-app % git ls-files --stage |grep 1600                                                            
+160000 bb4774241291caafdda431c06433b4e4235fd92b 0	home/src/github.com/dougwatson/easyfs
+160000 dfc536f862e51b018334a32736f33f5f1ffb890a 0	home/src/github.com/dougwatson/xdfs
+160000 49d62aa8926830bd29c090df79cab7dd7f2f6eb0 0	home/src/github.com/dougwatson/xgoAES
+160000 feeb5610b556ac18e998ecc373f342a406df8010 0	home/src/github.com/dougwatson/xhello
+160000 bb4774241291caafdda431c06433b4e4235fd92b 0	home/src/github.com/gocoderpro/easyfs
+160000 382bac053533af5ddc24a376f084b094c25ce14e 0	home/src/github.com/gocoderpro/tour
+doug@Dylans-MBP gocoder-app % git rm --cached home/src/github.com/dougwatson/easyfs                            
+rm 'home/src/github.com/dougwatson/easyfs'
+doug@Dylans-MBP gocoder-app % git rm --cached home/src/github.com/gocoderpro/easyfs
+rm 'home/src/github.com/gocoderpro/easyfs'
+
+doug@Dylans-MBP gocoder-app % git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
+Cloning into '/Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderpro/easyfs'...
+remote: Enumerating objects: 38, done.
+remote: Counting objects: 100% (38/38), done.
+remote: Compressing objects: 100% (22/22), done.
+remote: Total 38 (delta 14), reused 32 (delta 11), pack-reused 0
+Receiving objects: 100% (38/38), 5.11 KiB | 2.56 MiB/s, done.
+Resolving deltas: 100% (14/14), done.

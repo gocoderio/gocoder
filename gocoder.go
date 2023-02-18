@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+
+	"crypto/tls"
 	_ "embed"
 	"errors"
 	"flag"
@@ -157,8 +159,14 @@ func main() {
 
 }
 func init() {
-	getModules := false               //because we are using vendor folder inside the zip
+	getModules := false //because we are using vendor folder inside the zip
+	fmt.Printf("BEFORE UNZIP dfs type=%T\n", dfs)
+	fmt.Printf("BEFORE UNZIP dfs value=%v\n", dfs)
+
 	unzip(srcZip, "home", getModules) //load initial filesystem
+	fmt.Printf("AFTER UNZIP SET dfs type=%T\n", dfs)
+	fmt.Printf("AFTER UNZIP SET dfs value=%v\n", dfs)
+
 }
 
 // ex: 0x1150050, use fmt.Sprintf("%p", fs) to get the pointer as a string
@@ -741,7 +749,8 @@ func fetchURLsInModFile(str string) {
 	for _, val := range f.Require {
 		//https://proxy.golang.org/github.com/stretchr/testify/@v/v1.5.1.zip
 		nextURL := "https://proxy.golang.org/" + val.Mod.Path + "/@v/" + val.Mod.Version + ".zip"
-		goGetter(nextURL, "/home/src", false)
+		isRecursive := false
+		goGetter(nextURL, "/home/src", isRecursive) //if isRecursive==false, you need to set //indirect imports also in the go.mod file
 	}
 }
 
@@ -837,9 +846,12 @@ func goGetter(inputURL, path string, getMods bool) {
 		fmt.Println("XRUNNER goGetter: skip cause it's in the hashmap", inputURL)
 		return //no need to download again, can call clearCache() to override
 	}
-
+	//err := checkNetworkConnection() //this check is excessive, probably need a timer to check every 5 minutes or so
+	//if err != nil {
+	//	fmt.Println("XRUNNER goGetter: no network connection, skipping download")
+	//	return
+	//}
 	func() {
-
 		resp, err := http.Get(inputURL)
 		if err != nil {
 			fmt.Println("web error=", err.Error())
@@ -906,6 +918,42 @@ func goGetter(inputURL, path string, getMods bool) {
 			_, err = file.Write([]byte("abcd This is the filename " + filename))
 		}
 	}()
+
+	/*
+	   //https://stackoverflow.com/questions/24790175/returning-errors-in-go
+	   //return an error from a goroutine
+	   func main() {
+	     result := func() (string, error) {
+	       // Do some work
+	       if err != nil {
+	         return "", err
+	       }
+	       return "Success", nil
+	     }()
+	     if result != nil {
+	       fmt.Println("Error:", result)
+	       return
+	     }
+	     fmt.Println("Result:", result)
+	   }
+	*/
+
+}
+func checkNetworkConnection() error {
+	host1 := "gocoder.io:443"
+	host2 := "golang.org:443"
+	conf := &tls.Config{
+		InsecureSkipVerify: true,
+	}
+	conn, err := tls.Dial("tcp", host1, conf)
+	if err != nil {
+		conn, err = tls.Dial("tcp", host2, conf)
+		if err != nil {
+			fmt.Printf("Error: xnetwork down to hosts %s,%s %s\n", host1, host2, err.Error())
+		}
+	}
+	defer conn.Close()
+	return err
 }
 func clearCache() {
 	downloadURLMap = make(map[string]bool)
@@ -988,11 +1036,26 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 }
 
 func printCaller() {
-	_, file, line, _ := runtime.Caller(1)
-	pc, _, _, _ := runtime.Caller(0)
-	funcInfo := runtime.FuncForPC(pc)
+	//_, file, line, _ := runtime.Caller(1)
+	//pc, _, _, _ := runtime.Caller(0)
+	//funcInfo := runtime.FuncForPC(pc)
+	//fmt.Printf("func %v Called from %s:%d\n", funcInfo.Name(), file, line)
 
-	fmt.Printf("func %v Called from %s:%d\n", funcInfo.Name(), file, line)
+	//_, file, line, _ = runtime.Caller(0)
+	//pc, _, _, _ = runtime.Caller(1)
+	//funcInfo = runtime.FuncForPC(pc)
+	//fmt.Printf("funcS %v Called from %s:%d\n", funcInfo.Name(), file, line)
+
+	_, file, line, _ := runtime.Caller(2)
+	pc, _, _, _ := runtime.Caller(1)
+	funcInfo := runtime.FuncForPC(pc)
+	fmt.Printf("TRACE %v Called from %s:%d\n", funcInfo.Name(), file, line)
+
+	//_, file, line, _ = runtime.Caller(3)
+	//pc, _, _, _ = runtime.Caller(2)
+	//funcInfo = runtime.FuncForPC(pc)
+	//fmt.Printf("func0 %v Called from %s:%d\n", funcInfo.Name(), file, line)
+
 }
 
 // use archive.zip to zip up files in the sourcePath directory and write to zipOutput
