@@ -33,6 +33,7 @@
   <script charset="utf-8" src="codemirror/addon/search/match-highlighter.js"></script>
   <script charset="utf-8" src="js/markdown-it/markdown-it.js"></script>
   <script charset="utf-8" src="js/markdown-it/markdown-it-emoji.js"></script>
+  <!-- script charset="utf-8" src="js/markdown-it/markdown-it-mermaid.js"></script -->
 
   <style>
     .CodeMirror {border-top: 1px solid grey; border-bottom: 1px solid grey;}
@@ -487,7 +488,7 @@ ul {
 	</div>
 
 <script>
-  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji);
+  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
   //var md = window.markdownit().use(window.markdownitEmoji);
   var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined

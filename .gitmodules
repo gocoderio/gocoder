@@ -13,3 +13,6 @@
 [submodule "home/src/github.com/gocoderpro/easyfs"]
 	path = home/src/github.com/gocoderpro/easyfs
 	url = git@github.com:gocoderpro/easyfs.git
+[submodule "home/src/github.com/dougwatson/foo"]
+	path = home/src/github.com/dougwatson/foo
+	url = git@github.com:dougwatson/foo.git

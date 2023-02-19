@@ -1,4 +1,15 @@
 # gocoder quickstart
+## mermaid
+
+```mermaid
+graph TD;
+A[main] --> B["make(chan int, 10)"]
+B --> C["fibonacci(cap(c), c)"]
+C --> D{"for i := range c"}
+D --> E["fmt.Println(i)"]
+E --> D
+D --> F
+```
 
 # to run on localhost:
 # listening on http://localhost:80 
