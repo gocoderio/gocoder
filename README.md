@@ -1,6 +1,52 @@
 # gocoder
 Offline, web browser development environment for GO. IPFS support for unstoppable code on gocoder.x
 
+##To build go from source:
+% cd /usr/local/
+% ls -l 
+total 0
+drwxr-xr-x   6 root  wheel  192 Jan  9 18:36 bin
+lrwxr-xr-x   1 root  wheel    6 Feb 20 10:36 go -> goroot
+drwxr-xr-x  17 doug  wheel  544 Feb 20 10:32 go1.19.4
+drwxr-xr-x  22 doug  wheel  704 Feb 20 12:45 goroot
+
+
+% go env -w GOROOT=/usr/local/go1.19.4
+% cd goroot
+% git checkout master
+% cd src
+% ./all.bash
+
+
+% echo $PATH | awk -v RS=: -v ORS=: '!($0 in a) {a[$0]; print}' | sed 's/:$//'
+/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/go/bin:/System/Volumes/Data/opt/homebrew/bin:/opt/homebrew/bin/ffmpeg:/opt/homebrew/bin:/opt/homebrew/bin
+
+MY SETTINGS:
+GOARCH="arm64"
+GOCACHE="/Users/doug/Library/Caches/go-build"
+GOENV="/Users/doug/Library/Application Support/go/env"
+GOHOSTARCH="arm64"
+GOHOSTOS="darwin"
+GOMODCACHE="/Users/doug/go/pkg/mod"
+GOOS="darwin"
+GOPATH="/Users/doug/go"
+GOROOT="/usr/local/go1.19.4"
+GOTOOLDIR="/usr/local/go1.19.4/pkg/tool/darwin_arm64"
+GOVERSION="devel go1.21-99bc53f5e8 Mon Feb 20 02:28:50 2023 +0000"
+GCCGO="gccgo"
+AR="ar"
+CC="clang"
+CXX="clang++"
+CGO_ENABLED="1"
+GOMOD="/dev/null"
+CGO_CFLAGS="-O2 -g"
+CGO_CXXFLAGS="-O2 -g"
+CGO_FFLAGS="-O2 -g"
+CGO_LDFLAGS="-O2 -g"
+PKG_CONFIG="pkg-config"
+GOGCCFLAGS="-fPIC -arch arm64 -pthread -fno-caret-diagnostics -Qunused-arguments -fmessage-length=0 -fdebug-prefix-map=/var/folders/gg/b18z__wx1hq5x5cthnjlt8b80000gp/T/go-build1831031411=/tmp/go-build -gno-record-gcc-switches -fno-common"
+
+
 wget https://go.dev/dl/go1.19.4.linux-arm64.tar.gz
 
 doug@gocoder1:~$ cat ~/.bash_profile
