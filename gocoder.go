@@ -12,7 +12,6 @@ import (
 	"flag"
 	"fmt"
 	"go/format"
-	"path/filepath"
 
 	//"internal/fuzz"
 	"io"
@@ -366,7 +365,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	//	} else {
 	//		fmt.Println("import fs/fs success")
 	//	}
-	err = os.Remove("main.dot")
+	//err = os.Remove("main.dot")
 	//println("GOCODER 11:")
 	if err != nil {
 		fmt.Println("warning: couldn't remove main.dot (maybe it wasn't there though)")
@@ -487,27 +486,29 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 			nil, nil, nil,
 		)
 		// setting stdout to a file
-		fname := filepath.Join(os.TempDir(), "stdout")
-		fmt.Println("stdout is now set to", fname)
-		old := os.Stdout            // keep backup of the real stdout
-		temp, _ := os.Create(fname) // create temp file
-		os.Stdout = temp
-		result := m.Run()
-		fmt.Println("GOCODER 18:")
+		//fname := filepath.Join(os.TempDir(), "stdout")
+		//fmt.Println("stdout is now set to", fname)
+		//old := os.Stdout            // keep backup of the real stdout
+		//temp, _ := os.Create(fname) // create temp file
+		//os.Stdout = temp
+		resultCode := m.Run()
+		fmt.Println("GOCODER 18: result=", resultCode)
+		/*
+			////////
+			// back to normal state
+			temp.Close()
+			os.Stdout = old // restoring the real stdout
+			// reading our temp stdout
+			fmt.Println("previous output:")
+			//out, _ := ioutil.ReadFile(fname)
+			out, _ := os.ReadFile(fname)
+			fmt.Print(string(out))
+			////////
+			fmt.Println("GOCODER 19:")
+		*/
+		//return string(out), "exit " + strconv.Itoa(resultCode)
+		return "nothing here", "exit " + strconv.Itoa(resultCode)
 
-		////////
-		// back to normal state
-		temp.Close()
-		os.Stdout = old // restoring the real stdout
-		// reading our temp stdout
-		fmt.Println("previous output:")
-		//out, _ := ioutil.ReadFile(fname)
-		out, _ := os.ReadFile(fname)
-		fmt.Print(string(out))
-		////////
-		fmt.Println("GOCODER 19:")
-
-		return string(out), "exit " + strconv.Itoa(result)
 	}
 	checkAnswer(pathName, myStdoutBuf.String())
 	return myStdoutBuf.String(), myStderrBuf.String()
@@ -912,33 +913,26 @@ func goGetter(inputURL, path string, getMods bool) {
 			nextURL := inputURL[:len(inputURL)-8] + "/@v/" + version + ".zip"
 			goGetter(nextURL, path, getMods)
 
-		} else if ext == "mod" {
-			/*
-				module github.com/stretchr/testify
-
-				require (
-					github.com/davecgh/go-spew v1.1.0
-					github.com/pmezard/go-difflib v1.0.0
-					github.com/stretchr/objx v0.1.0
-					gopkg.in/yaml.v2 v2.2.2
-				)
-			*/
-			fmt.Println("XRUNNER gogetter: mod ####################################################")
-			fmt.Println("XRUNNER gogetter: inputURL=", inputURL)
-			fmt.Println("XRUNNER gogetter: go.mod =", string(body))
-			filename := inputURL
-			arr := strings.Split(inputURL, "/")
-			if len(arr) > 0 {
-				filename = arr[len(arr)-1]
-			}
-			fmt.Println("XRUNNER gogetter: Not zip filename=", filename)
-			//write file here
-			file, err := os.Create(filename)
-			if err != nil {
-				fmt.Println("error=", err.Error())
-			}
-			_, err = file.Write([]byte("abcd This is the filename " + filename))
 		}
+		/*
+			else if ext == "mod" {
+				fmt.Println("XRUNNER gogetter: mod ####################################################")
+				fmt.Println("XRUNNER gogetter: inputURL=", inputURL)
+				fmt.Println("XRUNNER gogetter: go.mod =", string(body))
+				filename := inputURL
+				arr := strings.Split(inputURL, "/")
+				if len(arr) > 0 {
+					filename = arr[len(arr)-1]
+				}
+				fmt.Println("XRUNNER gogetter: Not zip filename=", filename)
+				//write file here
+				file, err := os.Create(filename)
+				if err != nil {
+					fmt.Println("error=", err.Error())
+				}
+				_, err = file.Write([]byte("abcd This is the filename " + filename))
+			}
+		*/
 	}()
 
 	/*
