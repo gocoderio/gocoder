@@ -17,6 +17,14 @@ drwxr-xr-x  22 doug  wheel  704 Feb 20 12:45 goroot
 % cd src
 % ./all.bash
 
+THEN WHEN YOU ARE DONE BULDING SET GOROOT BACK TO "goroot":
+% go env -w  GOROOT=/usr/local/goroot 
+
+If you don't do this you will see an error next time you build!
+doug@18:4e:16:b2:43:a7 gocoder-app % GOOS=js GOARCH=wasm go bui./build -o gocoder.wasm
+go: no such tool "compile"
+go: no such tool "compile"
+go: no such tool "compile"
 
 % echo $PATH | awk -v RS=: -v ORS=: '!($0 in a) {a[$0]; print}' | sed 's/:$//'
 /usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/go/bin:/System/Volumes/Data/opt/homebrew/bin:/opt/homebrew/bin/ffmpeg:/opt/homebrew/bin:/opt/homebrew/bin
