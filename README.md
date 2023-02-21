@@ -104,6 +104,30 @@ PKG_CONFIG="pkg-config"
 GOGCCFLAGS="-fPIC -arch arm64 -pthread -fno-caret-diagnostics -Qunused-arguments -fmessage-length=0 -fdebug-prefix-map=/var/folders/gg/b18z__wx1hq5x5cthnjlt8b80000gp/T/go-build1831031411=/tmp/go-build -gno-record-gcc-switches -fno-common"
 
 
+FINALLY: to verify that everything worked in the build.
+doug@18:4e:16:b2:43:a7 src % ../bin/go version
+go version go1.20.1 darwin/arm64
+doug@18:4e:16:b2:43:a7 src % ../bin/go tool   
+addr2line
+asm
+buildid
+cgo
+compile
+covdata
+cover
+dist
+doc
+fix
+link
+nm
+objdump
+pack
+pprof
+test2json
+trace
+vet
+
+
 wget https://go.dev/dl/go1.19.4.linux-arm64.tar.gz
 
 doug@gocoder1:~$ cat ~/.bash_profile

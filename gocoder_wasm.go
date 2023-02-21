@@ -184,7 +184,8 @@ func setup() {
 					}
 
 				} else {
-					dfs.WriteFile(currentPath+"/"+filename, dst, 0777)
+					println("writing file... len=", len(dst))
+					dfs.WriteFile(currentPath+filename, dst, 0777)
 				}
 				js.Global().Call("makeFileNavigation", currentPath) //refresh the leftColumn file list
 				return nil

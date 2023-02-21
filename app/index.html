@@ -395,10 +395,10 @@ ul {
       <div class="controls">
         <div class="item1" >
             <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
-            <input id="testButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
-            <input id="argString" title="First argument, os.Args[1]" type="text" name="argString" value=""  />
+            <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
+            <input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  />
         </div>
-        <div class="item2" >
+        <div class="item2" style="margin-top:3px;" >
           <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
             <img src="img/startup.png"  alt="My super animation" />
           </span>
@@ -899,7 +899,8 @@ function goRunnerCallback(pathName,arr){
   //document.querySelector("#readme").style.display = 'block';
             
   //$('#output').find('pre').html(myStdout+"<br/><b style='color:black'>"+myStderr+"</b><br/><b style='color:brown'>Done in " +Math.round(performance.now() - start)/1000+"s </b>")
-  document.querySelector('#output').innerHTML = myStdout+"<b style='color:black'>"+myStderr+"</b><b style='float:clear;color:brown'>\nDone in " +Math.round(performance.now() - start)/1000+"s </b>"
+  document.querySelector('#output').innerHTML = myStdout+"<b style='color:black'>"+myStderr+"</b>"
+  document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
   if (myStderr != ""){
     editor.focus()
     errRow=6-1

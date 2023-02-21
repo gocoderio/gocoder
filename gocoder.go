@@ -26,7 +26,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gocoderpro/easyfs"
 	"github.com/traefik/yaegi/interp"
 	"github.com/traefik/yaegi/stdlib"
 
@@ -52,7 +51,8 @@ var (
 
 // var baseFilesystem = fstest.MapFS{}
 // var dfs = &myMapFS{baseFilesystem}
-var dfs = easyfs.NewFS()
+// var dfs = easyfs.NewFS()
+var dfs = os.EFS
 
 // from https://go.dev/src/internal/fuzz/fuzz.go
 // including here to get around this error
@@ -149,16 +149,19 @@ func ls(path string, dotFlag bool) map[string]interface{} {
 }
 
 func main() {
-	os := runtime.GOARCH
+	system := runtime.GOARCH
 	fmt.Println("-------------------------------------------")
-	fmt.Println("----------------", os, "--------------------")
-	fmt.Println("-------------------------------------------")
+	fmt.Println("----------------", system, "--------------------")
+	fmt.Printf("-------------------os.EFS=%v\n", os.EFS)
+	fmt.Printf("-------------------os.Getenv(\"MYOS\")=%v\n", os.Getenv("MYOS"))
 
 	setup() //which setup to use is determined by the GOARCH
 
 }
 func init() {
 	getModules := false //because we are using vendor folder inside the zip
+	fmt.Printf("os.EFS=%v\n\n", os.EFS)
+	fmt.Printf("os.Getenv(\"MYOS\")=%v\n\n", os.Getenv("MYOS"))
 	fmt.Printf("BEFORE UNZIP dfs type=%T\n", dfs)
 	fmt.Printf("BEFORE UNZIP dfs value=%v\n", dfs)
 
