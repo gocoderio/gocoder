@@ -1,24 +1,73 @@
 # gocoder
 Offline, web browser development environment for GO. IPFS support for unstoppable code on gocoder.x
 
-##To build go from source:
+##To build go from source (best use the same binary version to bootstap source install https://go.dev/dl/ ):
+
+VERY IMPORTANT: set GOROOT to the 'go' symbolic link. That way when the symlink changes GOROOT changes with it
+go env -w GOROOT=/usr/local/go
+
+ALSO: I THINK GOROOT_BOOTSTRAP must = go version or else you will get a build error
+doug@18:4e:16:b2:43:a7 src % ./all.bash                          
+Building Go cmd/dist using /usr/local/go1.20.1. (go1.20.1 darwin/arm64)
+Building Go toolchain1 using /usr/local/go1.20.1.
+Building Go bootstrap cmd/go (go_bootstrap) using Go toolchain1.
+Building Go toolchain2 using go_bootstrap and Go toolchain1.
+Building Go toolchain3 using go_bootstrap and Go toolchain2.
+Building packages and commands for darwin/arm64.
+# time/tzdata
+/usr/local/goroot/src/time/tzdata/zzipdata.go:5:7: zipdata redeclared in this block
+	/usr/local/goroot/src/time/tzdata/zipdata.go:19:7: other declaration of zipdata
+go tool dist: FAILED: /usr/local/goroot/pkg/tool/darwin_arm64/go_bootstrap install std cmd: exit status 1
+
+
+FIX IT LIKE THIS:
+
+doug@18:4e:16:b2:43:a7 src % git status
+HEAD detached at go1.20.1
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	time/tzdata/zzipdata.go
+
+nothing added to commit but untracked files present (use "git add" to track)
+doug@18:4e:16:b2:43:a7 src % rm time/tzdata/zzipdata.go
+
+go version go1.20.1 darwin/arm64
+doug@18:4e:16:b2:43:a7 src % GOROOT_BOOTSTRAP=/usr/local/go1.20.1
+
+GOROOT_BOOTSTRAP=/usr/local/go1.19.4
+doug@18:4e:16:b2:43:a7 src % which go
+/usr/local/go/bin/go
+
+go version go1.20.1 darwin/arm64
+
 % cd /usr/local/
-% ls -l 
+POINT go symbolic link to binary version for go that you want to compile for source
+
+doug@18:4e:16:b2:43:a7 local % sudo ln -s go1.19.4 go
+
+% sudo git clone https://go.googlesource.com/go goroot
+
+doug@18:4e:16:b2:43:a7 local % ls -l 
 total 0
 drwxr-xr-x   6 root  wheel  192 Jan  9 18:36 bin
-lrwxr-xr-x   1 root  wheel    6 Feb 20 10:36 go -> goroot
+lrwxr-xr-x   1 root  wheel    8 Feb 20 16:43 go -> go1.19.4
 drwxr-xr-x  17 doug  wheel  544 Feb 20 10:32 go1.19.4
-drwxr-xr-x  22 doug  wheel  704 Feb 20 12:45 goroot
+drwxr-xr-x  17 doug  wheel  544 Feb 13 14:20 go1.20.1
+drwxr-xr-x  21 doug  wheel  672 Feb 20 16:34 goroot
 
 
-% go env -w GOROOT=/usr/local/go1.19.4
+
+
+SET SYMLINK to binary go location (sudo ln go1.20.1 go)
+
 % cd goroot
 % git checkout master
+or git checkout go1.20.1
 % cd src
 % ./all.bash
 
-THEN WHEN YOU ARE DONE BULDING SET GOROOT BACK TO "goroot":
-% go env -w  GOROOT=/usr/local/goroot 
+THEN WHEN YOU ARE DONE BULDING SET symlink to source compiled (first sudo rm go):
+sudo ln -s goroot go
 
 If you don't do this you will see an error next time you build!
 doug@18:4e:16:b2:43:a7 gocoder-app % GOOS=js GOARCH=wasm go bui./build -o gocoder.wasm
