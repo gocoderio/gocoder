@@ -63,7 +63,8 @@ func setup() {
 func runPath(path, button, argString string) string {
 	println("STEP 00: gocoder_amd64 gorun(file,button)=", path, button, argString)
 	println("gorun(file,button)=", path, button, argString)
-	myStdout, myStderr := gorun(path, button, argString)
+	args := argParser(argString)
+	myStdout, myStderr := gorun(path, button, args)
 	println("myStdout=", myStdout)
 	println("myStderr=", myStderr)
 	println("------------------")
@@ -117,7 +118,8 @@ func runUrl(url, button, argString string) string {
 	println("================================================")
 	file := baseUrl //+ "/" + mainFile
 	println("STEP 00: gocoder_amd64 gorun(baseUrl,button, argString)=", file, button, argString)
-	myStdout, myStderr := gorun(file, button, argString)
+	args := argParser(argString)
+	myStdout, myStderr := gorun(file, button, args)
 	println("myStdout=", myStdout)
 	println("myStderr=", myStderr)
 	println("--------------")

@@ -218,8 +218,8 @@ func setup() {
 			println("pretty write errorA=", err.Error())
 		}
 		file.Close()
-		argString := ""
-		out, errString := gorun(fname, "main", argString)
+		userArgs := []string{}
+		out, errString := gorun(fname, "main", userArgs)
 		if errString != "" {
 			println("Error=", err)
 		}
@@ -443,7 +443,9 @@ func goRunWrapper() js.Func {
 				}
 				dotGraph := "digraph ast {"
 				dotGraphLast := "}"
-				myStdout, myStderr := gorun(fileName, buttonName, argString)
+				userArgs := argParser(argString)
+
+				myStdout, myStderr := gorun(fileName, buttonName, userArgs)
 				//doug temporarily removing dot graph
 				//dot := make([]byte, 20000) //10k hardcoded buffer here doug
 				//n := 0

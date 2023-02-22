@@ -279,10 +279,14 @@ func printValue(value reflect.Value, indent string) {
 }
 
 // fileName should include the path without trailing /, like home/src/github.com/udhos/xrun
-func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
+func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr string) {
 	printCaller()
 	//args := strings.Split(argString, " ") //for now, flags arent working so just pass in 1 argument in the browser
-	args := []string{pathName, argString} //just take the first argumetnt for now
+	args := []string{}
+	args = append(args, pathName+"/main.go")
+	args = append(args, userArgs...)
+
+	//	args := []string{pathName, argString} //just take the first argumetnt for now
 	fmt.Printf("STEP0: XRUNNER gorun pathName=%v buttonName=%v args[0]=%v\n\n", pathName, buttonName, args[0])
 	if pathName[0] == '/' {
 		pathName = pathName[1:] // remove leading / because FS filesystem in go cannot start with /
@@ -306,7 +310,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	println("=============================================")
 	println("PROXY=", PROXY)
 	println()
-	dfsPointer := fmt.Sprintf("%v", dfs) //convert the filesystem pointer to a string so programs inside yaegi can use it
+	//dfsPointer := fmt.Sprintf("%v", dfs) //convert the filesystem pointer to a string so programs inside yaegi can use it
 
 	options := interp.Options{
 		GoPath:               goPath, //home/src for GOPATH
@@ -314,7 +318,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 		Stderr:               &myStderrBuf,
 		SourcecodeFilesystem: dfs,  //try to get the pointer address of this from the running script
 		Args:                 args, //weird but, args[0] will be the command name in the script and args[1] is the argument
-		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer, "EASYFS=" + dfsPointer},
+		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer},
 		//		Globals:			  map[string]interface{}{"ptrStr": ptrStr},
 	}
 
@@ -332,27 +336,7 @@ func gorun(pathName, buttonName, argString string) (myStdout, myStderr string) {
 	if err := iGo.Use(unsafe.Symbols); err != nil {
 		fmt.Println(err)
 	}
-	//if err := iGo.Use(syscall.Symbols); err != nil {
-	//	fmt.Println(err)
-	//}
 
-	// Override the os.ReadFile function with a custom implementation
-
-	//Setup the filesystem. To use in the script, import "fs/fs" and then use fs.val
-	//fmt.Printf("USE fs type=%T\n", dfs)
-
-	//sfs, err := dfs.Sub(pathName) //only grant access to the pathName directory
-	//fmt.Printf("USE fs.Sub fs type=%T\n", sfs)
-
-	//subfs := sfs.(*easyfs.EasyFS)
-	//subfs := sfs.(fs.FS)
-	//interface conversion: fs.FS is *fs.subFS, not *easyfs.EasyFS
-	//	easyfs.EasyFS{fs.(fstest.MapFS)}
-	//if err != nil {
-	//	fmt.Println("ERROR: dfs.Sub", err)
-	//} else {
-	//	fmt.Printf("USE dfs.Sub success sfs type=%T\n", subfs)
-	//}
 	err := iGo.Use(interp.Exports{
 		"fs/fs": map[string]reflect.Value{
 			"easyFS": reflect.ValueOf(dfs), //was val but now we are giving access to the whole filesystem
@@ -563,7 +547,7 @@ func checkAnswer(pathName, answer string) {
 	println("id in tour README.md is the pathName=", pathName)
 }
 
-// for now we require a main.go file, later will add the ability to search the contents of the file for a func main
+// look for eithr main.go, otherwise look for a go file with a main function
 func findMainProgram(pathName string) (string, error) {
 	printCaller()
 	println("findMainProgram pathName=", pathName)
@@ -579,6 +563,7 @@ func findMainProgram(pathName string) (string, error) {
 		println("findMainProgram f.Name()=", f.Name())
 		if !f.IsDir() {
 			if f.Name() == "main.go" {
+				//This is the shortcut name for the main program, otherwise we have to search for a .go file with a func main
 				return pathName + "/main.go", nil //pathName should alread have trailing slash
 			} else {
 
@@ -603,8 +588,16 @@ func findMainProgram(pathName string) (string, error) {
 		}
 	}
 	if gofilename != "" {
-		//if main.go not found, but a .go file was found, return that
-		return gofilename, nil //TODO: search for "func main()" in the file
+		pathArr := strings.Split(pathName, "/")
+		fmt.Printf("pathArr=%v len=%v\n", pathArr, len(pathArr))
+		if len(pathArr) < 3 {
+			return "", errors.New("no .go file found with a main function")
+		}
+		//if main.go not found, but a .go file was found, check the parent directory
+
+		return findMainProgram(strings.Join(pathArr[:len(pathArr)-1], "/"))
+
+		//return gofilename, nil //TODO: search for "func main()" in the file
 	}
 	return "", errors.New("no main.go file found")
 }
@@ -1075,6 +1068,31 @@ func printCaller() {
 	//funcInfo = runtime.FuncForPC(pc)
 	//fmt.Printf("func0 %v Called from %s:%d\n", funcInfo.Name(), file, line)
 
+}
+
+// parse argString into an array of strings, if parts are quoted, then keep them together
+// for example: argString = "a b c \"d e\" f g \"h i\"" should result in
+// argArray = ["a", "b", "c", "d e", "f", "g", "h i"]
+func argParser(argString string) []string {
+	var result []string
+	var quoted bool
+	var current string
+	for _, char := range argString {
+		if char == '"' {
+			quoted = !quoted
+		} else if !quoted && char == ' ' {
+			if current != "" {
+				result = append(result, current)
+			}
+			current = ""
+		} else {
+			current += string(char)
+		}
+	}
+	if current != "" {
+		result = append(result, current)
+	}
+	return result
 }
 
 // use archive.zip to zip up files in the sourcePath directory and write to zipOutput
