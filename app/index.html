@@ -59,6 +59,17 @@
       height: 100%;
       display: flex;
     }
+    #slider {
+      height: 1px;
+      /*background-color: #000;*/
+      cursor: ns-resize;
+    }
+    #slider:hover {
+      background-color: blue;
+    }
+    #separator:hover {
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='30'><path d='M2 0 v30 M5 0 v30 M8 0 v30' fill='blue' stroke='blue'/></svg>");
+    }
     #separator {
       cursor: col-resize;
       background-color: #aaa;
@@ -373,10 +384,10 @@ ul {
 	    	      <button class="leftColumn" onclick="pathOpen('home')">/</button>
 	        </div>
         </div>
-        <div id="readme" style="overflow-y:hidden; height:100%">
-          <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
-          <hr>
-          <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
+        <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
+          <div id="readmeContent" style="border:1px;overflow-y: scroll;"></div> 
+          <hr id="slider">
+          <div id="menuContent" style="overflow-y: scroll;border: 3px;border-color: red;"></div> 
            
         </div>
         
@@ -494,6 +505,37 @@ ul {
 	</div>
 
 <script>
+  const slider = document.querySelector('#slider');
+  const topPanel = document.querySelector('#readmeContent');
+  const bottomPanel = document.querySelector('#menuContent');
+
+  let sliderStartY = 0;
+  let topPanelStartHeight = 0;
+  let bottomPanelStartHeight = 0;
+
+  slider.addEventListener('mousedown', e => {
+    e.preventDefault();
+    sliderStartY = e.clientY;
+    topPanelStartHeight = topPanel.offsetHeight;
+    bottomPanelStartHeight = bottomPanel.offsetHeight;
+    document.addEventListener('mousemove', sliderMove);
+    document.addEventListener('mouseup', sliderStop);
+  });
+
+  function sliderMove(e) {
+    const sliderY = e.clientY;
+    const delta = sliderY - sliderStartY;
+    topPanel.style.height = `${topPanelStartHeight + delta}px`;
+    bottomPanel.style.height = `${bottomPanelStartHeight - delta}px`;
+  }
+
+  function sliderStop() {
+    document.removeEventListener('mousemove', sliderMove);
+    document.removeEventListener('mouseup', sliderStop);
+  }
+
+
+
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
   //var md = window.markdownit().use(window.markdownitEmoji);
