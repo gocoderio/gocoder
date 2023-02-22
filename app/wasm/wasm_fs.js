@@ -285,12 +285,21 @@ function toggleNavigation(){
 */
 //the width argument is optional, it sets the position of the divider bar
 function showNavigation(width){
-    console.log("FUNC showNavigation()")
+    console.log("FUNC showNavigation(",width,")")
     if (width==0 || width==undefined){
-        width=600
+        width=400
     }
+    wStr=document.getElementById("separator").style.left
+    if (wStr==undefined || wStr==''){
+        wStr="0px"
+    }
+    w=parseInt(wStr) //get the number part out from "0px"
+    console.log("w=",w)
+    if (w<100){
+        console.log("showNavigation width=",document.getElementById("separator").style.left)
         document.getElementById("separator").style.left = width+"px"; //open the file tree wide enough to show the output
         document.getElementById("first").style.width = width+"px"; //open the file tree
+    }
 }
 
 

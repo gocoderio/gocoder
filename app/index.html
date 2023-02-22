@@ -309,12 +309,18 @@ ul {
     var x = document.getElementById("head");
     if (x.style.display === "none") {
       x.style.display = "block";
-      buttonBoxHeight=200 //was 140,
+      console.log("no header")
+      buttonBoxHeight=200 //was 140, controls
+      document.querySelector("#output").style.height = "70px";
     } else {
+      console.log("yes header")
       x.style.display = "none";
-      buttonBoxHeight=130 //was 70,
+      buttonBoxHeight=130 //was 70, controls
+      document.querySelector("#output").style.height = "140px";
     }
-    codeResize()
+    console.log("buttonBoxHeight="+buttonBoxHeight)
+      
+   // codeResize()
   }
   </script>
 </head>
