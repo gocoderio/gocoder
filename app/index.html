@@ -276,10 +276,24 @@ ul {
 */
 .controls {
   display: grid;
-  grid-template-columns: auto auto 1fr auto auto auto auto;
+  grid-template-columns: auto 2fr auto auto auto auto auto;
   grid-template-rows: auto auto;
   grid-gap: 5px;
+  padding-top:3px;
   width: 100%;
+}
+
+
+
+#argString {
+  width:500px;
+}
+@media screen and (max-width: 1200px) {
+   #argString {
+    width: 100%;
+     /*background: red;*/
+   }
+
 }
 /*
 .item1 {
@@ -316,18 +330,24 @@ ul {
     buttonBoxHeight = 130 //was 70, because the header is hidden by default on page load
   }
   function toggleHead() {
+    //currently the output window height is too short if page is refreshed without header
+    //otherwise it looks fine
     console.log("toggleHead()")
     var x = document.getElementById("head");
     if (x.style.display === "none") {
       x.style.display = "block";
       console.log("no header")
-      buttonBoxHeight=200 //was 140, controls
+      buttonBoxHeight=200 //add 70 for no header, it controls how tall the output window is
       document.querySelector("#output").style.height = "70px";
+      document.querySelector('#modal-container').style.bottom=105
+      //document.querySelector("#readme").style.height = "70px";
+      
     } else {
       console.log("yes header")
       x.style.display = "none";
-      buttonBoxHeight=130 //was 70, controls
+      buttonBoxHeight=130 //default height for control output window
       document.querySelector("#output").style.height = "140px";
+      document.querySelector('#modal-container').style.bottom=175
     }
     console.log("buttonBoxHeight="+buttonBoxHeight)
       
@@ -385,9 +405,9 @@ ul {
 	        </div>
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
-          <div id="readmeContent" style="border:1px;overflow-y: scroll;"></div> 
+          <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
           <hr id="slider">
-          <div id="menuContent" style="overflow-y: scroll;border: 3px;border-color: red;"></div> 
+          <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
            
         </div>
         
@@ -413,25 +433,29 @@ ul {
         <div class="item1" >
             <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
             <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
-            <input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  />
+            
+             
+            
         </div>
-        <div class="item2" style="margin-top:3px;" >
+        <div class="item2">
+          <input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  />
+        </div>
+        <div class="item3" style="margin-top:3px;" >
           <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
             <img src="img/startup.png"  alt="My super animation" />
           </span>
           <span id="status"></span>
         </div>
-        <div class="item3"></div>
-        <div class="item4" >
+        <div class="item4">
           <b id="findBugs" style="margin-top:2px;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="handleFindBugs()">🐞</b>
         </div>
         <div class="item5" >  
-          <input type="button" id="modal-button" style="margin-top:3px;width:50px;visibility: hidden;" onclick="setConfig()" value="Save">   
+          <input type="button" id="modal-button" style="width:50px;visibility: hidden;" onclick="setConfig()" value="Save">   
         </div>
-        <div class="item6 PRO" style="margin-top:2px;">
-          <i  style="color:#999;">Upgrade to PRO</i>
+        <div class="item6 PRO">
+          <i  style="color:#999;align-self: center;">Upgrade to PRO</i>
         </div>
-        <div class="item7" >
+        <div class="item7" style="margin-top: -2px;">
           <span id="settings-btn" name="config" style="font-size:xx-large;cursor: pointer;" onclick="toggleModal()">
             <b style="margin-top: 3px;margin-right:4px;font-size: large;">⚙</b>
           </span>
@@ -505,6 +529,7 @@ ul {
 	</div>
 
 <script>
+
   const slider = document.querySelector('#slider');
   const topPanel = document.querySelector('#readmeContent');
   const bottomPanel = document.querySelector('#menuContent');
@@ -533,8 +558,6 @@ ul {
     document.removeEventListener('mousemove', sliderMove);
     document.removeEventListener('mouseup', sliderStop);
   }
-
-
 
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
