@@ -166,7 +166,8 @@
       direction: ltr;
     }
     .CodeMirror-linenumber{
-      filter:grayscale(100%);
+      /*filter:grayscale(100%);*/
+      filter: saturate(15%) hue-rotate(300deg); /*pink*/
       cursor: pointer;
     }
 
@@ -201,10 +202,19 @@
   filter: grayscale(100%);
   vertical-align: middle;
 }
+#findBugs {
+  margin-top:2px;
+  /*filter:grayscale(100%);*/
+  filter: saturate(15%) hue-rotate(300deg); /*pink*/
+  cursor: pointer;
+  display:none
+}
 /*tour*/
 .highlight {
-  background: yellow;
-  color: var(gray);
+/*  background: #bbb;*/
+  background-color: pink;
+  filter: saturate(15%) hue-rotate(300deg);
+  /*color: var(gray);*/
 }
 a {
   cursor: pointer;
@@ -447,7 +457,7 @@ ul {
           <span id="status"></span>
         </div>
         <div class="item4">
-          <b id="findBugs" style="margin-top:2px;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="handleFindBugs()">🐞</b>
+          <b id="findBugs" title="bug check" onclick="handleFindBugs()">🐞</b>
         </div>
         <div class="item5" >  
           <input type="button" id="modal-button" style="width:50px;visibility: hidden;" onclick="setConfig()" value="Save">   

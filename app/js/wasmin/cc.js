@@ -64,13 +64,26 @@ $(document).ready(function(){
         const element = event.target.closest('.CodeMirror-linenumber');
         if (element) {
             element.setAttribute("rowNumber", element.innerHTML)
-            element.innerHTML='🤔';
+            row=element.getAttribute("rowNumber")-1
+            endRow=findEndRowOfCodeBlock(editor.getValue(),row)
+            console.log("endRow=",endRow)
+            if (endRow-row >1 || editor.getLine(endRow).length>3){
+                element.innerHTML='🤔';
+            
+                editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
+            }
         }
         });
     parent.addEventListener('mouseout', function(event) {
         const element = event.target.closest('.CodeMirror-linenumber');
         if (element) {
             element.innerHTML=element.getAttribute("rowNumber")
+        }
+        const marks = editor.getAllMarks();
+        for (let i = 0; i < marks.length; i++) {
+            if (marks[i].className === "highlight") {
+                marks[i].clear();
+            }
         }
     });
 
@@ -263,7 +276,8 @@ async function getAiString(prompt,comment,returnAll=false){
 
     return extractBlock(aiString,comment) //return just the block of code that matches the comment
 }
-//block ends with a }
+// str is the whole file in a string, prefix is the comment to match like "func echo(s string) string"
+// func blocks end with a }
 function extractBlock(str, prefix) {
     const lines = str.split('\n');
     let output = '';
@@ -288,6 +302,27 @@ function extractBlock(str, prefix) {
     }
   console.log("output=",output)
     return output;
+}
+function findEndRowOfCodeBlock(str, startingRow) {
+    
+    console.log(str)
+    console.log("startingRow=",startingRow)
+    const lines = str.split('\n');
+    if (!lines[startingRow].startsWith('func ')) {
+        return startingRow;
+    }
+    for (let i = startingRow; i < lines.length; i++) {
+        console.log("LINES[",i,"]=",lines[i])
+       
+      if (lines[i].startsWith('}')) {
+       // console.log("LINES[",i,"]=",lines[i])
+        console.log("found endLine=",i)
+    
+        return i
+      } 
+    }
+    //console.log("endLine=",endLine)
+    return startingRow;
 }
 
 
