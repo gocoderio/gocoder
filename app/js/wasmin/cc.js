@@ -43,7 +43,7 @@ $(document).ready(function(){
         indentUnit: 2,
         tabSize: 2,
         indentWithTabs: true,
-        highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
+        //highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
         mode: {name: "go", globalVars: true}
     });
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
@@ -470,29 +470,6 @@ function addLinksToLineNumbers(character) {
       //  character=String.fromCharCode(character.charCodeAt(0) + 1);
     }
 }
-
-/*
-const editor = CodeMirror(document.body);
-const lines = editor.getDoc().lineCount();
-
-for (let i = 0; i < lines; i++) {
-  const lineNumber = i + 1;
-  const lineNumberNode = document.querySelector('.CodeMirror-code > div:nth-child(' + lineNumber + ') > div > div');
-
-  if (lineNumberNode) {
-    lineNumberNode.style.cursor = 'pointer';
-    lineNumberNode.title = 'Line ' + lineNumber;
-
-    lineNumberNode.addEventListener('mouseenter', function() {
-      this.style.backgroundColor = '#eee';
-    });
-
-    lineNumberNode.addEventListener('mouseleave', function() {
-      this.style.backgroundColor = '';
-    });
-  }
-}
-*/
 
 /*
 let timer
