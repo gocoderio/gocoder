@@ -67,9 +67,10 @@ $(document).ready(function(){
             row=element.getAttribute("rowNumber")-1
             endRow=findEndRowOfCodeBlock(editor.getValue(),row)
             console.log("endRow=",endRow)
-            if (endRow-row >1 || editor.getLine(endRow).length>3){
+            if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
+                //we skip the first line for now because it is just the package main
                 element.innerHTML='🤔';
-            
+                element.style.cursor = "pointer";
                 editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
             }
         }
