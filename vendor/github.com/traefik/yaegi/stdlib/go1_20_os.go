@@ -27,7 +27,6 @@ func init() {
 		"CreateTemp":          reflect.ValueOf(os.CreateTemp),
 		"DevNull":             reflect.ValueOf(constant.MakeFromLiteral("\"/dev/null\"", token.STRING, 0)),
 		"DirFS":               reflect.ValueOf(os.DirFS),
-		"EFS":                 reflect.ValueOf(os.EFS),  //doug added
 		"Environ":             reflect.ValueOf(os.Environ),
 		"ErrClosed":           reflect.ValueOf(&os.ErrClosed).Elem(),
 		"ErrDeadlineExceeded": reflect.ValueOf(&os.ErrDeadlineExceeded).Elem(),

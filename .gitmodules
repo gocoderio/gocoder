@@ -16,3 +16,9 @@
 [submodule "home/src/github.com/dougwatson/foo"]
 	path = home/src/github.com/dougwatson/foo
 	url = git@github.com:dougwatson/foo.git
+[submodule "home/src/github.com/dougwatson/go-checksum"]
+	path = home/src/github.com/dougwatson/go-checksum
+	url = git@github.com:dougwatson/go-checksum.git
+[submodule "home/src/github.com/vikyd/go-checksum"]
+	path = home/src/github.com/vikyd/go-checksum
+	url = git@github.com:vikyd/go-checksum.git

@@ -322,6 +322,16 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 		//		Globals:			  map[string]interface{}{"ptrStr": ptrStr},
 	}
 
+	/*
+			//this is a way to catch a panic and print the stack trace if added to main.go
+			defer func() {
+			if r := recover(); r != nil {
+				buf := make([]byte, 1024)
+				n := runtime.Stack(buf, false)
+				fmt.Printf("panic: %v\n%s", r, buf[:n])
+			}
+		}()
+	*/
 	//fmt.Println("loading interp")
 	println("=============================================")
 

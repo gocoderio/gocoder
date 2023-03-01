@@ -1,6 +1,5 @@
-# github.com/gocoderpro/easyfs v0.0.7
+# github.com/gocoderpro/easyfs v0.0.21 => /Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderpro/easyfs
 ## explicit; go 1.19
-github.com/gocoderpro/easyfs
 # github.com/traefik/yaegi v0.15.0
 ## explicit; go 1.18
 github.com/traefik/yaegi/internal/unsafe2
@@ -13,3 +12,4 @@ golang.org/x/mod/internal/lazyregexp
 golang.org/x/mod/modfile
 golang.org/x/mod/module
 golang.org/x/mod/semver
+# github.com/gocoderpro/easyfs => /Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderpro/easyfs

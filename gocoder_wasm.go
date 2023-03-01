@@ -484,7 +484,7 @@ func goMkdirWrapper() js.Func {
 		if path[0] == '/' {
 			path = path[1:] // remove leading / because FS filesystem in go cannot start with /
 		}
-		err := dfs.Mkdir(path)
+		err := dfs.Mkdir(path, 0777)
 		if err != nil {
 			return "mkdir err=" + err.Error()
 		}

@@ -1,10 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
-	"hash/crc32"
 	"os"
 	"strings"
 )
@@ -103,13 +101,13 @@ func runUrl(url, button, argString string) string {
 	getMods := true
 	goGetter(repoUrl, "home/src", getMods) // this is the function that gets the code from github and puts it into home directory
 	//it recursively gets all the code from github that it finds in the vendor/modules.txt file and puts it into home/src directory
-	jsonData, _ := json.Marshal(dfs.MapFS)
-	checksum := crc32.ChecksumIEEE(jsonData)
+	//jsonData, _ := json.Marshal(dfs.MapFS)
+	//checksum := crc32.ChecksumIEEE(jsonData)
 	//fmt.Printf("jsonData=%v\n", string(jsonData))
 
 	//fmt.Printf("dfs=%v\n", dfs)
-	println("//////////////////////////////////// checksum dfs=", checksum)
-	fmt.Println("//////////////////////////////////// checksum dfs=", checksum)
+	//println("//////////////////////////////////// checksum dfs=", checksum)
+	//fmt.Println("//////////////////////////////////// checksum dfs=", checksum)
 
 	//TODO: add ability to have the main.go file deeper in the folder structure
 	println("repoUrl=", repoUrl)
