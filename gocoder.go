@@ -321,6 +321,9 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer},
 		//		Globals:			  map[string]interface{}{"ptrStr": ptrStr},
 	}
+	debugOptions := interp.DebugOptions{
+		GoRoutineStartAt1: true, //home/src for GOPATH
+	}
 
 	/*
 			//this is a way to catch a panic and print the stack trace if added to main.go
@@ -355,7 +358,7 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 	if err != nil {
 		fmt.Println("ERROR: iGo.Use", err)
 	}
-
+	//globals := iGo.Globals() //didn't work
 	//	_, err = iGo.Eval(`package main\nimport "fs"\nfs:=fs.Val\nprintln("fs=",fs)`)
 	//	if err != nil {
 	//		fmt.Println("ERROR: import fs/fs iGo.Eval", err)
@@ -364,9 +367,6 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 	//	}
 	//err = os.Remove("main.dot")
 	//println("GOCODER 11:")
-	if err != nil {
-		fmt.Println("warning: couldn't remove main.dot (maybe it wasn't there though)")
-	}
 
 	var v reflect.Value
 	if buttonName == "run" {
@@ -416,24 +416,99 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 				fmt.Println("Value:", v.Interface())
 			}
 		*/
-		_, err = iGo.EvalPathWithContext(ctx, fileName) //should be full path like home/src/hello
+		r := regexp.MustCompile(`(.*)undefined selector: `)
+
+		program, err := iGo.CompilePath(fileName) //should be full path like home/src/hello
 		if err != nil {
-			r := regexp.MustCompile(`(.*)undefined selector: `)
 			if r.MatchString(err.Error()) {
-				return "", "Error: 'func main' is required.\n" + err.Error()
+				return "", "Error: compile 'func main' is required.\n" + err.Error()
 			}
-			//			errSplit := strings.Split(err.Error(), ":")
-			//			lineNumber := "-1" //default to -1 if no line number is found
-			////			if len(errSplit) > 1 {
-			//				lineNumber = errSplit[1]
-			//		}
-			return "", "Program error=[" + err.Error() + "]"
+			return "", "Program compile error=[" + err.Error() + "]"
+		}
+		//_, err = iGo.ExecuteWithContext(ctx, program)
+		//		_, err = iGo.Debug(ctx, program,
+
+		///////////////////////////////////////////////////////////////////////////////////
+
+		events := func(event *interp.DebugEvent) {
+			// Handle debug events here
+			if event.Reason() == interp.DebugPause || event.Reason() == interp.DebugBreak {
+				f := event.Frames(0, 0)
+				println("debug", event.Reason(), f[0].Name(), f[0].Position().Filename, f[0].Position().Line, f[0].Position().Column)
+				scopeArr := f[0].Scopes()
+				for i := 0; i < len(scopeArr); i++ {
+					varArr := scopeArr[i].Variables()
+					for j := 0; j < len(varArr); j++ {
+						fmt.Printf("%v,%v %v=%v\n", i, j, scopeArr[i].Variables()[j].Name, scopeArr[i].Variables()[j].Value)
+					}
+				}
+				println("=========================")
+				println()
+			} else {
+				println("debug", event.Reason(), "fff is nil")
+			}
 		}
 
-		//make sure flags have been reset before each run to avoid flag redefined errors
+		debugger := iGo.Debug(ctx, program, events, &debugOptions)
+		if debugger == nil {
+			panic("Failed to start debugger")
+		}
+		arr := debugger.GoRoutines()
+		fmt.Printf("goroutines=%d\n", len(arr))
+		for i := 0; i < len(arr); i++ {
+			fmt.Printf("goroutine[%d]=%#v\n", i, arr[i])
+		}
+		//		target := interp.BreakpointTarget
+		//		bp := debugger.SetBreakpoints([]string{fileName + ":10"})
+		//		fmt.Printf("breakpoints=%#v\n", bp)
+		bt := interp.AllBreakpointTarget()
+		bp := interp.FunctionBreakpoint("showVersion")
+		breakArr := debugger.SetBreakpoints(bt, bp)
+		println("a len(breakArr)=", len(breakArr))
+		println("b len(breakArr)=", len(breakArr))
+		println("b len(breakArr)=", len(breakArr))
+
+		//for i := 0; i < len(breakArr); i++ {
+
+		fmt.Printf("breakpoint=%v %v %v\n", breakArr[0].Position.Filename, breakArr[0].Position.Line, breakArr[0].Valid)
+		//}
+
+		/*
+			for k := 0; k < 13; k++ {
+				print(".")
+				debugger.Step(1, interp.DebugPause) // the second argument doesn't do anything, sends 1 no matter what from Step
+
+			}
+		*/
+		err = debugger.Continue(1) //is it 0 or 1 ?
+		if err != nil {
+			if r.MatchString(err.Error()) {
+				return "", "Error1: execute 'func main' is required.\n" + err.Error()
+			}
+			return "", "Program1 runtime error=[" + err.Error() + "]"
+		}
+		//debugger.Step(1, interp.DebugPause)
+		println("here1")
+		if breakArr[0].Valid {
+			err = debugger.Continue(1) //if a breakpoint is set then we need this to continue
+		}
+		println("here2")
+
+		if err != nil {
+			if r.MatchString(err.Error()) {
+				return "", "Error: execute 'func main' is required.\n" + err.Error()
+			}
+			return "", "Program runtime error=[" + err.Error() + "]"
+		}
+		println("skip call to debugger.Wait()")
+
+		_, err = debugger.Wait()
 		if err != nil {
 			println("early warning:", err.Error())
 		}
+		println("debugger.Wait() done")
+		////////////////////
+		//make sure flags have been reset before each run to avoid flag redefined errors
 		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 		flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
 
