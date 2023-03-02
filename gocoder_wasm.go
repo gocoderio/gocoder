@@ -73,13 +73,13 @@ func prettyPrint(jsGlobalPointer uintptr) {
 		fmt.Printf("prettyPrint %s: %v\n", fieldType.Name, fieldValue)
 	}
 }
-func alert(data string) {
+func debugAlert(data string) {
 	println("alert!!!!!!!!!!!!!!!!!!!!", data)
 	println("currentPath=", js.Global().Get("currentPath").String())
 	//js.Global().Get("document").Call("console.log", data)
 	//js.Global().Get("document").Call("alert", data)
 	done := make(chan struct{})
-	js.Global().Call("alert", data)
+	js.Global().Call("debugAlert", data)
 	//js.Global().Set("alertDone", js.NewCallback(func([]js.Value) {
 	//	close(done)
 	//}))

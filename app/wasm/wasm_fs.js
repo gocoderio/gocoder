@@ -486,9 +486,9 @@ function highlightAndClick(selector) {
 function click(selector) {
     $(selector)[0].click();
 }
-function highlightCodeMirrorRow(editor, rowNumber) {
+function highlightCodeMirrorRow(editor, rowNumber, color) {
     let lineHandle = editor.getLineHandle(rowNumber);
-    editor.addLineClass(lineHandle, 'wrap', 'highlight-line'); //red bug line
+    editor.addLineClass(lineHandle, 'wrap', color); //red bug line, grey debug line, class defined in index.html
     editor.setCursor({ line: rowNumber, ch: 0 });
 }
 /*

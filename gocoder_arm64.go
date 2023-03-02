@@ -128,7 +128,7 @@ func runUrl(url, button, argString string) string {
 	//println("myStderr=", myStderr)
 	return myStdout
 }
-func alert(data string) {
+func debugAlert(data string) {
 	println("alert", data)
 }
 

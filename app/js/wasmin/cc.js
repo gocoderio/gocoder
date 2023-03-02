@@ -69,12 +69,28 @@ $(document).ready(function(){
             console.log("endRow=",endRow)
             if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
                 //we skip the first line for now because it is just the package main
-                element.innerHTML='🤔';
+
+                const rect = element.getBoundingClientRect();
+                const x = event.clientX - rect.left;
+                const y = event.clientY - rect.top;
+                const charIndex = x / element.clientWidth * element.textContent.length;
+                const char = element.textContent.charAt(charIndex);
+                console.log("char=",char,"x",x,"y",y)
+                if (char === "•") {
+                    //element.innerHTML='<span style="color: red;">•🤔</span>';
+                    element.innerHTML='<span style="color: red;">🤔</span>';
+                } else {
+                    //element.innerHTML='•🤔';
+                    element.innerHTML='🤔';
+                }
+            
+
+                //element.innerHTML='•🤔';
                 element.style.cursor = "pointer";
                 editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
             }
         }
-        });
+    });
     parent.addEventListener('mouseout', function(event) {
         const element = event.target.closest('.CodeMirror-linenumber');
         if (element) {
@@ -97,7 +113,9 @@ $(document).ready(function(){
 
         //console.log("START oPos=",oPos)
         let lineHandle = editor.getLineHandle(rowNumber);
-        editor.removeLineClass(lineHandle, 'wrap', 'highlight-line'); //cleanup red highlight from prior run of buggy code
+        //editor.removeLineClass(lineHandle, 'wrap', 'highlight-line'); //cleanup red highlight from prior run of buggy code
+        editor.removeLineClass(lineHandle, 'wrap', 'red'); //cleanup,clear red highlight from prior run of buggy code
+        editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear grey highlight from prior run of buggy code
         if (event.keyCode == 9 && aiString.length>0){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
@@ -471,6 +489,45 @@ function addLinksToLineNumbers(character) {
     }
 }
 
+function debugAlert(data){
+   console.log("!!debugAlert!! deta=",data)
+    
+   if (data.startsWith("Program file")){
+   let arr = data.split(/:|\n/);
+   //let arr = data.split(":");
+    console.log("arr.length=",arr.length)
+        console.log("1111 arr[1]=["+arr[1].trim()+"]")
+
+        buggyLine=Number(arr[1].trim())
+        console.log("222 buggyLine=",buggyLine)
+        if ( typeof buggyLine === "number"){ //if it is a number, then it is a line number
+          console.log("C Program error: "+buggyLine)
+          highlightCodeMirrorRow(editor,buggyLine - 1,"grey") //mark the first buggy line
+          console.log("BSJS")
+        }
+        console.log("333")
+
+    }
+    
+    console.log("444")
+
+    setTimeout(function() {
+        console.log("WTF",data)
+        alert(data);
+        //editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear grey highlight from prior run of buggy code
+        //elements = document.querySelectorAll('.grey');
+        /*
+        for (let i = 0; i < elements.length; i++) {
+            console.log("stupid") //do not remove, javascript needs this to work
+
+            setTimeout(function() {
+                elements[i].classList.remove('grey'); //cleanup,clear grey highlight from prior run
+            }, 0);
+
+        }
+        */
+    }, 1);
+}
 /*
 let timer
 editor.on("change", function(cm, change) {

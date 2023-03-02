@@ -172,6 +172,17 @@
     }
 
 
+    .CodeMirror-gutter-elt {
+    width: 25px; /* increase gutter width to make room for dot */
+    text-align: right; /* right-align gutter text */
+    padding-right: 5px; /* add some padding to the right of gutter text */
+}
+
+.CodeMirror-gutter-elt:before {
+    content: "•"; /* add dot before gutter text */
+    margin-right: 5px; /* add some space between dot and gutter text */
+}
+
     #modal-container {
     background-color: #eeeeee;
     
@@ -245,8 +256,11 @@ ul {
   left: -18px;
   font-size: 18px;
 }
-.highlight-line {
+.red {
   background-color: red;
+}
+.grey {
+  background-color: grey;
 }
 
 .CodeMirror .inserted-text {
@@ -441,7 +455,7 @@ ul {
 
       <div class="controls">
         <div class="item1" >
-            <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
+            <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
             <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
             
              
@@ -911,6 +925,9 @@ async function goRunner(fileName,buttonName) {
 var currentFile='/home' //default until it gets set by the user
 function runner(buttonName) {
   console.log("runner(",buttonName,")")
+  //document.querySelector('#output').innerHTML = '123' //clear old results
+  console.log("innerHTML=",document.querySelector('#output').innerHTML)
+  
   saveFile();
   //showFiles()
   start = Math.round(performance.now());
@@ -995,13 +1012,13 @@ function goRunnerCallback(pathName,arr){
   */
   console.log("B myStderr="+myStderr)
                         
-  if (myStderr.startsWith("Program error=")){
+  if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
     console.log("B Program error myStdout=",myStdout)
     let arr = myStderr.split(":");
     buggyLine=Number(arr[1])
     if ( typeof buggyLine === "number"){ //if it is a number, then it is a line number
       console.log("C Program error: "+buggyLine)
-      highlightCodeMirrorRow(editor,buggyLine - 1) //mark the first buggy line
+      highlightCodeMirrorRow(editor,buggyLine - 1, "red") //red or grey allowed to mark the first buggy line, class defined above in styles
     }
   }
   //editor.setValue(goRead(fileName))
