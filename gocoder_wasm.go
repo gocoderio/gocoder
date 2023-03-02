@@ -73,6 +73,24 @@ func prettyPrint(jsGlobalPointer uintptr) {
 		fmt.Printf("prettyPrint %s: %v\n", fieldType.Name, fieldValue)
 	}
 }
+func alert(data string) {
+	println("alert!!!!!!!!!!!!!!!!!!!!", data)
+	println("currentPath=", js.Global().Get("currentPath").String())
+	//js.Global().Get("document").Call("console.log", data)
+	//js.Global().Get("document").Call("alert", data)
+	done := make(chan struct{})
+	js.Global().Call("alert", data)
+	//js.Global().Set("alertDone", js.NewCallback(func([]js.Value) {
+	//	close(done)
+	//}))
+	js.Global().Set("alertDone", js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+		close(done)
+		return nil
+	}))
+	<-done
+	fmt.Println("User closed the popup")
+}
+
 func setup() {
 	//	*verbose = false
 	println("FUNC setup() wasm here")

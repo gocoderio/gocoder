@@ -434,14 +434,20 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 			// Handle debug events here
 			if event.Reason() == interp.DebugPause || event.Reason() == interp.DebugBreak {
 				f := event.Frames(0, 0)
+				popup := f[0].Name() + f[0].Position().Filename + strconv.Itoa(f[0].Position().Line) + "\n"
+
 				println("debug", event.Reason(), f[0].Name(), f[0].Position().Filename, f[0].Position().Line, f[0].Position().Column)
 				scopeArr := f[0].Scopes()
 				for i := 0; i < len(scopeArr); i++ {
 					varArr := scopeArr[i].Variables()
 					for j := 0; j < len(varArr); j++ {
 						fmt.Printf("%v,%v %v=%v\n", i, j, scopeArr[i].Variables()[j].Name, scopeArr[i].Variables()[j].Value)
+						//popup += scopeArr[i].Variables()[j].Name + scopeArr[i].Variables()[j].Value.Elem().String() + "\n"
+						popup += scopeArr[i].Variables()[j].Name + fmt.Sprintf("%s", scopeArr[i].Variables()[j].Value) + "\n"
+
 					}
 				}
+				alert(popup) //this prints the variables in the scope we are debugging and waits until the user closes the dialog to continue
 				println("=========================")
 				println()
 			} else {

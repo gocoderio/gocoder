@@ -128,6 +128,9 @@ func runUrl(url, button, argString string) string {
 	//println("myStderr=", myStderr)
 	return myStdout
 }
+func alert(data string) {
+	println("alert", data)
+}
 
 /*
 *****I don't know how to fix this warning message that pops up on second run, but it works anyway
