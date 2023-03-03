@@ -198,6 +198,7 @@ $(document).ready(function(){
             }else if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r'){
             console.log("----------------------------")
             console.log("call gorunner run!!"+event.keyCode)
+            document.querySelector('#output').innerHTML = '' //kludge to clear the output before starting- would be better to get this working in the runner function
             runner("run")
             }
         }else if (event.keyCode == 83){
@@ -414,7 +415,7 @@ document.onkeydown = function(evt) {
                 console.log("BB")
                 buttonName=document.getElementById("fileName").innerHTML
                 console.log("FUNC cc.js here currentPath",currentPath,",",buttonName)
-                pathOpen(currentPath,buttonName)
+                pathOpen(currentPath,buttonName,false) //may need to change this back to true for better arrow key flow
                 showFiles()
                 fromEditor=false
             }else{
@@ -423,7 +424,7 @@ document.onkeydown = function(evt) {
                 buttonName=arr[arr.length-1]
                 
                 console.log("FUNC cc.js here backPath",backPath,"currentPath",currentPath,"buttonName=",buttonName)
-                pathOpen(backPath,buttonName)
+                pathOpen(backPath,buttonName,false)  //may need to change this back to true for better arrow key flow
             }
             console.log("DD")
 

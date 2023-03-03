@@ -16,6 +16,9 @@
   <script src="js/graphlib-dot.js"></script>
   <script src="js/dagre-d3.js"></script>
   <script src="wasm/util.js"></script>
+
+  <script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
+  <link rel="stylesheet" href="evaluation/handsontable.full.min.css" />
   
   <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
 
@@ -466,8 +469,8 @@ ul {
 
       <div class="controls">
         <div class="item1" >
-            <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
-            <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
+          <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
+           <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
             
              
             
@@ -920,34 +923,45 @@ async function goRunner(fileName,buttonName) {
         //const response = await MyGoFunc('https://api.taylor.rest/')
         argString=document.querySelector('#argString').value
         console.log("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
-        //if (!argString.startsWith("gocoder ")){
-        //  argString="gocoder "+argString //first argument needs to be the name of the program
-       // }
-       //pathName=fileName.substring(0,fileName.lastIndexOf('/')+1) //strip the filename off (keep the trailing slash)
         const response = await goRun(currentPath,buttonName, argString)
-        //const message = await response.json()
         console.log("javascript->go goRunner response=",response)
         goRunnerCallback(currentPath,response);
     } catch (err) {
         console.error('Caught exception', err)
     }
 }
+function runJavascriptCode() {
+  var code = editor.getValue();
+  const logDiv = document.querySelector('#output')
 
+  // Save a reference to the original console.log method
+  const originalLog = console.log;
+
+  // Define a new console.log method that writes to the <div>
+  console.log = function(...args) {
+    logDiv.innerHTML += args.join(" ") + "<br>";
+  };
+
+  // Test the new console.log method
+  console.log("Program started.");
+  var result = eval(code);
+
+  // Restore the original console.log method
+  console.log = originalLog;
+  document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
+}
 var currentFile='/home' //default until it gets set by the user
 function runner(buttonName) {
   console.log("runner(",buttonName,")")
-  //document.querySelector('#output').innerHTML = '123' //clear old results
   console.log("innerHTML=",document.querySelector('#output').innerHTML)
-  
-  saveFile();
-  //showFiles()
   start = Math.round(performance.now());
-  //filename=path+$('#openFile').html()
-  //if (currentFile==null){
-   // //currentFile = $('#openFile').html() //doug maybe should default to something else here like main.go?
-   // currentFile = "/home" //this should have been set in pathOpen(path)
-  //}
-  //console.log("writing to currentFile=",currentFile)
+  saveFile();
+  fileName=document.getElementById('fileName').getAttribute('title')
+  if (fileName.endsWith(".js")){
+    runJavascriptCode()
+    return
+  }
+
   if (go2.exited) {
 	  console.log("try to start go2")
 	  go2=new Go()
@@ -963,25 +977,6 @@ function runner(buttonName) {
 	  console.log("HERE")
   }
 
-  //pathName=pathFromFilename(currentFile)//doug
-  //console.log("HTML currentFile=",currentFile)
-  //currentPath=currentFile.substring(0, currentFile.lastIndexOf('/')) 
-/*
-  fileName=document.getElementById('fileName').getAttribute('title')
-
-  if (fileName.length>0){
-    currentPath=fileName.substring(0,fileName.lastIndexOf('/'))
-    if(currentPath==""){
-      currentPath="/home"
-    }            
-  }
-  */
-
-  //console.log("currentFile=",currentFile)
-  //console.log("currentPath=",currentPath)
-  //console.log("fileName=",fileName)
-  //console.log(" buttonName=",buttonName)
-  //arr = goRunner(fileName,buttonName); //this runs the program, currentFile is the current file opened in the editor
   console.log("calling goRunner from index.html currentPath=",currentPath)
   goRunner(currentPath,buttonName); //this runs the program, filePath is the current directory
   

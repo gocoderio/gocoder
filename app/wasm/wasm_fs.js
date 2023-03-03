@@ -103,7 +103,11 @@ function trimSlashes(filepath){
 //pathOpen should only get called when a file or path is clicked on in the file navigation
 //takes a full path to a file or directory
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
-function pathOpen(filepath,focusName){
+//For README.md files- if openRightSide is true, it will open main.go in the editor
+function pathOpen(filepath,focusName,openRightSide){
+    if (arguments.length<3){
+        openRightSide=true
+    }
     document.querySelector("#readmeContent").innerHTML = "";
     arr = filepath.split("/")
     console.log("____________________________________________")
@@ -141,8 +145,9 @@ function pathOpen(filepath,focusName){
             if (fileList[i]=="README.md"){
                     console.log("openInEditor: found README.md filepath=",filepath,"fileList[i]=",fileList[i])
                     runReadme(filepath+"/README.md")
-                    openInEditor(filepath+"/main.go")
-
+                    if (openRightSide){
+                       openInEditor(filepath+"/main.go")
+                    }
                 console.log("openInEditor: fileList[i]=",fileList[i])
                 break
             }
@@ -158,12 +163,15 @@ function pathOpen(filepath,focusName){
         arr = filepath.split("/")
         filename=arr[arr.length-1]
         if (filename == 'README.md'){
-            makeFileNavigation(path,focusName) //passthrough from pathOpen argument
+            makeFileNavigation(path,focusName,false) //passthrough from pathOpen argument
             runReadme(filepath)
-            openInEditor(path+"main.go")
+            if (openRightSide){
+                openInEditor(path+"main.go")
+            }
+            
         }else{
             console.log("some other file (but not a README.md) XXXXXXXXXXXX filepath=",filepath)
-            makeFileNavigation(path,focusName) //passthrough from pathOpen argument
+            makeFileNavigation(path,focusName,false) //passthrough from pathOpen argument
             openInEditor(filepath)
         }   
     }
@@ -185,7 +193,7 @@ function runReadme(filepath){
     result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
     result=result.replace(/">[0-9]+. /g,'') //cleanup the file names that start with a number like '24. Swap Nodes in Pairs'
     result=result.replace(/\/.*\.go"/g,'/"') //remove the go source file from the link so we point just the the folder 
-    result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\') href="') //rewrite relative links to full path
+    result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\',false) href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
     backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</b></div>`
@@ -375,12 +383,12 @@ function makeFileNavigation(path,focusName){
 
         //build the top horizontal file path
         console.log("build the top horizontal file path thisPath=",thisPath)
-        htmlStr+="/<b class='topRow' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','')>"+trimmed+"</b>"
+        htmlStr+="/<b class='topRow' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
         
     }
     currentPath=thisPath
     if (htmlStr==""){
-        htmlStr="<b class='topRow' title='/' onclick=showNavigation();pathOpen('/','')>/</b>"
+        htmlStr="<b class='topRow' title='/' onclick=showNavigation();pathOpen('/','',true)>/</b>"
         
     }
     $('#fileNavigation').html(htmlStr) //put the new fileNavigation in the html
@@ -399,7 +407,7 @@ function makeFileNavigation(path,focusName){
                         buttonFocusIndex=buttonCounter //save the index of the file that is currently open because we will come back and focus on it later
                     }
                     //don't just show an empty slash directory at the top
-                    $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' onclick=pathOpen('"+path+"/"+thisFileDir+"','')>"+thisFileDir+"</button><br\>")                
+                    $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' onclick=pathOpen('"+path+"/"+thisFileDir+"','',false)>"+thisFileDir+"</button><br\>")                
             buttonCounter++
         }
         if (focusName=="main.go" && fileList[0]=="README.md"){
@@ -444,7 +452,7 @@ function openTextInput(path) {
         
         // Remove the input from the page
         input.parentNode.removeChild(input);
-        pathOpen(path+'/'+filename,'')
+        pathOpen(path+'/'+filename,'',false) //may need to change this back to true for better arrow key flow
       }
     });
     

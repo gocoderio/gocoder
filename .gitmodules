@@ -22,3 +22,6 @@
 [submodule "home/src/github.com/vikyd/go-checksum"]
 	path = home/src/github.com/vikyd/go-checksum
 	url = git@github.com:vikyd/go-checksum.git
+[submodule "home/src/github.com/gocoderpro/spreadsheet"]
+	path = home/src/github.com/gocoderpro/spreadsheet
+	url = git@github.com:gocoderpro/spreadsheet.git
