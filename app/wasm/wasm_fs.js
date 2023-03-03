@@ -148,11 +148,12 @@ function pathOpen(filepath,focusName,openRightSide){
                     if (openRightSide){
                         myMap=goLs(filepath+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
                         if (Object.keys(myMap).length==0){
-                            console.log("openInEditor: no start.js file found in path=",filepath)
-                            openInEditor(filepath+"main.go") //this is the default file to open if there is not a start.js file                            
-                        }else{               
                             console.log("openInEditor: start.js file found in path=",filepath)
                             openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
+                            }else{                
+                            console.log("openInEditor: no start.js file found in path=",filepath)
+                            openInEditor(filepath+"main.go") //this is the default file to open if there is not a start.js file                            
+                      
                         }
         
                     }
@@ -176,10 +177,11 @@ function pathOpen(filepath,focusName,openRightSide){
             if (openRightSide){
                 myMap=goLs(path+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
                 if (Object.keys(myMap).length==0){
-                    openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file                   
-                }else{               
                     console.log("openInEditor: no start.js file found in path=",path)
                     openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
+                }else{               
+                    openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file                   
+               
                 }
             }
             
