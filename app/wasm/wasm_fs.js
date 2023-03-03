@@ -146,7 +146,13 @@ function pathOpen(filepath,focusName,openRightSide){
                     console.log("openInEditor: found README.md filepath=",filepath,"fileList[i]=",fileList[i])
                     runReadme(filepath+"/README.md")
                     if (openRightSide){
-                       openInEditor(filepath+"/main.go")
+                        myMap=goLs(filepath+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
+                        if (Object.keys(myMap).length==0){
+                            console.log("openInEditor: no start.js file found in path=",filepath)
+                        }else{               
+                            openInEditor(filepath+"main.go") //this is the default file to open if there is not a start.js file
+                        }
+        
                     }
                 console.log("openInEditor: fileList[i]=",fileList[i])
                 break
@@ -166,7 +172,12 @@ function pathOpen(filepath,focusName,openRightSide){
             makeFileNavigation(path,focusName,false) //passthrough from pathOpen argument
             runReadme(filepath)
             if (openRightSide){
-                openInEditor(path+"main.go")
+                myMap=goLs(path+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
+                if (Object.keys(myMap).length==0){
+                    console.log("openInEditor: no start.js file found in path=",path)
+                }else{               
+                    openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file
+                }
             }
             
         }else{
