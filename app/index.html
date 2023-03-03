@@ -33,6 +33,16 @@
   <script charset="utf-8" src="codemirror/addon/search/match-highlighter.js"></script>
   <script charset="utf-8" src="js/markdown-it/markdown-it.js"></script>
   <script charset="utf-8" src="js/markdown-it/markdown-it-emoji.js"></script>
+
+  <script charset="utf-8" src="codemirror/addon/search/search.js"></script>
+  <script charset="utf-8" src="codemirror/addon/search/searchcursor.js"></script>
+  <script charset="utf-8" src="codemirror/addon/dialog/dialog.js"></script>
+  <link rel="stylesheet" href="codemirror/addon/dialog/dialog.css">
+  
+  
+  <!--script src="https://codemirror.net/5/addon/search/searchcurser.js"></script>
+  <script src="https://codemirror.net/5/addon/search/jump-to-line.js"></script-->
+ 
   <!-- script charset="utf-8" src="js/markdown-it/markdown-it-mermaid.js"></script -->
 
   <style>
@@ -179,8 +189,8 @@
 }
 
 .CodeMirror-gutter-elt:before {
-    content: "•"; /* add dot before gutter text */
-    margin-right: 5px; /* add some space between dot and gutter text */
+    /* content: "•";  add dot before gutter text */
+    /* margin-right: 5px;  add some space between dot and gutter text */
 }
 
     #modal-container {
@@ -396,8 +406,9 @@ ul {
       <i id="unstoppable" style="color: grey;display:inline-block;padding-left: 140px;font-weight: 100;padding-top: 0px;">
       </i>
 
-  
-
+      
+      <!--input id="search-term" type="text" placeholder="Search for a file" style="width: 200px;">
+      <button  id="search-btn">Search</button-->
     </div>
 	</div>
 	
@@ -980,7 +991,9 @@ function goRunnerCallback(pathName,arr){
     //all the rest of this needs to be in a callback
     console.log("DDOONNEE")
   if (typeof arr == 'undefined' || arr.length<2){
-	  console.log("Fatal Error - save work and reload page")
+	  console.log("Fatal Error - recovering")
+    alert("Fatal error in program- recovering")
+    downloadWASM('wasm/gocoder.wasm.gz') //recover
 	  return;
   }
   myStdout = arr[0];

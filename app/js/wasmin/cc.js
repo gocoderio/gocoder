@@ -20,6 +20,7 @@ let originalPos
  //   await handleFindBugs();
  // }
 
+
  //for some reason, the word handle needs to be in the function name
 async function handleFindBugs(){
     var comment=editor.getValue()
@@ -44,7 +45,11 @@ $(document).ready(function(){
         tabSize: 2,
         indentWithTabs: true,
         //highlightSelectionMatches: {showToken: /\w/, annotateScrollbar: true},
-        mode: {name: "go", globalVars: true}
+        mode: {name: "go", globalVars: true},
+        showReplace: true, // Enable the "Replace" button
+        //extraKeys: { "Ctrl-F": "findPersistent" }
+        //openDialog: {bottom: true},
+        //extraKeys: {'Alt-F': 'findPersistent'}
     });
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
         if (gutter === 'CodeMirror-linenumbers') {
@@ -70,6 +75,7 @@ $(document).ready(function(){
             if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
                 //we skip the first line for now because it is just the package main
 
+                /*
                 const rect = element.getBoundingClientRect();
                 const x = event.clientX - rect.left;
                 const y = event.clientY - rect.top;
@@ -83,9 +89,9 @@ $(document).ready(function(){
                     //element.innerHTML='•🤔';
                     element.innerHTML='🤔';
                 }
-            
+                */
 
-                //element.innerHTML='•🤔';
+                element.innerHTML='🤔';
                 element.style.cursor = "pointer";
                 editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
             }
@@ -213,7 +219,7 @@ $(document).ready(function(){
             showFiles(); //show the file menu on the left (first time it will be hidden)
             fromEditor=true
         }else if (
-            !(event.ctrlKey) &&
+            !((event.ctrlKey) || (event.metaKey))&&
             (event.keyCode >= 65 && event.keyCode <= 90) || 
             (event.keyCode >= 97 && event.keyCode <= 122) || 
             (event.keyCode >= 46 && event.keyCode <= 57)
@@ -265,7 +271,28 @@ $(document).ready(function(){
     }
     */
 
+    // Bind the search function to a button click event
+/*
+    var searchBtn = document.getElementById("search-btn");
+    searchBtn.addEventListener("click", function() {
+     var searchTerm = document.getElementById("search-term").value;
+     var cursor = editor.getDoc().getCursor();
+     var result = editor.getDoc().find(searchTerm, cursor, true);
+      alert("Found " + result.length + " matches");
+      handleSearchResults(result);
+    });
+*/
 }); //end OnReady
+
+
+//function handleSearchResults(result) {
+//  if (result) {
+//    editor.getDoc().setCursor(result.from);
+//    editor.getDoc().setSelection(result.from, result.to);
+//  } else {
+//    alert("No more matches found");
+//  }
+//}
 
 /*
 function replaceSelection(cm, active, startEnd, url) {
