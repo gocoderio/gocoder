@@ -17,7 +17,9 @@
   <script src="js/dagre-d3.js"></script>
   <script src="wasm/util.js"></script>
 
+  
   <script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
+  <script type="text/javascript" src="evaluation/hyperformula.full.min.js"></script>
   <link rel="stylesheet" href="evaluation/handsontable.full.min.css" />
   
   <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
@@ -942,14 +944,23 @@ function runJavascriptCode() {
     logDiv.innerHTML += args.join(" ") + "<br>";
   };
 
-  // Test the new console.log method
-  console.log("Program started.");
+  //console.log("Program started."); // Test the new console.log method
   var result = eval(code);
 
   // Restore the original console.log method
   console.log = originalLog;
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 }
+
+//async function runCode(code) {
+//  const [module1, module2] = await Promise.all([
+//    import('module-name-1'),
+//    import('module-name-2')
+//  ]);  
+//  eval(code);
+//}
+
+
 var currentFile='/home' //default until it gets set by the user
 function runner(buttonName) {
   console.log("runner(",buttonName,")")

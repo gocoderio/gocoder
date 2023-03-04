@@ -132,28 +132,40 @@ function pathOpen(filepath,focusName,openRightSide){
   
     console.log("FUNC pathOpen",filepath,",",focusName)
     console.log("FUNC pathOpen filepath="+filepath)
+    filearr=goLs(filepath)
+    fileList=Object.keys(filearr)
+  
     if (goIsdir(filepath)){
         console.log("It's a dir, path=",filepath)
         console.log("start makeFileNavigation, currentPath=",currentPath)
         makeFileNavigation(filepath,focusName) //passthrough from pathOpen argument
         console.log("done makeFileNavigation, currentPath=",currentPath)
-        arr=goLs(filepath)
-        fileList=Object.keys(arr)
-        console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
+         console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
  
         for (i=0;i<fileList.length;i++){
             if (fileList[i]=="README.md"){
-                    console.log("openInEditor: found README.md filepath=",filepath,"fileList[i]=",fileList[i])
+                    console.log("openInEditor: YYY found README.md filepath=",filepath,"fileList[i]=",fileList[i])
                     runReadme(filepath+"/README.md")
-                    if (openRightSide){
-                        myMap=goLs(filepath+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
-                        if (Object.keys(myMap).length==0){
+                    //if (openRightSide){
+                    console.log("openInEditor: YYY openRightSide=",openRightSide)
+                    openFileName=document.querySelector("#fileName").title
+                    console.log("openInEditor: YYY openFileName=",openFileName)
+                    
+                    if (openFileName.length==0){
+                        console.log("openInEditor: YYY look for "+filepath+"/start.js")
+                        if (fileList.indexOf('start.js') > -1){
+                            //found start.js
                             console.log("openInEditor: start.js file found in path=",filepath)
-                            openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
+                            openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
+                               
                             }else{                
-                            console.log("openInEditor: no start.js file found in path=",filepath)
-                            openInEditor(filepath+"main.go") //this is the default file to open if there is not a start.js file                            
-                      
+                                console.log("openInEditor: start.js file not found in path=",filepath)
+
+                                openInEditor(filepath+"/main.go") //this is the default file to open if there is not a start.js file                            
+                           
+                                // console.log("openInEditor: start.js file found in path=",filepath)
+                           // openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
+                           
                         }
         
                     }
@@ -174,12 +186,18 @@ function pathOpen(filepath,focusName,openRightSide){
         if (filename == 'README.md'){
             makeFileNavigation(path,focusName,false) //passthrough from pathOpen argument
             runReadme(filepath)
-            if (openRightSide){
-                myMap=goLs(path+"start.js") //returns a map[string]interface{} of full-path filenames for all the files in the path
-                if (Object.keys(myMap).length==0){
-                    console.log("openInEditor: no start.js file found in path=",path)
+            //if (openRightSide){
+            openFileName=document.querySelector("#fileName").title
+            if (openFileName.length==0){
+        
+                console.log("openInEditor2: myMap=",myMap)
+                if (fileList.indexOf('start.js') > -1){
+                
+                    console.log("openInEditor2: start.js file found in path=",path)
                     openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
                 }else{               
+                    console.log("openInEditor2: start.js file not found in path=",path)
+
                     openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file                   
                
                 }
