@@ -1,6 +1,10 @@
 #!/bin/bash
 # add commit message as second argument if you want to commit
-    
+
+# to build in changes to easyfs, you need to go to /usr/local/go/goroot/src and run:
+# go mod vendor
+# ./make.bash
+
 #-buildvcs=false is required for reproducible builds. otherwise the github release gets embedded in the binary
 go clean -cache -i
 cd home && zip -D -x '*.git*' -r -X src.zip src 2>&1 >/dev/null && mv src.zip .. && cd ..
