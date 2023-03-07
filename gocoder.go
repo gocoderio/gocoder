@@ -1153,7 +1153,7 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			fmt.Println("err=", (err))
 		}
 		rc.Close()
-		fname := strings.ReplaceAll(f.Name, " ", "_")
+		fname := strings.ReplaceAll(f.Name, " ", "_") //spaces in filenames are not allowed
 		arrSlash := strings.Split(fname, "/")
 		if len(arrSlash) == 0 {
 			return fmt.Errorf("error unzipping: no path in file name %v", fname)
@@ -1182,11 +1182,10 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			}
 			arr := strings.Split(path, "@")
 			fname = fname + sep + arr[0] //drop the second half of the directory name if there is an @ sign
-			if path == "vendor" {
-				fmt.Println("goGetter fixing vendor directory", fname)
-				//reset path to home/src
-				fname = "src" //move vendor directory to home/src so that yaegi can find it at runtime
-			}
+			//if path == "vendor" {
+			//	fmt.Println("goGetter fixing vendor directory", fname)
+			//	fname = "src"                             //then put a copy of vendor directory in home/src so that yaegi can find it at runtime
+			//}
 
 			if sep == "" {
 				sep = "/" //only want to print a slash separator after the first directory
