@@ -150,10 +150,9 @@ func ls(path string, dotFlag bool) map[string]interface{} {
 
 func main() {
 	system := runtime.GOARCH
-	fmt.Println("-------------------------------------------")
+	//fmt.Println("-------------------------------------------")
 	fmt.Println("----------------", system, "--------------------")
-	fmt.Printf("-------------------os.EFS=%v\n", os.EFS)
-	fmt.Printf("-------------------os.Getenv(\"MYOS\")=%v\n", os.Getenv("MYOS"))
+	fmt.Printf("------------------- len(os.EFS)=%v\n", len(os.EFS))
 
 	setup() //which setup to use is determined by the GOARCH
 
@@ -161,13 +160,14 @@ func main() {
 func init() {
 	getModules := false //because we are using vendor folder inside the zip
 	fmt.Printf("os.EFS=%v\n\n", os.EFS)
-	fmt.Printf("os.Getenv(\"MYOS\")=%v\n\n", os.Getenv("MYOS"))
 	fmt.Printf("BEFORE UNZIP dfs type=%T\n", dfs)
 	fmt.Printf("BEFORE UNZIP dfs value=%v\n", dfs)
 
 	unzip(srcZip, "home", getModules) //load initial filesystem
 	fmt.Printf("AFTER UNZIP SET dfs type=%T\n", dfs)
-	fmt.Printf("AFTER UNZIP SET dfs value=%v\n", dfs)
+	fmt.Printf("AFTER UNZIP SET dfs len(dsf)=%v\n", len(dfs))
+
+	//fmt.Printf("AFTER UNZIP SET dfs dsf=%v\n", dfs)
 
 }
 
@@ -319,15 +319,20 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 
 		}
 	*/
-	err := os.Chdir(pathName) //for easyfs to work for relative paths, we need to be in the directory
-	if err != nil {
-		println("err=", err.Error())
-	}
+
+	/*
+		err := os.Chdir(pathName) //for easyfs to work for relative paths, we need to be in the directory
+		if err != nil {
+			println("err=", err.Error())
+		}
+	*/
 	s, err := os.Getwd()
 	if err != nil {
 		println("err=", err.Error())
 	}
+
 	println("os.Getwd s=", s)
+
 	options := interp.Options{
 		GoPath:               goPath, //home/src for GOPATH
 		Stdout:               &myStdoutBuf,
@@ -433,6 +438,25 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 			}
 		*/
 		r := regexp.MustCompile(`(.*)undefined selector: `)
+
+		/*
+			println("$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
+			println("calling CompilePath fileName=", fileName)
+			println("FS=", os.Getenv("FS"))
+
+			fff, err := os.Open(fileName)
+			if err != nil {
+				println("ERROR: os.Open", err.Error())
+				return "", err.Error()
+			}
+			bbb := make([]byte, 10000)
+			fdata, err := fff.Read(bbb)
+			if err != nil {
+				println("ERROR: fff.Read", err.Error())
+				return "", err.Error()
+			}
+			println("fdata size=", fdata, "fdata=", string(bbb))
+		*/
 
 		program, err := iGo.CompilePath(fileName) //should be full path like home/src/hello
 		if err != nil {
@@ -848,8 +872,12 @@ func getVersion(latestVersion string) (error, string) {
 	return nil, version
 }
 func getExt(path string) string {
-	array := regexp.MustCompile("[\\@\\.\\s]+").Split(path, -1) //split on @ or . or space
-	return array[len(array)-1]                                  //not including the delimiter
+	array := regexp.MustCompile(`[\.]+`).Split(path, -1) //split on .
+	return array[len(array)-1]                           //not including the delimiter
+}
+func getAt(path string) string {
+	array := regexp.MustCompile(`[\@]+`).Split(path, -1) //split on @
+	return array[len(array)-1]                           //not including the delimiter
 }
 
 // fetch zip files from the go.mod input string
@@ -974,6 +1002,7 @@ func goGetter(inputURL, path string, getMods bool) {
 	inputURL = replaceUpperCase(inputURL)
 
 	ext := getExt(inputURL)
+	at := getAt(inputURL)
 	if downloadURLMap[inputURL] {
 		fmt.Println("XRUNNER goGetter: skip cause it's in the hashmap", inputURL)
 		return //no need to download again, can call clearCache() to override
@@ -995,6 +1024,7 @@ func goGetter(inputURL, path string, getMods bool) {
 
 		fmt.Println("XRUNNER goGettter: ext=", ext, "inputURL=", inputURL)
 		//ext := inputURL[len(inputURL)-4:] //check the file extension
+		//https://proxy.golang.org/github.com/gin-gonic/gin/@v1.4.0.zip
 		if ext == "zip" {
 			//.zip
 			//recursive := false                  //don't download dependancies found inside zip file go.mod (because we require vendor folder)
@@ -1012,7 +1042,7 @@ func goGetter(inputURL, path string, getMods bool) {
 				fmt.Println("XRUNNER goGetter: DONE save to hashmap")
 
 			}
-		} else if ext == "latest" {
+		} else if at == "latest" {
 			//@latest
 			err, version := getVersion(string(body))
 			if err != nil {
@@ -1022,7 +1052,19 @@ func goGetter(inputURL, path string, getMods bool) {
 			nextURL := inputURL[:len(inputURL)-8] + "/@v/" + version + ".zip"
 			goGetter(nextURL, path, getMods)
 
+		} else if len(at) > 0 && at[0] == 'v' {
+			//@v1.4.0
+			//err, version := getVersion(string(body))
+			//if err != nil {
+			//	println("error getting version:[", err.Error(), "]")
+			//}
+			fmt.Println("XRUNNER goGetter: version=", at, "inputURL=", inputURL)
+			nextURL := inputURL[:len(inputURL)-8] + "/@v/" + at + ".zip"
+			goGetter(nextURL, path, getMods)
 		}
+
+		// next, add goGetter for exact version number like v1.4.0
+
 		/*
 			else if ext == "mod" {
 				fmt.Println("XRUNNER gogetter: mod ####################################################")
@@ -1133,7 +1175,8 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			if len(path) == 0 {
 				continue //skip empty strings
 			}
-			if len(path) > 3 && path[:4] == ".git" {
+			if len(path) == 4 && path[:4] == ".git" {
+				//important to only skip .git files (need to keep things like .gitignore for accurate go package checksums)
 				//println("skip to next file because path is .git* file (dot file)")
 				goto outer //skip to the next file if any part of the path is .git because we don't need those files
 			}
@@ -1149,7 +1192,6 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 				sep = "/" //only want to print a slash separator after the first directory
 			}
 			if path == "modules.txt" {
-				println("skipping modules.txt file...")
 				goto outer //skip to the next file if this is a modules.txt file (don't need it in the zip)
 			}
 		}

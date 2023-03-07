@@ -352,7 +352,7 @@ function extractBlock(str, prefix) {
 }
 function findEndRowOfCodeBlock(str, startingRow) {
     
-    console.log(str)
+    //console.log(str)
     console.log("startingRow=",startingRow)
     const lines = str.split('\n');
     if (!lines[startingRow].startsWith('func ')) {

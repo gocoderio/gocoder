@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"testing"
+)
 
 type addTest struct {
 	path, button, argString, expected string
@@ -14,7 +17,7 @@ var addTests = []addTest{
 }
 
 func TestPath(t *testing.T) {
-
+	os.Setenv("FS", "easyfs")
 	for _, test := range addTests {
 		if output := runPath(test.path, test.button, test.argString); output != test.expected {
 			t.Errorf("Output %q not equal to expected %q", output, test.expected)
