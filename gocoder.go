@@ -965,7 +965,7 @@ func goGetter(inputURL, path string, getMods bool) {
 		// write regex to detection version number in string github.com/gin-gonic/gin@v1.4.0 wouldl be v1.4.0
 		// if no version number, then add @latest
 		regex, _ := regexp.Compile(`@v\d+\.\d+\.\d+`)
-		if !regex.MatchString(inputURL) {
+		if !regex.MatchString(inputURL) || inputURL[len(inputURL)-7:] == "@latest" {
 			inputURL = inputURL + "/@latest"
 		}
 		inputURL = "https://proxy.golang.org/" + inputURL
