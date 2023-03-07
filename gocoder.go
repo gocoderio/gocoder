@@ -311,14 +311,30 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 	println("PROXY=", PROXY)
 	println()
 	//dfsPointer := fmt.Sprintf("%v", dfs) //convert the filesystem pointer to a string so programs inside yaegi can use it
+	/*
+		subFS, err := fs.Sub(dfs, pathName)
+		if err != nil {
+			fmt.Println("fs.Sub failed", err.Error())
+			return "", err.Error()
 
+		}
+	*/
+	err := os.Chdir(pathName) //for easyfs to work for relative paths, we need to be in the directory
+	if err != nil {
+		println("err=", err.Error())
+	}
+	s, err := os.Getwd()
+	if err != nil {
+		println("err=", err.Error())
+	}
+	println("os.Getwd s=", s)
 	options := interp.Options{
 		GoPath:               goPath, //home/src for GOPATH
 		Stdout:               &myStdoutBuf,
 		Stderr:               &myStderrBuf,
-		SourcecodeFilesystem: dfs,  //try to get the pointer address of this from the running script
+		SourcecodeFilesystem: dfs,
 		Args:                 args, //weird but, args[0] will be the command name in the script and args[1] is the argument
-		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer},
+		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer, "PWD=" + pathName},
 		//		Globals:			  map[string]interface{}{"ptrStr": ptrStr},
 	}
 	debugOptions := interp.DebugOptions{
@@ -350,7 +366,7 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 		fmt.Println(err)
 	}
 
-	err := iGo.Use(interp.Exports{
+	err = iGo.Use(interp.Exports{
 		"fs/fs": map[string]reflect.Value{
 			"easyFS": reflect.ValueOf(dfs), //was val but now we are giving access to the whole filesystem
 		},
@@ -946,7 +962,13 @@ func replaceUpperCase(input string) string {
 func goGetter(inputURL, path string, getMods bool) {
 	printCaller()
 	if inputURL[:10] == "github.com" {
-		inputURL = "https://proxy.golang.org/" + inputURL + "/@latest"
+		// write regex to detection version number in string github.com/gin-gonic/gin@v1.4.0 wouldl be v1.4.0
+		// if no version number, then add @latest
+		regex, _ := regexp.Compile(`@v\d+\.\d+\.\d+`)
+		if !regex.MatchString(inputURL) {
+			inputURL = inputURL + "/@latest"
+		}
+		inputURL = "https://proxy.golang.org/" + inputURL
 	}
 
 	inputURL = replaceUpperCase(inputURL)
@@ -1139,26 +1161,10 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 }
 
 func printCaller() {
-	//_, file, line, _ := runtime.Caller(1)
-	//pc, _, _, _ := runtime.Caller(0)
-	//funcInfo := runtime.FuncForPC(pc)
-	//fmt.Printf("func %v Called from %s:%d\n", funcInfo.Name(), file, line)
-
-	//_, file, line, _ = runtime.Caller(0)
-	//pc, _, _, _ = runtime.Caller(1)
-	//funcInfo = runtime.FuncForPC(pc)
-	//fmt.Printf("funcS %v Called from %s:%d\n", funcInfo.Name(), file, line)
-
 	_, file, line, _ := runtime.Caller(2)
 	pc, _, _, _ := runtime.Caller(1)
 	funcInfo := runtime.FuncForPC(pc)
-	fmt.Printf("TRACE %v Called from %s:%d\n", funcInfo.Name(), file, line)
-
-	//_, file, line, _ = runtime.Caller(3)
-	//pc, _, _, _ = runtime.Caller(2)
-	//funcInfo = runtime.FuncForPC(pc)
-	//fmt.Printf("func0 %v Called from %s:%d\n", funcInfo.Name(), file, line)
-
+	fmt.Printf("TRACE! %v Called from %s:%d\n", funcInfo.Name(), file, line)
 }
 
 // parse argString into an array of strings, if parts are quoted, then keep them together
