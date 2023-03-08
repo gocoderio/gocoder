@@ -372,14 +372,15 @@ ul {
 
   }
   function resizeOutputHeight(){
+    //mouse
     var hr = document.querySelector('#slider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;
-    if (hrHeightFromBottom<30) {
-      return
-    }
+    //if (hrHeightFromBottom<30) {
+    //  return
+    //}
       
-    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom-buttonHeight}px`;
+    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom}px`;
    // const mc = document.getElementById("modal-container");
    // mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
     
@@ -1071,7 +1072,7 @@ console.log("-------------------")
 //x=new Ipfs()
 window.onresize = function() { 
   codeResize()
-  
+  resizeOutputHeight()
   rightResizeOutputHeight() 
 }
 
