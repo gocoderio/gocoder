@@ -35,7 +35,7 @@ async function handleFindBugs(){
         //modalContainer.style.display = "block"
 
         modalButton = document.getElementById("modal-button")
-        modalButton.text = "Close"
+        modalButton.val = "Close"
         modalButton.style.display = "block"
         modalContainer.style.display = "inline-block"
         modalContainer.style.width = "300px"

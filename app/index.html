@@ -583,10 +583,12 @@ ul {
   //var md = window.markdownit().use(window.markdownitEmoji);
   var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
   function setConfig(){
-    var str = document.querySelector("#modal-button").value
-    if (str=="Close"){
+    var modalButton = document.querySelector("#modal-button")
+    if ( modalButton.value == "Close"){
       // this is set in cc.js in handleFindBugs(). Sometimes you just want to close the modal
       document.getElementById("modal-container").style.display = "none";
+      modalButton.style.visibility = "hidden"
+      modalButton.value = "Save"
       return
     }
 
