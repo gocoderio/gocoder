@@ -44,7 +44,7 @@ function aiPopup(aiString){
     rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
        
     modalContainer = document.getElementById("modal-container")
-    modalContainer.innerHTML = `<div id="modal-content" style="width:300px">` + aiString + `</div>`
+    modalContainer.innerHTML = `<div id="modal-content" style="width:300px;height:160px;overflow-y:scroll">` + aiString + `</div>`
     modalButton = document.getElementById("modal-button")
     modalButton.value = "Close"
     modalButton.style.visibility = "visible"
@@ -339,7 +339,7 @@ function replaceSelection(cm, active, startEnd, url) {
 async function getAiString(prompt,comment,returnAll=false){
     comment = comment.trim();
     const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
-    var aiString=`Example message (only for localhost testing): This Go code prints out a message prompting the user to click on "Hello, 世界" in the window on the left. It also prints out the version of the runtime being used.`
+    var aiString=`Example message (only for localhost testing): func swap(x, y string) (string, string) { return y, x } This Go code defines a function named "main" and defines a function named "swap". The main function calls the swap function, passing in two strings, "hello" and "world". The swap function then swaps the two strings and returns them. Finally, the main function prints out the two strings, in their swapped order, "world hello".`
     if (window.location.hostname !== "localhost"){
         aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     }
