@@ -30,7 +30,7 @@ async function handleFindBugs(){
         var aiString = "TESTING from localhost to see if this works. Need more text to see a longer message."
         if (window.location.hostname !== "localhost") {
             //do a real AI lookup
-            const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent("Find the bug in this Go program: " + comment));
+            const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent("If there is a certain bug in this Go program, find it: " + comment));
             aiString = await res.text();
         }
         console.log("findBugs: aiString=", aiString, "word count=", aiString.split(" ").length);
