@@ -37,6 +37,10 @@ function showReadme(){
 */
 function showFiles(){
     console.log("FUNC showFiles()")
+    
+    document.querySelector("#modal-container").style.display = 'none'; //close AI modal
+    document.querySelector("#modal-button").style.visibility = 'none';
+
     document.querySelector("#readme").style.display = 'none';
     document.querySelector("#files").style.display = 'block';
     showNavigation()
@@ -108,6 +112,9 @@ function pathOpen(filepath,focusName,openRightSide){
     if (arguments.length<3){
         openRightSide=true
     }
+    document.querySelector("#modal-container").style.display = 'none'; //close AI modal
+    document.querySelector("#modal-button").style.visibility = 'none';
+    
     document.querySelector("#readmeContent").innerHTML = "";
     arr = filepath.split("/")
     console.log("____________________________________________")
