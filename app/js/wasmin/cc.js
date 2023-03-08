@@ -27,7 +27,7 @@ async function handleFindBugs(){
     console.log("findBugs:: comment=",comment)
     try {
         // check navigation bar to see if we are localhost or not
-        var aiString = "TESTING from localhost to see if this works"
+        var aiString = "TESTING from localhost to see if this works. Need more text to see a longer message."
         if (window.location.hostname !== "localhost") {
             //do a real AI lookup
             const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent("Find the bug in this Go program: " + comment));
@@ -35,19 +35,26 @@ async function handleFindBugs(){
         }
         console.log("findBugs: aiString=", aiString, "word count=", aiString.split(" ").length);
         //document.querySelector('#output').innerHTML = aiString;
-        modalContainer = document.getElementById("modal-container")
-        modalContainer.innerHTML = `<div id="modal-content" style="width:300px">` + aiString + `</div>`
-        //modalContainer.style.display = "block"
-
-        modalButton = document.getElementById("modal-button")
-        modalButton.val = "Close"
-        modalButton.style.display = "block"
-        modalContainer.style.display = "inline-block"
-        modalContainer.style.width = "300px"
+        aiPopup(aiString)
     } catch (error) {
         console.error(error);
     }
 } 
+function aiPopup(aiString){
+    rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
+       
+    modalContainer = document.getElementById("modal-container")
+    modalContainer.innerHTML = `<div id="modal-content" style="width:300px">` + aiString + `</div>`
+    modalButton = document.getElementById("modal-button")
+    modalButton.value = "Close"
+    modalButton.style.visibility = "visible"
+    modalContainer.style.display = "inline-block"
+    modalContainer.style.width = "300px"
+    console.log("bottom=",modalContainer.bottom)
+
+    modalContainer.bottom = "0px"
+}
+
 $(document).ready(function(){
     var codeText = $(".codemirror-textarea")[0];
     editor = CodeMirror.fromTextArea(codeText, {
@@ -73,7 +80,8 @@ $(document).ready(function(){
             }
             returnAll=true //return the entire message
             ai=await getAiString("What does this Go code do? ", data,returnAll)
-            alert(ai);
+            aiPopup(ai)
+            //alert(ai);
         }
     });
 
@@ -330,7 +338,10 @@ function replaceSelection(cm, active, startEnd, url) {
 async function getAiString(prompt,comment,returnAll=false){
     comment = comment.trim();
     const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
-    const aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
+    var aiString=`This Go code prints out a message prompting the user to click on "Hello, 世界" in the window on the left. It also prints out the version of the runtime being used.`
+    if (window.location.hostname !== "localhost"){
+        aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
+    }
     console.log("aiString=",aiString)
     if(returnAll) return aiString //return the whole string
 

@@ -213,6 +213,7 @@
     justify-content: flex-end;
     z-index: 9999;
     border-radius: 30px 0px 0px 0px;
+    padding-right:20px
     /*box-shadow: 0px 0px 10px #000000;*/
 }
 
@@ -390,6 +391,7 @@ ul {
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;
+    console.log("rightResizeOutputHeight=",hrHeightFromBottom)
     if (hrHeightFromBottom<30) {
       const mc = document.getElementById("modal-container");
       mc.style.display = "none";
@@ -531,8 +533,21 @@ ul {
           <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
-        <div id="modal-container" class="modal-container" style="display: none;">
-          <!-- modal-content goes here --> 
+        <div id="modal-container" class="modal-container" style="bottom: 0px; display: none;">
+          <!-- modal-content goes here -->
+          <div id="modal-content">
+            <form>
+              <label for="import">Github Import</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
+              </div>
+              <label for="proxy">CORS Proxy</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
+              </div>
+            </form>
+          </div>
+          <!---------------------------->
         </div>
       </div>
 
@@ -604,6 +619,7 @@ ul {
     
     if (modalContainer.style.display === "none") {
         rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
+        modalContainer.style.width="200px"
         modalContainer.innerHTML = `
         <div id="modal-content">
             <form>
@@ -622,19 +638,20 @@ ul {
     } else {
         modalContainer.style.display = "none";
     }
-console.log("modalButton.style.visibility=",modalButton.style.visibility)
+    console.log("modalButton.style.visibility=",modalButton.style.visibility)
     if (modalButton.style.visibility === "hidden") {
       //modalButton.style.display = "block";
 
       console.log("SHOW",modalButton.style.visibility)
+      modalButton.value="Save"
       modalButton.style.visibility = "visible";      
     } else {
       //modalButton.style.display = "none";
       console.log("HIDE",modalButton.style.visibility)
       modalButton.style.visibility = "hidden";
     }
+  }
 
-}
 //modalButton.style.vertical-align = "middle";
   var _data=`Access-Control-Expose-Headers: X-Stream-Output, X-Chunked-Output, X-Content-Length
 Content-Type: text/plain
