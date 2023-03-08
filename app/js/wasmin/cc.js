@@ -50,6 +50,7 @@ function aiPopup(aiString){
     modalButton.style.visibility = "visible"
     modalContainer.style.display = "inline-block"
     modalContainer.style.width = "300px"
+    
     console.log("bottom=",modalContainer.bottom)
 
     modalContainer.bottom = "0px"
@@ -338,7 +339,7 @@ function replaceSelection(cm, active, startEnd, url) {
 async function getAiString(prompt,comment,returnAll=false){
     comment = comment.trim();
     const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
-    var aiString=`This Go code prints out a message prompting the user to click on "Hello, 世界" in the window on the left. It also prints out the version of the runtime being used.`
+    var aiString=`Example message (only for localhost testing): This Go code prints out a message prompting the user to click on "Hello, 世界" in the window on the left. It also prints out the version of the runtime being used.`
     if (window.location.hostname !== "localhost"){
         aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     }
@@ -379,6 +380,11 @@ function findEndRowOfCodeBlock(str, startingRow) {
     //console.log(str)
     console.log("startingRow=",startingRow)
     const lines = str.split('\n');
+    if (lines[startingRow].startsWith('import (') || lines[startingRow].startsWith('package ')) {
+        // we don't want to do ai lookup on this string fragment
+        var skip=-1
+        return skip;
+    }
     if (!lines[startingRow].startsWith('func ')) {
         return startingRow;
     }

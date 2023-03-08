@@ -320,8 +320,8 @@ ul {
   display: grid;
   grid-template-columns: auto 2fr auto auto auto auto auto;
   grid-template-rows: auto auto;
-  grid-gap: 5px;
-  padding-top:3px;
+  grid-gap: 0px;
+  padding-top:0px; /*was 3px*/
   width: 100%;
 }
 
@@ -363,7 +363,8 @@ ul {
 }*/
   </style>
   <script>
-  const buttonHeight=47 //this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
+  // if button height changes, change this, otherwise the output scrolling will be off (there could be too much padding at the bottom)
+  const buttonHeight=30 //was 47, this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
 
 
   if (window.self !== window.top){
@@ -499,13 +500,13 @@ ul {
       <hr id="rightSlider" class="slider">
       <div id="controls" class="controls">
         <div class="item1" >
-          <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
-           <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
+          <input id="runButton" type="button" name="button" value="loading.." style="width:80px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
+           <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px;" onclick="runner('test')" disabled/>
             
              
             
         </div>
-        <div class="item2">
+        <div class="item2" style="padding-top:0px;">
           <input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  />
         </div>
         <div class="item3" style="margin-top:3px;" >
@@ -533,7 +534,7 @@ ul {
           <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
-        <div id="modal-container" class="modal-container" style="bottom: 0px; display: none;">
+        <div id="modal-container" class="modal-container" style="bottom: 30px; display: none;">
           <!-- modal-content goes here -->
           <div id="modal-content">
             <form>
@@ -1093,11 +1094,13 @@ console.log("-------------------")
 //	      document.getElementById("second").innerHTML='<object id="chartObject" border=1 style="border-color:black;float:left;width:100%;margin-right:0;padding-right:0;margin-top:0;padding-top:0px;min-width: 500px;min-height:500px" type="text/html" data="chart.html" ></object>';
 //x=new Ipfs()
 window.onresize = function() { 
+  resizeAll()
+}
+function resizeAll(){
   codeResize()
   resizeOutputHeight()
   rightResizeOutputHeight() 
 }
-
 function codeResize(){
   console.log("codeResize()")
 
@@ -1111,6 +1114,7 @@ function codeResize(){
 
 document.addEventListener('DOMContentLoaded', async () => {
   //codeResize()
+  resizeAll()
   console.log("Object=",document.getElementById("Object"))
   if(window.location.toString().startsWith("http://bafy")){
     document.getElementById("unstoppable").innerHTML='Unstoppable';
