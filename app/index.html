@@ -74,12 +74,12 @@
       height: 100%;
       display: flex;
     }
-    #slider {
+    .slider {
       height: 1px;
       /*background-color: #000;*/
       cursor: ns-resize;
     }
-    #slider:hover {
+    .slider:hover {
       background-color: blue;
     }
     #separator:hover {
@@ -360,6 +360,9 @@ ul {
 }*/
   </style>
   <script>
+  const buttonHeight=47 //this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
+
+
   var buttonBoxHeight = 200 //(was 140) because the header is displayed by default on page load
   if (window.self !== window.top){
     //we are in an iframe so don't show the header at startup (it can be toggled later if the user wants)
@@ -367,6 +370,13 @@ ul {
     var x = document.getElementById(id);
     x.style.display = "none";
     buttonBoxHeight = 130 //was 70, because the header is hidden by default on page load
+  }
+  function resizeOutputHeight(){
+    var hr = document.querySelector('#rightSlider');
+    var rect = hr.getBoundingClientRect();
+    var hrHeightFromBottom = window.innerHeight - rect.bottom;
+    console.log("rs.style.height="+hrHeightFromBottom)
+    document.querySelector('#output').style.height= `${hrHeightFromBottom-buttonHeight}px`;
   }
   function toggleHead() {
     //currently the output window height is too short if page is refreshed without header
@@ -376,19 +386,28 @@ ul {
     if (x.style.display === "none") {
       x.style.display = "block";
       console.log("no header")
-      buttonBoxHeight=200 //add 70 for no header, it controls how tall the output window is
-      document.querySelector("#output").style.height = "70px";
-      document.querySelector('#modal-container').style.bottom=105
-      //document.querySelector("#readme").style.height = "70px";
+      //buttonBoxHeight=200 //add 70 for no header, it controls how tall the output window is
+      //document.querySelector("#output").style.height = "50px"; //was 70 but I was losing the bottom output
+      //document.querySelector('#modal-container').style.bottom=105
       
+      //document.querySelector('#modal-container').style.bottom=lineHeight
+
+
     } else {
       console.log("yes header")
       x.style.display = "none";
-      buttonBoxHeight=130 //default height for control output window
-      document.querySelector("#output").style.height = "140px";
-      document.querySelector('#modal-container').style.bottom=175
+      //buttonBoxHeight=130 //default height for control output window
+      //document.querySelector("#output").style.height = "140px";
+      //document.querySelector('#modal-container').style.bottom=175
+      //var lineHeight = (document.querySelector('#output').offsetHeight; // + buttonHeight);
+      //console.log("rs.style.height="+lineHeight)
+      //document.querySelector('#output').style.height= `${lineHeight}px`;
+
     }
-    console.log("buttonBoxHeight="+buttonBoxHeight)
+
+    resizeOutputHeight()
+
+    //console.log("buttonBoxHeight="+buttonBoxHeight)
       
    // codeResize()
   }
@@ -446,7 +465,7 @@ ul {
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
           <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
-          <hr id="slider">
+          <hr id="slider" class="slider">
           <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
            
         </div>
@@ -468,8 +487,8 @@ ul {
 	  <div id="separator" ></div>	    
 	  <div id="second" style="float: left;display:block">
 	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea>
-
-      <div class="controls">
+      <hr id="rightSlider" class="slider">
+      <div id="controls" class="controls">
         <div class="item1" >
           <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
            <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
@@ -502,7 +521,7 @@ ul {
         </div>  
       
         <div class="item8" style="height: 100px;width:100%;grid-column: 1 / -1;">
-          <pre id="output" style="height:70px;margin: 0px; display: flex; flex-wrap: wrap; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
+          <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
         <div id="modal-container" class="modal-container" style="display: none;">
@@ -569,7 +588,7 @@ ul {
 	</div>
 
 <script>
-
+  
   const slider = document.querySelector('#slider');
   const topPanel = document.querySelector('#readmeContent');
   const bottomPanel = document.querySelector('#menuContent');
@@ -588,16 +607,29 @@ ul {
   });
 
   function sliderMove(e) {
-    const sliderY = e.clientY;
-    const delta = sliderY - sliderStartY;
+    var mouseHeight = window.innerHeight - event.clientY;
+    console.log("sliderMove mouseHeight: " + mouseHeight);
+    //const sliderY = e.clientY;
+    const delta = e.clientY - sliderStartY;
     topPanel.style.height = `${topPanelStartHeight + delta}px`;
-    bottomPanel.style.height = `${bottomPanelStartHeight - delta}px`;
+    //bottomPanel.style.height = `${bottomPanelStartHeight - delta}px`;
+    bottomPanel.style.height = `${mouseHeight}px`;
+    
   }
 
   function sliderStop() {
     document.removeEventListener('mousemove', sliderMove);
     document.removeEventListener('mouseup', sliderStop);
   }
+/////////////////////////////////////////////////////////
+ 
+
+
+
+
+
+
+
 
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
@@ -1088,6 +1120,7 @@ console.log("-------------------")
 //x=new Ipfs()
 window.onresize = function() { 
   codeResize()
+  resizeOutputHeight() 
 }
 
 function codeResize(){
@@ -1101,6 +1134,7 @@ function codeResize(){
     el[i].style.height = window.innerHeight-buttonBoxHeight+"px"; //140 or 200 for the header
   }
 }
+
 document.addEventListener('DOMContentLoaded', async () => {
   codeResize()
   console.log("Object=",document.getElementById("Object"))
@@ -1112,6 +1146,44 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById("domainExt").innerHTML='.io';
   }
  
+
+
+
+
+  const rightSlider = document.querySelector('#rightSlider');
+  const rightTopPanel = document.querySelector('#second > div.CodeMirror'); //#second > div.CodeMirror
+  const rightBottomPanel = document.querySelector('#output');
+  //console.log("rightTopPanel=", rightTopPanel.style.height)
+  let rightSliderStartY = 0;
+  let rightTopPanelStartHeight = 0;
+  let rightBottomPanelStartHeight = 0;
+
+  rightSlider.addEventListener('mousedown', e => {
+    e.preventDefault();
+    rightSliderStartY = e.clientY;
+    rightTopPanelStartHeight = rightTopPanel.offsetHeight;
+    rightBottomPanelStartHeight = rightBottomPanel.offsetHeight;
+    document.addEventListener('mousemove', rightSliderMove);
+    document.addEventListener('mouseup', rightSliderStop);
+  });
+
+  function rightSliderMove(e) {
+    //const sliderY = e.clientY;
+    var mouseHeight = window.innerHeight - event.clientY;
+    console.log("mouseHeight="+mouseHeight)
+    const delta = e.clientY - rightSliderStartY;
+    rightTopPanel.style.height = `${rightTopPanelStartHeight + delta}px`;
+    //rightBottomPanel.style.height = `${rightBottomPanelStartHeight - delta}px`;
+   
+    rightBottomPanel.style.height = `${mouseHeight-buttonHeight}px`;
+  }
+
+  function rightSliderStop() {
+    document.removeEventListener('mousemove', rightSliderMove);
+    document.removeEventListener('mouseup', rightSliderStop);
+  }
+
+
 
   //const projectId='YOUR_PROJECT_ID'
 	//const projectSecret='YOUR_PROJECT_SECRET'
