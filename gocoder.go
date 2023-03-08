@@ -989,7 +989,7 @@ func replaceUpperCase(input string) string {
 // example inputURL=github.com/dougwatson/hello
 func goGetter(inputURL, path string, getMods bool) {
 	printCaller()
-	if inputURL[:10] == "github.com" {
+	if inputURL[:10] == "github.com" || inputURL[:10] == "gitlab.com" || inputURL[:10] == "bitbucket." || inputURL[:10] == "golang.org" {
 		// write regex to detection version number in string github.com/gin-gonic/gin@v1.4.0 wouldl be v1.4.0
 		// if no version number, then add @latest
 		regex, _ := regexp.Compile(`@v\d+\.\d+\.\d+`)

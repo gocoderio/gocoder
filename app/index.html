@@ -538,7 +538,7 @@ ul {
           <!-- modal-content goes here -->
           <div id="modal-content">
             <form>
-              <label for="import">Github Import</label>
+              <label for="import">Go Imports</label>
               <div >
                 <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
               </div>
@@ -599,6 +599,7 @@ ul {
   //var md = window.markdownit().use(window.markdownitEmoji);
   var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
   function setConfig(){
+    console.log("setConfig()")
     var modalButton = document.querySelector("#modal-button")
     if ( modalButton.value == "Close"){
       // this is set in cc.js in handleFindBugs(). Sometimes you just want to close the modal
@@ -610,6 +611,7 @@ ul {
 
     PROXY = document.querySelector("#PROXY").value
     if (document.querySelector("#import").value.length > 0){
+      console.log("importing: " + document.querySelector("#import").value)
       goImport(document.querySelector("#import").value)
       document.querySelector("#import").value=""
     }
