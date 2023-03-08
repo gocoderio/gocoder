@@ -1044,7 +1044,7 @@ console.log("-------------------")
 //	      document.getElementById("second").innerHTML='<object id="chartObject" border=1 style="border-color:black;float:left;width:100%;margin-right:0;padding-right:0;margin-top:0;padding-top:0px;min-width: 500px;min-height:500px" type="text/html" data="chart.html" ></object>';
 //x=new Ipfs()
 window.onresize = function() { 
-  codeResize()
+  //codeResize()
   resizeOutputHeight() 
 }
 
@@ -1061,7 +1061,7 @@ function codeResize(){
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  codeResize()
+  //codeResize()
   console.log("Object=",document.getElementById("Object"))
   if(window.location.toString().startsWith("http://bafy")){
     document.getElementById("unstoppable").innerHTML='Unstoppable';
