@@ -386,30 +386,13 @@ ul {
     if (x.style.display === "none") {
       x.style.display = "block";
       console.log("no header")
-      //buttonBoxHeight=200 //add 70 for no header, it controls how tall the output window is
-      //document.querySelector("#output").style.height = "50px"; //was 70 but I was losing the bottom output
-      //document.querySelector('#modal-container').style.bottom=105
-      
-      //document.querySelector('#modal-container').style.bottom=lineHeight
-
 
     } else {
       console.log("yes header")
       x.style.display = "none";
-      //buttonBoxHeight=130 //default height for control output window
-      //document.querySelector("#output").style.height = "140px";
-      //document.querySelector('#modal-container').style.bottom=175
-      //var lineHeight = (document.querySelector('#output').offsetHeight; // + buttonHeight);
-      //console.log("rs.style.height="+lineHeight)
-      //document.querySelector('#output').style.height= `${lineHeight}px`;
-
     }
 
     resizeOutputHeight()
-
-    //console.log("buttonBoxHeight="+buttonBoxHeight)
-      
-   // codeResize()
   }
   </script>
 </head>
@@ -539,50 +522,6 @@ ul {
           </div>
         </div>
       </div>
-      
-      <!--div style="clear: both; padding-left: 30px;">  
-        <div id="controls" style="width:100%;" border="1">
-          <div>
-            <div style="float: left;background-color:blueviolet">
-              <input id="runButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('run')" disabled/>
-              <input id="testButton" type="button" name="button" value="loading.." style="width:80px" onclick="runner('test')" disabled/>
-              <input id="argString" title="First argument, os.Args[1]" type="text" name="argString" value=""  />
-            </div>
-            <div style="float: left;">
-              <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
-                <img src="img/startup.png"  alt="My super animation" />
-              </span>
-            </div>
-            <div style="float: left;">
-              <span id="status"></span>
-            </div>
-            <div style="background-color:aqua; float: right;padding-right:10px; line-height: 1.5;">
-              <b id="findBugs" style="vertical-align: middle;filter:grayscale(100%);cursor: pointer;display:none" title="bug check" onclick="handleFindBugs()">🐞</b>
-              <input type="button" id="modal-button" style="width:50px;vertical-align: middle;display:inline-block;visibility: hidden;" onclick="setConfig()" value="Save">   
-              <span id="settings-btn" name="config" style="font-size:x-large; vertical-align: middle;display:inline-block;cursor: pointer;" onclick="toggleModal()"><i class="PRO" style="vertical-align: middle;display:inline-block;color:#999;font-size: small;">Upgrade to PRO</i> <b style="vertical-align: middle;display:inline-block;font-size: small;">⚙</b></span>
-            </div>
-            
-            <div  style="float:clear;float:left;height: 75px;width:100%;">
-              <pre id="output" style="margin:0px;height: 100%;overflow: scroll;">output</pre>
-            </div>
-          </div>
-          
-          <div id="modal-container" class="modal-container" style="display: none;">
-            <div id="modal-content">
-              <form>
-                <label for="import">Github Import</label>
-                <div >
-                  <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;verticle-align:middle;">"</span>
-                </div>
-                <label for="proxy">CORS Proxy</label>
-                <div >
-                  <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>        
-      </div-->
 
     </div>
 	</div>
@@ -935,21 +874,7 @@ async function downloadWASM(url) {
 
 console.log("about to downloadWASM")
 downloadWASM('wasm/gocoder.wasm.gz')
-/*
-function run(){
-  console.log("run()")
 
-  console.log("running 1") 
-  go2.run(inst);
-  console.log("running 2") 
-  inst = WebAssembly.instantiate(mod, go2.importObject); // reset instance
-  console.log("running 3") 
-  //arr=goRunner(code,'TestIsArmstrong') //I think this is not used
-  goRunner(code,'TestIsArmstrong')
-  console.log("running 4") 
-  console.log("arr: ",arr)
-}
-*/
 async function goRunner(fileName,buttonName) {
   document.querySelector('#output').innerHTML = '' //clear old results
   console.log("goRunner(",fileName,buttonName,")")  
