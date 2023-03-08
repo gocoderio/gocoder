@@ -31,9 +31,12 @@ async function handleFindBugs(){
         console.log("findBugs: aiString=", aiString);
         //document.querySelector('#output').innerHTML = aiString;
         modalContainer = document.getElementById("modal-container")
-        modalContainer.innerHTML = aiString
+        modalContainer.innerHTML = `<div id="modal-content">` + aiString + `</div>`
+        modalContainer.style.display = "block"
+
         modalButton = document.getElementById("modal-button")
-        modalButton.text = "Close"        
+        modalButton.text = "Close"
+        modalButton.style.display = "block"
         modalContainer.style.display = "block"
         
     } catch (error) {
