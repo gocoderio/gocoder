@@ -531,18 +531,7 @@ ul {
         </div>
 
         <div id="modal-container" class="modal-container" style="display: none;">
-          <div id="modal-content">
-            <form>
-              <label for="import">Github Import</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
-              </div>
-              <label for="proxy">CORS Proxy</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-              </div>
-            </form>
-          </div>
+          <!-- modal-content goes here --> 
         </div>
       </div>
 
@@ -613,6 +602,20 @@ ul {
     
     if (modalContainer.style.display === "none") {
         rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
+        modalContainer.innerHTML = `
+        <div id="modal-content">
+            <form>
+              <label for="import">Github Import</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
+              </div>
+              <label for="proxy">CORS Proxy</label>
+              <div >
+                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
+              </div>
+            </form>
+          </div>
+        `
         modalContainer.style.display = "block";
     } else {
         modalContainer.style.display = "none";

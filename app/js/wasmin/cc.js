@@ -29,8 +29,13 @@ async function handleFindBugs(){
         const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent("Find the bug in this Go program: " + comment));
         const aiString = await res.text();
         console.log("findBugs: aiString=", aiString);
-        document.querySelector('#output').innerHTML = aiString;
-        //document.querySelector('#output').style.overflow="auto"
+        //document.querySelector('#output').innerHTML = aiString;
+        modalContainer = document.getElementById("modal-container")
+        modalContainer.innerHTML = aiString
+        modalButton = document.getElementById("modal-button")
+        modalButton.text = "Close"        
+        modalContainer.style.display = "block"
+        
     } catch (error) {
         console.error(error);
     }
