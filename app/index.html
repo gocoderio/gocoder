@@ -76,6 +76,7 @@
     }
     .slider {
       height: 1px;
+      margin: 0px;
       /*background-color: #000;*/
       cursor: ns-resize;
     }
@@ -363,20 +364,28 @@ ul {
   const buttonHeight=47 //this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
 
 
-  var buttonBoxHeight = 200 //(was 140) because the header is displayed by default on page load
   if (window.self !== window.top){
     //we are in an iframe so don't show the header at startup (it can be toggled later if the user wants)
-    id="head"
-    var x = document.getElementById(id);
+    var x = document.getElementById("head");
     x.style.display = "none";
-    buttonBoxHeight = 130 //was 70, because the header is hidden by default on page load
+    console.log("in iframe, hiding header")
+
   }
   function resizeOutputHeight(){
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;
+    if (hrHeightFromBottom<30) {
+      const mc = document.getElementById("modal-container");
+      mc.style.display = "none";
+      return
+    }
+      
     console.log("rs.style.height="+hrHeightFromBottom)
     document.querySelector('#output').style.height= `${hrHeightFromBottom-buttonHeight}px`;
+    const mc = document.getElementById("modal-container");
+    mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
+    
   }
   function toggleHead() {
     //currently the output window height is too short if page is refreshed without header
@@ -495,7 +504,7 @@ ul {
           <input type="button" id="modal-button" style="width:50px;visibility: hidden;" onclick="setConfig()" value="Save">   
         </div>
         <div class="item6 PRO">
-          <i  style="color:#999;align-self: center;">Upgrade to PRO</i>
+          <!--i  style="color:#999;align-self: center;">Upgrade to PRO</i-->
         </div>
         <div class="item7" style="margin-top: -2px;">
           <span id="settings-btn" name="config" style="font-size:xx-large;cursor: pointer;" onclick="toggleModal()">
@@ -547,6 +556,9 @@ ul {
 
   function sliderMove(e) {
     var mouseHeight = window.innerHeight - event.clientY;
+    if (mouseHeight<30) {
+      return
+    }
     console.log("sliderMove mouseHeight: " + mouseHeight);
     //const sliderY = e.clientY;
     const delta = e.clientY - sliderStartY;
@@ -586,6 +598,7 @@ ul {
     var modalButton = document.getElementById("modal-button");
     
     if (modalContainer.style.display === "none") {
+        resizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
         modalContainer.style.display = "block";
     } else {
         modalContainer.style.display = "none";
@@ -1044,7 +1057,8 @@ console.log("-------------------")
 //	      document.getElementById("second").innerHTML='<object id="chartObject" border=1 style="border-color:black;float:left;width:100%;margin-right:0;padding-right:0;margin-top:0;padding-top:0px;min-width: 500px;min-height:500px" type="text/html" data="chart.html" ></object>';
 //x=new Ipfs()
 window.onresize = function() { 
-  //codeResize()
+  codeResize()
+  
   resizeOutputHeight() 
 }
 
@@ -1052,12 +1066,11 @@ function codeResize(){
   console.log("codeResize()")
 
   document.getElementById("second").style.width = '100%';
-  var el = document.getElementsByClassName("CodeMirror");
-  //console.log("el.length="+el.length)
-  for(var i=0;i<el.length;i++){
-    //should just be one of these classes
-    el[i].style.height = window.innerHeight-buttonBoxHeight+"px"; //140 or 200 for the header
-  }
+ // var el = document.getElementsByClassName("CodeMirror");
+ // for(var i=0;i<el.length;i++){
+ //   //should just be one of these classes
+ //   el[i].style.height = window.innerHeight-buttonBoxHeight+"px"; //140 or 200 for the header
+ // }
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -1084,6 +1097,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   let rightBottomPanelStartHeight = 0;
 
   rightSlider.addEventListener('mousedown', e => {
+    //const mc = document.getElementById("modal-container");
+    //mc.style.display = "none";
     e.preventDefault();
     rightSliderStartY = e.clientY;
     rightTopPanelStartHeight = rightTopPanel.offsetHeight;
@@ -1095,12 +1110,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   function rightSliderMove(e) {
     //const sliderY = e.clientY;
     var mouseHeight = window.innerHeight - event.clientY;
+    if (mouseHeight<30) {
+      return
+    }
     console.log("mouseHeight="+mouseHeight)
     const delta = e.clientY - rightSliderStartY;
     rightTopPanel.style.height = `${rightTopPanelStartHeight + delta}px`;
     //rightBottomPanel.style.height = `${rightBottomPanelStartHeight - delta}px`;
    
     rightBottomPanel.style.height = `${mouseHeight-buttonHeight}px`;
+    const mc = document.getElementById("modal-container");
+    mc.style.bottom = mouseHeight;
+ 
   }
 
   function rightSliderStop() {
