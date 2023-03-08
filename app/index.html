@@ -372,6 +372,19 @@ ul {
 
   }
   function resizeOutputHeight(){
+    var hr = document.querySelector('#slider');
+    var rect = hr.getBoundingClientRect();
+    var hrHeightFromBottom = window.innerHeight - rect.bottom;
+    if (hrHeightFromBottom<30) {
+      return
+    }
+      
+    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom-buttonHeight}px`;
+   // const mc = document.getElementById("modal-container");
+   // mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
+    
+  }
+  function rightResizeOutputHeight(){
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;
@@ -401,7 +414,7 @@ ul {
       x.style.display = "none";
     }
 
-    resizeOutputHeight()
+    rightResizeOutputHeight()
   }
   </script>
 </head>
@@ -598,7 +611,7 @@ ul {
     var modalButton = document.getElementById("modal-button");
     
     if (modalContainer.style.display === "none") {
-        resizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
+        rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
         modalContainer.style.display = "block";
     } else {
         modalContainer.style.display = "none";
@@ -1059,7 +1072,7 @@ console.log("-------------------")
 window.onresize = function() { 
   codeResize()
   
-  resizeOutputHeight() 
+  rightResizeOutputHeight() 
 }
 
 function codeResize(){
