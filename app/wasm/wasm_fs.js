@@ -237,8 +237,9 @@ function runReadme(filepath){
     result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\',false) href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
-    backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="openInEditor(currentPath+'README.md')">✍️</b></div>`
+    backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
     document.querySelector("#readmeContent").innerHTML = backButton+result
+    renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
     //console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
     
@@ -269,6 +270,21 @@ function runReadme(filepath){
     //editor.display.input.focus()
     //document.getElementById("backButton").focus()
     //document.activeElement.className=="leftColumn"  
+}
+var backFile=""
+function toggleEditor(file){
+    if (file.startsWith("/")){
+        file=file.substring(1) //remove the leading slash
+    }
+    if (file==document.querySelector("#fileName").title && backFile!=""){
+        console.log("toggleEditor: backFile=",backFile)
+        openInEditor(backFile)
+    }else{
+        console.log("toggleEditor: file=",file)
+        backFile=document.querySelector("#fileName").title
+        console.log("backFile=",backFile)
+        openInEditor(file)
+    }
 }
 //should be a file, not just the path
 function openInEditor(filepath){

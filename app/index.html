@@ -25,7 +25,8 @@
   <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
 
   <link rel="stylesheet" href="css/chart.css">
-  
+  <!--link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.2/css/all.min.css" integrity="sha512-mz/JVf1O8X+7RLu0ASoWth1+0vBbkD/B0WMjKkU6QzU5rmPd6A5/HJ9KjW3q8USv1ZL2jKoGVcSfbx0CPvR+Og==" crossorigin="anonymous" /-->
+
   <meta charset="utf-8"/>
   <link rel="stylesheet" href="codemirror/doc/docs.css">
   <link rel="stylesheet" href="codemirror/lib/codemirror.css">
@@ -43,7 +44,10 @@
   <script charset="utf-8" src="codemirror/addon/search/searchcursor.js"></script>
   <script charset="utf-8" src="codemirror/addon/dialog/dialog.js"></script>
   <link rel="stylesheet" href="codemirror/addon/dialog/dialog.css">
+
+  <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
   
+  <!--script src="https://unpkg.com/mermaid@8.14.0/dist/mermaid.min.js"></script-->
   
   <!--script src="https://codemirror.net/5/addon/search/searchcurser.js"></script>
   <script src="https://codemirror.net/5/addon/search/jump-to-line.js"></script-->
@@ -51,6 +55,14 @@
   <!-- script charset="utf-8" src="js/markdown-it/markdown-it-mermaid.js"></script -->
 
   <style>
+
+.mermaid svg { 
+  max-width: 100px; 
+  height: auto;
+}
+svg #chart1 {
+  max-width: 200px;
+}
     .CodeMirror {border-top: 1px solid grey; border-bottom: 1px solid grey;}
     .CodeMirror-focused .cm-matchhighlight {
       background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVQI12NgYGBgkKzc8x9CMDAwAAAmhwSbidEoSQAAAABJRU5ErkJggg==);
@@ -374,6 +386,33 @@ ul {
     console.log("in iframe, hiding header")
 
   }
+
+      // Disable automatic rendering on load                                                                                                                        
+      mermaid.initialize({
+        startOnLoad: false,
+      });
+      
+      // Render the Mermaid chart manually                                                                                                                          
+      function renderChart() {
+
+          const svgDiv = document.createElement("div");
+        
+          var chart = document.getElementById("chart");
+          if (chart==null) {
+            return
+          }
+          var chartCode = document.getElementById("chart").innerHTML;
+           chartCode = chartCode.replace(/&amp;/g, "&");
+           chartCode = chartCode.replace(/&gt;/g, ">");
+	  document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
+          svgDiv.id="chart"
+          svgDiv.classList.add("mermaid")
+          mermaid.mermaidAPI.render("chart1", chartCode, (svgCode) => {
+              svgDiv.innerHTML = svgCode;
+
+        });
+      }
+
   function resizeOutputHeight(){
     //mouse
     var hr = document.querySelector('#slider');
