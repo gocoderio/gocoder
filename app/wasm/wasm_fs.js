@@ -222,7 +222,7 @@ function pathOpen(filepath,focusName,openRightSide){
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
 //must include README.md in the filepath
-function runReadme(filepath){    
+function runReadme(filepath){
     console.log("md.options.html=",md.options.html)
     strData=goRead(filepath)
     
@@ -261,6 +261,11 @@ function runReadme(filepath){
             //console.log("menu=",menu)
             var result = md.render(menu) //(editor.getValue())            
             document.querySelector("#menuContent").innerHTML = result
+            //alert("WTF1")
+            //var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
+            //console.log("lastCheck after pathOpen rendered the menu",xx)
+            //alert("WTF2")
+           
         }else{
             console.log("------------------------------- NOTHING -----------------------------------------")
         }
@@ -270,6 +275,9 @@ function runReadme(filepath){
     //editor.display.input.focus()
     //document.getElementById("backButton").focus()
     //document.activeElement.className=="leftColumn"  
+    var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
+    console.log("lastCheck after pathOpen rendered the menu",xx)
+            
 }
 var backFile=""
 function toggleEditor(file){

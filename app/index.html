@@ -25,7 +25,7 @@
   <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
 
   <link rel="stylesheet" href="css/chart.css">
-  <!--link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.2/css/all.min.css" integrity="sha512-mz/JVf1O8X+7RLu0ASoWth1+0vBbkD/B0WMjKkU6QzU5rmPd6A5/HJ9KjW3q8USv1ZL2jKoGVcSfbx0CPvR+Og==" crossorigin="anonymous" /-->
+  <!-- link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.2/css/all.min.css" integrity="sha512-mz/JVf1O8X+7RLu0ASoWth1+0vBbkD/B0WMjKkU6QzU5rmPd6A5/HJ9KjW3q8USv1ZL2jKoGVcSfbx0CPvR+Og==" crossorigin="anonymous" / -->
 
   <meta charset="utf-8"/>
   <link rel="stylesheet" href="codemirror/doc/docs.css">
@@ -46,6 +46,7 @@
   <link rel="stylesheet" href="codemirror/addon/dialog/dialog.css">
 
   <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
   
   <!--script src="https://unpkg.com/mermaid@8.14.0/dist/mermaid.min.js"></script-->
   
@@ -60,8 +61,11 @@
   max-width: 100px; 
   height: auto;
 }
-svg #chart1 {
-  max-width: 200px;
+.greyedOut {
+  color: grey;
+}
+.rededOut {
+  color: red;
 }
     .CodeMirror {border-top: 1px solid grey; border-bottom: 1px solid grey;}
     .CodeMirror-focused .cm-matchhighlight {
@@ -398,12 +402,20 @@ ul {
           const svgDiv = document.createElement("div");
         
           var chart = document.getElementById("chart");
-          if (chart==null) {
+          //console.log("chart length: "+chart.innerHTML.length)
+          if (chart==null || chart.innerHTML.length<10) {
             return
           }
-          var chartCode = document.getElementById("chart").innerHTML;
-           chartCode = chartCode.replace(/&amp;/g, "&");
-           chartCode = chartCode.replace(/&gt;/g, ">");
+          var chartCode = chart.firstChild.nodeValue;
+          //var chartCode = document.getElementById("chart").innerHTML;
+          
+          console.log("chartCode before: "+chartCode)
+            
+          //chartCode = chartCode.replace(/&amp;/g, "&");
+           //chartCode = chartCode.replace(/&gt;/g, ">");
+           //chartCode = decodeHtmlEntity(chartCode)
+           //console.log("chartCode after: "+chartCode)
+           
 	  document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
           svgDiv.id="chart"
           svgDiv.classList.add("mermaid")
@@ -411,8 +423,81 @@ ul {
               svgDiv.innerHTML = svgCode;
 
         });
+        if (document.querySelector("svg")!=null) {
+          document.querySelector("svg").style.maxWidth="100%"
+          document.querySelector("svg").style.maxHeight="150px"
+        }
       }
 
+      function findLastCheckmark() {
+        let lastCheckAnchor = null;
+        const checkAnchors = document.querySelectorAll('a.check');
+        if (checkAnchors.length == 0) {
+          return null;
+        }
+        console.log("lastCheck checkAnchors.length=",checkAnchors.length)
+        for (let i = 0; i < checkAnchors.length; i++) {
+          lastCheckAnchor = checkAnchors[i];
+          lastCheckAnchor.classList.remove("greyedOut")
+          console.log("lastCheckAnchor.classList.remove(greyedOut)",lastCheckAnchor.innerHTML)
+        }
+        var nextLesson = lastCheckAnchor.parentNode.nextElementSibling.firstElementChild
+        if (nextLesson==null) {
+          return lastCheckAnchor
+        }
+        console.log("lastCheck nextLesson=",nextLesson.innerHTML)
+        nextLesson.classList.remove("greyedOut")
+        return lastCheckAnchor
+      }
+
+  function lessonOpen(id){
+    console.log("lessonOpen("+id+")")
+  
+  /*
+    var lastCheckmark=findLastCheckmark()
+    if (lastCheckmark!=null){
+    console.log("lastCheckmark==",lastCheckmark)
+    var nextLesson = lastCheckmark.parentNode.nextElementSibling.firstElementChild
+    console.log("lastCheckmark.parentNode.nextElementSibling.firstElementChild==",lastCheckmark.parentNode.nextElementSibling.firstElementChild)
+    console.log("nextLesson =",nextLesson)
+    var nextId=nextLesson.id
+    console.log("nextId=",nextId)
+    nextLesson=document.getElementById(nextId) //needed to get browser repaint
+    console.log("enabling nextLesson!")
+    nextLesson.classList.remove("greyedOut")
+    }
+    */
+    var el=document.getElementById(id)
+    console.log("el=",el)
+    
+
+
+
+
+
+    if (!el.classList.contains('greyedOut')) {
+      pathOpen(id)
+      if (el.hasAttribute('lastLesson')) {
+        confetti()
+        console.log("lastCheck lastLesson! el=",el)
+        el.classList.add("check")
+        
+        setTimeout(() => {
+          document.getElementById(id).classList.add("check")
+          console.log("lastCheck added check lastLesson! el=",el)
+  }, 3);
+        return
+      }
+
+      
+      //if (nextLesson==null) {
+      //  return
+      //}
+       // nextLesson.style.display="none"
+        //void nextLesson.offsetWidth;  // Force the browser to repaint the element
+        //nextLesson.style.display=""
+  }
+}
   function resizeOutputHeight(){
     //mouse
     var hr = document.querySelector('#slider');
@@ -1089,6 +1174,7 @@ function goRunnerCallback(pathName,arr){
     }
   }
   //editor.setValue(goRead(fileName))
+  findLastCheckmark() //need to update the checkmarks
 }
 console.log("-------------------")
 

@@ -270,3 +270,37 @@ remote: Compressing objects: 100% (22/22), done.
 remote: Total 38 (delta 14), reused 32 (delta 11), pack-reused 0
 Receiving objects: 100% (38/38), 5.11 KiB | 2.56 MiB/s, done.
 Resolving deltas: 100% (14/14), done.
+
+
+TODO: gocoder
+3 user tiers
+1. no login, but can run and interact with the opensource lessons like "tour of go" (limited AI support), publish & share your solutions
+2. $10 basic leetcoder - Full AI support (explain, bug check, code completion and flowchart builder),  new lessons every month
+3. $18 pro - everything in basic, plus import projects from git repos, CORS proxy, develop and deploy professional webassembly applications in Go
+
+Login support for email, it sends you a code and you login with it
+
+Make HR lines easily clickable and draggable
+Make scrollbars appear when there is scrollable content
+Make scrollbars bigger
+set a cookie to save progress in the tour of go (save the checkmark hashmap)
+if the user is logged-in, save their progress to the KV store (the checkmark hashmap)
+revert code to original (put a button next to the file to revert code to main.go.bk)
+fix up the regular expression .answer files so they are easier to pass if someone changed the code to print things
+if the .answer file fails to pass the code, give the user an AI generated reason for what they need to fix
+
+mode to gocoderio github account name
+make youtube video for "tour of go"
+
+
+First leetcode lesson: linked list git
+   gitGraph
+       commit
+       commit
+       branch develop
+       commit
+       commit
+       commit
+       checkout main
+       commit
+       commit
