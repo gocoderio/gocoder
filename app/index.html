@@ -434,16 +434,9 @@ ul {
             return
           }
           var chartCode = chart.firstChild.nodeValue;
-          //var chartCode = document.getElementById("chart").innerHTML;
-          
           console.log("chartCode before: "+chartCode)
-            
-          //chartCode = chartCode.replace(/&amp;/g, "&");
-           //chartCode = chartCode.replace(/&gt;/g, ">");
-           //chartCode = decodeHtmlEntity(chartCode)
-           //console.log("chartCode after: "+chartCode)
            
-	  document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
+	        document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
           svgDiv.id="chart"
           svgDiv.classList.add("mermaid")
           mermaid.mermaidAPI.render("chart1", chartCode, (svgCode) => {
@@ -479,29 +472,8 @@ ul {
 
   function lessonOpen(id){
     console.log("lessonOpen("+id+")")
-  
-  /*
-    var lastCheckmark=findLastCheckmark()
-    if (lastCheckmark!=null){
-    console.log("lastCheckmark==",lastCheckmark)
-    var nextLesson = lastCheckmark.parentNode.nextElementSibling.firstElementChild
-    console.log("lastCheckmark.parentNode.nextElementSibling.firstElementChild==",lastCheckmark.parentNode.nextElementSibling.firstElementChild)
-    console.log("nextLesson =",nextLesson)
-    var nextId=nextLesson.id
-    console.log("nextId=",nextId)
-    nextLesson=document.getElementById(nextId) //needed to get browser repaint
-    console.log("enabling nextLesson!")
-    nextLesson.classList.remove("greyedOut")
-    }
-    */
     var el=document.getElementById(id)
     console.log("el=",el)
-    
-
-
-
-
-
     if (!el.classList.contains('greyedOut')) {
       pathOpen(id)
       if (el.hasAttribute('lastLesson')) {
@@ -515,14 +487,6 @@ ul {
   }, 3);
         return
       }
-
-      
-      //if (nextLesson==null) {
-      //  return
-      //}
-       // nextLesson.style.display="none"
-        //void nextLesson.offsetWidth;  // Force the browser to repaint the element
-        //nextLesson.style.display=""
   }
 }
   function resizeOutputHeight(){
@@ -723,8 +687,6 @@ function checkMenuOverflow() {
     indicator.style.left = '50%';
     indicator.style.transform = 'translateX(-50%)';
     indicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    /* indicator.style.bottom = '0'; */   
-    //indicator.style.bottom = window.innerHeight - 20 + 'px';
     if (document.querySelector("#head").style.display == "none") {
       console.log("head is hidden 25")
       indicator.style.bottom = 25 + 'px';
@@ -732,7 +694,6 @@ function checkMenuOverflow() {
       console.log("head is visible 100")
       indicator.style.bottom = 100 + 'px';
     }
-//    indicator.style.bottom = 100 + 'px';//also take into consideration the height of the menu
     indicator.id="indicatorMenu"
     container.appendChild(indicator);
   }
@@ -758,7 +719,6 @@ function checkReadmeOverflow() {
     readmeIndicator.className = 'overflow-indicator'; // Add a class to the indicator element
     /* indicator.style.bottom = '0'; */   
     readmeIndicator.style.bottom = window.innerHeight - 20 + 'px';
-    //readmeIndicator.style.bottom = 100 + 'px';
     readmeIndicator.id="indicatorReadme"
     readmeContainer.appendChild(readmeIndicator);
   }
