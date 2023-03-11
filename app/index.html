@@ -91,14 +91,41 @@
       display: flex;
     }
     .slider {
+      position: relative;
       height: 1px;
-      margin: 0px;
-      /*background-color: #000;*/
-      cursor: ns-resize;
+      /* margin: 0px;*/
+      /*cursor: ns-resize;*/
+      border: none;
+/*
+      padding-top: 10px;
+      padding-bottom: 10px;
+      */
+      background: transparent;
+      background-clip: padding-box;
+      padding: 10px;
+      margin: -10px;
+      
+      
+      }
+      #menuContent::-webkit-scrollbar:hover {
+  opacity: 1;
+}
+    .slider:hover{
+      background-color: #aaa;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='10'><path d='M0 2 h30 M0 5 h30 M0 8 h30' fill='none' stroke='blue'/></svg>");
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: 30px;
     }
-    .slider:hover {
-      background-color: blue;
+    .slider-on {
+      
+      background-color: #aaa;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='10'><path d='M0 2 h30 M0 5 h30 M0 8 h30' fill='none' stroke='black'/></svg>");
+      background-position: center;
+      background-repeat: no-repeat;
+      background-size: 30px;
     }
+    
     #separator:hover {
       background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='30'><path d='M2 0 v30 M5 0 v30 M8 0 v30' fill='blue' stroke='blue'/></svg>");
     }
@@ -337,7 +364,7 @@ ul {
   grid-template-columns: auto 2fr auto auto auto auto auto;
   grid-template-rows: auto auto;
   grid-gap: 0px;
-  padding-top:0px; /*was 3px*/
+  padding-top:7px; /*was 0px but increased to allow for wider slider bar*/
   width: 100%;
 }
 
@@ -599,7 +626,7 @@ ul {
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
           <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
-          <hr id="slider" class="slider">
+          <hr id="slider" class="slider slider-on">
           <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
            
         </div>
@@ -681,6 +708,70 @@ ul {
 
 <script>
   
+  ///scroll for more///
+
+////////////////////
+const container = document.querySelector('#menuContent');
+function checkMenuOverflow() {
+  console.log("checkOverflow scrollHeight: " + container.scrollHeight + " clientHeight: " + container.clientHeight )
+  if (container.scrollHeight > container.clientHeight) {
+    console.log("Scroll for more!!!")
+    
+    const indicator = document.createElement('div');
+    indicator.textContent = 'Scroll for more';
+    indicator.style.position = 'absolute';
+    indicator.style.left = '50%';
+    indicator.style.transform = 'translateX(-50%)';
+    indicator.className = 'overflow-indicator'; // Add a class to the indicator element
+    /* indicator.style.bottom = '0'; */   
+    //indicator.style.bottom = window.innerHeight - 20 + 'px';
+    if (document.querySelector("#head").style.display == "none") {
+      console.log("head is hidden 25")
+      indicator.style.bottom = 25 + 'px';
+    } else {
+      console.log("head is visible 100")
+      indicator.style.bottom = 100 + 'px';
+    }
+//    indicator.style.bottom = 100 + 'px';//also take into consideration the height of the menu
+    indicator.id="indicatorMenu"
+    container.appendChild(indicator);
+  }
+}
+container.addEventListener('mouseenter', checkMenuOverflow);
+// Remove indicator element on mouseleave
+container.addEventListener('mouseleave', function() {
+  container.removeChild(document.querySelector('#indicatorMenu'));
+});
+///
+
+const readmeContainer = document.querySelector('#readmeContent');
+function checkReadmeOverflow() {
+  console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
+  if (readmeContainer.scrollHeight > readmeContainer.clientHeight) {
+    console.log("Scroll for more!!!")
+    
+    const readmeIndicator = document.createElement('div');
+    readmeIndicator.textContent = 'Scroll for more';
+    readmeIndicator.style.position = 'absolute';
+    readmeIndicator.style.left = '50%';
+    readmeIndicator.style.transform = 'translateX(-50%)';
+    readmeIndicator.className = 'overflow-indicator'; // Add a class to the indicator element
+    /* indicator.style.bottom = '0'; */   
+    readmeIndicator.style.bottom = window.innerHeight - 20 + 'px';
+    //readmeIndicator.style.bottom = 100 + 'px';
+    readmeIndicator.id="indicatorReadme"
+    readmeContainer.appendChild(readmeIndicator);
+  }
+}
+readmeContainer.addEventListener('mouseenter', checkReadmeOverflow);
+// Remove indicator element on mouseleave
+readmeContainer.addEventListener('mouseleave', function() {
+  readmeContainer.removeChild(document.querySelector('#indicatorReadme'));
+});
+
+/////end scrooll for more/////
+
+
   const slider = document.querySelector('#slider');
   const topPanel = document.querySelector('#readmeContent');
   const bottomPanel = document.querySelector('#menuContent');
