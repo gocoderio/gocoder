@@ -277,7 +277,7 @@ function runReadme(filepath){
     //document.activeElement.className=="leftColumn"  
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     console.log("lastCheck after pathOpen rendered the menu",xx)
-            
+    resizeOutputHeight()        
 }
 var backFile=""
 function toggleEditor(file){
