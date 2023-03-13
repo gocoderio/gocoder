@@ -1,0 +1,3 @@
+/*
+  Access-Control-Allow-Origin: gocoder.io
+  X-Frame-Options: ALLOW-FROM gocoder.io
