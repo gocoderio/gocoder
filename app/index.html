@@ -380,6 +380,17 @@ ul {
    }
 
 }
+
+#filebar {
+    color: #eee;
+  }
+#filebar:hover {
+    color: #000;
+}
+.afile:hover {
+    background-color: grey;
+
+}
 /*
 .item1 {
    background-color: #fed9ff;
@@ -408,15 +419,6 @@ ul {
   <script>
   // if button height changes, change this, otherwise the output scrolling will be off (there could be too much padding at the bottom)
   const buttonHeight=30 //was 47, this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
-
-
-  if (window.self !== window.top){
-    //we are in an iframe so don't show the header at startup (it can be toggled later if the user wants)
-    var x = document.getElementById("head");
-    x.style.display = "none";
-    console.log("in iframe, hiding header")
-
-  }
 
       // Disable automatic rendering on load                                                                                                                        
       mermaid.initialize({
@@ -561,18 +563,22 @@ ul {
       <button  id="search-btn">Search</button-->
     </div>
 	</div>
-	
-  <span>
-	  <span style="float:left">&nbsp;&nbsp;<b id="fileNavigation" style="cursor: pointer;">
-      <b class='topRow' title='/home' onclick="showFiles();pathOpen('home')">/</b>
-    </b></span>
-    <span></span>
-    <span style="float:right"><b id="fileName" onClick="saveFile()" title="/main.go"></b>&nbsp;&nbsp;<b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;<b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;</span>
-  </span>
-
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <b style="display:none;" id="openFile">isarmstrong.go</b>&nbsp;&nbsp;
-
+  
+  <!-- text is only visible on mouseover -->
+  <div id="filebar" style="background-color:#eee; display: flex; justify-content: space-between;">
+    <span style="background-color:#eee;">
+      <b id="fileNavigation" style="cursor: pointer;">
+        <b class='topRow afile' title='/home' onclick="showFiles();pathOpen('home')">/</b>
+      </b>
+    </span>
+    <span style="flex-grow: 1; margin: 0 20px;"></span>
+    <span style="background-color:#eee;">
+      <b style="display:none;" id="openFile">home/src/github.com/gocoderpro/tour/main.go</b>
+      <b id="fileName" onclick="saveFile()" title="home/src/github.com/gocoderpro/tour/main.go">main.go</b>&nbsp;&nbsp;
+      <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
+      <b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
+    </span>
+  </div>
 	  
 	<div style="margin:auto;position: relative;" class="splitter">
 	  <div id="first" style="padding-right:0;padding-bottom:0;margin-bottom:0;float:left;max-height:100%;border:thick;visibility:show">
@@ -1148,6 +1154,9 @@ function runJavascriptCode() {
 
 var currentFile='/home' //default until it gets set by the user
 function runner(buttonName) {
+
+
+
   console.log("runner(",buttonName,")")
   console.log("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
@@ -1292,6 +1301,20 @@ function codeResize(){
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  if (window.self !== window.top){
+    //we are in an iframe so don't show the header at startup (it can be toggled later if the user wants)
+    var x = document.getElementById("head");
+    x.style.display = "none";
+    console.log("gocoder frame in iframe, hiding header")
+    document.body.style.fontSize = "10px"; /* Set the font size to a smaller value */
+
+
+  }else{
+    console.log("gocoder frame not in iframe, show header")
+
+  }
+
+
   //codeResize()
   resizeAll()
   console.log("Object=",document.getElementById("Object"))

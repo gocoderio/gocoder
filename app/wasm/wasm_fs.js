@@ -237,7 +237,13 @@ function runReadme(filepath){
     result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\',false) href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
-    backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+    
+    backButton=""
+    //if logged in with pro account, show the edit and file folder buttons
+    if (checkPro()){
+        backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+    }
+    
     document.querySelector("#readmeContent").innerHTML = backButton+result
     renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
     //console.log("INSIDE README.md results=",result)
@@ -448,7 +454,7 @@ function makeFileNavigation(path,focusName){
 
         //build the top horizontal file path
         console.log("build the top horizontal file path thisPath=",thisPath)
-        htmlStr+="/<b class='topRow' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
+        htmlStr+="/<b class='topRow afile' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
         
     }
     currentPath=thisPath
