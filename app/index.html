@@ -708,7 +708,10 @@ function checkMenuOverflow() {
 container.addEventListener('mouseenter', checkMenuOverflow);
 // Remove indicator element on mouseleave
 container.addEventListener('mouseleave', function() {
-  container.removeChild(document.querySelector('#indicatorMenu'));
+  var item = document.getElementById("indicatorMenu");
+  if (item != null){
+    container.removeChild(document.querySelector('#indicatorMenu'));
+  }
 });
 ///
 
@@ -733,7 +736,10 @@ function checkReadmeOverflow() {
 readmeContainer.addEventListener('mouseenter', checkReadmeOverflow);
 // Remove indicator element on mouseleave
 readmeContainer.addEventListener('mouseleave', function() {
-  readmeContainer.removeChild(document.querySelector('#indicatorReadme'));
+  var item = document.getElementById("indicatorReadme");
+  if (item != null){
+    readmeContainer.removeChild(item);
+  }
 });
 
 /////end scrooll for more/////
