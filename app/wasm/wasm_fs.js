@@ -241,6 +241,7 @@ function runReadme(filepath){
     backButton=""
     //if logged in with pro account, show the edit and file folder buttons
     if (checkPro()){
+        console.log("showing pro buttons")
         document.querySelector("#settings-btn").style.display = 'block';
         backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
     }
