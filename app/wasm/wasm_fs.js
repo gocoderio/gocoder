@@ -244,6 +244,8 @@ function runReadme(filepath){
         console.log("showing pro buttons")
         document.querySelector("#settings-btn").style.display = 'block';
         backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+    }else{
+        console.log("not showing pro buttons")
     }
     
     document.querySelector("#readmeContent").innerHTML = backButton+result
