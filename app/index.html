@@ -618,7 +618,7 @@ ul {
     <!--div id="referenceFile"></div-->
 	  <div id="separator" ></div>	    
 	  <div id="second" style="float: left;display:block">
-	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></textarea>
+	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <hr id="rightSlider" class="slider">
       <div id="controls" class="controls">
         <div class="item1" >
@@ -1314,9 +1314,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.log("gocoder frame in iframe, hiding header")
     document.body.style.fontSize = "10px"; /* Set the font size to a smaller value */
 
-
   }else{
     console.log("gocoder frame not in iframe, show header")
+    document.querySelector("#code").setAttribute("autofocus", "true");
 
   }
 
