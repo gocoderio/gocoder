@@ -593,7 +593,7 @@ function debugAlert(data){
 }
 
 
-function getLineNumber(element){
+function getLineNum(element){
 	// Iterate over the classList of the element and find a class that starts with "line-"
 	const className = Array.from(element.classList).find((cls) => cls.startsWith('lineNumber='));
 	if (className) {

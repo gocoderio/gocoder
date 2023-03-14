@@ -460,13 +460,13 @@ ul {
 nodes.forEach((node) => {
     node.addEventListener('mouseover', function() {
       // Add code to handle the mouseover event here
-			var line=getLineNumber(node)
+			var line=getLineNum(node)
       console.log('Mouse over', line);
 			highlightCodeMirrorRow(editor,line - 1, "grey") 
     });
 
 		node.addEventListener('mouseout', function() {
-			var line=getLineNumber(node)
+			var line=getLineNum(node)
 			 console.log('Mouse out remove', line);
 			
 			let lineHandle = editor.getLineHandle(line-1);
