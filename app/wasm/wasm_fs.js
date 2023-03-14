@@ -44,13 +44,21 @@ function showFiles(){
     document.querySelector("#readme").style.display = 'none';
     document.querySelector("#files").style.display = 'block';
     showNavigation()
-    //set focus to the file navigation button
-    if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
-        document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus() 
+
+    if (window.self == window.top){
+        console.log("openInEditor: we are not in an iframe, so set focus to the editor3")
+        //only set focus if we are not in an iframe
+     
+        if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
+            document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus() 
+        }else{
+            //alert("showFiles() focusIndex="+buttonFocusIndex+" is out of range")
+            document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
+        }
     }else{
-        //alert("showFiles() focusIndex="+buttonFocusIndex+" is out of range")
-        document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
+        console.log("openInEditor: we are in an iframe, so do not set focus to the editor3")
     }
+
 }
 
 //not used yet
@@ -477,12 +485,27 @@ function makeFileNavigation(path,focusName){
 
     
     if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
-        document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
+
+        if (window.self == window.top){
+            console.log("openInEditor: we are not in an iframe, so set focus to the editor1")
+            //only set focus if we are not in an iframe
+            document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
+        }else{
+            console.log("openInEditor: we are in an iframe, so do not set focus to the editor1")
+        }
+
+        
        console.log("FUNC After makeFileNavigation focusIndex=",buttonFocusIndex)
        console.log("FUNC path=",path)
     }  else{
         //alert("B focusIndex="+buttonFocusIndex+" is out of range")
-        document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
+        if (window.self == window.top){
+            console.log("openInEditor: we are not in an iframe, so set focus to the editor2")
+            //only set focus if we are not in an iframe
+            document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
+        }else{
+            console.log("openInEditor: we are in an iframe, so do not set focus to the editor2")
+        }
     }
     console.log("done nav path=",path)
     console.log("done nav currentPath=",currentPath)
@@ -519,7 +542,15 @@ function openTextInput(path) {
         buttonContainer.removeChild(buttonContainer.firstChild);
     }
     buttonContainer.appendChild(input);
-    input.focus();
+
+    if (window.self == window.top){
+        console.log("openInEditor: we are not in an iframe, so set focus to the editor3")
+        //only set focus if we are not in an iframe
+        input.focus();
+    }else{
+        console.log("openInEditor: we are in an iframe, so do not set focus to the editor3")
+    }
+
 }
 
 function highlight(selector) {
