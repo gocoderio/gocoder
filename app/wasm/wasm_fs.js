@@ -282,9 +282,7 @@ function runReadme(filepath){
     }
     
     goDom(filepath) //update the dom with data from the go side (like completion checkmarks and the TOC)
-    //editor.display.input.focus()
-    //document.getElementById("backButton").focus()
-    //document.activeElement.className=="leftColumn"  
+
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     console.log("lastCheck after pathOpen rendered the menu",xx)
     resizeOutputHeight()        
@@ -325,7 +323,12 @@ function openInEditor(filepath){
         console.log("openInEditor: filepath is a file, not a directory")
         document.querySelector("#openFile").innerHTML = filepath;
         editor.setValue(goRead(filepath))
-        editor.display.input.focus()
+        if (window.self == window.top){
+            console.log("openInEditor: we are not in an iframe, so set focus to the editor")
+            editor.display.input.focus() //only set focus if we are not in an iframe
+        }else{
+            console.log("openInEditor: we are in an iframe, so do not set focus to the editor")
+        }
         document.getElementById("fileName").setAttribute("title", filepath)
         newFileName=filepath.substring(filepath.lastIndexOf('/')+1,filepath.length) //just the end of the path 
         document.getElementById("fileName").innerHTML=newFileName
@@ -341,31 +344,7 @@ function getBackPath(path){
     backPath=path.substring(0,lastSlash)
     return backPath
 }
-/*
-function toggleNavigation(){
-    console.log("FUNC toggleNavigation()")
 
-    if (document.getElementById("separator").style.left == "440px"){
-        document.getElementById("separator").style.left = "0px"; //close the file tree
-        document.getElementById("first").style.width = "0px"; //close the file tree
-        //document.getElementById("runButton").focus()
-        //editor.focus()
-        console.log("focus")
-        editor.display.input.focus()
-    //    document.getElementById("code").autofocus=true
-        console.log("toggleNavigation focus on code in second window true")
-    }else{
-        document.getElementById("separator").style.left = "440px"; //open the file tree
-        document.getElementById("first").style.width = "440px"; //open the file tree
-        //document.getElementById("first").focus()
-        //document.getElementById("code").autofocus=false
-        //document.getElementById("backButton").focus()
-        document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
-        console.log("toggleNavigation fos on first false")
-
-    }
-}
-*/
 //the width argument is optional, it sets the position of the divider bar
 function showNavigation(width){
     console.log("FUNC showNavigation(",width,")")
