@@ -449,6 +449,30 @@ ul {
           document.querySelector("svg").style.maxWidth="100%"
           document.querySelector("svg").style.maxHeight="150px"
         }
+
+
+        renderChartHighlight()
+
+      }
+
+      function renderChartHighlight(){
+      const nodes = document.querySelectorAll('svg .node');
+nodes.forEach((node) => {
+    node.addEventListener('mouseover', function() {
+      // Add code to handle the mouseover event here
+			var line=getLineNumber(node)
+      console.log('Mouse over', line);
+			highlightCodeMirrorRow(editor,line - 1, "grey") 
+    });
+
+		node.addEventListener('mouseout', function() {
+			var line=getLineNumber(node)
+			 console.log('Mouse out remove', line);
+			
+			let lineHandle = editor.getLineHandle(line-1);
+      editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear red highlight from prior run of buggy code
+		});
+});
       }
 
       function findLastCheckmark() {

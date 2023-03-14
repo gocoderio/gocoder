@@ -126,10 +126,10 @@ $(document).ready(function(){
         }
     });
     parent.addEventListener('mouseout', function(event) {
-        const element = event.target.closest('.CodeMirror-linenumber');
-        if (element) {
-            element.innerHTML=element.getAttribute("rowNumber")
-        }
+        //const element = event.target.closest('.CodeMirror-linenumber');
+        //if (element) {
+         //   element.innerHTML=element.getAttribute("rowNumber")
+        //}
         const marks = editor.getAllMarks();
         for (let i = 0; i < marks.length; i++) {
             if (marks[i].className === "highlight") {
@@ -147,7 +147,6 @@ $(document).ready(function(){
 
         //console.log("START oPos=",oPos)
         let lineHandle = editor.getLineHandle(rowNumber);
-        //editor.removeLineClass(lineHandle, 'wrap', 'highlight-line'); //cleanup red highlight from prior run of buggy code
         editor.removeLineClass(lineHandle, 'wrap', 'red'); //cleanup,clear red highlight from prior run of buggy code
         editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear grey highlight from prior run of buggy code
         if (event.keyCode == 9 && aiString.length>0){
@@ -592,6 +591,22 @@ function debugAlert(data){
         */
     }, 1);
 }
+
+
+function getLineNumber(element){
+	// Iterate over the classList of the element and find a class that starts with "line-"
+	const className = Array.from(element.classList).find((cls) => cls.startsWith('lineNumber='));
+	if (className) {
+  	// If a matching class name is found, extract the number part and assign it to a variable
+  	const lineNumber = parseInt(className.slice('lineNumber='.length), 10);
+  	console.log('Line number:', lineNumber);
+		return lineNumber
+	} else {
+  	console.log('No class name starts with "line-"');
+		return -1
+	}
+}
+
 /*
 let timer
 editor.on("change", function(cm, change) {
