@@ -38,9 +38,11 @@ function showReadme(){
 function showFiles(){
     console.log("FUNC showFiles()")
     
-    document.querySelector("#modal-container").style.display = 'none'; //close AI modal
-    document.querySelector("#modal-button").style.visibility = 'hidden';
-
+    //document.querySelector("#modal-container").style.display = 'none'; //close AI modal
+    //document.querySelector("#modal-button").style.visibility = 'hidden';
+    document.querySelector("#modal-button").value = 'Help';
+    document.querySelector("#modal-answer").innerHTML = '';
+    
     document.querySelector("#readme").style.display = 'none';
     document.querySelector("#files").style.display = 'block';
     showNavigation()
@@ -120,8 +122,10 @@ function pathOpen(filepath,focusName,openRightSide){
     if (arguments.length<3){
         openRightSide=true
     }
-    document.querySelector("#modal-container").style.display = 'none'; //close AI modal
-    document.querySelector("#modal-button").style.visibility = 'hidden';
+    //document.querySelector("#modal-container").style.display = 'none'; //close AI modal
+    //document.querySelector("#modal-button").style.visibility = 'hidden';
+    document.querySelector("#modal-button").value = 'Help';
+
 
     document.querySelector("#readmeContent").innerHTML = "";
     arr = filepath.split("/")
@@ -281,13 +285,13 @@ function runReadme(filepath){
         document.querySelector("#settings-btn").style.display = 'block';
         //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
     
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;">📁</a><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;text-decoration:none">📁</a><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
         
         //}else{
     //    console.log("not showing pro buttons")
     //}
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menu' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;">📖</a>`+menuResult
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menu' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;text-decoration:none">📖</a>`+menuResult
     renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
     document.querySelector("#output").innerHTML=""
 

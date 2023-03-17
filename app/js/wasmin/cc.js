@@ -45,21 +45,56 @@ async function handleFindBugs(){
     } catch (error) {
         console.error(error);
     }
+}
+async function handleQuestion(level,question){
+    selectedLevel = level; //beginner, advanced, from wasm_fs.js 
+    var question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() + question
+    console.log("handleAiQuestion:: question=",question)
+    try {
+        // check navigation bar to see if we are localhost or not
+        var aiString = "TESTING "+level+" from localhost to see if this works. Need more text to see a longer message. OK, now we have enough text to see how it will look."
+        if (window.location.hostname !== "localhost") {
+            if (question.length > 40) {
+                //TODO - would be good to check the syntax of the code before sending it to the AI
+                
+                //do a real AI lookup
+                const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent(question));
+                aiString = await res.text();
+            }else{
+                aiString = "Please enter a longer program. The AI needs more text to work with."
+            }
+        }
+        console.log("handleAiQuestion: aiString=", aiString, "word count=", aiString.split(" ").length);
+        //document.querySelector('#output').innerHTML = aiString;
+        aiPopup(aiString)
+    } catch (error) {
+        console.error(error);
+    }
 } 
 function aiPopup(aiString){
     rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
        
-    modalContainer = document.getElementById("modal-container")
-    modalContainer.innerHTML = `<div id="modal-content" style="width:300px;height:160px;overflow-y:scroll">` + aiString + `</div>`
+    //modalContainer = document.getElementById("modal-container")
+    //modalContainer.innerHTML = `<div id="modal-content" style="width:100%;height:200px;overflow-y:scroll">` + aiString + `</div>`
+    document.getElementById("modal-container").style.display='block'
+    
+    modalContent = document.getElementById("modal-content").style.display='none'
+    modalAnswer = document.getElementById("modal-answer")
+    modalAnswer.innerHTML = `<div style="width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll">` + aiString + `</div>`
     modalButton = document.getElementById("modal-button")
     modalButton.value = "Close"
     modalButton.style.visibility = "visible"
+/*
     modalContainer.style.display = "inline-block"
-    modalContainer.style.width = "300px"
-    
+    modalContainer.style.width = "400px"
     console.log("bottom=",modalContainer.bottom)
-
     modalContainer.bottom = "0px"
+*/
+    modalAnswer.style.display = "inline-block"
+    modalAnswer.style.width = "400px"
+    console.log("bottom=",modalAnswer.bottom)
+    modalAnswer.bottom = "0px"
+
 }
 
 $(document).ready(function(){
