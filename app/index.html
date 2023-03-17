@@ -849,6 +849,8 @@ function setConfig(){
   */
   document.getElementById("modal-content").style.display="block"
   document.getElementById("question").value = "";
+
+  
  toggleModal()
 }
 
@@ -903,6 +905,10 @@ function toggleModal() {
 */
 
       modalContainer.style.display = "block";
+      document.getElementById("question").focus()
+    //setTimeout(function () {
+    //document.getElementById("question").focus();
+    //}, 100);
   } else {
       modalContainer.style.display = "none";
   }
