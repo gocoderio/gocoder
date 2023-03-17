@@ -130,7 +130,12 @@ $(document).ready(function(){
         //if (element) {
          //   element.innerHTML=element.getAttribute("rowNumber")
         //}
+        console.log("MOuseout event=",event.fromElement)
+        if (event.fromElement.innerHTML=='🤔'){
+            event.fromElement.innerHTML=event.fromElement.getAttribute("rowNumber") //remove the question emoji and put the row number back
+        }
         const marks = editor.getAllMarks();
+        console.log("marks=",marks)
         for (let i = 0; i < marks.length; i++) {
             if (marks[i].className === "highlight") {
                 marks[i].clear();
@@ -382,7 +387,7 @@ function extractBlock(str, prefix) {
 }
 function findEndRowOfCodeBlock(str, startingRow) {
     
-    //console.log(str)
+    console.log("str=",str)
     console.log("startingRow=",startingRow)
     const lines = str.split('\n');
     if (lines[startingRow].startsWith('import (') || lines[startingRow].startsWith('package ')) {

@@ -519,37 +519,28 @@ nodes.forEach((node) => {
       }
   }
 }
+/*
   function resizeOutputHeight(){
     //mouse
     console.log("resizeOutputHeight()")
     var hr = document.querySelector('#slider');
     var rect = hr.getBoundingClientRect();
-    var hrHeightFromBottom = window.innerHeight - rect.bottom;
-    //if (hrHeightFromBottom<30) {
-    //  return
-    //}
-      
-    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom}px`;
-   // const mc = document.getElementById("modal-container");
-   // mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
-    
+    var hrHeightFromBottom = window.innerHeight - rect.bottom;      
+    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom}px`;   
   }
+*/
   function rightResizeOutputHeight(){
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;
-    //console.log("rightResizeOutputHeight=",hrHeightFromBottom)
     if (hrHeightFromBottom<30) {
       const mc = document.getElementById("modal-container");
       mc.style.display = "none";
       return
-    }
-      
-    //console.log("rs.style.height="+hrHeightFromBottom)
+    }      
     document.querySelector('#output').style.height= `${hrHeightFromBottom-buttonHeight}px`;
     const mc = document.getElementById("modal-container");
     mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
-    
   }
   function toggleHead() {
     //currently the output window height is too short if page is refreshed without header
@@ -624,9 +615,9 @@ nodes.forEach((node) => {
 	        </div>
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
-          <div id="readmeContent" style="height:50%;border:1px;overflow-y: scroll;"></div> 
-          <hr id="slider" class="slider slider-on">
-          <div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div> 
+          <div id="readmeContent" style="height:100%;border:1px;overflow-y: scroll;"></div> 
+          <!--hr id="slider" class="slider slider-on"-->
+          <!--div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div--> 
            
         </div>
         
@@ -706,6 +697,7 @@ nodes.forEach((node) => {
   ///scroll for more///
 
 ////////////////////
+/*
 const container = document.querySelector('#menuContent');
 function checkMenuOverflow() {
   console.log("checkOverflow scrollHeight: " + container.scrollHeight + " clientHeight: " + container.clientHeight )
@@ -737,6 +729,7 @@ container.addEventListener('mouseleave', function() {
     container.removeChild(document.querySelector('#indicatorMenu'));
   }
 });
+*/
 ///
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -768,7 +761,7 @@ readmeContainer.addEventListener('mouseleave', function() {
 
 /////end scrooll for more/////
 
-
+/*
   const slider = document.querySelector('#slider');
   const topPanel = document.querySelector('#readmeContent');
   const bottomPanel = document.querySelector('#menuContent');
@@ -791,19 +784,16 @@ readmeContainer.addEventListener('mouseleave', function() {
     if (mouseHeight<30) {
       return
     }
-    //console.log("sliderMove mouseHeight: " + mouseHeight);
-    //const sliderY = e.clientY;
     const delta = e.clientY - sliderStartY;
     topPanel.style.height = `${topPanelStartHeight + delta}px`;
-    //bottomPanel.style.height = `${bottomPanelStartHeight - delta}px`;
-    bottomPanel.style.height = `${mouseHeight}px`;
-    
+    bottomPanel.style.height = `${mouseHeight}px`;  
   }
 
   function sliderStop() {
     document.removeEventListener('mousemove', sliderMove);
     document.removeEventListener('mouseup', sliderStop);
   }
+  */
 /////////////////////////////////////////////////////////
  
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
@@ -1316,7 +1306,7 @@ window.onresize = function() {
 }
 function resizeAll(){
   codeResize()
-  resizeOutputHeight()
+  //resizeOutputHeight()
   rightResizeOutputHeight() 
 }
 function codeResize(){

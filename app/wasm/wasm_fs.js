@@ -128,10 +128,10 @@ function pathOpen(filepath,focusName,openRightSide){
     console.log("____________________________________________")
     console.log("____________________________________________")
     console.log("arr.length=",arr.length,"filepath=",filepath,"arr=",arr)
-    if (arr.length<7){
-        console.log("reset menuContent")
-        document.querySelector("#menuContent").innerHTML = "";//only remove the menu if we are not in a github repo    
-    }
+//    if (arr.length<7){
+//        console.log("reset menuContent")
+//        document.querySelector("#menuContent").innerHTML = "";//only remove the menu if we are not in a github repo    
+//    }
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
     currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
 
@@ -225,8 +225,36 @@ function pathOpen(filepath,focusName,openRightSide){
         }   
     }
 }
+/*
+function scrollToSection(event, id) {
+    event.preventDefault();
+    
+    const element = document.getElementById(id);
+  
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth' });
+    }
+  
+    return false;
+}
+*/
 
-
+function scrollToSection(event, id) {
+    event.preventDefault();
+  
+    const element = document.getElementById(id);
+    const scrollContainer = document.getElementById('readmeContent');
+  
+    if (element && scrollContainer) {
+      const elementPosition = element.getBoundingClientRect().top;
+      const containerPosition = scrollContainer.getBoundingClientRect().top;
+      const scrollOffset = elementPosition - containerPosition;
+  
+      scrollContainer.scrollBy({ top: scrollOffset, behavior: 'smooth' });
+    }
+  
+    return false;
+}
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
 //must include README.md in the filepath
@@ -248,20 +276,20 @@ function runReadme(filepath){
     
     backButton=""
     //if logged in with pro account, show the edit and file folder buttons
-    if (checkPro()){
+    //if (checkPro()){
         console.log("showing pro buttons")
         document.querySelector("#settings-btn").style.display = 'block';
-        backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
-    }else{
-        console.log("not showing pro buttons")
-    }
+        //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;">📁</a><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+        
+        //}else{
+    //    console.log("not showing pro buttons")
+    //}
+    
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menu' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;">📖</a>`+menuResult
     renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
-    //console.log("INSIDE README.md results=",result)
     document.querySelector("#output").innerHTML=""
-    
-    //console.log("runReadme filename=",filepath)
 
     arr = filepath.split("/")
     if (arr.length>3){
@@ -277,12 +305,12 @@ function runReadme(filepath){
         if (menu!=""){
             //console.log("------------------------------------------------------------------------------")
             //console.log("menu=",menu)
-            var result = md.render(menu) //(editor.getValue())            
-            document.querySelector("#menuContent").innerHTML = result
-            //alert("WTF1")
-            //var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
-            //console.log("lastCheck after pathOpen rendered the menu",xx)
-            //alert("WTF2")
+            var menuResult = md.render(menu) //(editor.getValue())            
+            //document.querySelector("#menuContent").innerHTML = result
+            const targetElement = document.getElementById('menu');
+            if (targetElement) {
+                targetElement.insertAdjacentHTML('afterend', menuResult);
+            }
            
         }else{
             console.log("------------------------------- NOTHING -----------------------------------------")
@@ -293,7 +321,7 @@ function runReadme(filepath){
 
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     console.log("lastCheck after pathOpen rendered the menu",xx)
-    resizeOutputHeight()        
+   // resizeOutputHeight()        
 }
 var backFile=""
 function toggleEditor(file){
