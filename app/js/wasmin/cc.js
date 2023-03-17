@@ -48,7 +48,7 @@ async function handleFindBugs(){
 }
 async function handleQuestion(level,question){
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
-    var question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() + question
+    question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() + question
     console.log("handleAiQuestion:: question=",question)
     try {
         // check navigation bar to see if we are localhost or not
