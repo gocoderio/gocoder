@@ -122,10 +122,10 @@ function pathOpen(filepath,focusName,openRightSide){
     if (arguments.length<3){
         openRightSide=true
     }
-    //document.querySelector("#modal-container").style.display = 'none'; //close AI modal
+    document.querySelector("#modal-container").style.display = 'none'; //close AI modal
     //document.querySelector("#modal-button").style.visibility = 'hidden';
     document.querySelector("#modal-button").value = 'Help';
-
+    document.querySelector("#modal-answer").innerHTML = '';
 
     document.querySelector("#readmeContent").innerHTML = "";
     arr = filepath.split("/")
