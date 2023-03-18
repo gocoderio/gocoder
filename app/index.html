@@ -429,7 +429,7 @@ ul {
             return
           }
           var chartCode = chart.firstChild.nodeValue;
-          console.log("chartCode before: "+chartCode)
+          //console.log("chartCode before: "+chartCode)
            
 	        document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
           svgDiv.id="chart"
@@ -493,25 +493,46 @@ nodes.forEach((node) => {
         return lastCheckAnchor
       }
 
-  function lessonOpen(id){
-    console.log("lessonOpen("+id+")")
-    var el=document.getElementById(id)
-    console.log("el=",el)
-    if (!el.classList.contains('greyedOut')) {
-      pathOpen(id)
-      if (el.hasAttribute('lastLesson')) {
-        confetti()
-        console.log("lastCheck lastLesson! el=",el)
-        el.classList.add("check")
-        
-        setTimeout(() => {
-          document.getElementById(id).classList.add("check")
-          console.log("lastCheck added check lastLesson! el=",el)
-  }, 3);
+let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
+let relativeObj
+function lessonOpen(obj){
+  id=obj.srcElement.id
+  relativeObj=obj
+  console.log("lessonOpen("+id+") id=",id)
+  //const footer = document.querySelector('#footer');
+
+  const cursorY = obj.clientY;
+  console.log("obj.srcElement.getBoundingClientRect()=",obj.srcElement.getBoundingClientRect())
+  console.log("cursorY=",cursorY)
+  const footerOffsetY = obj.srcElement.getBoundingClientRect().top;
+  console.log("footerOffsetY=",footerOffsetY)
+  //relativePosition = cursorY - footerOffsetY;
+  relativePosition = cursorY 
+  
+  console.log("relativePosition=",relativePosition)
+  var el=document.getElementById(id)
+  console.log("el=",el)
+  if (!el.classList.contains('greyedOut')) {
+    pathOpen(id)
+    if (el.hasAttribute('lastLesson')) {
+      confetti()
+      console.log("lastCheck lastLesson! el=",el)
+      el.classList.add("check")
+      
+      setTimeout(() => {
+        document.getElementById(id).classList.add("check")
+        console.log("lastCheck added check lastLesson! el=",el)
+      }, 3);
         return
-      }
+    }
   }
+  scrollToSection(event, id)  
+            //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
+            console.log("scroll to section=",id)
+
 }
+
+
 /*
   function resizeOutputHeight(){
     //mouse
@@ -609,6 +630,7 @@ nodes.forEach((node) => {
 	        </div>
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
+          <div id="indicatorReadme" style="position:absolute; bottom:90px;background-color: #eee;width:100%;display:none;padding-left:10px;padding-right:10px;"><center><i>scroll for more</i></center></div>
           <div id="readmeContent" style="height:100%;border:1px;overflow-y: scroll;"></div> 
           <!--hr id="slider" class="slider slider-on"-->
           <!--div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div--> 
@@ -622,6 +644,13 @@ nodes.forEach((node) => {
           <span id="pinOutput" style="padding-left:10px;">Save folder to IPFS</span>
         </div>
        
+      </div>
+      <div>Here
+<br>
+ghjkghjk
+<br>
+ghjgjk
+
       </div>
 	  </div>
     <!--div id="referenceFile"></div-->
@@ -754,17 +783,19 @@ function checkReadmeOverflow() {
   console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
   if (readmeContainer.scrollHeight > readmeContainer.clientHeight) {
     console.log("Scroll for more!!!")
-    
+   /* 
     const readmeIndicator = document.createElement('div');
     readmeIndicator.textContent = 'Scroll for more';
     readmeIndicator.style.position = 'absolute';
     readmeIndicator.style.left = '50%';
     readmeIndicator.style.transform = 'translateX(-50%)';
     readmeIndicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    /* indicator.style.bottom = '0'; */   
-    readmeIndicator.style.bottom = window.innerHeight - 20 + 'px';
+    readmeIndicator.style.bottom = window.innerHeight - 20 + 'px'; //was -20
     readmeIndicator.id="indicatorReadme"
     readmeContainer.appendChild(readmeIndicator);
+    */
+    document.querySelector('#indicatorReadme').style.display="block"
+
   }
 }
 readmeContainer.addEventListener('mouseenter', checkReadmeOverflow);
@@ -772,7 +803,8 @@ readmeContainer.addEventListener('mouseenter', checkReadmeOverflow);
 readmeContainer.addEventListener('mouseleave', function() {
   var item = document.getElementById("indicatorReadme");
   if (item != null){
-    readmeContainer.removeChild(item);
+    document.querySelector('#indicatorReadme').style.display="none"
+//    readmeContainer.removeChild(item);
   }
 });
 

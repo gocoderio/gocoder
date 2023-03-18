@@ -7,9 +7,9 @@ let workingDirectory = '/';
 var buttonFocusIndex = 0 //used to keep track of which button is focused in the file menu
 
 function ls(path){
-    console.log("FUNC ls(",path,")")
+    //console.log("FUNC ls(",path,")")
     arr=goLs(path)
-    console.log("count=",arr.length)
+    //console.log("count=",arr.length)
     return arr
 }
 
@@ -129,9 +129,9 @@ function pathOpen(filepath,focusName,openRightSide){
 
     document.querySelector("#readmeContent").innerHTML = "";
     arr = filepath.split("/")
-    console.log("____________________________________________")
-    console.log("____________________________________________")
-    console.log("arr.length=",arr.length,"filepath=",filepath,"arr=",arr)
+    //console.log("____________________________________________")
+    //console.log("____________________________________________")
+    //console.log("arr.length=",arr.length,"filepath=",filepath,"arr=",arr)
 //    if (arr.length<7){
 //        console.log("reset menuContent")
 //        document.querySelector("#menuContent").innerHTML = "";//only remove the menu if we are not in a github repo    
@@ -139,8 +139,9 @@ function pathOpen(filepath,focusName,openRightSide){
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
     currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
 
-    console.log("FUNC pathOpen",filepath,"focusName=",focusName," currentPath=",currentPath)
+    //console.log("FUNC pathOpen",filepath,"focusName=",focusName," currentPath=",currentPath)
     
+    /*
     if (filepath.startsWith(currentPath) || currentPath.startsWith(filepath)){
         console.log("$$$$$$$$$$$$$$$$$$$$$$$ fully qualified filepath $$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$")
         console.log("pathOpen: filepath=",filepath,"currentPath=",currentPath)
@@ -148,37 +149,37 @@ function pathOpen(filepath,focusName,openRightSide){
     }else{
         console.log("new currentPath+filepath",currentPath+"/"+filepath)
    }
-  
-    console.log("FUNC pathOpen",filepath,",",focusName)
-    console.log("FUNC pathOpen filepath="+filepath)
+  */
+    //console.log("FUNC pathOpen",filepath,",",focusName)
+    //console.log("FUNC pathOpen filepath="+filepath)
     filearr=goLs(filepath)
     fileList=Object.keys(filearr)
   
     if (goIsdir(filepath)){
-        console.log("It's a dir, path=",filepath)
-        console.log("start makeFileNavigation, currentPath=",currentPath)
+        //console.log("It's a dir, path=",filepath)
+        //console.log("start makeFileNavigation, currentPath=",currentPath)
         makeFileNavigation(filepath,focusName) //passthrough from pathOpen argument
-        console.log("done makeFileNavigation, currentPath=",currentPath)
-         console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
+        //console.log("done makeFileNavigation, currentPath=",currentPath)
+        //console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
  
         for (i=0;i<fileList.length;i++){
             if (fileList[i]=="README.md"){
-                    console.log("openInEditor: YYY found README.md filepath=",filepath,"fileList[i]=",fileList[i])
+                    //console.log("openInEditor: YYY found README.md filepath=",filepath,"fileList[i]=",fileList[i])
                     runReadme(filepath+"/README.md")
                     //if (openRightSide){
-                    console.log("openInEditor: YYY openRightSide=",openRightSide)
+                    //console.log("openInEditor: YYY openRightSide=",openRightSide)
                     openFileName=document.querySelector("#fileName").title
-                    console.log("openInEditor: YYY openFileName=",openFileName)
+                    //console.log("openInEditor: YYY openFileName=",openFileName)
                     
                     if (openFileName.length==0){
-                        console.log("openInEditor: YYY look for "+filepath+"/start.js")
+                        //console.log("openInEditor: YYY look for "+filepath+"/start.js")
                         if (fileList.indexOf('start.js') > -1){
                             //found start.js
-                            console.log("openInEditor: start.js file found in path=",filepath)
+                            //console.log("openInEditor: start.js file found in path=",filepath)
                             openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
                                
                             }else{                
-                                console.log("openInEditor: start.js file not found in path=",filepath)
+                                //console.log("openInEditor: start.js file not found in path=",filepath)
 
                                 openInEditor(filepath+"/main.go") //this is the default file to open if there is not a start.js file                            
                            
@@ -188,7 +189,7 @@ function pathOpen(filepath,focusName,openRightSide){
                         }
         
                     }
-                console.log("openInEditor: fileList[i]=",fileList[i])
+                //console.log("openInEditor: fileList[i]=",fileList[i])
                 break
             }
         }
@@ -209,13 +210,13 @@ function pathOpen(filepath,focusName,openRightSide){
             openFileName=document.querySelector("#fileName").title
             if (openFileName.length==0){
         
-                console.log("openInEditor2: myMap=",myMap)
+                //console.log("openInEditor2: myMap=",myMap)
                 if (fileList.indexOf('start.js') > -1){
                 
-                    console.log("openInEditor2: start.js file found in path=",path)
+                    //console.log("openInEditor2: start.js file found in path=",path)
                     openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
                 }else{               
-                    console.log("openInEditor2: start.js file not found in path=",path)
+                    //console.log("openInEditor2: start.js file not found in path=",path)
 
                     openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file                   
                
@@ -223,7 +224,7 @@ function pathOpen(filepath,focusName,openRightSide){
             }
             
         }else{
-            console.log("some other file (but not a README.md) XXXXXXXXXXXX filepath=",filepath)
+            //console.log("some other file (but not a README.md) XXXXXXXXXXXX filepath=",filepath)
             makeFileNavigation(path,focusName,false) //passthrough from pathOpen argument
             openInEditor(filepath)
         }   
@@ -315,7 +316,6 @@ function runReadme(filepath){
             if (targetElement) {
                 targetElement.insertAdjacentHTML('afterend', menuResult);
             }
-           
         }else{
             console.log("------------------------------- NOTHING -----------------------------------------")
         }
@@ -325,7 +325,8 @@ function runReadme(filepath){
 
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     console.log("lastCheck after pathOpen rendered the menu",xx)
-   // resizeOutputHeight()        
+   // resizeOutputHeight()
+        
 }
 var backFile=""
 function toggleEditor(file){
@@ -346,15 +347,15 @@ function toggleEditor(file){
 function openInEditor(filepath){
     filepath=trimSlashes(filepath) //always remove leading and trailing slashes
     if (goIsdir(filepath)){
-        console.log("openInEditor: filepath is a directory, not a file so open the README.md and the first .go file")
+        //console.log("openInEditor: filepath is a directory, not a file so open the README.md and the first .go file")
         runReadme(filepath+"/README.md")
         myMap=goLs(filepath) //returns a map[string]interface{} of full-path filenames for all the files in the path
         fileList=Object.keys(myMap)
-        console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
+        //console.log("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
         for (i=0;i<fileList.length;i++){
-            console.log("openInEditor: fileList[",i,"]=",fileList[i])
+            //console.log("openInEditor: fileList[",i,"]=",fileList[i])
             if (fileList[i].endsWith(".go")){
-                console.log("openInEditor: found a .go file, opening it")
+                //console.log("openInEditor: found a .go file, opening it")
                 openInEditor(filepath+"/"+fileList[i])
                 return
             }
@@ -409,10 +410,7 @@ function showNavigation(width){
 //focusName is the name of the file or folder we last visited, path is where we want to go in the horizontal navigation/filelist
 //at the end we set the currentPath to match the path at the top navigation
 function makeFileNavigation(path,focusName){
-    console.log("1#############")
-    console.log("2#############")
-    console.log("3#############")
-    console.log("XX makeFileNavigation(",path,",",focusName,")")
+    //console.log("XX makeFileNavigation(",path,",",focusName,")")
     fileName=document.querySelector('#fileName').getAttribute('title')
     
     var fileNamePath=fileName //first assume the path is a directory, so we don't need to strip the filename off
@@ -420,25 +418,21 @@ function makeFileNavigation(path,focusName){
         console.log("makeFileNavigation is a file")
         fileNamePath=fileName.substring(0,fileName.lastIndexOf('/')) //strip the filename off (without the trailing slash)
     }
-    console.log("hate javascript=5 filePathName=",fileNamePath)
     trimCurrentPath=trimSlashes(currentPath)
-    console.log("hate javascript=10",)
-    console.log("makeFileNavigation does fileNamePath=",fileNamePath," == path=",trimCurrentPath,"? focusName=",focusName)
+    //console.log("makeFileNavigation does fileNamePath=",fileNamePath," == path=",trimCurrentPath,"? focusName=",focusName)
     if (fileName.length>0 && fileNamePath!=trimCurrentPath){
-        console.log("clear the file editor since we are changing directories")
-        console.log("path1=",path)
+      //  console.log("clear the file editor since we are changing directories")
         saveFile()
-        console.log("path2=",path)
         document.querySelector('#fileName').setAttribute('title','')
         document.querySelector('#fileName').innerHTML=""
         editor.setValue("")
       }  
     path=trimSlashes(path) //remove leading and trailing slashes
-    console.log("FUNC about to call goLs",path)
-    console.log("----------------path=",path,"----------------------")
+    //console.log("FUNC about to call goLs",path)
+    //console.log("----------------path=",path,"----------------------")
     var myMap=goLs(path) //returns a map[string]interface{} of full-path filenames for all the files in the path
     var fileList=Object.keys(myMap)
-    console.log("////////////////////////////////////////")
+    //console.log("////////////////////////////////////////")
     console.log("//////THE LOST WORLD///////////////////")
     if (fileList.length === 0 && !goIsdir(path)){
         //something went wrong, this is an invalid path
@@ -448,11 +442,11 @@ function makeFileNavigation(path,focusName){
     var newFileDir
     var fileDirList = ""
     $('#fileDirs').empty()
-    console.log(".............1")
+    //console.log(".............1")
     backPath=getBackPath(path)
-    console.log(".............2")
+    //console.log(".............2")
 
-    console.log("path1="+path+" backPath="+backPath+" fileList.length="+fileList.length)
+    //console.log("path1="+path+" backPath="+backPath+" fileList.length="+fileList.length)
 	const fileMap = {}
     foundGoProgram=false
     //console.log("PATH=",path)
@@ -476,7 +470,7 @@ function makeFileNavigation(path,focusName){
         trimmed = pathArr[i].replace(/_\d+_/g, "")
 
         //build the top horizontal file path
-        console.log("build the top horizontal file path thisPath=",thisPath)
+        //console.log("build the top horizontal file path thisPath=",thisPath)
         htmlStr+="/<b class='topRow afile' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
         
     }
@@ -508,7 +502,7 @@ function makeFileNavigation(path,focusName){
             //if we are opening a go program, and there is a README.md file, then we want to open the README.md file instead
             buttonFocusIndex=0 //the first item in the list should usually be README.md is that file is present
         }
-        console.log("path=",path," thisFileDir=",thisFileDir, "buttonCounter=",buttonCounter)      
+       // console.log("path=",path," thisFileDir=",thisFileDir, "buttonCounter=",buttonCounter)      
     }
     //add a new file button at the bottom of the file list
     $('#fileDirs').append("<span id='buttonContainer' style='display: inline-block'><button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=openTextInput('"+path+"')>+</button></span><br\>")                
@@ -519,28 +513,28 @@ function makeFileNavigation(path,focusName){
     if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
 
         if (window.self == window.top){
-            console.log("openInEditor: we are not in an iframe, so set focus to the editor1")
+            //console.log("openInEditor: we are not in an iframe, so set focus to the editor1")
             //only set focus if we are not in an iframe
             document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
         }else{
-            console.log("openInEditor: we are in an iframe, so do not set focus to the editor1")
+            //console.log("openInEditor: we are in an iframe, so do not set focus to the editor1")
         }
 
         
-       console.log("FUNC After makeFileNavigation focusIndex=",buttonFocusIndex)
-       console.log("FUNC path=",path)
+       //console.log("FUNC After makeFileNavigation focusIndex=",buttonFocusIndex)
+       //console.log("FUNC path=",path)
     }  else{
         //alert("B focusIndex="+buttonFocusIndex+" is out of range")
         if (window.self == window.top){
-            console.log("openInEditor: we are not in an iframe, so set focus to the editor2")
+            //console.log("openInEditor: we are not in an iframe, so set focus to the editor2")
             //only set focus if we are not in an iframe
             document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
         }else{
             console.log("openInEditor: we are in an iframe, so do not set focus to the editor2")
         }
     }
-    console.log("done nav path=",path)
-    console.log("done nav currentPath=",currentPath)
+    //console.log("done nav path=",path)
+    //console.log("done nav currentPath=",currentPath)
 }
 
 function openTextInput(path) {
