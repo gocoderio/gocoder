@@ -55,7 +55,7 @@ async function handleQuestion(level,question){
         question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+question
     }else{
         console.log("handleQuestion:: lastAnswer is NOT empty")
-        question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+lastQuestion+"\nAnswer:"+lastAnswer+ "Question: "+question
+        question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
     }
     console.log("handleAiQuestion:: question=",question)
     try {
@@ -101,7 +101,7 @@ const askButton = document.createElement('button');
 askButton.type = 'button';
 askButton.id = 'askButton';
 askButton.style.width = '50px';
-askButton.textContent = 'Ask follow-up question';
+askButton.textContent = 'Ask';
 
 // Attach the event listener to the new "Ask" button
 askButton.addEventListener('click', function () {
