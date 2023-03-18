@@ -24,10 +24,10 @@ let originalPos
  //for some reason, the word handle needs to be in the function name
 async function handleFindBugs(){
     var comment=editor.getValue()
-    console.log("findBugs:: comment=",comment)
+    console.log("findBugss:: comment=",comment)
     try {
         // check navigation bar to see if we are localhost or not
-        var aiString = "TESTING from localhost to see if this works. Need more text to see a longer message."
+        var aiString = "TESTING from localhost to see if this works. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message. Need more text to see a longer message."
         if (window.location.hostname !== "localhost") {
             if (comment.length > 40) {
                 //TODO - would be good to check the syntax of the code before sending it to the AI
@@ -46,13 +46,21 @@ async function handleFindBugs(){
         console.error(error);
     }
 }
+var lastAnswer=""
+var lastQuestion=""
 async function handleQuestion(level,question){
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
-    question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() + question
+    if (lastAnswer==""){
+        console.log("handleQuestion:: lastAnswer is empty")
+        question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+question
+    }else{
+        console.log("handleQuestion:: lastAnswer is NOT empty")
+        question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+lastQuestion+"\nAnswer:"+lastAnswer+ "Question: "+question
+    }
     console.log("handleAiQuestion:: question=",question)
     try {
         // check navigation bar to see if we are localhost or not
-        var aiString = "TESTING "+level+" from localhost to see if this works. Need more text to see a longer message. OK, now we have enough text to see how it will look."
+        var aiString = "TESTING "+level+" from localhost to see if this works. Need more text to see a longer message. OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look."
         if (window.location.hostname !== "localhost") {
             if (question.length > 40) {
                 //TODO - would be good to check the syntax of the code before sending it to the AI
@@ -60,6 +68,9 @@ async function handleQuestion(level,question){
                 //do a real AI lookup
                 const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent(question));
                 aiString = await res.text();
+                lastAnswer=aiString
+                lastQuestion=question
+                console.log("handleQuestion:: set lastAnswer=",lastAnswer)
             }else{
                 aiString = "Please enter a longer program. The AI needs more text to work with."
             }
@@ -71,6 +82,47 @@ async function handleQuestion(level,question){
         console.error(error);
     }
 } 
+function showAnswerAndForm(aiString){
+    //console.log("showAnswerAndForm:: aiString=",aiString)
+    // Create the container div
+const containerDiv = document.createElement('div');
+containerDiv.style.cssText = 'width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll';
+
+// Create the textarea element
+const questionTextarea = document.createElement('textarea');
+questionTextarea.rows = 2;
+questionTextarea.style.cssText = 'padding-top:5px;vertical-align:middle;width:395px';
+questionTextarea.type = 'text';
+questionTextarea.id = 'question';
+questionTextarea.autocorrect = 'off';
+
+// Create the "Ask" button
+const askButton = document.createElement('button');
+askButton.type = 'button';
+askButton.id = 'askButton';
+askButton.style.width = '50px';
+askButton.textContent = 'Ask follow-up question';
+
+// Attach the event listener to the new "Ask" button
+askButton.addEventListener('click', function () {
+  handleQuestion(selectedLevel, questionTextarea.value);
+});
+
+// Append elements to the container div
+containerDiv.innerHTML = aiString;
+containerDiv.appendChild(questionTextarea);
+containerDiv.appendChild(askButton);
+
+// Replace the content of the modalAnswer element
+modalAnswer = document.getElementById("modal-answer")
+modalAnswer.innerHTML = "";
+modalAnswer.style.display = "inline-block"
+modalAnswer.style.width = "400px"
+console.log("bottom=",modalAnswer.bottom)
+modalAnswer.bottom = "0px"
+modalAnswer.appendChild(containerDiv);
+
+}
 function aiPopup(aiString){
     rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
        
@@ -79,8 +131,21 @@ function aiPopup(aiString){
     document.getElementById("modal-container").style.display='block'
     
     modalContent = document.getElementById("modal-content").style.display='none'
+    showAnswerAndForm(aiString)
+/*
     modalAnswer = document.getElementById("modal-answer")
-    modalAnswer.innerHTML = `<div style="width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll">` + aiString + `</div>`
+    modalAnswer.innerHTML = `<div style="width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll">` + aiString + `   
+                <textarea rows="2"  style="padding-top:5px;vertical-align:middle;width:395px" type="text" id="question" autocorrect="off"></textarea>
+                  <button id="askButton" type="button" style="width:50px">Ask follow-up question</button>
+    </div>
+    `
+    showAnswerAndForm(aiString)
+
+    document.getElementById("askButton").addEventListener("click", function() {
+        handleQuestion(selectedLevel, "ask again#2 "+document.querySelector("#question").value);
+      });
+      */
+
     modalButton = document.getElementById("modal-button")
     modalButton.value = "Close"
     modalButton.style.visibility = "visible"
@@ -89,12 +154,12 @@ function aiPopup(aiString){
     modalContainer.style.width = "400px"
     console.log("bottom=",modalContainer.bottom)
     modalContainer.bottom = "0px"
-*/
+
     modalAnswer.style.display = "inline-block"
     modalAnswer.style.width = "400px"
     console.log("bottom=",modalAnswer.bottom)
     modalAnswer.bottom = "0px"
-
+*/
 }
 
 $(document).ready(function(){
