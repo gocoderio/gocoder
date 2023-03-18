@@ -501,6 +501,7 @@ function lessonOpen(obj){
   relativeObj=obj
   console.log("lessonOpen("+id+") id=",id)
   //const footer = document.querySelector('#footer');
+  resetQuestionBox()
 
   const cursorY = obj.clientY;
   console.log("obj.srcElement.getBoundingClientRect()=",obj.srcElement.getBoundingClientRect())
@@ -858,9 +859,7 @@ function setConfig(){
     document.getElementById("modal-container").style.display = "none";
     //modalButton.style.visibility = "hidden"
     //modalButton.value = "Save"
-    document.getElementById("modal-answer").innerHTML=""
-    lastAnswer=""
-    lastQuestion=""
+    resetQuestionBox()
     
     modalButton.value = "Help"
     return

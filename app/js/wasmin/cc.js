@@ -46,6 +46,14 @@ async function handleFindBugs(){
         console.error(error);
     }
 }
+function resetQuestionBox(){
+    document.getElementById("answer-row").innerHTML="" //clear the answer
+    document.getElementById("question").rows=8
+    document.getElementById("first-row").style.display="block"
+    console.log("clear the answer")
+    lastAnswer=""
+    lastQuestion=""
+}
 var lastAnswer=""
 var lastQuestion=""
 async function handleQuestion(level,question){
