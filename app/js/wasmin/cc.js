@@ -49,13 +49,14 @@ async function handleFindBugs(){
 var lastAnswer=""
 var lastQuestion=""
 async function handleQuestion(level,question){
+    console.log("_________________________________________________")
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
     if (lastAnswer==""){
         console.log("handleQuestion:: lastAnswer is empty")
         question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+question
     }else{
         console.log("handleQuestion:: lastAnswer is NOT empty")
-        question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
+        question=lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
     }
     console.log("handleAiQuestion:: question=",question)
     try {
