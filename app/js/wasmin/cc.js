@@ -71,7 +71,7 @@ async function handleQuestion(level,question){
                 aiString = await res.text();
                 lastAnswer=aiString
                 lastQuestion=question
-                console.log("handleQuestion:: set lastAnswer=",lastAnswer)
+                //console.log("handleQuestion:: set lastAnswer=",lastAnswer)
             }else{
                 aiString = "Please enter a longer program. The AI needs more text to work with."
             }
