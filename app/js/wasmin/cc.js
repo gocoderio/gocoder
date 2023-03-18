@@ -59,6 +59,8 @@ async function handleQuestion(level,question){
         question=lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
     }
     console.log("handleAiQuestion:: question=",question)
+    console.log("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
+    
     try {
         // check navigation bar to see if we are localhost or not
         var aiString = "TESTING "+level+" from localhost to see if this works. Need more text to see a longer message. OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look.OK, now we have enough text to see how it will look."
