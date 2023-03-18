@@ -85,9 +85,6 @@ async function handleQuestion(level,question){
 } 
 function showAnswerAndForm(aiString){
     //console.log("showAnswerAndForm:: aiString=",aiString)
-    // Create the container div
-const containerDiv = document.createElement('div');
-containerDiv.style.cssText = 'width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll';
 
 // Create the textarea element
 const questionTextarea = document.createElement('textarea');
@@ -97,11 +94,19 @@ questionTextarea.type = 'text';
 questionTextarea.id = 'question';
 questionTextarea.autocorrect = 'off';
 
+var qa=document.getElementById("question-row")
+if (qa){
+    qa.replaceChild(questionTextarea,document.getElementById("question"))
+}else{
+    console.log("showAnswerAndForm:: qa is null")
+}
+//document.getElementById("question-area").replaceChild(questionTextarea,document.getElementById("question"))
 // Create the "Ask" button
 const askButton = document.createElement('button');
 askButton.type = 'button';
 askButton.id = 'askButton';
 askButton.style.width = '50px';
+
 askButton.textContent = 'Ask';
 
 // Attach the event listener to the new "Ask" button
@@ -109,12 +114,18 @@ askButton.addEventListener('click', function () {
   handleQuestion(selectedLevel, questionTextarea.value);
 });
 
+
+document.getElementById("button-row").replaceChild(askButton,document.getElementById("askButton"))
+
+//const containerDiv = document.createElement('div');
+//containerDiv.style.cssText = 'width:100%;margin-left:10px;margin-top:8px;height:200px;overflow-y:scroll';
 // Append elements to the container div
-containerDiv.innerHTML = aiString;
-containerDiv.appendChild(questionTextarea);
-containerDiv.appendChild(askButton);
+//containerDiv.innerHTML = aiString;
+////containerDiv.appendChild(questionTextarea);
+//containerDiv.appendChild(askButton);
 
 // Replace the content of the modalAnswer element
+/*
 modalAnswer = document.getElementById("modal-answer")
 modalAnswer.innerHTML = "";
 modalAnswer.style.display = "inline-block"
@@ -122,6 +133,11 @@ modalAnswer.style.width = "400px"
 console.log("bottom=",modalAnswer.bottom)
 modalAnswer.bottom = "0px"
 modalAnswer.appendChild(containerDiv);
+modalAnswer.id="answer"
+*/
+
+document.getElementById("answer-row").innerHTML=aiString
+
 
 }
 function aiPopup(aiString){
@@ -131,7 +147,8 @@ function aiPopup(aiString){
     //modalContainer.innerHTML = `<div id="modal-content" style="width:100%;height:200px;overflow-y:scroll">` + aiString + `</div>`
     document.getElementById("modal-container").style.display='block'
     
-    modalContent = document.getElementById("modal-content").style.display='none'
+    //modalContent = document.getElementById("modal-content").style.display='none'
+    document.getElementById("first-row").style.display='none'
     showAnswerAndForm(aiString)
 /*
     modalAnswer = document.getElementById("modal-answer")
