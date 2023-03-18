@@ -701,10 +701,10 @@ ghjgjk
               <div style="display: flex; align-items: center;">
     
               <label for="question" style="margin-top:0px;padding-top:0px">Question about this program?</label>
-              <select id="level" style="margin-left: 10px;margin-top:1px">
+              <!--select id="level" style="margin-left: 10px;margin-top:1px">
                 <option value="beginner">beginner</option>
                 <option value="advanced">advanced</option>
-              </select>
+              </select-->
               </div>
               <div >
                 <textarea rows="4"  style="padding-top:5px;vertical-align:middle;width:395px" type="text" id="question" autocorrect="off"></textarea>
@@ -880,7 +880,7 @@ function setConfig(){
  toggleModal()
 }
 
-var selectedLevel;
+var selectedLevel="beginner"; //default
 
 function toggleModal() {
   var modalContainer = document.getElementById("modal-container");
