@@ -52,10 +52,10 @@ async function handleQuestion(level,question){
     console.log("_________________________________________________")
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
     if (lastAnswer==""){
-        console.log("handleQuestion:: lastAnswer is empty")
+        //console.log("handleQuestion:: lastAnswer is empty")
         question="I am "+level+" level programmer and have a question about this Go program:"+ editor.getValue() +"\nQuestion: "+question
     }else{
-        console.log("handleQuestion:: lastAnswer is NOT empty")
+        //console.log("handleQuestion:: lastAnswer is NOT empty")
         question=lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
     }
     console.log("handleAiQuestion:: question=",question)
@@ -76,7 +76,7 @@ async function handleQuestion(level,question){
                 aiString = "Please enter a longer program. The AI needs more text to work with."
             }
         }
-        console.log("handleAiQuestion: aiString=", aiString, "word count=", aiString.split(" ").length);
+        //console.log("handleAiQuestion: aiString=", aiString, "word count=", aiString.split(" ").length);
         //document.querySelector('#output').innerHTML = aiString;
         aiPopup(aiString)
     } catch (error) {
