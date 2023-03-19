@@ -48,7 +48,7 @@ async function handleFindBugs(){
 }
 function resetQuestionBox(){
     document.getElementById("answer-row").innerHTML="" //clear the answer
-    document.getElementById("question").rows=8
+    document.getElementById("question").rows=2
     document.getElementById("first-row").style.display="block"
     console.log("clear the answer")
     lastAnswer=""

@@ -241,7 +241,7 @@
     bottom: 105; /*was 100*//*was 35, should be buttonBoxHeight +20 */
     right: 0;
     width: 400px;
-    height: 200px;
+    /*height: 300px;*/
     color: brown;
     display: flex;
     align-items: flex-end;
@@ -257,7 +257,7 @@
   border-radius: 30px 0px 0px 0px;
   padding-left: 15px;
   padding-top: 5px;
-    width: 600px;
+    width: 400px;
     word-wrap: break-word;
 }
 .hidden {
@@ -692,21 +692,24 @@ function lessonOpen(obj){
 
         <div id="modal-container" class="modal-container" style="bottom: 30px; padding-right:20px;display: none;">
           <!-- modal-content goes here -->
-          <div id="modal-content">
-              <div id="first-row" style="display: flex; align-items: center;">    
+          <div id="modal-content" style="display: table;">
+            <div style="max-height:200px; overflow-y: auto;background-color: #2ECC71;">
+              <div id="first-row" style="display: table-row">    
                 <label for="question" style="margin-top:0px;padding-top:0px">Question about this program?</label>
                 <select id="level" style="margin-left: 10px;margin-top:1px;display:none">
                   <option value="beginner">beginner</option>
                   <option value="advanced">advanced</option>
                 </select>
               </div>
-              <div id="answer-row" style="width:395px;white-space: pre-wrap"></div>  
-              <div id="question-row">
-                <textarea rows="8"  style="padding-top:5px;vertical-align:middle;width:395px" type="text" id="question" autocorrect="off"></textarea>
-              </div>
-              <div id="button-row" style="width:100%;text-align:right;padding-top:10px;margin-bottom:5px;width:395px">
-                <button type="button" id="askButton" onclick="handleQuestion(document.querySelector('#level').value,document.querySelector('#question').value)" style="width:50px">Ask</button>
-              </div>
+              <div id="answer-row" style="width:395px;white-space: pre-wrap;display: table-row"></div>  
+            </div>
+            
+            <div id="question-row" style="display: table-row">
+              <textarea rows="2"  style="padding-top:5px;vertical-align:middle;width:395px;" type="text" id="question" autocorrect="off"></textarea>
+            </div>
+            <div id="button-row" style="width:100%;text-align:right;padding-top:10px;margin-bottom:5px;width:395px;">
+              <button type="button" id="askButton" onclick="handleQuestion(document.querySelector('#level').value,document.querySelector('#question').value)" style="width:50px">Ask</button>
+            </div>
             
           </div>
           <div id="modal-answer">
@@ -1034,7 +1037,7 @@ dragElement( document.getElementById("separator"), "H" );
 </script>
 
   <form>
-   <textarea id="inputGraph" rows="5" style="display: none" onKeyUp="dDraw();">
+   <textarea id="inputGraph" rows="2" style="display: none" onKeyUp="dDraw();">
     digraph ast {
     }
     </textarea>
