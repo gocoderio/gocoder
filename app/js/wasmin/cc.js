@@ -261,12 +261,12 @@ $(document).ready(function(){
         //if (element) {
          //   element.innerHTML=element.getAttribute("rowNumber")
         //}
-        console.log("MOuseout event=",event.fromElement)
+        //console.log("MOuseout event=",event.fromElement)
         if (event.fromElement.innerHTML=='🤔'){
             event.fromElement.innerHTML=event.fromElement.getAttribute("rowNumber") //remove the question emoji and put the row number back
         }
         const marks = editor.getAllMarks();
-        console.log("marks=",marks)
+        //console.log("marks=",marks)
         for (let i = 0; i < marks.length; i++) {
             if (marks[i].className === "highlight") {
                 marks[i].clear();
@@ -335,7 +335,7 @@ $(document).ready(function(){
             
             
             line=editor.getCursor().line
-            console.log("line=",line)
+            //console.log("line=",line)
             ch=editor.getCursor().ch
             let pos = { line: line, ch: 0}; //line.length }; //replace the entire line
             //let poso = { line: line, ch: ch };
