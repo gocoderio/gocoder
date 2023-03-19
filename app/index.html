@@ -566,11 +566,13 @@ function lessonOpen(obj){
     var x = document.getElementById("head");
     if (x.style.display === "none") {
       x.style.display = "block";
-      console.log("no header")
+      console.log("header!")
+      document.getElementById("indicatorReadme").style.bottom="90px"
 
     } else {
-      console.log("yes header")
+      console.log("no header!")
       x.style.display = "none";
+      document.getElementById("indicatorReadme").style.bottom="22px"
     }
 
     rightResizeOutputHeight()
