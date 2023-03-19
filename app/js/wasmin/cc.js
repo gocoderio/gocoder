@@ -78,7 +78,7 @@ async function handleQuestion(level,question){
                 
                 //do a real AI lookup
                 const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent(question));
-                aiString = await res.text();
+                aiString = await (await res.text()).trim();
                 lastAnswer=aiString
                 lastQuestion=question
                 //console.log("handleQuestion:: set lastAnswer=",lastAnswer)
@@ -482,7 +482,7 @@ async function getAiString(prompt,comment,returnAll=false){
         aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     }
     console.log("aiString=",aiString)
-    if(returnAll) return aiString.trim() //return the whole string
+    if(returnAll) return aiString //return the whole string
 
     return extractBlock(aiString,comment) //return just the block of code that matches the comment
 }
