@@ -67,7 +67,7 @@ async function handleQuestion(level,question){
         question=lastQuestion+"\nAnswer:"+lastAnswer+ "\nQuestion: "+question
     }
     console.log("handleAiQuestion:: question=",question)
-    console.log("^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^")
+    console.log("^^^")
     
     try {
         // check navigation bar to see if we are localhost or not
@@ -89,6 +89,7 @@ async function handleQuestion(level,question){
         }
         //console.log("handleAiQuestion: aiString=", aiString, "word count=", aiString.split(" ").length);
         //document.querySelector('#output').innerHTML = aiString;
+        
         aiPopup(aiString)
     } catch (error) {
         console.error(error);
