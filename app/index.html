@@ -203,7 +203,7 @@
       bottom: 5px;
       left: 5px;
     }
-    #ipfsPin{
+    #nextButton{
       position: absolute;
       top: 2px; /*was 5px*/
       right: 5px;
@@ -495,10 +495,21 @@ nodes.forEach((node) => {
       }
 
 let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
-let relativeObj
+//let relativeObj
+function nextOpen(startPath){
+  if (startPath==null) {
+    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
+  }
+  console.log("nextOpen() startPath=",startPath)
+  //trim
+  startPath=trimSlashes(startPath)
+  var nextPath=findNextAnchor(startPath)
+  console.log("nextOpen() nextPath=",nextPath)
+  pathOpen(nextPath)
+}
 function lessonOpen(obj){
   id=obj.srcElement.id
-  relativeObj=obj
+  //relativeObj=obj
   console.log("lessonOpen("+id+") id=",id)
   //const footer = document.querySelector('#footer');
   resetQuestionBox()
@@ -525,16 +536,53 @@ function lessonOpen(obj){
         document.getElementById(id).classList.add("check")
         console.log("lastCheck added check lastLesson! el=",el)
       }, 3);
-        return
+      return
     }
   }
   scrollToSection(event, id)  
-            //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
-            console.log("scroll to section=",id)
-
+  //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
+  console.log("scroll to section=",id)
 }
 
+function findNextAnchor(path) {
+  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
+  console.log("findNextAnchor("+path+") currentElement=",currentElement)
+  //let nextElement = currentElement.nextElementSibling;
+  let nextElement = getNextElement(currentElement)
+  
+  while (nextElement) {
+    console.log("findNextAnchor nextElement.tagName=",nextElement.tagName)
+    if (nextElement.tagName === 'A' || nextElement.tagName === 'a') {
+      return nextElement.id;
+    }
+//    nextElement = nextElement.nextElementSibling;
+    nextElement = getNextElement(nextElement)
+  }
+  return null;
+}
+function getNextElement(node) {
+  console.log("getNextElement("+node.id+")")
+  // If the node has a child, return the first child
+  if (node.firstElementChild) {
+    return node.firstElementChild;
+  }
 
+  // If the node has a next sibling, return the next sibling
+  if (node.nextElementSibling) {
+    return node.nextElementSibling;
+  }
+
+  // Traverse up the DOM tree to find the next sibling of an ancestor
+  while (node.parentElement) {
+    node = node.parentElement;
+    if (node.nextElementSibling) {
+      return node.nextElementSibling;
+    }
+  }
+
+  // If no more elements are found, return null
+  return null;
+}
 /*
   function resizeOutputHeight(){
     //mouse
@@ -611,6 +659,7 @@ function lessonOpen(obj){
     </span>
     <span style="flex-grow: 1; margin: 0 20px;"></span>
     <span style="background-color:#eee;">
+      <b style="display:none" id="ipfsPinX" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b style="display:none;" id="openFile">home/src/github.com/gocoderpro/tour/main.go</b>
       <b id="fileName" onclick="saveFile()" title="home/src/github.com/gocoderpro/tour/main.go">main.go</b>&nbsp;&nbsp;
       <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
@@ -1157,7 +1206,8 @@ async function downloadWASM(url) {
   //$('#status').text('Loaded'); //clear
   document.querySelector('#status').textContent='Loaded'
 
-  fileBytes = pako.ungzip(new Uint8Array(array))
+  //fileBytes = pako.ungzip(new Uint8Array(array))
+  wasmBytes = pako.ungzip(new Uint8Array(array))
   //$('#status').html(''); //clear
   document.querySelector('#status').innerHTML=''
   startUngzip = Math.round(performance.now());
@@ -1175,7 +1225,7 @@ async function downloadWASM(url) {
 	  }
   }
 
-  wasmBytes=fileBytes	 
+  //wasmBytes=fileBytes	 
   
   // Failed to execute 'compile' on 'WebAssembly': An argument must be provided, which must be a Response or Promise<Response> object
   //WebAssembly.instantiateStreaming(fetch("wasm/xrunner.wasm"), go2.importObject).then((result) => {
@@ -1403,7 +1453,6 @@ window.onresize = function() {
 }
 function resizeAll(){
   codeResize()
-  //resizeOutputHeight()
   rightResizeOutputHeight() 
 }
 function codeResize(){
@@ -1440,7 +1489,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     selectedLevel = this.value;
   });
 
-  //codeResize()
   resizeAll()
   console.log("Object=",document.getElementById("Object"))
   if(window.location.toString().startsWith("http://bafy")){
@@ -1450,9 +1498,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     console.log("http")
     document.getElementById("domainExt").innerHTML='.io';
   }
- 
-
-
 
 
   const rightSlider = document.querySelector('#rightSlider');
@@ -1464,9 +1509,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let rightBottomPanelStartHeight = 0;
 
   rightSlider.addEventListener('mousedown', e => {
-    //const mc = document.getElementById("modal-container");
-    //mc.style.display = "none";
-    e.preventDefault();
+     e.preventDefault();
     rightSliderStartY = e.clientY;
     rightTopPanelStartHeight = rightTopPanel.offsetHeight;
     rightBottomPanelStartHeight = rightBottomPanel.offsetHeight;
@@ -1475,16 +1518,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   function rightSliderMove(e) {
-    //const sliderY = e.clientY;
     var mouseHeight = window.innerHeight - event.clientY;
     if (mouseHeight<30) {
       return
     }
-    //console.log("mouseHeight="+mouseHeight)
     const delta = e.clientY - rightSliderStartY;
     rightTopPanel.style.height = `${rightTopPanelStartHeight + delta}px`;
-    //rightBottomPanel.style.height = `${rightBottomPanelStartHeight - delta}px`;
-   
     rightBottomPanel.style.height = `${mouseHeight-buttonHeight}px`;
     const mc = document.getElementById("modal-container");
     mc.style.bottom = mouseHeight;

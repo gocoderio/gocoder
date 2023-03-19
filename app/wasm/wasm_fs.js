@@ -119,6 +119,7 @@ function trimSlashes(filepath){
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
 //For README.md files- if openRightSide is true, it will open main.go in the editor
 function pathOpen(filepath,focusName,openRightSide){
+    console.log("FUNC pathOpen(",filepath,",",focusName,",",openRightSide,")")
     if (arguments.length<3){
         openRightSide=true
     }
@@ -284,9 +285,9 @@ function runReadme(filepath){
     //if (checkPro()){
         console.log("showing pro buttons")
         document.querySelector("#settings-btn").style.display = 'block';
-        //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+        //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b onclick="nextOpen()">▶</b></div>`
     
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;text-decoration:none">📁</a><b id="ipfsPin" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b></div>`
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;text-decoration:none">📁</a><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
         
         //}else{
     //    console.log("not showing pro buttons")
