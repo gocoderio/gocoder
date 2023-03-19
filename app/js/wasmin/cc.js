@@ -78,7 +78,7 @@ async function handleQuestion(level,question){
                 
                 //do a real AI lookup
                 const res = await fetch("https://app.gocoder.io/ai?q=" + encodeURIComponent(question));
-                aiString = await (await res.text()).trim();
+                aiString = await (await res.text().trim());
                 console.log("handleQuestion:: aiString=["+aiString+"]")
                 lastAnswer=aiString
                 lastQuestion=question
