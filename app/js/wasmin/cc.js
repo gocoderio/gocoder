@@ -510,8 +510,8 @@ function extractBlock(str, prefix) {
         output += line +"\n"
       } 
     }
-  console.log("output=",output)
-    return output;
+  //console.log("output=",output)
+    return output.trim();
 }
 function findEndRowOfCodeBlock(str, startingRow) {
     
