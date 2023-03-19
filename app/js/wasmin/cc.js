@@ -518,8 +518,8 @@ function extractBlock(str, prefix) {
 }
 function findEndRowOfCodeBlock(str, startingRow) {
     
-    console.log("str=",str)
-    console.log("startingRow=",startingRow)
+    //console.log("str=",str)
+    //console.log("startingRow=",startingRow)
     const lines = str.split('\n');
     if (lines[startingRow].startsWith('import (') || lines[startingRow].startsWith('package ')) {
         // we don't want to do ai lookup on this string fragment
@@ -530,11 +530,11 @@ function findEndRowOfCodeBlock(str, startingRow) {
         return startingRow;
     }
     for (let i = startingRow; i < lines.length; i++) {
-        console.log("LINES[",i,"]=",lines[i])
+        //console.log("LINES[",i,"]=",lines[i])
        
       if (lines[i].startsWith('}')) {
        // console.log("LINES[",i,"]=",lines[i])
-        console.log("found endLine=",i)
+        //console.log("found endLine=",i)
     
         return i
       } 
