@@ -482,7 +482,7 @@ async function getAiString(prompt,comment,returnAll=false){
         aiString=await fetch("https://app.gocoder.io/ai?q="+encodedComment).then(res => res.text())
     }
     console.log("aiString=",aiString)
-    if(returnAll) return aiString //return the whole string
+    if(returnAll) return aiString.trim() //return the whole string
 
     return extractBlock(aiString,comment) //return just the block of code that matches the comment
 }
@@ -511,7 +511,7 @@ function extractBlock(str, prefix) {
       } 
     }
   //console.log("output=",output)
-    return output.trim();
+    return output;
 }
 function findEndRowOfCodeBlock(str, startingRow) {
     
