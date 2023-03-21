@@ -48,10 +48,44 @@
   <script src="js/mermaid.min.js"></script>
   <script src="js/confetti.browser.min.js"></script>
   <style>
+    svg .basic.label-container {
+      fill: white !important;
+      stroke: #333 !important;
+    }
 
+    svg .nodeLabel {
+      fill: #333 !important;
+    }
+    svg .label foreignObject,
+svg .label foreignObject span {
+  pointer-events: none;
+}
+    svg .basic.label-container:hover,
+    svg .basic.label-container:hover + .label .nodeLabel {
+      fill: #999 !important;
+    }
+/*
+.nodeLabel:hover{
+  background-color: aquamarine !important;
+
+  color:#2ECC71 !important;
+}
+.nodeLabel{
+  color: black !important;
+}
+
+.mermaid .node rect {
+      fill: white !important;
+    }
+    .mermaid .node rect:hover {
+      fill: #999 !important;
+    }
+*/    
 .mermaid svg { 
-  max-width: 100px; 
-  height: auto;
+  /*max-width: 100px;*/ 
+  /*height: auto;*/
+  float: right;
+  width: 50%;
 }
 .greyedOut {
   color: grey;
@@ -209,6 +243,13 @@
       right: 5px;
       cursor: pointer;
     }
+    #prevButton{
+      position: absolute;
+      top: 1px; /*was 5px*/
+      padding-left:5px;
+      /*right: 20px;*/
+      cursor: pointer;
+    }
     .CodeMirror {
       /* override codemirror.css */
       font-family: monospace;
@@ -252,13 +293,24 @@
     overflow-y: scroll;
     /*box-shadow: 0px 0px 10px #000000;*/
 }
+.nextLink {
+  width:100%;
+  text-align: right;
+  display:none;
+}
+.nextLink a {
+  margin-right: 4px;
+}
+a:hover {
+  text-decoration: underline;
+}
 
 #modal-content {
   border-radius: 30px 0px 0px 0px;
   padding-left: 15px;
   padding-top: 5px;
-    width: 400px;
-    word-wrap: break-word;
+  width: 400px;
+  word-wrap: break-word;
 }
 .hidden {
   display: none;
@@ -381,9 +433,24 @@ ul {
 #filebar:hover {
     color: #000;
 }
+#filebar:hover .hider{
+    display: inline;
+    cursor: pointer;
+    
+}
+.hider {
+    display: none;
+}
 .afile:hover {
     background-color: grey;
 
+}
+
+#readmeContent {
+  font-family: Georgia, serif;
+}
+#readmeContent h1 {
+  margin-top:0;
 }
 /*
 .item1 {
@@ -441,7 +508,7 @@ ul {
         });
         if (document.querySelector("svg")!=null) {
           document.querySelector("svg").style.maxWidth="100%"
-          document.querySelector("svg").style.maxHeight="150px"
+          document.querySelector("svg").style.maxHeight="250px"
         }
         renderChartHighlight()
       }
@@ -485,15 +552,33 @@ nodes.forEach((node) => {
           lastCheckAnchor.classList.remove("greyedOut")
           console.log("lastCheckAnchor.classList.remove(greyedOut)",lastCheckAnchor.innerHTML)
         }
+        if (lastCheckAnchor==null || lastCheckAnchor.parentNode==null || lastCheckAnchor.parentNode.nextElementSibling==null) {
+          return null //this is the last lesson in menu
+        }
+
         var nextLesson = lastCheckAnchor.parentNode.nextElementSibling.firstElementChild
         if (nextLesson==null) {
           return lastCheckAnchor
         }
         console.log("lastCheck nextLesson=",nextLesson.innerHTML)
         nextLesson.classList.remove("greyedOut")
+        //nextLink
+        showNextLink()
         return lastCheckAnchor
       }
 
+    function showNextLink() {
+      var nextLinks = document.getElementsByClassName('nextLink');
+      for (var i = 0; i < nextLinks.length; i++) {
+        nextLinks[i].style.display = 'block';
+      }
+    }
+    function hideNextLink() {
+      var nextLinks = document.getElementsByClassName('nextLink');
+      for (var i = 0; i < nextLinks.length; i++) {
+        nextLinks[i].style.display = 'none';
+      }
+    }
 let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
 //let relativeObj
 function nextOpen(startPath){
@@ -503,9 +588,38 @@ function nextOpen(startPath){
   console.log("nextOpen() startPath=",startPath)
   //trim
   startPath=trimSlashes(startPath)
-  var nextPath=findNextAnchor(startPath)
+  var nextElement=findNextAnchor(startPath)
+  if (nextElement==null) {
+    return //end of the line
+  }
+  var nextPath=nextElement.id
+  if (nextElement.hasAttribute("lastLesson")) {
+    console.log("nextOpen() lastLesson=",nextElement.lastLesson)
+    confetti()
+  }else{
+    console.log("nextOpen() not lastLesson nextPath=",nextPath)
+  }
   console.log("nextOpen() nextPath=",nextPath)
   pathOpen(nextPath)
+}
+function prevOpen(startPath){
+  if (startPath==null) {
+    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
+  }
+  console.log("prevOpen() startPath=",startPath)
+  //trim
+  startPath=trimSlashes(startPath)
+  var prevElement=findPreviousAnchor(startPath)
+  if (prevElement==null) {
+    return
+  }
+  var prevPath=prevElement.id
+  
+  console.log("prevOpen() prevPath=",prevPath)
+  if (prevPath==null) {
+    return
+  }
+  pathOpen(prevPath)
 }
 function lessonOpen(obj){
   id=obj.srcElement.id
@@ -546,6 +660,11 @@ function lessonOpen(obj){
 
 function findNextAnchor(path) {
   currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
+  if (currentElement==null) {
+    path="menu" 
+    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
+    console.log("findNextAnchor default to id=menu")
+  }
   console.log("findNextAnchor("+path+") currentElement=",currentElement)
   //let nextElement = currentElement.nextElementSibling;
   let nextElement = getNextElement(currentElement)
@@ -553,10 +672,33 @@ function findNextAnchor(path) {
   while (nextElement) {
     console.log("findNextAnchor nextElement.tagName=",nextElement.tagName)
     if (nextElement.tagName === 'A' || nextElement.tagName === 'a') {
-      return nextElement.id;
+      return nextElement;
     }
 //    nextElement = nextElement.nextElementSibling;
     nextElement = getNextElement(nextElement)
+  }
+  return null;
+}
+function findPreviousAnchor(path) {
+  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
+  if (currentElement==null) {
+    return null
+//    path="menu" 
+//    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
+//    console.log("findPreviousAnchor default to id=menu")
+  }
+  console.log("findPreviousAnchor("+path+") currentElement=",currentElement)
+  //let nextElement = currentElement.nextElementSibling;
+  let prevElement = getPreviousElement(currentElement)
+  
+  while (prevElement) {
+    console.log("findPrevAnchor prevElement.tagName=",prevElement.tagName)
+    if (prevElement.tagName === 'A' || prevElement.tagName === 'a') {
+      console.log("found=",prevElement.innerHTML)
+      return prevElement;
+    }
+//    nextElement = nextElement.nextElementSibling;
+    prevElement = getPreviousElement(prevElement)
   }
   return null;
 }
@@ -581,6 +723,21 @@ function getNextElement(node) {
   }
 
   // If no more elements are found, return null
+  return null;
+}
+function getPreviousElement(node) {
+  console.log("getPreviousElement("+node.id+")")
+
+  var list=document.getElementById('menu').querySelectorAll('a');
+  var prevElement=null
+  for (var i = 0; i < list.length; i++) {
+    console.log("list["+i+"].id=",list[i].id)
+    if (list[i].id==node.id) {
+      console.log("found node.id=",node.id)
+      return prevElement
+    }
+    prevElement=list[i]
+  }
   return null;
 }
 /*
@@ -659,9 +816,9 @@ function getNextElement(node) {
     </span>
     <span style="flex-grow: 1; margin: 0 20px;"></span>
     <span style="background-color:#eee;">
-      <b style="display:none" id="ipfsPinX" title="edit readme" class="grayscale" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b style="display:none;" id="openFile">home/src/github.com/gocoderpro/tour/main.go</b>
       <b id="fileName" onclick="saveFile()" title="home/src/github.com/gocoderpro/tour/main.go">main.go</b>&nbsp;&nbsp;
+      <b id="ipfsPin" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
       <b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
     </span>
@@ -684,7 +841,8 @@ function getNextElement(node) {
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
           <div id="indicatorReadme" style="position:absolute; bottom:90px;background-color: #eee;width:100%;display:none;padding-left:10px;padding-right:10px;"><center><i>scroll for more</i></center></div>
-          <div id="readmeContent" style="height:100%;border:1px;overflow-y: scroll;"></div> 
+          <div id="readmeContent" style="height:100%;border:1px;overflow-y:scroll; width: 100%; max-width: 600px; margin: 0 auto;"></div> 
+        
           <!--hr id="slider" class="slider slider-on"-->
           <!--div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div--> 
            
@@ -746,7 +904,7 @@ function getNextElement(node) {
           <div id="modal-content" style="display: table;">
             <div style="max-height:200px; overflow-y: auto;">
               <div id="first-row" style="display: table-row">    
-                <label for="question" style="margin-top:0px;padding-top:0px">Question about this program?</label>
+                <label for="question" style="margin-top:0px;padding-top:0px">What can I do for you?</label>
                 <select id="level" style="margin-left: 10px;margin-top:1px;display:none">
                   <option value="beginner">beginner</option>
                   <option value="advanced">advanced</option>

@@ -250,13 +250,15 @@ function scrollToSection(event, id) {
   
     const element = document.getElementById(id);
     const scrollContainer = document.getElementById('readmeContent');
+    //const scrollContainer = document.getElementById('menu');
   
     if (element && scrollContainer) {
       const elementPosition = element.getBoundingClientRect().top;
       const containerPosition = scrollContainer.getBoundingClientRect().top;
-      const scrollOffset = elementPosition - containerPosition;
-  
-      scrollContainer.scrollBy({ top: scrollOffset, behavior: 'smooth' });
+      //const scrollOffset = elementPosition - containerPosition -40; //-20 so we can still see the prior question
+      const scrollOffset = elementPosition - containerPosition; 
+        element.style.textDecorationLine = "underline";
+      scrollContainer.scrollBy({ top: scrollOffset, behavior: 'instant' });
     }
   
     return false;
@@ -287,13 +289,13 @@ function runReadme(filepath){
         document.querySelector("#settings-btn").style.display = 'block';
         //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b onclick="nextOpen()">▶</b></div>`
     
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menu')" style="outline: none;text-decoration:none">📁</a><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menuButton')" style="outline: none;text-decoration:none">📁</a><b id="prevButton" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
         
         //}else{
     //    console.log("not showing pro buttons")
     //}
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menu' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;text-decoration:none">📖</a>`+menuResult
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;text-decoration:none">📖</a>`+menuResult
     renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
     document.querySelector("#output").innerHTML=""
 
@@ -313,7 +315,7 @@ function runReadme(filepath){
             //console.log("menu=",menu)
             var menuResult = md.render(menu) //(editor.getValue())            
             //document.querySelector("#menuContent").innerHTML = result
-            const targetElement = document.getElementById('menu');
+            const targetElement = document.getElementById('menuButton');
             if (targetElement) {
                 targetElement.insertAdjacentHTML('afterend', menuResult);
             }
@@ -323,11 +325,12 @@ function runReadme(filepath){
     }
     
     goDom(filepath) //update the dom with data from the go side (like completion checkmarks and the TOC)
-
+   
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     console.log("lastCheck after pathOpen rendered the menu",xx)
    // resizeOutputHeight()
-        
+   hideNextLink() //don't show the next link until the user runs the program with the correct answer
+         
 }
 var backFile=""
 function toggleEditor(file){

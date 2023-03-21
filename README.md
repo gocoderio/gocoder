@@ -304,3 +304,4 @@ First leetcode lesson: linked list git
        checkout main
        commit
        commit
+cd /Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/vikyd/go-checksum/hello ; /usr/bin/env GOPATH=/Users/doug/go /Users/doug/go/bin/dlv dap --log=true --log-output=debugger --client-addr=:55402
