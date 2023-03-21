@@ -147,7 +147,6 @@ func ls(path string, dotFlag bool) map[string]interface{} {
 
 func main() {
 	system := runtime.GOARCH
-	//fmt.Println("-------------------------------------------")
 	fmt.Println("----------------", system, "--------------------")
 	fmt.Printf("------------------- len(os.EFS)=%v\n", len(os.EFS))
 
@@ -163,9 +162,6 @@ func init() {
 	unzip(srcZip, "home", getModules) //load initial filesystem
 	fmt.Printf("AFTER UNZIP SET dfs type=%T\n", dfs)
 	fmt.Printf("AFTER UNZIP SET dfs len(dsf)=%v\n", len(dfs))
-
-	//fmt.Printf("AFTER UNZIP SET dfs dsf=%v\n", dfs)
-
 }
 
 // ex: 0x1150050, use fmt.Sprintf("%p", fs) to get the pointer as a string

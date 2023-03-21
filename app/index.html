@@ -378,33 +378,7 @@ ul {
 .my-custom-class:hover:before {
     content: '🤔';
 }
-/*
-.container {
-  display: grid;
-  grid-template-columns: 2fr 200px 1fr 1fr;
-}
-@media (max-width: 800px) {
-  .container {
-    grid-template-columns: 2fr 1fr 1fr;
-  }
-}
-@media (max-width: 500px) {
-  .item1 {
-    grid-column: 1 / span 1;
-    max-width: 100px;
-  }
-  .item2 {
-    grid-column: 2 / span 1;
-    max-width: 100px;
-  }
-  .item3 {
-    grid-column: 1 / span 1;
-  }
-  .item4 {
-    grid-column: 2 / span 1;
-  }
-}
-*/
+
 .controls {
   display: grid;
   grid-template-columns: auto 2fr auto auto auto auto auto;
@@ -452,30 +426,7 @@ ul {
 #readmeContent h1 {
   margin-top:0;
 }
-/*
-.item1 {
-   background-color: #fed9ff;
-}
 
-.item2 {
-  background-color: green;
-}
-
-.item3 {
-  background-color: whitesmoke;
-}
-.item4 {
-  background-color: teal;
-}
-.item5 {
-  background-color: lightpink;
-}
-.item6 {
-  background-color: blueviolet;
-}
-.item7 {
-  background-color: bisque;
-}*/
   </style>
   <script>
   // if button height changes, change this, otherwise the output scrolling will be off (there could be too much padding at the bottom)
@@ -497,7 +448,6 @@ ul {
             return
           }
           var chartCode = chart.firstChild.nodeValue;
-          //console.log("chartCode before: "+chartCode)
            
 	        document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
           svgDiv.id="chart"
@@ -520,7 +470,7 @@ nodes.forEach((node) => {
       // Add code to handle the mouseover event here
 			var line=getLineNum(node)
       
-      console.log('Mouse over', line);
+      console.log('Mouse over:', line);
       if (line<0){
         return
       }
@@ -1329,7 +1279,7 @@ function dDraw() {
 }
 dDraw();
 	
-document.querySelector('#code').textContent='package main\nimport "runtime"\nfunc main() {\n\tprintln("Hello, WebAssembly!",runtime.Version())\n}\n'
+//document.querySelector('#code').textContent='package main\nimport "runtime"\nfunc main() {\n\tprintln("Hello, WebAssembly!",runtime.Version())\n}\n'
 var go2 = new Go();
 let mod, inst;
 var wasmBytes
@@ -1402,7 +1352,7 @@ async function downloadWASM(url) {
     console.log("location2: " + location.hash)
     console.log("location3: " + location.hash.slice(1))
     downloadURL = location.hash.slice(1);
-    if (downloadURL != ''){
+     if (downloadURL != ''){
       if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
         url="https://proxy.golang.org/"+downloadURL+"/@latest" //this proxy allows CORS
       }else{
@@ -1418,6 +1368,7 @@ async function downloadWASM(url) {
       goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
     }else{
       //pathOpen might be general, we'll see how this works
+    
       pathOpen("home/src/github.com/gocoderpro/tour")
       showNavigation()
       openInEditor("home/src/github.com/gocoderpro/tour") //default path if one was not provided in the url #bar
