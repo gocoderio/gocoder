@@ -49,9 +49,6 @@ var (
 	domPointer = ""                 //set in gocoder_wasm.go. it's the pointer to the function that can control the dom
 )
 
-// var baseFilesystem = fstest.MapFS{}
-// var dfs = &myMapFS{baseFilesystem}
-// var dfs = easyfs.NewFS()
 var dfs = os.EFS
 
 // from https://go.dev/src/internal/fuzz/fuzz.go
