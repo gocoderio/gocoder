@@ -150,16 +150,16 @@ func main() {
 	fmt.Println("----------------", system, "--------------------")
 	fmt.Printf("------------------- len(os.EFS)=%v\n", len(os.EFS))
 
-	//setup() //which setup to use is determined by the GOARCH
+	setup() //which setup to use is determined by the GOARCH
 
 }
 func init() {
-	//getModules := false //because we are using vendor folder inside the zip
+	getModules := false //because we are using vendor folder inside the zip
 	fmt.Printf("os.EFS=%v\n\n", os.EFS)
 	fmt.Printf("BEFORE UNZIP dfs type=%T\n", dfs)
 	fmt.Printf("BEFORE UNZIP dfs value=%v\n", dfs)
 
-	//unzip(srcZip, "home", getModules) //load initial filesystem
+	unzip(srcZip, "home", getModules) //load initial filesystem
 	fmt.Printf("AFTER UNZIP SET dfs type=%T\n", dfs)
 	fmt.Printf("AFTER UNZIP SET dfs len(dsf)=%v\n", len(dfs))
 }

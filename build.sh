@@ -8,7 +8,7 @@
 #-buildvcs=false is required for reproducible builds. otherwise the github release gets embedded in the binary
 go clean -cache -i
 # Important for Go checksums, we need to skip .git files but not .github files
-cd home && zip -D -x '*.git' -r -X src.zip src 2>&1 >/dev/null && mv src.zip .. && cd ..
+cd home && zip -D -x '*.git' -x 'src/github.com/vikyd/*' -x 'src/github.com/dougwatson/*' -r -X src.zip src 2>&1 >/dev/null && mv src.zip .. && cd ..
 #gzip -k to keep original 
 GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -nf gocoder.wasm && cp gocoder.wasm.gz app/wasm
 

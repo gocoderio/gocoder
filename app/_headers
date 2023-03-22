@@ -1,9 +1,7 @@
 /*
   Access-Control-Allow-Origin: *
   X-Frame-Options: ALLOW-FROM *
-  XFBAR: alex
 
 /wasm/gocoder.wasm.gz
   Content-Type: application/wasm
   Content-Encoding: gzip
-  XFOO: doug
