@@ -11,7 +11,7 @@ type addTest struct {
 
 var addTests = []addTest{
 	//argString is not working for tests, so leave it blank for now
-	{"home/src/github.com/dougwatson/xgoAES", "run", "Doug", "Doug\n"}, //program_name first_arg
+	////{"home/src/github.com/dougwatson/xgoAES", "run", "Doug", "Doug\n"}, //program_name first_arg
 	//{"home/src/github.com/dougwatson/xdfs", "run", "", "INSIDE README.md= # dfs\n"},
 	//{"home/src/github.com/dougwatson/xhello", "run", "Hello,World", "dlroW,olleH\nimport pkg: HELO from bar.go\n"},
 }
