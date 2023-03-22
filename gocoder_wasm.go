@@ -90,12 +90,31 @@ func debugAlert(data string) {
 	<-done
 	fmt.Println("User closed the popup")
 }
-
+func logMemoryUsage() {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	js.Global().Get("console").Call("log", fmt.Sprintf("Alloc: %v kB, TotalAlloc: %v kB, Sys: %v kB, NumGC: %v", m.Alloc/1024, m.TotalAlloc/1024, m.Sys/1024, m.NumGC))
+}
 func setup() {
 	//	*verbose = false
 	println("FUNC setup() wasm here")
 	//_ = stat("/")
 	//_ = stat("main.go")
+
+	// Create a ticker that triggers every 5 seconds
+	ticker := time.NewTicker(1 * time.Second)
+	done := make(chan bool)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				logMemoryUsage()
+			}
+		}
+	}()
+
 	println("MAIN DONE with stat")
 
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
