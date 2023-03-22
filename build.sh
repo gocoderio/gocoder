@@ -9,7 +9,8 @@
 go clean -cache -i
 # Important for Go checksums, we need to skip .git files but not .github files
 cd home && zip -D -x '*.git' -r -X src.zip src 2>&1 >/dev/null && mv src.zip .. && cd ..
-GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -nf gocoder.wasm && mv gocoder.wasm.gz app/wasm
+#gzip -k to keep original 
+GOOS=js GOARCH=wasm go build -o gocoder.wasm -buildvcs=false -ldflags "-s -w" && gzip -knf gocoder.wasm && cp gocoder.wasm.gz app/wasm && cp gocoder.wasm app/wasm 
 
 if [ $# -gt 0 ]; then
     go test && git add -u && git commit -m "$1" && git push && npx wrangler pages publish app --project-name=gocoder-app

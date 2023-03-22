@@ -11,16 +11,16 @@
   <script charset="utf-8" src="js/wasmin/cc.js"></script>
   <script charset="utf-8" src="wasm/wasm_fs.js"></script>
   <script charset="utf-8" src="js/wasmin/playground.js"></script>
-  <script charset="utf-8" src="js/lz-string.min.js"></script>
+  <!--script charset="utf-8" src="js/lz-string.min.js"></script>
   <script src="js/d3.v4.js"></script>
   <script src="js/graphlib-dot.js"></script>
-  <script src="js/dagre-d3.js"></script>
+  <script src="js/dagre-d3.js"></script-->
   <script src="wasm/util.js"></script>
 
   
-  <script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
+  <!--script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
   <script type="text/javascript" src="evaluation/hyperformula.full.min.js"></script>
-  <link rel="stylesheet" href="evaluation/handsontable.full.min.css" />
+  <link rel="stylesheet" href="evaluation/handsontable.full.min.css" /-->
   
   <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
 
@@ -47,8 +47,8 @@
   <script charset="utf-8" src="js/markdown-it/markdown-it.js"></script>
   <script charset="utf-8" src="js/markdown-it/markdown-it-emoji.js"></script>
 -->
-  <script src="js/mermaid.min.js"></script>
-  <script src="js/confetti.browser.min.js"></script>
+  <!--script src="js/mermaid.min.js"></script>
+  <script src="js/confetti.browser.min.js"></script-->
   <style>
     svg .basic.label-container {
       fill: white !important;
@@ -430,311 +430,6 @@ ul {
 }
 
   </style>
-  <script>
-  // if button height changes, change this, otherwise the output scrolling will be off (there could be too much padding at the bottom)
-  const buttonHeight=30 //was 47, this is the measured hight in pixels of the run and save buttons. Needed for slider and toggle header
-
-      // Disable automatic rendering on load                                                                                                                        
-      mermaid.initialize({
-        startOnLoad: false,
-      });
-      
-      // Render the Mermaid chart manually                                                                                                                          
-      function renderChart() {
-
-          const svgDiv = document.createElement("div");
-        
-          var chart = document.getElementById("chart");
-          //console.log("chart length: "+chart.innerHTML.length)
-          if (chart==null || chart.innerHTML.length<10) {
-            return
-          }
-          var chartCode = chart.firstChild.nodeValue;
-           
-	        document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
-          svgDiv.id="chart"
-          svgDiv.classList.add("mermaid")
-          mermaid.mermaidAPI.render("chart1", chartCode, (svgCode) => {
-              svgDiv.innerHTML = svgCode;
-
-        });
-        if (document.querySelector("svg")!=null) {
-          document.querySelector("svg").style.maxWidth="100%"
-          document.querySelector("svg").style.maxHeight="250px"
-        }
-        renderChartHighlight()
-      }
-
-      function renderChartHighlight(){
-      const nodes = document.querySelectorAll('svg .node');
-nodes.forEach((node) => {
-    node.addEventListener('mouseover', function() {
-      // Add code to handle the mouseover event here
-			var line=getLineNum(node)
-      
-      console.log('Mouse over:', line);
-      if (line<0){
-        return
-      }
-			highlightCodeMirrorRow(editor,line - 1, "grey") 
-    });
-
-		node.addEventListener('mouseout', function() {
-			var line=getLineNum(node)
-			 console.log('Mouse out remove', line);
-       if (line<0){
-        return
-      }
-			
-			let lineHandle = editor.getLineHandle(line-1);
-      editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear red highlight from prior run of buggy code
-		});
-});
-      }
-
-      function findLastCheckmark() {
-        let lastCheckAnchor = null;
-        const checkAnchors = document.querySelectorAll('a.check');
-        if (checkAnchors.length == 0) {
-          return null;
-        }
-        console.log("lastCheck checkAnchors.length=",checkAnchors.length)
-        for (let i = 0; i < checkAnchors.length; i++) {
-          lastCheckAnchor = checkAnchors[i];
-          lastCheckAnchor.classList.remove("greyedOut")
-          console.log("lastCheckAnchor.classList.remove(greyedOut)",lastCheckAnchor.innerHTML)
-        }
-        if (lastCheckAnchor==null || lastCheckAnchor.parentNode==null || lastCheckAnchor.parentNode.nextElementSibling==null) {
-          return null //this is the last lesson in menu
-        }
-
-        var nextLesson = lastCheckAnchor.parentNode.nextElementSibling.firstElementChild
-        if (nextLesson==null) {
-          return lastCheckAnchor
-        }
-        console.log("lastCheck nextLesson=",nextLesson.innerHTML)
-        nextLesson.classList.remove("greyedOut")
-        //nextLink
-        showNextLink()
-        return lastCheckAnchor
-      }
-
-    function showNextLink() {
-      var nextLinks = document.getElementsByClassName('nextLink');
-      for (var i = 0; i < nextLinks.length; i++) {
-        nextLinks[i].style.display = 'block';
-      }
-    }
-    function hideNextLink() {
-      var nextLinks = document.getElementsByClassName('nextLink');
-      for (var i = 0; i < nextLinks.length; i++) {
-        nextLinks[i].style.display = 'none';
-      }
-    }
-let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
-//let relativeObj
-function nextOpen(startPath){
-  if (startPath==null) {
-    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  }
-  console.log("nextOpen() startPath=",startPath)
-  //trim
-  startPath=trimSlashes(startPath)
-  var nextElement=findNextAnchor(startPath)
-  if (nextElement==null) {
-    return //end of the line
-  }
-  var nextPath=nextElement.id
-  if (nextElement.hasAttribute("lastLesson")) {
-    console.log("nextOpen() lastLesson=",nextElement.lastLesson)
-    confetti()
-  }else{
-    console.log("nextOpen() not lastLesson nextPath=",nextPath)
-  }
-  console.log("nextOpen() nextPath=",nextPath)
-  pathOpen(nextPath)
-}
-function prevOpen(startPath){
-  if (startPath==null) {
-    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  }
-  console.log("prevOpen() startPath=",startPath)
-  //trim
-  startPath=trimSlashes(startPath)
-  var prevElement=findPreviousAnchor(startPath)
-  if (prevElement==null) {
-    return
-  }
-  var prevPath=prevElement.id
-  
-  console.log("prevOpen() prevPath=",prevPath)
-  if (prevPath==null) {
-    return
-  }
-  pathOpen(prevPath)
-}
-function lessonOpen(obj){
-  id=obj.srcElement.id
-  //relativeObj=obj
-  console.log("lessonOpen("+id+") id=",id)
-  //const footer = document.querySelector('#footer');
-  resetQuestionBox()
-
-  const cursorY = obj.clientY;
-  console.log("obj.srcElement.getBoundingClientRect()=",obj.srcElement.getBoundingClientRect())
-  console.log("cursorY=",cursorY)
-  const footerOffsetY = obj.srcElement.getBoundingClientRect().top;
-  console.log("footerOffsetY=",footerOffsetY)
-  //relativePosition = cursorY - footerOffsetY;
-  relativePosition = cursorY 
-  
-  console.log("relativePosition=",relativePosition)
-  var el=document.getElementById(id)
-  console.log("el=",el)
-  if (!el.classList.contains('greyedOut')) {
-    pathOpen(id)
-    if (el.hasAttribute('lastLesson')) {
-      confetti()
-      console.log("lastCheck lastLesson! el=",el)
-      el.classList.add("check")
-      
-      setTimeout(() => {
-        document.getElementById(id).classList.add("check")
-        console.log("lastCheck added check lastLesson! el=",el)
-      }, 3);
-      return
-    }
-  }
-  scrollToSection(event, id)  
-  //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
-  console.log("scroll to section=",id)
-}
-
-function findNextAnchor(path) {
-  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
-  if (currentElement==null) {
-    path="menu" 
-    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
-    console.log("findNextAnchor default to id=menu")
-  }
-  console.log("findNextAnchor("+path+") currentElement=",currentElement)
-  //let nextElement = currentElement.nextElementSibling;
-  let nextElement = getNextElement(currentElement)
-  
-  while (nextElement) {
-    console.log("findNextAnchor nextElement.tagName=",nextElement.tagName)
-    if (nextElement.tagName === 'A' || nextElement.tagName === 'a') {
-      return nextElement;
-    }
-//    nextElement = nextElement.nextElementSibling;
-    nextElement = getNextElement(nextElement)
-  }
-  return null;
-}
-function findPreviousAnchor(path) {
-  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
-  if (currentElement==null) {
-    return null
-//    path="menu" 
-//    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
-//    console.log("findPreviousAnchor default to id=menu")
-  }
-  console.log("findPreviousAnchor("+path+") currentElement=",currentElement)
-  //let nextElement = currentElement.nextElementSibling;
-  let prevElement = getPreviousElement(currentElement)
-  
-  while (prevElement) {
-    console.log("findPrevAnchor prevElement.tagName=",prevElement.tagName)
-    if (prevElement.tagName === 'A' || prevElement.tagName === 'a') {
-      console.log("found=",prevElement.innerHTML)
-      return prevElement;
-    }
-//    nextElement = nextElement.nextElementSibling;
-    prevElement = getPreviousElement(prevElement)
-  }
-  return null;
-}
-function getNextElement(node) {
-  console.log("getNextElement("+node.id+")")
-  // If the node has a child, return the first child
-  if (node.firstElementChild) {
-    return node.firstElementChild;
-  }
-
-  // If the node has a next sibling, return the next sibling
-  if (node.nextElementSibling) {
-    return node.nextElementSibling;
-  }
-
-  // Traverse up the DOM tree to find the next sibling of an ancestor
-  while (node.parentElement) {
-    node = node.parentElement;
-    if (node.nextElementSibling) {
-      return node.nextElementSibling;
-    }
-  }
-
-  // If no more elements are found, return null
-  return null;
-}
-function getPreviousElement(node) {
-  console.log("getPreviousElement("+node.id+")")
-
-  var list=document.getElementById('menu').querySelectorAll('a');
-  var prevElement=null
-  for (var i = 0; i < list.length; i++) {
-    console.log("list["+i+"].id=",list[i].id)
-    if (list[i].id==node.id) {
-      console.log("found node.id=",node.id)
-      return prevElement
-    }
-    prevElement=list[i]
-  }
-  return null;
-}
-/*
-  function resizeOutputHeight(){
-    //mouse
-    console.log("resizeOutputHeight()")
-    var hr = document.querySelector('#slider');
-    var rect = hr.getBoundingClientRect();
-    var hrHeightFromBottom = window.innerHeight - rect.bottom;      
-    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom}px`;   
-  }
-*/
-  function rightResizeOutputHeight(){
-    var hr = document.querySelector('#rightSlider');
-    var rect = hr.getBoundingClientRect();
-    var hrHeightFromBottom = window.innerHeight - rect.bottom;
-    if (hrHeightFromBottom<30) {
-      const mc = document.getElementById("modal-container");
-      mc.style.display = "none";
-      return
-    }      
-    document.querySelector('#output').style.height= `${hrHeightFromBottom-buttonHeight}px`;
-    const mc = document.getElementById("modal-container");
-    mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
-  }
-
-  function toggleHead() {
-    //currently the output window height is too short if page is refreshed without header
-    //otherwise it looks fine
-    console.log("toggleHead()")
-    var x = document.getElementById("head");
-    if (x.style.display === "none") {
-      x.style.display = "block";
-      console.log("header!")
-      document.getElementById("indicatorReadme").style.bottom="90px"
-
-    } else {
-      console.log("no header!")
-      x.style.display = "none";
-      document.getElementById("indicatorReadme").style.bottom="22px"
-    }
-
-    rightResizeOutputHeight()
-  }
-  </script>
 </head>
 <body style="overflow: hidden;">
   <div id="banner" >
@@ -878,19 +573,6 @@ function getPreviousElement(node) {
 
 
 
-          <!--div id="modal-content">
-            <form>
-              <label for="import">Go Imports</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
-              </div>
-              <label for="proxy">CORS Proxy</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-              </div>
-            </form>
-          </div-->
-          <!---------------------------->
         </div>
       </div>
 
@@ -898,391 +580,8 @@ function getPreviousElement(node) {
 	</div>
 
 <script>
-  
-  ///scroll for more///
-
-////////////////////
-/*
-const container = document.querySelector('#menuContent');
-function checkMenuOverflow() {
-  console.log("checkOverflow scrollHeight: " + container.scrollHeight + " clientHeight: " + container.clientHeight )
-  if (container.scrollHeight > container.clientHeight) {
-    console.log("Scroll for more!!!")
-    
-    const indicator = document.createElement('div');
-    indicator.textContent = 'Scroll for more';
-    indicator.style.position = 'absolute';
-    indicator.style.left = '50%';
-    indicator.style.transform = 'translateX(-50%)';
-    indicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    if (document.querySelector("#head").style.display == "none") {
-      console.log("head is hidden 25")
-      indicator.style.bottom = 25 + 'px';
-    } else {
-      console.log("head is visible 100")
-      indicator.style.bottom = 100 + 'px';
-    }
-    indicator.id="indicatorMenu"
-    container.appendChild(indicator);
-  }
-}
-container.addEventListener('mouseenter', checkMenuOverflow);
-// Remove indicator element on mouseleave
-container.addEventListener('mouseleave', function() {
-  var item = document.getElementById("indicatorMenu");
-  if (item != null){
-    container.removeChild(document.querySelector('#indicatorMenu'));
-  }
-});
-*/
-///
-
-const readmeContainer = document.querySelector('#readmeContent');
-function checkReadmeOverflow() {
-  console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
-  if (readmeContainer.scrollHeight > readmeContainer.clientHeight) {
-   // console.log("Scroll for more!!!")
-   /* 
-    const readmeIndicator = document.createElement('div');
-    readmeIndicator.textContent = 'Scroll for more';
-    readmeIndicator.style.position = 'absolute';
-    readmeIndicator.style.left = '50%';
-    readmeIndicator.style.transform = 'translateX(-50%)';
-    readmeIndicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    readmeIndicator.style.bottom = window.innerHeight - 20 + 'px'; //was -20
-    readmeIndicator.id="indicatorReadme"
-    readmeContainer.appendChild(readmeIndicator);
-    */
-    document.querySelector('#indicatorReadme').style.display="block"
-
-  }
-}
-readmeContainer.addEventListener('mouseenter', checkReadmeOverflow);
-// Remove indicator element on mouseleave
-readmeContainer.addEventListener('mouseleave', function() {
-  var item = document.getElementById("indicatorReadme");
-  if (item != null){
-    document.querySelector('#indicatorReadme').style.display="none"
-//    readmeContainer.removeChild(item);
-  }
-});
-
-/////end scrooll for more/////
-
-/*
-  const slider = document.querySelector('#slider');
-  const topPanel = document.querySelector('#readmeContent');
-  const bottomPanel = document.querySelector('#menuContent');
-
-  let sliderStartY = 0;
-  let topPanelStartHeight = 0;
-  let bottomPanelStartHeight = 0;
-
-  slider.addEventListener('mousedown', e => {
-    e.preventDefault();
-    sliderStartY = e.clientY;
-    topPanelStartHeight = topPanel.offsetHeight;
-    bottomPanelStartHeight = bottomPanel.offsetHeight;
-    document.addEventListener('mousemove', sliderMove);
-    document.addEventListener('mouseup', sliderStop);
-  });
-
-  function sliderMove(e) {
-    var mouseHeight = window.innerHeight - event.clientY;
-    if (mouseHeight<30) {
-      return
-    }
-    const delta = e.clientY - sliderStartY;
-    topPanel.style.height = `${topPanelStartHeight + delta}px`;
-    bottomPanel.style.height = `${mouseHeight}px`;  
-  }
-
-  function sliderStop() {
-    document.removeEventListener('mousemove', sliderMove);
-    document.removeEventListener('mouseup', sliderStop);
-  }
-  */
-/////////////////////////////////////////////////////////
- 
-  //var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
-  var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
-function setConfig(){
-  var modalButton = document.querySelector("#modal-button")
-  console.log("setConfig() modalButton.value=",modalButton.value)
-
-  if ( modalButton.value == "Close"){
-    // this is set in cc.js in handleFindBugs(). Sometimes you just want to close the modal
-    document.getElementById("modal-container").style.display = "none";
-    //modalButton.style.visibility = "hidden"
-    //modalButton.value = "Save"
-    resetQuestionBox()
-    
-    modalButton.value = "Help"
-    return
-  }
-/*
-  PROXY = document.querySelector("#PROXY").value
-  if (document.querySelector("#import").value.length > 0){
-    console.log("importing: " + document.querySelector("#import").value)
-    goImport(document.querySelector("#import").value)
-    document.querySelector("#import").value=""
-  }
-  */
-  document.getElementById("modal-content").style.display="block"
-  document.getElementById("question").value = "";
-
-  
- toggleModal()
-}
-
-var selectedLevel="beginner"; //default
-
-function toggleModal() {
-  var modalContainer = document.getElementById("modal-container");
-  var modalButton = document.getElementById("modal-button");
-  
-  if (modalContainer.style.display === "none") {
-      rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
- 
- /*
-      modalContainer.style.width="200px"
-      modalContainer.innerHTML = `
-      <div id="modal-content">
-          <form>
-            <label for="import">Github Import</label>
-            <div >
-              <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
-            </div>
-            <label for="proxy">CORS Proxy</label>
-            <div >
-              <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-            </div>
-          </form>
-        </div>
-      `
-      */
-      modalContainer.style.width="400px"
-/*
-      modalContainer.innerHTML = `
-      <div id="modal-content">
-          <form  style="margin-top:0px;padding-top:0px">
-            <div style="display: flex; align-items: center;">
-  
-            <label for="question" style="margin-top:0px;padding-top:0px">Question about this program?</label>
-            <select id="level" style="margin-left: 10px;margin-top:1px">
-              <option value="beginner">beginner</option>
-              <option value="advanced">advanced</option>
-            </select>
-            </div>
-            <div >
-              <textarea rows="4"  style="padding-top:5px;vertical-align:middle;width:395px" type="text" id="question" autocorrect="off"></textarea>
-              </div>
-              <div style="width:100%;text-align:right;padding-top:10px;width:395px">
-                <button type="button" onclick="handleQuestion(document.querySelector('#level').value,document.querySelector('#question').value)" style="width:50px">Ask</button>
-              </div>
-          </form>
-        </div>
-      `
-*/
-
-      modalContainer.style.display = "block";
-      document.getElementById("question").focus()
-    //setTimeout(function () {
-    //document.getElementById("question").focus();
-    //}, 100);
-  } else {
-      modalContainer.style.display = "none";
-  }
-  console.log("modalButton.style.visibility=",modalButton.style.visibility)
-  /*
-  if (modalButton.style.visibility === "hidden") {
-    //modalButton.style.display = "block";
-
-    console.log("SHOW",modalButton.style.visibility)
-    modalButton.value="Save"
-    modalButton.style.visibility = "visible";      
-  } else {
-    //modalButton.style.display = "none";
-    console.log("HIDE",modalButton.style.visibility)
-    modalButton.style.visibility = "hidden";
-  }
-  */
-  modalButton.value="Close"
-  modalButton.style.visibility = "visible";
-}
-
-//modalButton.style.vertical-align = "middle";
-  var _data=`Access-Control-Expose-Headers: X-Stream-Output, X-Chunked-Output, X-Content-Length
-Content-Type: text/plain
-Server: kubo/0.16.0
-Trailer: X-Stream-Error
-Vary: Origin
-X-Content-Length: 30
-X-Stream-Output: 1
-Date: Sun, 04 Dec 2022 02:17:42 GMT
-Transfer-Encoding: chunked
-
-1e
-Ht there, this is a test !@#$
-`.trim()
- 
-//mode: 'no-cors',
-//  body: JSON.stringify(_data),
-//  headers: {"Content-type": "application/json; charset=UTF-8"}
-  
-function togglePin(){
-  console.log("togglePin()")
-  fetch('http://localhost:5001/api/v0/add', {
-  method: "POST",
-  body: _data
-})
-.then(response => response.json()) 
-.then(json => console.log(json))
-.catch(err => console.log(err));
-}
-//var md = window.markdownit() //warning, this can break the horizontal adjusting center bar
-
-// A function is used for dragging and moving
-function dragElement(element, direction){
-  console.log("dragElement(",element,",",direction,")")
-    var   md; // remember mouse down info
-    const first  = document.getElementById("first");
-    const second = document.getElementById("second");
-
-    element.onmousedown = onMouseDown;
-
-    function onMouseDown(e)
-    {
-        md = {e,
-              offsetLeft:  element.offsetLeft,
-              offsetTop:   element.offsetTop,
-              firstWidth:  first.offsetWidth,
-              secondWidth: second.offsetWidth
-             };
-
-        document.onpointermove = onMouseMove;
-        document.onpointerup = () => {
-            document.onpointermove = document.onpointerup = null;
-        }
-    }
-
-    function onMouseMove(e)
-    {
-        var delta = {x: e.clientX - md.e.clientX,
-                     y: e.clientY - md.e.clientY};
-
-        if (direction === "H" ) // Horizontal
-        {
-            // Prevent negative-sized elements
-            delta.x = Math.min(Math.max(delta.x, -md.firstWidth),
-                       md.secondWidth);
-
-            element.style.left = md.offsetLeft + delta.x + "px";
-            first.style.width = (md.firstWidth + delta.x) + "px";
-            second.style.width = (md.secondWidth - delta.x) + "px";
-        }
-        //if(element.getBoundingClientRect().left+window.scrollX<270){
-
-        /*
-        if(element.getBoundingClientRect().left+window.scrollX<70){
-          document.querySelector("#ipfsPin").style.display = 'none'
-        }else{
-          document.querySelector("#ipfsPin").style.display = 'block'  
-        }
-        */
-    }
-}
-dragElement( document.getElementById("separator"), "H" );
-</script>
-
-  <form>
-   <textarea id="inputGraph" rows="2" style="display: none" onKeyUp="dDraw();">
-    digraph ast {
-    }
-    </textarea>
-  </form>
-  <svg width=201 height=201>
-    <g/>
-  </svg>
-  <br>
-
-<script>
-
-
-function graphToURL() {
-  console.log("graphToURL()")
-  var elems = [window.location.protocol, '//',
-             window.location.host,
-             window.location.pathname,
-             '?'];
-
-  var queryParams = [];
-  if (debugAlignment) {
-    queryParams.push('alignment=' + debugAlignment);
-  }
-  queryParams.push('graph=' + encodeURIComponent(inputGraph.value));
-  elems.push(queryParams.join('&'));
-  return elems.join('');
-}
-
-var inputGraph = document.querySelector("#inputGraph");
-var graphLink = d3.select("#graphLink");
-var oldInputGraphValue;
-var graphRE = /[?&]graph=([^&]+)/;
-var graphMatch = window.location.search.match(graphRE);
-if (graphMatch) {
-  inputGraph.value = decodeURIComponent(graphMatch[1]);
-}
-var debugAlignmentRE = /[?&]alignment=([^&]+)/;
-var debugAlignmentMatch = window.location.search.match(debugAlignmentRE);
-var debugAlignment;
-if (debugAlignmentMatch) debugAlignment = debugAlignmentMatch[1];
-
-// Set up zoom support
-var svg = d3.select("svg"),
-    inner = d3.select("svg g"),
-    zoom = d3.zoom().on("zoom", function() {
-      inner.attr("transform", d3.event.transform);
-    });
-svg.call(zoom);
-
-// Create and configure the renderer
-var render = dagreD3.render();
-var g;
-console.log("dDraw defined")
-
-function dDraw() {
-  console.log("dDraw()")
-  if (oldInputGraphValue !== inputGraph.value) {
-	  inputGraph.setAttribute("class", "");
-	  oldInputGraphValue = inputGraph.value;
-	  try {
-	    g = graphlibDot.read(inputGraph.value);
-	  } catch (e) {
-	    inputGraph.setAttribute("class", "error");
-	    console.log("oof")
-	    throw e;
-	  }
-	  // Save link to new graph
-	  graphLink.attr("href", graphToURL());
-	  // Set margins, if not present
-	  if (!g.graph().hasOwnProperty("marginx") && !g.graph().hasOwnProperty("marginy")) {
-	    g.graph().marginx = 0;
-	    g.graph().marginy = 0;
-	  }
-	  g.graph().transition = function(selection) {
-	    return selection.transition().duration(500);
-    };
-    // Render the graph into svg g
-    d3.select("svg g").call(render, g);
-  }
-}
-dDraw();
-	
-//document.querySelector('#code').textContent='package main\nimport "runtime"\nfunc main() {\n\tprintln("Hello, WebAssembly!",runtime.Version())\n}\n'
 var go2 = new Go();
 let mod, inst;
-var wasmBytes
 
 //loads the wasm into go2 
 async function downloadWASM(url) {
@@ -1314,9 +613,9 @@ async function downloadWASM(url) {
   //$('#status').text('Loaded'); //clear
   document.querySelector('#status').textContent='Loaded'
 
-  //fileBytes = pako.ungzip(new Uint8Array(array))
-  wasmBytes = pako.ungzip(new Uint8Array(array))
-  //$('#status').html(''); //clear
+  var wasmBytes = pako.ungzip(new Uint8Array(array))
+  //var wasmBytes = new Uint8Array(array)
+  
   document.querySelector('#status').innerHTML=''
   startUngzip = Math.round(performance.now());
   var imgHeight = 16; //24;
@@ -1331,13 +630,11 @@ async function downloadWASM(url) {
 	  if(cont == numImgs){
       clearInterval(animation);
 	  }
-  }
-
-  //wasmBytes=fileBytes	 
+  } 
   
   // Failed to execute 'compile' on 'WebAssembly': An argument must be provided, which must be a Response or Promise<Response> object
-  //WebAssembly.instantiateStreaming(fetch("wasm/xrunner.wasm"), go2.importObject).then((result) => {
-  WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
+  WebAssembly.instantiateStreaming(fetch("wasm/gocoder.wasm"), go2.importObject).then((result) => {
+  //WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
     mod = result.module;
     inst = result.instance;
     document.getElementById("runButton").disabled = false;
@@ -1348,9 +645,9 @@ async function downloadWASM(url) {
     document.querySelector('#runButton').value='Run'
     //$('#testButton').val('Test');
     document.querySelector('#testButton').value='Test'
-    console.log("location1: " + window.location.href)
-    console.log("location2: " + location.hash)
-    console.log("location3: " + location.hash.slice(1))
+    console.log("a location1: " + window.location.href)
+    console.log("a location2: " + location.hash)
+    console.log("a location3: " + location.hash.slice(1))
     downloadURL = location.hash.slice(1);
      if (downloadURL != ''){
       if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
@@ -1372,7 +669,8 @@ async function downloadWASM(url) {
      // pathOpen("home/src/github.com/gocoderpro/tour")
      // showNavigation()
      // openInEditor("home/src/github.com/gocoderpro/tour") //default path if one was not provided in the url #bar
-     console.log("test.html ------------------------------------------")
+     wasmBytes = null
+     console.log("test.html 2------------------------------------------")
     }
   }).catch((err) => {
     console.log("BIG ERROR1")
@@ -1383,17 +681,8 @@ async function downloadWASM(url) {
     
 }
 
-console.log("about to downloadWASM")
-downloadWASM('wasm/gocoder.wasm.gz')
-
-
-
-
+//console.log("about to downloadWASM")
+//downloadWASM('wasm/gocoder.wasm.gz')
 </script>
-
-
-		  
-
-
 </body>
 </html>
