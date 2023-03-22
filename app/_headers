@@ -1,6 +1,6 @@
 /*
   Access-Control-Allow-Origin: *
   X-Frame-Options: ALLOW-FROM *
-/wasm/gocoder.wasm.gz
+wasm/gocoder.wasm.gz
   Content-Type: application/wasm
   Content-Encoding: gzip
