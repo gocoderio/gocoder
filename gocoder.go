@@ -150,7 +150,7 @@ func main() {
 	fmt.Println("----------------", system, "--------------------")
 	fmt.Printf("------------------- len(os.EFS)=%v\n", len(os.EFS))
 
-	setup() //which setup to use is determined by the GOARCH
+	//setup() //which setup to use is determined by the GOARCH
 
 }
 func init() {
