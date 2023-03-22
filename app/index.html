@@ -633,9 +633,6 @@ function findPreviousAnchor(path) {
   currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
   if (currentElement==null) {
     return null
-//    path="menu" 
-//    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
-//    console.log("findPreviousAnchor default to id=menu")
   }
   console.log("findPreviousAnchor("+path+") currentElement=",currentElement)
   //let nextElement = currentElement.nextElementSibling;
