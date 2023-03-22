@@ -1004,9 +1004,7 @@ readmeContainer.addEventListener('mouseleave', function() {
   */
 /////////////////////////////////////////////////////////
  
-  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
-//  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
-  //var md = window.markdownit().use(window.markdownitEmoji);
+  //var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
   var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
 function setConfig(){
   var modalButton = document.querySelector("#modal-button")
@@ -1386,137 +1384,10 @@ async function downloadWASM(url) {
 }
 
 console.log("about to downloadWASM")
-downloadWASM('wasm/gocoder.wasm.gz')
-
-async function goRunner(fileName,buttonName) {
-  document.querySelector('#output').innerHTML = '' //clear old results
-  console.log("goRunner(",fileName,buttonName,")")  
-    try {
-        //const response = await MyGoFunc('https://api.taylor.rest/')
-        argString=document.querySelector('#argString').value
-        console.log("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
-        const response = await goRun(currentPath,buttonName, argString)
-        console.log("javascript->go goRunner response=",response)
-        goRunnerCallback(currentPath,response);
-    } catch (err) {
-        console.error('Caught exception', err)
-    }
-}
-function runJavascriptCode() {
-  var code = editor.getValue();
-  const logDiv = document.querySelector('#output')
-
-  // Save a reference to the original console.log method
-  const originalLog = console.log;
-
-  // Define a new console.log method that writes to the <div>
-  console.log = function(...args) {
-    logDiv.innerHTML += args.join(" ") + "<br>";
-  };
-
-  //console.log("Program started."); // Test the new console.log method
-  var result = eval(code);
-
-  // Restore the original console.log method
-  console.log = originalLog;
-  document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
-}
-
-//async function runCode(code) {
-//  const [module1, module2] = await Promise.all([
-//    import('module-name-1'),
-//    import('module-name-2')
-//  ]);  
-//  eval(code);
-//}
-
-
-var currentFile='/home' //default until it gets set by the user
-function runner(buttonName) {
+//downloadWASM('wasm/gocoder.wasm.gz')
 
 
 
-  console.log("runner(",buttonName,")")
-  console.log("innerHTML=",document.querySelector('#output').innerHTML)
-  start = Math.round(performance.now());
-  saveFile();
-  fileName=document.getElementById('fileName').getAttribute('title')
-  if (fileName.endsWith(".js")){
-    runJavascriptCode()
-    return
-  }
-
-  if (go2.exited) {
-	  console.log("try to start go2")
-	  go2=new Go()
-	  console.log("reload wasm");
-    WebAssembly.instantiate(wasmBytes, go2.importObject).then(result =>{
-	    go2.run(result.instance); //saving in case there is a crash later
-	  }).then(function() {
-	    console.log("worked");
-	  }, function() {
-	    console.log("failed");
-	  });
-    console.log("reloaded go2.exited=",go2.exited)
-	  console.log("HERE")
-  }
-
-  console.log("calling goRunner from index.html currentPath=",currentPath)
-  goRunner(currentPath,buttonName); //this runs the program, filePath is the current directory
-  
-  
-}
-function goRunnerCallback(pathName,arr){
-    //all the rest of this needs to be in a callback
-    console.log("DDOONNEE")
-  if (typeof arr == 'undefined' || arr.length<2){
-	  console.log("Fatal Error - recovering")
-    alert("Fatal error in program- recovering")
-    downloadWASM('wasm/gocoder.wasm.gz') //recover
-	  return;
-  }
-  myStdout = arr[0];
-  myStderr = arr[1];
-  myFmt = arr[2];
-  dotStr = arr[3];
-  dotStrLastCharHack = arr[4];
-  console.log("stderr="+myStderr);
-  console.log("stdout="+myStdout);
-  console.log(Date.now());
-  //$('#inputGraph').val(dotStr);
-  document.querySelector('#inputGraph').value = dotStr;
-  //$('#inputGraph').val($('#inputGraph').val()+'}');
-  document.querySelector('#inputGraph').value = document.querySelector('#inputGraph').value+'}';
-  dDraw();
-  //document.querySelector("#files").style.display = 'none';
-  //document.querySelector("#readme").style.display = 'block';
-            
-  //$('#output').find('pre').html(myStdout+"<br/><b style='color:black'>"+myStderr+"</b><br/><b style='color:brown'>Done in " +Math.round(performance.now() - start)/1000+"s </b>")
-  document.querySelector('#output').innerHTML = myStdout+"<b style='color:black'>"+myStderr+"</b>"
-  document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
-  /*
-  if (myStderr != ""){
-    editor.focus()
-    errRow=6-1
-	  errCol=12-1
-	  editor.setCursor({line:errRow, ch: errCol})
-  }
-  */
-  console.log("B myStderr="+myStderr)
-                        
-  if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
-    console.log("B Program error myStdout=",myStdout)
-    let arr = myStderr.split(":");
-    buggyLine=Number(arr[1])
-    if ( typeof buggyLine === "number"){ //if it is a number, then it is a line number
-      console.log("C Program error: "+buggyLine)
-      highlightCodeMirrorRow(editor,buggyLine - 1, "red") //red or grey allowed to mark the first buggy line, class defined above in styles
-    }
-  }
-  //editor.setValue(goRead(fileName))
-  findLastCheckmark() //need to update the checkmarks
-}
-console.log("-------------------")
 
 </script>
 
