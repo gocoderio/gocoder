@@ -585,6 +585,7 @@ let mod, inst;
 
 //loads the wasm into go2 
 async function downloadWASM(url) {
+  /*
 	console.log("downloadWASM(",url,")")
 	const response = await fetch(url);
 	console.log("downloading2 WASM")
@@ -631,9 +632,9 @@ async function downloadWASM(url) {
       clearInterval(animation);
 	  }
   } 
-  
+  */
   // Failed to execute 'compile' on 'WebAssembly': An argument must be provided, which must be a Response or Promise<Response> object
-  WebAssembly.instantiateStreaming(fetch("wasm/gocoder.wasm"), go2.importObject).then((result) => {
+  WebAssembly.instantiateStreaming(fetch(url), go2.importObject).then((result) => {
   //WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
     mod = result.module;
     inst = result.instance;
@@ -682,7 +683,7 @@ async function downloadWASM(url) {
 }
 
 //console.log("about to downloadWASM")
-//downloadWASM('wasm/gocoder.wasm.gz')
+downloadWASM('wasm/gocoder.wasm.gz')
 </script>
 </body>
 </html>
