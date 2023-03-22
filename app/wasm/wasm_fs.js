@@ -425,13 +425,7 @@ function makeFileNavigation(path,focusName){
     trimCurrentPath=trimSlashes(currentPath)
     //console.log("makeFileNavigation does fileNamePath=",fileNamePath," == path=",trimCurrentPath,"? focusName=",focusName)
     if (fileName.length>0 && fileNamePath!=trimCurrentPath){
-      //  console.log("clear the file editor since we are changing directories")
-        //var y2=goRead("home/src/github.com/gocoderpro/tour/main.go")
-        //alert("y2="+y2)
-        //saveFile() //commented out cause it was causing a bug, first time you open a file it would save it blank
-        //var y3=goRead("home/src/github.com/gocoderpro/tour/main.go")
-        //alert("y3="+y3)
-  
+      //console.log("clear the file editor since we are changing directories") 
         document.querySelector('#fileName').setAttribute('title','')
         document.querySelector('#fileName').innerHTML=""
         editor.setValue("")

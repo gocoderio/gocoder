@@ -7,12 +7,6 @@
 [submodule "home/src/github.com/dougwatson/xhello"]
 	path = home/src/github.com/dougwatson/xhello
 	url = git@github.com:dougwatson/xhello.git
-[submodule "home/src/github.com/gocoderpro/tour"]
-	path = home/src/github.com/gocoderpro/tour
-	url = git@github.com:gocoderpro/tour.git
-[submodule "home/src/github.com/gocoderpro/easyfs"]
-	path = home/src/github.com/gocoderpro/easyfs
-	url = git@github.com:gocoderpro/easyfs.git
 [submodule "home/src/github.com/dougwatson/foo"]
 	path = home/src/github.com/dougwatson/foo
 	url = git@github.com:dougwatson/foo.git
@@ -22,6 +16,12 @@
 [submodule "home/src/github.com/vikyd/go-checksum"]
 	path = home/src/github.com/vikyd/go-checksum
 	url = git@github.com:vikyd/go-checksum.git
-[submodule "home/src/github.com/gocoderpro/spreadsheet"]
-	path = home/src/github.com/gocoderpro/spreadsheet
-	url = git@github.com:gocoderpro/spreadsheet.git
+[submodule "home/src/github.com/gocoderio/tour"]
+	path = home/src/github.com/gocoderio/tour
+	url = git@github.com:gocoderio/tour.git
+[submodule "home/src/github.com/gocoderio/easyfs"]
+	path = home/src/github.com/gocoderio/easyfs
+	url = git@github.com:gocoderio/easyfs.git
+[submodule "home/src/github.com/gocoderio/spreadsheet"]
+	path = home/src/github.com/gocoderio/spreadsheet
+	url = git@github.com:gocoderio/spreadsheet.git

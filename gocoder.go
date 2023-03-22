@@ -165,83 +165,6 @@ func init() {
 }
 
 // ex: 0x1150050, use fmt.Sprintf("%p", fs) to get the pointer as a string
-var builtIn = `
-import (
-	"fmt"
-	//"testing/fstest"
-	"unsafe"
-	//"os"
-	"strconv"
-	//"strings"
-	//"reflect"
-	//"github.com/traefik/yaegi/interp"
-	"github.com/gocoderpro/easyfs"
-)
-/*
-var FS = easyfs.EasyFS{}
-
-func init() {
-	fmt.Println("init() called")
-	ptrStr := reflect.ValueOf(*interp.Self).FieldByName("opt").FieldByName("filesystem")
-	s := fmt.Sprintf("%v", ptrStr)
-	FS=strPointerToFS(s)
-}
-
-	s := fmt.Sprintf("%v", ptrStr)
-	println("ptrStr=", s)
-
-	ifs, err := strPointerToFS(s)
-*/	
-
-// returns an existing filesystem from an environment variable
-func GetFS() (EasyFS, error) {
-	ptrStr := os.Getenv("EASYFS") //this is the pointer address of an existing easyFS filesystem in hex
-	if ptrStr == "" {
-		return NewFS(), fmt.Errorf("EASYFS environment variable not set so creating new filesystem")
-	}
-	s := fmt.Sprintf("%v", ptrStr)
-	return strPointerToFS(s)
-}
-
-func (m EasyFS) GetFSAddress() string {
-	return fmt.Sprintf("%v", unsafe.Pointer(&m))
-}
-
-// returns an filesystem from a string pointer
-func strPointerToFS(s string) (fs EasyFS, err error) {
-	p, err := strconv.ParseUint(s, 0, 64) //should be the address in hex
-	// convert the unsigned integer to a pointer
-	pptr := unsafe.Pointer(uintptr(p))
-	// Use type assertion to convert the pointer to a pointer to myMapFS
-	x := (*EasyFS)(pptr)
-	fs = *x        // dereference the pointer to get the value
-	return fs, err //you can use this value to call methods on it like ReadFile
-}
-
-//Inception- this is working but an alternate posibility is https://github.com/traefik/yaegi/issues/262
-func runRemote(ptrString string,args []string) {
-	fmt.Printf("runRemote ptrString=%s args=%+v\n", ptrString, args)
-	//Convert it to a uint64
-	ptrInt, _ := strconv.ParseUint(ptrString, 10, 64)
-
-	//They should match
-	fmt.Printf("Address as String: %s as Int: %d\n", ptrString, ptrInt)
-
-	//Convert the integer to a uintptr type
-	ptrVal := uintptr(ptrInt)
-
-	//Convert the uintptr to a Pointer type
-	ptr := unsafe.Pointer(ptrVal)
-
-	//Get the string pointer by address
-	funcPtr := (*func([]string))(ptr)
-
-	fmt.Printf("funcPtr %d Type=%T\n", funcPtr, funcPtr)
-
-	//Run the function
-	(*funcPtr)(args)
-}
-`
 
 // try to remove this function
 func formatGoCode(str string) (stdout, stderr string) {
@@ -384,11 +307,7 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 
 	var v reflect.Value
 	if buttonName == "run" {
-		//v, err = iGo.Eval(packageName + ".GoCoder")
-		//_, err := iGo.Eval(builtIn)
-		//if err != nil {
-		//	fmt.Println("ERROR builtIn", err)
-		//}
+
 		println("calling findMainProgram", pathName)
 		fileName, err := findMainProgram(pathName)
 		if err != nil {
