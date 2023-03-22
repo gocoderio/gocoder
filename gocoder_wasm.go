@@ -91,11 +91,16 @@ func debugAlert(data string) {
 	<-done
 	fmt.Println("User closed the popup")
 }
+
+var counter = 0
+
 func logMemoryUsage() {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	js.Global().Get("console").Call("log", fmt.Sprintf("Alloc: %v kB, TotalAlloc: %v kB, Sys: %v kB, NumGC: %v", m.Alloc/1024, m.TotalAlloc/1024, m.Sys/1024, m.NumGC))
+	js.Global().Get("console").Call("log", fmt.Sprintf("%d Alloc: %v kB, TotalAlloc: %v kB, Sys: %v kB, NumGC: %v", counter, m.Alloc/1024, m.TotalAlloc/1024, m.Sys/1024, m.NumGC))
+	counter++
 }
+
 func setup() {
 	//	*verbose = false
 	println("FUNC setup() wasm here")
