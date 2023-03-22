@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall/js"
+	"time"
 	"unsafe"
 )
 
