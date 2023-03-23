@@ -761,7 +761,7 @@ function getPreviousElement(node) {
     </span>
     <span style="flex-grow: 1; margin: 0 20px;"></span>
     <span style="background-color:#eee;">
-      <b style="display:none;" id="openFile"></b>
+      <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
       <b id="fileName" onclick="saveFile()" title="">main.go</b>&nbsp;&nbsp;
       <b id="ipfsPin" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
@@ -1364,9 +1364,9 @@ async function downloadWASM(url) {
     }else{
       //pathOpen might be general, we'll see how this works
     
-      pathOpen("home/src/github.com/gocoderpro/tour")
+      pathOpen("home/src/github.com/gocoderio/tour")
       showNavigation()
-      openInEditor("home/src/github.com/gocoderpro/tour") //default path if one was not provided in the url #bar
+      openInEditor("home/src/github.com/gocoderio/tour") //default path if one was not provided in the url #bar
     }
   }).catch((err) => {
     console.log("BIG ERROR1")

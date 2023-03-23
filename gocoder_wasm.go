@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"syscall/js"
-	"time"
 	"unsafe"
 )
 
@@ -108,18 +107,20 @@ func setup() {
 	//_ = stat("main.go")
 
 	// Create a ticker that triggers every 5 seconds
-	ticker := time.NewTicker(1 * time.Second)
-	done := make(chan bool)
-	go func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-				logMemoryUsage()
+	/*
+		ticker := time.NewTicker(1 * time.Second)
+		done := make(chan bool)
+		go func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					logMemoryUsage()
+				}
 			}
-		}
-	}()
+		}()
+	*/
 
 	println("MAIN DONE with stat")
 

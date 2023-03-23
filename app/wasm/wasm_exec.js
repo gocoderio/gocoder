@@ -120,7 +120,7 @@
 			}
 
 			const loadValue = (addr) => {
-				console.log("loadValue", addr)
+				//console.log("loadValue", addr)
 
 				const f = this.mem.getFloat64(addr, true);
 				if (f === 0) {
@@ -136,7 +136,7 @@
 
 			const storeValue = (addr, v) => {
 				const nanHead = 0x7FF80000;
-				console.log("storeValue", addr, v)
+				//console.log("storeValue", addr, v)
 				if (typeof v === "number" && v !== 0) {
 					if (isNaN(v)) {
 						this.mem.setUint32(addr + 4, nanHead, true);
@@ -231,7 +231,7 @@
 
 					// func wasmWrite(fd uintptr, p unsafe.Pointer, n int32)
 					"runtime.wasmWrite": (sp) => {
-						console.log("runtime.wasmWrite", sp)
+						//console.log("runtime.wasmWrite", sp)
 						sp >>>= 0;
 						const fd = getInt64(sp + 8);
 						const p = getInt64(sp + 16);
@@ -264,7 +264,7 @@
 
 					// func scheduleTimeoutEvent(delay int64) int32
 					"runtime.scheduleTimeoutEvent": (sp) => {
-						console.log("runtime.scheduleTimeoutEvent", sp)
+						//console.log("runtime.scheduleTimeoutEvent", sp)
 						sp >>>= 0;
 						const id = this._nextCallbackTimeoutID;
 						this._nextCallbackTimeoutID++;
@@ -285,7 +285,7 @@
 
 					// func clearTimeoutEvent(id int32)
 					"runtime.clearTimeoutEvent": (sp) => {
-						console.log("runtime.clearTimeoutEvent", sp)
+						//console.log("runtime.clearTimeoutEvent", sp)
 						sp >>>= 0;
 						const id = this.mem.getInt32(sp + 8, true);
 						clearTimeout(this._scheduledTimeouts.get(id));
