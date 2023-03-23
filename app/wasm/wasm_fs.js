@@ -274,6 +274,10 @@ function runReadme(filepath){
     //rewrite relative links to add the current path in the file tree
     //console.log("README.md result=",result)
     justPath=filepath.replace(/\/README.md$/, '')
+    result = result.replace(/```mermaid([\s\S]*?)```/g, (match, innerContent) => {
+        return '<div id="chart" class="mermaid">' + innerContent + '</div>';
+      });
+    result=result.replace(/```mermaid/g,'<div class="mermaid">') //replace the mermaid code block with a div
     result=result.replace(/<a .*gocoder.png.*>/,'') //remove the gocoder image of this same window to prevent inception lol
     result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
     result=result.replace(/">[0-9]+. /g,'') //cleanup the file names that start with a number like '24. Swap Nodes in Pairs'
