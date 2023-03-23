@@ -276,7 +276,8 @@ function runReadme(filepath){
     justPath=filepath.replace(/\/README.md$/, '')
     //result = result.replace(/```mermaid([\s\S]*?)```/g, (match, innerContent) => {
     //    return '<div id="chart" class="mermaid">' + innerContent + '</div>';
-    //  });
+    //});
+    console.log("RESULT=[",result,"]")
     //result=result.replace(/```mermaid/g,'<div class="mermaid">') //replace the mermaid code block with a div
     result=result.replace(/<a .*gocoder.png.*>/,'') //remove the gocoder image of this same window to prevent inception lol
     result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
@@ -300,7 +301,16 @@ function runReadme(filepath){
     //}
     
     document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;text-decoration:none">📖</a>`+menuResult
-    renderChart() //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
+   
+    // Select all elements with the target class
+    const elementsWithClass = document.querySelectorAll('.language-mermaid');
+    // Loop over the elements and perform an action for each one
+    elementsWithClass.forEach(element => {
+    // Your action or operation on each element, for example:
+    console.log("element=",element);
+    renderChart(element) //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
+    });
+   
     document.querySelector("#output").innerHTML=""
 
     arr = filepath.split("/")

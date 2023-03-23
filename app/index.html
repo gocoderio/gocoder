@@ -437,18 +437,19 @@ ul {
         startOnLoad: false,
       });
       
-      // Render the Mermaid chart manually                                                                                                                          
-      function renderChart() {
+      // Render the Mermaid chart manually, for now only works with one chart per page                                                                                                                          
+      function renderChart(chart) {
           const svgDiv = document.createElement("div");
-          var chart = document.getElementById("chart");
+          //var chart = document.getElementById("chart");
           //console.log("chart length: "+chart.innerHTML.length)
           if (chart==null || chart.innerHTML.length<10) {
             return
           }
           var chartCode = chart.firstChild.nodeValue;
            
-	        document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
-          svgDiv.id="chart"
+	        //document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
+	        chart.parentNode.replaceChild(svgDiv,chart)
+          //svgDiv.id="chart"
           svgDiv.classList.add("mermaid")
           mermaid.mermaidAPI.render("chart1", chartCode, (svgCode) => {
               svgDiv.innerHTML = svgCode;
