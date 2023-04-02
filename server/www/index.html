@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+	<meta name="generator" content="Hugo 0.109.0"><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    
+
+  <meta property="og:title" content="GoCoder - Learn and develop in Go on any device with just a browser. No internet required." />
+  <meta property="og:description" content="" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="http://localhost:1313/" />
+
+
+  <meta name="description" content="Hardcoded description; the author should update :)" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+    <title>GoCoder - Learn and develop in Go on any device with just a browser. No internet required.</title>
+    
+  <link rel="icon" type="image/png" href="/images/favicon.png" />
+  <link href="https://fonts.googleapis.com/css?family=Open&#43;Sans:400,600" rel="stylesheet">
+  <link rel="stylesheet" type="text/css" href="/newcss/style.css">
+  <link rel="stylesheet" type="text/css" href="/css/icons.css">
+  <link rel="stylesheet" type="text/css" href="login.css">
+</head>
+<body>
+  <div id="preloader">
+    <div id="status"></div>
+  </div>
+  <section class="hero is-default is-bold" >
+
+<style>
+  .middle {
+    max-width: 600px;
+    width: 0;
+    overflow: hidden;
+  }
+
+  @media screen and (min-width: 768px) {
+    .middle {
+      width: 360px;
+    }
+  }
+
+  @media screen and (min-width: 992px) {
+    .middle {
+      width: 800px;
+    }
+  }
+</style>
+<a name="top" tabindex></a>
+<nav class="navbar is-fresh is-transparent no-shadow" role="navigation" aria-label="main navigation">
+  <div class="container">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="#top">
+        <img src="/images/logos/yeti-gopher-trees.png" alt="" width="130" height="70">
+      </a>
+    
+      <div class="middle"></div>
+
+      <div class="navbar-end" style="display: flex; align-items: center;">
+        <!--a class="navbar-item is-secondary" onclick="document.getElementById('gocoderApp').contentWindow.highlightAndClick('#runButton')"-->
+        <a class="navbar-item is-secondary" href="#demo">
+            Try It
+        </a>
+        <a href="#features" class="navbar-item is-secondary">
+        Features
+        </a>
+        <a href="#plan" class="loginLink navbar-item">
+          <span class="button signup-button rounded secondary-btn raised">
+          Sign up
+          </span>
+        </a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<nav id="navbar-clone" class="navbar is-fresh is-transparent" role="navigation" aria-label="main navigation">
+  <div class="container">
+
+    <div class="navbar-brand">
+      <a class="navbar-item" href="#top">
+        <img src="/images/logos/yeti-gopher-trees.png" alt="" width="130" height="70">
+      </a>
+      <div class="middle"></div>
+      <div class="navbar-end" style="display: flex; align-items: center;">
+        <a class="navbar-item is-secondary" href="#demo">
+          Try it
+        </a>
+        <a href="#features" class="navbar-item is-secondary">
+          Features
+        </a>
+        <a href="#plan" id="signupButton" class="loginLink navbar-item">
+          <span class="button signup-button rounded secondary-btn raised">
+            Sign up
+          </span>
+        </a>
+      </div>
+    </div>
+
+  </div>
+</nav>
+
+
+
+
+
+<div class="hero-body">
+  <div class="container">
+    <div class="columns is-vcentered">
+      <div class="column is-4 landing-caption">
+        <h1 id="foo" class="title is-1 is-bold is-spaced">
+          Go Anywhere
+        </h1>
+        
+        <h2 class="subtitle is-5 is-muted">
+          Now you can learn and develop Go on any device, with full AI support
+        </h2>
+        
+        <p>
+          <a class="appLink button cta rounded primary-btn raised" href="/#demo">
+            Get started
+          </a>
+        </p>
+      </div>
+      <div class="column is-8" >
+	<div style="position: relative; padding-bottom: 75%; overflow: hidden; margin-right: 5px;">
+	  <img src="/images/illustrations/top.png" style="border-radius: 10px; position: absolute; top: 0; left: 0; width: 100%; height: 100%;" alt="Description">
+	</div>
+
+        <!--figure class="image is-4by3" style="margin-right: 60px;">
+          <img src="/images/illustrations/top.png" style="border-radius: 10px" alt="Description">
+        </figure-->
+	      <!--div style="position: absolute; bottom: 40px; left: 500px;">
+        <p style="font-style: italic; color: white; font-size: 24px;">
+          an analogy for the human mind,<br>
+	  a running program is like a dream.
+        </p>
+      </div-->
+      </div>
+    </div>
+  </div>
+</div>
+
+<br>
+<br>  
+<div class="hero-foot mb-20">
+  <div class="container">
+    <div class="tabs is-centered">
+      <ul>
+        <li>
+          <a>
+            <img class="partner-logo" src="/images/logos/clients/kromo.svg">
+          </a>
+        </li>
+        <li>
+          <a>
+            <img class="partner-logo" src="/images/logos/clients/systek.svg">
+          </a>
+        </li>
+        <li>
+          <a>
+            <img class="partner-logo" src="/images/logos/clients/tribe.svg">
+          </a>
+        </li>
+        <li>
+          <a>
+            <img class="partner-logo" src="/images/logos/clients/gutwork.svg">
+          </a>
+        </li>
+        <li>
+          <a>
+            <img class="partner-logo" src="/images/logos/clients/infinite.svg">
+          </a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!--b id="demo"></b>
+<br><br><br>
+<br--> 
+<!--center  style="color:grey;font-weight: bold;" >Demo</center-->
+
+<div  class="section is-medium">
+
+  <div class="title-wrapper has-text-centered">
+    
+      <!--h2 class="title is-2" style="padding-top: 100px; margin-top: -100px;">
+        <a name="demo"></a> 
+      </h2-->
+
+      <a name="demo" style="outline: none;">
+        <h2 style="outline: none;padding-top: 100px;" class="title is-2"></h2>
+      </a>
+  
+
+    <h3 class="subtitle is-5 is-muted">Live Demo</h3>
+    <div class="divider is-centered"></div>
+  </div>
+
+  <div class="container" style="white-space: nowrap;">
+
+    <div style="display: flex; flex-direction: row;"> 
+      
+
+      <div style="margin:0px;height:500px;width:100%;border-radius: 10px; overflow: hidden;margin-right:10px">
+        <iframe id="gocoderApp" src="https://gocoder.io/app" style="overflow:hidden;height:600px;width:100%">here</iframe>
+        <!--iframe id="gocoderApp" src="http://localhost" style="overflow:hidden;height:600px;width:100%">here</iframe-->
+      </div>
+    </div>
+    <center>( <b>⌘</b>- + to increase size)</center>
+
+  </div>
+</div>
+
+</section>
+    
+
+    
+    
+
+    
+<!--b id="features"></b>
+<br><br-->
+
+<section  class="section is-medium">
+  <div class="container">
+    <div class="columns">
+      <div class="column is-centered-tablet-portrait">
+          
+          <!--h2 style="padding-top: 100px; margin-top: -100px;">
+            <a name="features"></a>
+          </h2-->
+
+          <a name="features" style="outline: none;">
+            <h2 style="outline: none;padding-top: 100px;"></h2>
+          </a>
+      
+           <!--h2 style="outline: none;padding-top: 100px; margin-top: -100px;" class="title is-2">Learn and improve your Go programming skills</h2-->
+
+          <h2 class="title section-title">
+            Learn and improve your Go programming skills
+          </h2>
+        <h3 class="subtitle is-5 is-muted">Unplug from the internet, and improve by 10x with deep focus work</h3>
+        <div class="divider"></div>
+      </div>
+      <div class="column is-7 mt-60"  style="padding-top:200px">
+        <article class="media icon-box">
+          <figure class="media-left">
+            <p class="image">
+              <img src="/images/illustrations/icons/laptop-globe.svg">
+            </p>
+          </figure>
+          <div class="media-content mt-50">
+            <div class="content">
+              <p>
+                <span class="icon-box-title">World&#39;s first, in-browser &amp; offline Go development tool.</span>
+
+                <span class="icon-box-text">Programing success requires deep concentration and focus- GoCoder lets you turn off the internet connection, kick back and code.</span>
+              </p>
+            </div>
+          </div>
+        </article>
+        <article class="media icon-box">
+          <figure class="media-left">
+            <p class="image">
+              <img src="/images/illustrations/icons/doc-sync.svg">
+            </p>
+          </figure>
+          <div class="media-content mt-50">
+            <div class="content">
+              <p>
+                <span class="icon-box-title">Traveling without a laptop around? No problem!</span>
+
+                <span class="icon-box-text">GoCoder works on any device with a browser. Since it runs in web assembly, as long as it&rsquo;s been loaded once, you won&rsquo;t need your internet again. So pack lite, and get leetcoding with just an ipad or even just your phone.</span>
+              </p>
+            </div>
+          </div>
+        </article>
+       
+      </div>
+    </div>
+  </div>
+</section>
+    
+
+    
+
+<!--b id="signup"></b>
+<br><br-->
+<section  class="section section-feature-grey is-medium">
+  <div class="container">
+    <div class="title-wrapper has-text-centered">
+
+    <a name="plan" style="outline: none;">
+      <h2 style="outline: none;padding-top: 100px;" class="title is-2">Go coders</h2>
+    </a>
+
+      <h3 class="subtitle is-5 is-muted">level-up with a.i. and web assembly</h3>
+      <div class="divider is-centered"></div>
+    </div>
+
+    <div class="content-wrapper">
+      <div class="columns">
+       
+        <div class="column is-one-half">
+          <div class="feature-card is-bordered has-text-centered revealOnScroll delay-1" data-animation="fadeInLeft" style="width:350px;height:400px">
+            <div class="card-title">
+              <h4>Basic Leetcode</h4>
+            </div>
+            <div class="card-icon">
+                <img src="/images/illustrations/icons/laptop-cloud.svg">
+            </div>
+            <div class="card-text">
+                <p>Practice leetcode and algoritms with AI support - new programming lessons added every month.</p>
+            </div>
+            <div class="card-action" style="margin-top:86px">
+              <center class="card-text" style="color:grey">$7/mo</center>
+              <a onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+            </div>
+          </div>
+        </div>
+        <div class="column is-one-half">
+          <div class="feature-card is-bordered has-text-centered revealOnScroll delay-1" data-animation="fadeInLeft" style="width:350px;height:400px">
+            <div class="card-title">
+              <h4>Pro Level</h4>
+            </div>
+            <div class="card-icon">
+                <img src="/images/illustrations/icons/plug-cloud.svg">
+            </div>
+            <div class="card-text">
+                <p>Everything in Basic, plus support for Go remote imports, in-browser os filesystem & network programming (with cross-origin support)</p>
+            </div>
+            <div class="card-action" style="margin-top:60px">
+              <center style="color:grey">$14/mo</center>
+              <a onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!--div class="center">
+    <button id="show-login">Login</button>
+  </div--> 
+
+  <div id="loginPanel" class="popup active" style="display:none">
+    <div onclick="document.querySelector('#loginPanel').style.display='none';">&times;</div>
+    <div class="form">
+      <h2>Login</h2>
+      <div class="form-element">
+        <label for="email">Email</label>
+        <input type="text" id="loginEmail" placeholder="Enter email" value="test">
+      </div>
+      <div class="form-element">
+        <label for="password">Password</label>
+        <input type="password" id="loginPassword" placeholder="Enter password">
+      </div>
+      <div class="form-element">
+        <button onclick="app.pbLogin(document)">Login</button>
+      </div>
+      <div id="loginList"></div>
+      <div class="form-element">
+        <a onclick="document.querySelector('#loginPanel').style.display='none';document.querySelector('#signupPanel').style.display='block';">Sign up</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="signupPanel" class="popup active" style="display:none">
+    <b onclick="document.querySelector('#signupPanel').style.display='none';">&times;</b>
+    <div class="form">
+      <h2>Sign up</h2>
+      <div class="form-element">
+        <label for="email">Email</label>
+        <input type="text" id="signupEmail" placeholder="Enter email">
+      </div>
+      <div class="form-element">
+        <label for="password">Password</label>
+        <input type="password" id="signupPassword" placeholder="Enter password">
+      </div>
+      <div class="form-element">
+        <label for="passwordConfirm">Password(confirm)</label>
+        <input type="password" id="signupPasswordConfirm" placeholder="Enter password">
+      </div>
+      <div class="form-element">
+        <button onclick="app.pbSignup(document)">Sign up</button>
+      </div>
+      <div id="signupList"></div>
+      <div class="form-element">
+        <a onclick="console.log('signup remove(active)');document.querySelector('#signupPanel').style.display='none';document.querySelector('#loginPanel').style.display='block';">Login</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="userPanel" class="popup active" style="display:none">
+    <center><span onclick='app.pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
+    <b onclick="document.querySelector('#userPanel').style.display='none';">&times;</b>
+  </div>
+  <!--iframe id="userPanelFrame" src="" style="width:100%;height:100%;border:0"></iframe-->
+
+  <script src="app/js/jquery.min.js"></script>
+
+
+<script>
+document.querySelectorAll(".loginLink").forEach(function(element) {
+  element.addEventListener("click", function() {
+    document.querySelector("#signupPanel").style.display="block";
+  });
+});      
+      // Call the login function on the iframe page
+      //app.login();
+      //async function callLoadLinks() {
+        app.loadLinks();
+        console.log("loadLinks", loadLinks);
+      //app.callLoadLinks(); //load the configured oath signup and login options
+</script>
+  
+</section>
+
+    
+
+    
+<section class="section section-light-grey is-medium" id="section5">
+  <div class="container">
+    <div class="title-wrapper has-text-centered">
+      <!-- h2 class="title is-2 is-spaced">Drop us a line</h2 -->
+      <h3 class="subtitle is-5 is-muted">We'd love to hear from you</h3>
+      <div class="divider is-centered"></div>
+    </div>
+
+    <div class="content-wrapper">
+      <div class="columns">
+        <div class="column is-6 is-offset-3">
+          <form method="POST" action="/contact">
+            <div class="columns is-multiline">
+              <div class="column is-6">
+                <input class="input is-medium" type="text" name="name" placeholder="Enter your name">
+              </div>
+              <div class="column is-6">
+                <input class="input is-medium" type="email" name="email" placeholder="Enter your email address">
+              </div>
+              <div class="column is-12">
+                <textarea class="textarea" rows="5" name="message" placeholder="Write someting..."></textarea>
+              </div>
+              <div class="form-footer has-text-centered mt-10">
+                <button class="button cta is-large primary-btn raised is-clear" type="submit">Send Message</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+    
+
+    
+    
+<footer class="footer footer-dark">
+  <div class="container">
+    <div class="columns">
+      <div class="column">
+        <div class="footer-logo">
+          <img src="/images/logos/yeti-gopher-trees.png">
+        </div>
+      </div>
+        <div class="column">
+          <div class="footer-column">
+            <div class="footer-header">
+                <h3>Product</h3>
+            </div>
+            <ul class="link-list">
+              <li>
+                <a href="/">
+                  Discover features
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  Why choose our product?
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  Compare features
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  Our roadmap
+                </a>
+              </li>
+              <li>
+                <a href="/agb">
+                  AGB
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="column">
+          <div class="footer-column">
+            <div class="footer-header">
+                <h3>Docs</h3>
+            </div>
+            <ul class="link-list">
+              <li>
+                <a href="/">
+                  Get started
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  User guides
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  Admin guide
+                </a>
+              </li>
+              <li>
+                <a href="/">
+                  Developers
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="column">
+          <div class="footer-column">
+            <div class="footer-header">
+                <h3>Blog</h3>
+            </div>
+            <ul class="link-list">
+              <li>
+                <a href="/blog/first">
+                  Latest news
+                </a>
+              </li>
+              <li>
+                <a href="/blog/second">
+                  Tech articles
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+      <div class="column">
+        <div class="footer-column">
+          <div class="footer-header">
+            <h3>Follow Us</h3>
+            <nav class="level is-mobile">
+              <div class="level-left">
+                <a class="level-item" href="https://github.com/gocoderio/tour">
+                  <span class="icon"><i class="fa fa-github"></i></span>
+                </a>
+                <a class="level-item" href="https://twitter.com/gocoderpro">
+                  <span class="icon"><i class="fa fa-twitter"></i></span>
+                </a>
+              </div>
+            </nav>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+    
+
+    
+    <div id="backtotop"><a href="#"></a></div>
+
+    
+    
+
+
+    
+    <div id="backtotop"><a href="#"></a></div>
+
+    
+<!--script>
+  document.addEventListener('DOMContentLoaded', async () => {
+
+// Handle anchor tag clicks
+document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
+  element.addEventListener('touchstart', handleClick, { passive: false });
+  //anchor.addEventListener('click', function(e) {
+    //console.log("e",e)
+    //e.preventDefault();
+    var targetId = this.getAttribute('href');
+    var targetElement = document.querySelector(targetId);
+    if (targetElement) {
+      var targetRect = targetElement.getBoundingClientRect();
+      var headerHeight = document.querySelector('#navbar-clone').offsetHeight; // get height of header element
+      var targetOffset = targetRect.top + window.pageYOffset - headerHeight*2; // adjust for header height
+      console.log("targetRect.top",targetRect.top,"window.pageYOffset",window.pageYOffset,"targetOffset", targetOffset,"headerHeight", headerHeight)
+      window.scroll(0,targetOffset);
+    }
+    return false
+  });
+});
+
+
+  })
+</script-->
+
+<script src="https://unpkg.com/feather-icons"></script>
+<script src="/js/fresh.js"></script>
+<script src="/js/jquery.panelslider.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/modernizr/2.8.3/modernizr.min.js"></script>
+
+
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/web3/1.7.1/web3.min.js"
+      integrity="sha512-GKw4QT/RccGJIwQxY3MhyiQ5pHrhQ8SuKFEafV+WcpOvtz7iYFQuQGFCvmGlHLctJTe8KrWU1FqvF7VOkEAJtw=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"></script>
+
+    
+
+    
+    <script src="/js/util.js"></script>
+    <script>
+      // Get the iframe element window
+      var app = document.getElementById('gocoderApp').contentWindow;
+    </script>
+
+    <script type="text/javascript">
+      (function() {
+	  window.__insp = window.__insp || [];
+	  __insp.push(['wid', 898987699]);
+	  var ldinsp = function(){
+	      if(typeof window.__inspld != "undefined") return; window.__inspld = 1; var insp = document.createElement('script'); insp.type = 'text/javascript'; insp.async = true; insp.id = "inspsync"; insp.src = ('https:' == document.location.protocol ? 'https' : 'http') + '://cdn.inspectlet.com/inspectlet.js?wid=898987699&r=' + Math.floor(new Date().getTime()/3600000); var x = document.getElementsByTagName('script')[0]; x.parentNode.insertBefore(insp, x); };
+	  setTimeout(ldinsp, 0);
+      })();
+    </script>
+    
+    <script async src="//static.getclicky.com/101396640.js"></script>
+  </body>
+</html>

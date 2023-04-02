@@ -1,0 +1,254 @@
+// pocketbase client
+let client = null;
+
+// login / signup
+let showLogin = false;
+let email = null;
+let password = null;
+let passwordConfirm = null;
+let loginMessage = null;
+let signupMessage = null;
+
+// lists data
+let lists = [];
+let newListName = '';
+let selectedList = null;
+
+// items data
+let items = null;
+let newItem = null;
+
+async function init() {
+  // initialize pocketbase
+  client = new PocketBase('https://gocoder.io');
+
+  // capture invalid token
+  client.afterSend = function (response, data) {
+    if (response.status === 401) {
+      showLogin = true;
+    }
+
+    return data;
+  };
+
+  // if user is not logged in, show login / signup page
+  if (!window.localStorage.getItem('pocketbase_auth')) {
+    showLogin = true;
+    return;
+  }
+
+  // resume session
+  const auth = JSON.parse(window.localStorage.getItem('pocketbase_auth'));
+  client.authStore.save(auth.token, auth.model);
+
+  // fetch todo lists
+  await getLists();
+
+  // suscribe to live update events
+  await subscribeToLists();
+}
+
+// login
+async function login() {
+  
+    const authData = await pb.collection('users').authWithPassword(
+        email,
+        password,
+    );
+//    const user = await client.users.authViaEmail(email, password);
+    await getLists();
+    await subscribeToLists();
+    showLogin = false;
+    email = '';
+    password = '';
+    console.log("authStore=",pb.authStore.isValid);
+}
+
+// signup
+async function signup() {
+  try {
+    const user = await client.users.create({
+      email: email,
+      password: password,
+      passwordConfirm: passwordConfirm
+    });
+    email = '';
+    password = '';
+    passwordConfirm = '';
+    signupMessage = 'Success! Please, login.';
+  } catch (err) {
+    signupMessage = err.data.message;
+    if (err.data.data.email) signupMessage += ` Email: ${err.data.data.email.message}`;
+    if (err.data.data.password) signupMessage += ` Password: ${err.data.data.password.message}`;
+    if (err.data.data.passwordConfirm) signupMessage += ` Password Confirm: ${err.data.data.passwordConfirm.message}`;
+  }
+}
+
+// logout
+async function pbLogout(doc) {
+    console.log("authStore1=",pb.authStore.isValid);
+    pb.authStore.clear();
+    showLogin = true;
+    console.log("authStore2=",pb.authStore.isValid);
+    doc.getElementById("userPanel").style.display="none";
+
+    doc.querySelectorAll(".loginLink").forEach(function(element) {
+        // Clone and replace the element without event listeners
+        //const trimmedEmail = authData.record.email.split("@")[0];
+        //element.innerHTML="<b>"+trimmedEmail+"<b>";
+        element.innerHTML='<span class="button signup-button rounded secondary-btn raised">Login</span>'
+        var clonedElement = element.cloneNode(true);
+        element.parentNode.replaceChild(clonedElement, element);
+        
+        clonedElement.addEventListener("click", function() {
+            doc.querySelector('#loginPanel').style.display="block";
+            //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+        });
+    });
+ 
+}
+
+// lists functions
+async function subscribeToLists() {
+  client.realtime.subscribe('list', e => {
+    if (e.action === 'create') lists.push(e.record);
+    else if (e.action === 'delete') {
+      lists = lists.filter(l => l.id !== e.record.id);
+    }
+  });
+}
+
+async function getLists() {
+  const { items } = await client.records.getList('list');
+  lists = items;
+}
+
+async function createList() {
+  try {
+    const record = await client.records.create('list', {
+      name: newListName,
+      userID: client.authStore.baseModel.id
+    });
+    newListName = '';
+  } catch (err) {
+    console.log('ERR', err);
+  }
+}
+
+async function deleteList(list) {
+  try {
+    await client.records.delete('list', list.id);
+  } catch (err) {
+    console.log('ERR', err);
+  }
+}
+
+///////////////////////////////
+
+function showSignupPanel() {
+    //this works, it gets called when the user clicks on the login link
+    document.querySelector('#signupPanel').style.display="block";
+}
+function showLoginPanel() {
+    document.querySelector('#loginPanel').style.display="block";
+}
+function showUserPanel() {
+    document.querySelector('#userPanel').style.display="block";
+}
+
+async function loadLinks(doc) {
+    const authMethods = await pb.collection('users').listAuthMethods();
+    const listItems = [];
+
+    for (const provider of authMethods.authProviders) {
+        const $li = $(`<li><a>Login with ${provider.name}</a></li>`);
+
+        $li.find('a')
+            .attr('href', provider.authUrl + redirectUrl)
+            .data('provider', provider)
+            .click(function () {
+                // store provider's data on click for verification in the redirect page
+                localStorage.setItem('provider', JSON.stringify($(this).data('provider')));
+            });
+
+        listItems.push($li);
+    }
+//    return listItems;
+        doc.getElementById('signupList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+        doc.getElementById('loginList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+        //$('#loginList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+}
+
+//loadLinks(document); //also on the www page
+
+//also on the www page
+document.querySelectorAll(".loginLink").forEach(function(element) {
+  element.addEventListener("click", function() {
+    showSignupPanel()
+  });
+});
+
+async function pbLogin(doc) {
+    const email=doc.querySelector('#loginEmail').value
+    const password=doc.querySelector('#loginPassword').value
+    const authData = await pb.collection('users').authWithPassword(email,password);
+    //if authData.
+    console.log("login=",authData);
+    console.log("email=",authData.record.email);
+    if (authData.record.email) {
+        doc.querySelector("#loginPanel").style.display="none";
+        
+        doc.querySelectorAll(".loginLink").forEach(function(element) {
+            // Clone and replace the element without event listeners
+            const trimmedEmail = authData.record.email.split("@")[0];
+            element.innerHTML="<b>"+trimmedEmail+"<b>";
+            var clonedElement = element.cloneNode(true);
+            element.parentNode.replaceChild(clonedElement, element);
+            
+            clonedElement.addEventListener("click", function() {
+                doc.querySelector('#userPanel').style.display="block";
+                doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+            });
+        });
+        
+    }
+}
+async function pbSignup(doc) {
+    const email = doc.querySelector('#signupEmail').value;
+    const password = doc.querySelector('#signupPassword').value;
+    const passwordConfirm = doc.querySelector('#signupPasswordConfirm').value;
+    const data = {
+        //"username": "test_username",
+        "email": email,
+        "emailVisibility": true,
+        "password": password,
+        "passwordConfirm": passwordConfirm,
+        "name": "test"
+    };
+
+    const record = await pb.collection('users').create(data);
+    await pb.collection('users').requestVerification(email); //(optional) send an email verification request
+    if (record.email) {
+        doc.querySelector("#signupPanel").style.display="none";
+        doc.querySelector("#signupButton").innerHTML=record.email;
+        
+        doc.querySelectorAll(".loginLink").forEach(function(element) {
+            const trimmedEmail = record.email.split("@")[0];
+            element.innerHTML="<b>"+trimmedEmail+"<b>";
+            var clonedElement = element.cloneNode(true);
+            element.parentNode.replaceChild(clonedElement, element);
+
+            clonedElement.addEventListener("click", function() {
+                doc.querySelector('#userPanel').style.display="block";
+                doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+            });
+        });
+    }
+}
+
+
+
+// triggered once right after registration and everytime on store change
+const removeListener2 = pb.authStore.onChange((token, model) => {
+    console.log('New store data 2:', token, model)
+}, true);

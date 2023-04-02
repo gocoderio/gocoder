@@ -2,4 +2,6 @@
 *.log
 *.wasm
 *.zip
+*.linux
+*.db
 .DS_Store

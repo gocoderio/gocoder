@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Handsontable Example</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pikaday/css/pikaday.css">
+</head>
+<body>
+
+<div id="handsontable"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/handsontable/dist/handsontable.full.min.js"></script>
+<script src="./src/constants.js"></script>
+<script src="./src/customRenderers.js"></script>
+<script src="./src/hooksCallbacks.js"></script>
+
+<script>
+  const example = document.getElementById("handsontable");
+
+  const hot = new Handsontable(example, {
+    data,
+    height: 450,
+    colWidths: [140, 126, 192, 100, 100, 90, 90, 110, 97],
+    colHeaders: [
+      "Company name",
+      "Country",
+      "Name",
+      "Sell date",
+      "Order ID",
+      "In stock",
+      "Qty",
+      "Progress",
+      "Rating"
+    ],
+    columns: [
+      { data: 1, type: "text" },
+      { data: 2, type: "text" },
+      { data: 3, type: "text" },
+      {
+        data: 4,
+        type: "date",
+        allowInvalid: false
+      },
+      { data: 5, type: "text" },
+      {
+        data: 6,
+        type: "checkbox",
+        className: "htCenter"
+      },
+      {
+        data: 7,
+        type: "numeric"
+      },
+      {
+        data: 8,
+        renderer: progressBarRenderer,
+        readOnly: true,
+        className: "htMiddle"
+      },
+      {
+        data: 9,
+        renderer: starRenderer,
+        readOnly: true,
+        className: "star htCenter"
+      }
+    ],
+    dropdownMenu: true,
+    hiddenColumns: {
+      indicators: true
+    },
+    contextMenu: true,
+    multiColumnSorting: true,
+    filters: true,
+    rowHeaders: true,
+    manualRowMove: true,
+    afterGetColHeader: alignHeaders,
+    afterGetRowHeader: drawCheckboxInRowHeaders,
+    afterOnCellMouseDown: changeCheckboxCell,
+    beforeRenderer: addClassesToRows,
+    licenseKey: "non-commercial-and-evaluation"
+  });
+</script>
+
+</body>
+</html>
+>

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Markdown-It Mermaid CDN Example</title>
+    <script src="https://cdn.jsdelivr.net/npm/markdown-it@12/dist/markdown-it.min.js"></script>
+    <script src="index.js"></script>
+  </head>
+  <body>
+    <div id="markdown-content"></div>
+    <script>
+      const md = window.markdownit().use(window.markdownitMermaid);
+
+      const markdownText = `
+      \`\`\`mermaid
+      graph LR
+      A --> B
+      B --> C
+      C --> D
+      \`\`\`
+      `;
+      const html = md.render(markdownText);
+
+      const markdownContent = document.getElementById("markdown-content");
+      markdownContent.innerHTML = html;
+    </script>
+  </body>
+</html>

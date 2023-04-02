@@ -32,7 +32,6 @@ export async function onRequest(context) {
         return new Response(`Login error ${e}`, { status: 500 })
     }
     console.log("API lookup question=", question)
-    //const API_KEY = env.YOUR_API_KEY;
     const OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
     const API_ENDPOINT = `https://api.openai.com/v1/completions`;
     const requestBody = {

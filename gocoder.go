@@ -153,6 +153,7 @@ func main() {
 	setup() //which setup to use is determined by the GOARCH
 
 }
+
 func init() {
 	getModules := false //because we are using vendor folder inside the zip
 	fmt.Printf("os.EFS=%v\n\n", os.EFS)
