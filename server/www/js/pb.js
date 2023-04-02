@@ -90,7 +90,10 @@ async function pbLogout(doc) {
     pb.authStore.clear();
     showLogin = true;
     console.log("authStore2=",pb.authStore.isValid);
+    doc.querySelector("#popout").style.visibility="hidden";
     doc.getElementById("userPanel").style.display="none";
+    
+
 
     doc.querySelectorAll(".loginLink").forEach(function(element) {
         // Clone and replace the element without event listeners
@@ -196,6 +199,7 @@ async function pbLogin(doc) {
     console.log("login=",authData);
     console.log("email=",authData.record.email);
     if (authData.record.email) {
+        doc.querySelector("#popout").style.visibility="visible";
         doc.querySelector("#loginPanel").style.display="none";
         
         doc.querySelectorAll(".loginLink").forEach(function(element) {
@@ -205,6 +209,7 @@ async function pbLogin(doc) {
             var clonedElement = element.cloneNode(true);
             element.parentNode.replaceChild(clonedElement, element);
             
+            clonedElement.removeAttribute('href'); //so the panel does not scroll before opening, just open where it is
             clonedElement.addEventListener("click", function() {
                 doc.querySelector('#userPanel').style.display="block";
                 doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
@@ -229,6 +234,7 @@ async function pbSignup(doc) {
     const record = await pb.collection('users').create(data);
     await pb.collection('users').requestVerification(email); //(optional) send an email verification request
     if (record.email) {
+        doc.querySelector("#popout").style.visibility="visible";
         doc.querySelector("#signupPanel").style.display="none";
         doc.querySelector("#signupButton").innerHTML=record.email;
         
