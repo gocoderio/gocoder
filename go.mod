@@ -5,6 +5,7 @@ go 1.19
 require (
 	github.com/labstack/echo/v5 v5.0.0-20220201181537-ed2888cfa198
 	github.com/pocketbase/pocketbase v0.14.0
+	github.com/stripe/stripe-go/v74 v74.14.0
 	github.com/traefik/yaegi v0.15.0
 	golang.org/x/mod v0.9.0
 )

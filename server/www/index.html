@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-us">
 <head>
-	<meta name="generator" content="Hugo 0.109.0"><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+	<!--meta name="generator" content="Hugo 0.109.0"><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script-->
     
 
   <meta property="og:title" content="GoCoder - Learn and develop in Go on any device with just a browser. No internet required." />
@@ -19,7 +19,7 @@
   <link rel="icon" type="image/png" href="/images/favicon.png" />
   <link href="https://fonts.googleapis.com/css?family=Open&#43;Sans:400,600" rel="stylesheet">
   <link rel="stylesheet" type="text/css" href="/newcss/style.css">
-  <link rel="stylesheet" type="text/css" href="/css/icons.css">
+  <!--link rel="stylesheet" type="text/css" href="/css/icons.css"-->
   <link rel="stylesheet" type="text/css" href="login.css">
 </head>
 <body>
@@ -327,7 +327,7 @@
             </div>
             <div class="card-action" style="margin-top:86px">
               <center class="card-text" style="color:grey">$7/mo</center>
-              <a onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+              <a id="leetcodeLink" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
             </div>
           </div>
         </div>
@@ -344,7 +344,7 @@
             </div>
             <div class="card-action" style="margin-top:60px">
               <center style="color:grey">$14/mo</center>
-              <a onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+              <a id="proLink" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
             </div>
           </div>
         </div>
@@ -415,17 +415,14 @@
 
 
 <script>
-document.querySelectorAll(".appLink").forEach(function(element) {
-  element.addEventListener("click", function() {
-    document.querySelector("#signupPanel").style.display="block";
-  });
-});      
+//document.querySelectorAll(".appLink").forEach(function(element) {
+//  element.addEventListener("click", function() {
+//    document.querySelector("#signupPanel").style.display="block";
+//  });
+//});      
       // Call the login function on the iframe page
       //app.login();
-      //async function callLoadLinks() {
-        app.loadLinks();
-        console.log("loadLinks", loadLinks);
-      //app.callLoadLinks(); //load the configured oath signup and login options
+      
 </script>
   
 </section>
@@ -639,6 +636,63 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
     <script>
       // Get the iframe element window
       var app = document.getElementById('gocoderApp').contentWindow;
+
+     // async function callLoadLinks() {
+       // app.loadLinks(document);
+     // }
+     // callLoadLinks(); //load the configured oath signup and login options
+      
+      //console.log("loadLinks", loadLinks);
+
+      //also on the www page
+
+      //const iframe = document.querySelector('gocoderApp');
+      //iframe.addEventListener('load', () => {
+        // Code to run after the iframe has finished loading
+
+   //   document.querySelectorAll(".loginLink").forEach(function(element) {
+     //     element.addEventListener("click", function() {
+       //       app.showSignupPanel()
+       //   });
+       // });
+
+      // Check the variable every second to see if the iframe has loaded
+      let intervalId = setInterval(function() {
+          if (app?.pb?.authStore?.baseModel?.email !== undefined && app.pb.authStore.baseModel.email !== null) {
+
+          // Variable is ready, run the code
+          clearInterval(intervalId);
+          console.log("email=",app.pb.authStore.baseModel.email);
+          app.loggedIn(app.pb.authStore.baseModel.email, document)
+          app.loadLinks(document); //load the oath links
+                
+        }
+      }, 1000);
+
+/*
+      app.pb.authStore.onChange(() => {
+        //document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+        console.log("www authStore=",app.pb.authStore.isValid);
+
+        if(app.pb.authStore.baseModel.email) {
+          //user is logged in from the start with the cookie
+          loggedIn(app.pb.authStore.baseModel.email, document)
+          // document.querySelector("#signupButton").style.display="none";
+          // document.querySelectorAll(".loginLink").forEach(function(element) {
+          //     element.addEventListener("click", function() {
+          //       showUserPanel()
+          //     });
+          // });
+        }else{
+          document.querySelectorAll(".loginLink").forEach(function(element) {
+            element.addEventListener("click", function() {
+                showSignupPanel()
+            });
+          });
+        }
+
+    })
+*/
     </script>
 
     <script type="text/javascript">

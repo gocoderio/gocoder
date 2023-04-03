@@ -19,7 +19,31 @@
   <script src="/js/pocketbase.umd.js"></script>
   <script src="/js/pb.js"></script>
   <script>
-    window.pb = new PocketBase('https://gocoder.io');
+    pb = new PocketBase('https://gocoder.io');
+    console.log('pb.authStore=', pb.authStore)
+    pb.authStore.loadFromCookie(document.cookie);
+    pb.authStore.onChange(() => {
+      document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+      console.log("app authStore=",pb.authStore.isValid);
+/*
+      if(app.pb.authStore.baseModel.email) {
+        //user is logged in from the start with the cookie
+        loggedIn(app.pb.authStore.baseModel.email, document)
+      }else{
+        document.querySelectorAll(".loginLink").forEach(function(element) {
+          element.addEventListener("click", function() {
+              showSignupPanel()
+          });
+        });
+      }
+*/
+    })
+
+    // triggered once right after registration and everytime on store change
+    //const removeListener2 = pb.authStore.onChange((token, model) => {
+    //console.log('New store data 2:', token, model)
+    //}, true);
+    
     const redirectUrl = 'https://gocoder.io/redirect.html';
     //pb.authStore.baseModel.email
   </script>

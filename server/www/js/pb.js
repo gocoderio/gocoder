@@ -92,7 +92,8 @@ async function pbLogout(doc) {
     console.log("authStore2=",pb.authStore.isValid);
     doc.querySelector("#popout").style.visibility="hidden";
     doc.getElementById("userPanel").style.display="none";
-    
+    doc.querySelector("#leetcodeLink").removeAttribute("href");
+    doc.querySelector("#proLink").removeAttribute("href");
 
 
     doc.querySelectorAll(".loginLink").forEach(function(element) {
@@ -107,6 +108,20 @@ async function pbLogout(doc) {
             doc.querySelector('#loginPanel').style.display="block";
             //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
         });
+    });
+
+    doc.querySelectorAll(".appLink").forEach(function(element) {
+        // Clone and replace the element without event listeners
+        //const trimmedEmail = authData.record.email.split("@")[0];
+        //element.innerHTML="<b>"+trimmedEmail+"<b>";
+        //element.innerHTML='<span class="button signup-button rounded secondary-btn raised">Login</span>'
+        var clonedElement = element.cloneNode(true);
+        element.parentNode.replaceChild(clonedElement, element); //this removes the onclick event listener
+        
+        //clonedElement.addEventListener("click", function() {
+        //    doc.querySelector('#loginPanel').style.display="block";
+        //    //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+        //});
     });
  
 }
@@ -177,19 +192,17 @@ async function loadLinks(doc) {
         listItems.push($li);
     }
 //    return listItems;
-        doc.getElementById('signupList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
-        doc.getElementById('loginList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
-        //$('#loginList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+    console.log("listItems.length=",listItems.length,"listItems=",listItems)
+    if(listItems.length>0) {
+        doc.querySelector('#signupList').innerHTML= listItems;
+        doc.querySelector('#loginList').innerHTML= listItems;
+    // doc.querySelector('#loginList').innerHTML=(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+            //$('#loginList').html(listItems.length ? listItems : '<li>No OAuth2 providers.</li>');
+    }
 }
 
 //loadLinks(document); //also on the www page
 
-//also on the www page
-document.querySelectorAll(".loginLink").forEach(function(element) {
-  element.addEventListener("click", function() {
-    showSignupPanel()
-  });
-});
 
 async function pbLogin(doc) {
     const email=doc.querySelector('#loginEmail').value
@@ -199,24 +212,52 @@ async function pbLogin(doc) {
     console.log("login=",authData);
     console.log("email=",authData.record.email);
     if (authData.record.email) {
-        doc.querySelector("#popout").style.visibility="visible";
-        doc.querySelector("#loginPanel").style.display="none";
-        
-        doc.querySelectorAll(".loginLink").forEach(function(element) {
-            // Clone and replace the element without event listeners
-            const trimmedEmail = authData.record.email.split("@")[0];
-            element.innerHTML="<b>"+trimmedEmail+"<b>";
-            var clonedElement = element.cloneNode(true);
-            element.parentNode.replaceChild(clonedElement, element);
-            
-            clonedElement.removeAttribute('href'); //so the panel does not scroll before opening, just open where it is
-            clonedElement.addEventListener("click", function() {
-                doc.querySelector('#userPanel').style.display="block";
-                doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
-            });
-        });
-        
+        loggedIn(email,doc) //setup all the links for a logged in user
     }
+}
+
+function loggedIn(email,doc){
+    doc.querySelector("#popout").style.visibility="visible";
+    doc.querySelector("#loginPanel").style.display="none";
+    doc.querySelector("#signupPanel").style.display="none";
+    //doc.querySelector("#signupButton").innerHTML=record.email;
+        
+    doc.querySelector("#leetcodeLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+    doc.querySelector("#proLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+    doc.querySelectorAll(".loginLink").forEach(function(element) {
+        // Clone and replace the element without event listeners
+        const trimmedEmail = email.split("@")[0];
+        element.innerHTML="<b>"+trimmedEmail+"<b>";
+        element.onclick = null
+
+        var clonedElement = element.cloneNode(true);
+        element.parentNode.replaceChild(clonedElement, element);
+        clonedElement.removeAttribute('href'); //so the panel does not scroll before opening, just open where it is
+        clonedElement.addEventListener("click", function() {
+            doc.querySelector('#userPanel').style.display="block";
+            //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+        });
+    });
+    doc.querySelectorAll(".appLink").forEach(function(element) {
+        element.onclick = null
+        console.log("clone and replace element=",element)
+        // Clone and replace the element without event listeners
+        //const trimmedEmail = authData.record.email.split("@")[0];
+        //element.innerHTML="<b>"+trimmedEmail+"<b>";
+        //element.innerHTML='<span class="button signup-button rounded secondary-btn raised">Login</span>'
+        var clonedElement = element.cloneNode(true);
+        element.parentNode.replaceChild(clonedElement, element); //this removes the onclick event listener
+        
+        //clonedElement.addEventListener("click", function() {
+        //    doc.querySelector('#loginPanel').style.display="block";
+        //    //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+        //});
+    });
+
+    //now really do it
+    doc.querySelector("#leetcodeLink").onclick=null
+    doc.querySelector("#proLink").onclick=null
+
 }
 async function pbSignup(doc) {
     const email = doc.querySelector('#signupEmail').value;
@@ -234,6 +275,8 @@ async function pbSignup(doc) {
     const record = await pb.collection('users').create(data);
     await pb.collection('users').requestVerification(email); //(optional) send an email verification request
     if (record.email) {
+        loggedIn(email,doc) //setup all the links for a logged in user
+        /*
         doc.querySelector("#popout").style.visibility="visible";
         doc.querySelector("#signupPanel").style.display="none";
         doc.querySelector("#signupButton").innerHTML=record.email;
@@ -246,15 +289,13 @@ async function pbSignup(doc) {
 
             clonedElement.addEventListener("click", function() {
                 doc.querySelector('#userPanel').style.display="block";
-                doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+
             });
         });
+        */
     }
 }
 
 
 
-// triggered once right after registration and everytime on store change
-const removeListener2 = pb.authStore.onChange((token, model) => {
-    console.log('New store data 2:', token, model)
-}, true);
+

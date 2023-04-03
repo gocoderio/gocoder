@@ -53,6 +53,33 @@ func main() {
 		})
 		e.Router.AddRoute(echo.Route{
 			Method:  http.MethodPost,
+			Path:    "/create-payment-intent",
+			Handler: handleStripe,
+			Middlewares: []echo.MiddlewareFunc{
+				apis.ActivityLogger(pb),
+				//apis.RequireAdminAuth(),
+			},
+		})
+		e.Router.AddRoute(echo.Route{
+			Method:  http.MethodGet,
+			Path:    "/config",
+			Handler: handleGetStripePubKey,
+			Middlewares: []echo.MiddlewareFunc{
+				apis.ActivityLogger(pb),
+				//apis.RequireAdminAuth(),
+			},
+		})
+		e.Router.AddRoute(echo.Route{
+			Method:  http.MethodGet,
+			Path:    "/webhook",
+			Handler: handleWebhook,
+			Middlewares: []echo.MiddlewareFunc{
+				apis.ActivityLogger(pb),
+				//apis.RequireAdminAuth(),
+			},
+		})
+		e.Router.AddRoute(echo.Route{
+			Method:  http.MethodPost,
 			Path:    "/contact",
 			Handler: handleContact,
 			Middlewares: []echo.MiddlewareFunc{
