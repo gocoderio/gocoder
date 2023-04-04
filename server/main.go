@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
 	"time"
 
 	"github.com/labstack/echo/v5"
+
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -35,7 +35,7 @@ func main() {
 	pb.OnBeforeServe().Add(func(e *core.ServeEvent) error {
 		e.Router.AddRoute(echo.Route{
 			Method:  http.MethodGet,
-			Path:    "/hello.json",
+			Path:    "/dbtest",
 			Handler: handleHello,
 			Middlewares: []echo.MiddlewareFunc{
 				apis.ActivityLogger(pb),
@@ -70,7 +70,7 @@ func main() {
 			},
 		})
 		e.Router.AddRoute(echo.Route{
-			Method:  http.MethodGet,
+			Method:  http.MethodPost,
 			Path:    "/webhook",
 			Handler: handleWebhook,
 			Middlewares: []echo.MiddlewareFunc{
@@ -106,8 +106,22 @@ func main() {
 
 // function to print hello world to the browser client
 func handleHello(c echo.Context) error {
+	db := pb.DB()
+	email := "dougwatson@protonmail.com"
+	q := db.NewQuery("UPDATE users SET payday=datetime(), plan='Pro' WHERE email='" + email + "'")
+
+	result, err := q.Execute()
+	if err != nil {
+		return err
+	}
+
+	i, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	output := fmt.Sprintf("Rows affected: %d", i)
 	return c.JSON(http.StatusOK, echo.Map{
-		"message": "hello from the echo server",
+		"message": output,
 	})
 }
 
@@ -124,7 +138,7 @@ func handleAI(c echo.Context) error {
 
 	fmt.Println("API lookup question=", question)
 
-	OPENAI_API_KEY := os.Getenv("KEY")
+	OPENAI_API_KEY := "YOUR_OPENAI_API_KEY" //os.Getenv("KEY")
 	API_ENDPOINT := "https://api.openai.com/v1/completions"
 	requestBody, err := json.Marshal(map[string]interface{}{
 		"model":       "text-davinci-003",
@@ -135,7 +149,6 @@ func handleAI(c echo.Context) error {
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Error marshaling request body")
 	}
-
 	req, err := http.NewRequest(http.MethodPost, API_ENDPOINT, bytes.NewBuffer(requestBody))
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Error creating HTTP request")
@@ -157,6 +170,7 @@ func handleAI(c echo.Context) error {
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Error decoding response body")
 	}
+	fmt.Printf("data=%+v\n", data)
 
 	choice := data["choices"].([]interface{})[0].(map[string]interface{})
 	return c.String(http.StatusOK, choice["text"].(string))

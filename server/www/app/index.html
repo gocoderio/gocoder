@@ -22,9 +22,19 @@
     pb = new PocketBase('https://gocoder.io');
     console.log('pb.authStore=', pb.authStore)
     pb.authStore.loadFromCookie(document.cookie);
+    try {
+      // get an up-to-date auth store state by veryfing and refreshing the loaded auth model (if any)
+      pb.authStore.isValid && pb.collection('users').authRefresh();
+    } catch (_) {
+      // clear the auth store on failed refresh
+      pb.authStore.clear();
+    }
+    console.log("=================================")
+    console.log("plan=",app.pb.authStore.baseModel.plan)
     pb.authStore.onChange(() => {
       document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
       console.log("app authStore=",pb.authStore.isValid);
+
 /*
       if(app.pb.authStore.baseModel.email) {
         //user is logged in from the start with the cookie
@@ -44,7 +54,7 @@
     //console.log('New store data 2:', token, model)
     //}, true);
     
-    const redirectUrl = 'https://gocoder.io/redirect.html';
+    
     //pb.authStore.baseModel.email
   </script>
   

@@ -1,5 +1,6 @@
 // pocketbase client
 let client = null;
+const redirectUrl = 'https://gocoder.io/redirect.html';
 
 // login / signup
 let showLogin = false;
@@ -105,6 +106,7 @@ async function pbLogout(doc) {
         element.parentNode.replaceChild(clonedElement, element);
         
         clonedElement.addEventListener("click", function() {
+            stripeIntent(pb.collection("users").client.authStore.baseModel.email)
             doc.querySelector('#loginPanel').style.display="block";
             //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
         });
@@ -171,6 +173,7 @@ function showLoginPanel() {
     document.querySelector('#loginPanel').style.display="block";
 }
 function showUserPanel() {
+    stripeIntent(pb.collection("users").client.authStore.baseModel.email)
     document.querySelector('#userPanel').style.display="block";
 }
 
