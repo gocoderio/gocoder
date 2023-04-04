@@ -90,11 +90,14 @@ async function pbLogout(doc) {
     console.log("authStore1=",pb.authStore.isValid);
     pb.authStore.clear();
     showLogin = true;
+    document.cookie = 'pb_auth =; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'; //clear cookie
+      
     console.log("authStore2=",pb.authStore.isValid);
     doc.querySelector("#popout").style.visibility="hidden";
     doc.getElementById("userPanel").style.display="none";
-    doc.querySelector("#leetcodeLink").removeAttribute("href");
-    doc.querySelector("#proLink").removeAttribute("href");
+    doc.getElementById("payPanel").style.display="none";
+    //doc.querySelector("#leetcodeLink").removeAttribute("href");
+    //doc.querySelector("#proLink").removeAttribute("href");
 
 
     doc.querySelectorAll(".loginLink").forEach(function(element) {
@@ -106,7 +109,7 @@ async function pbLogout(doc) {
         element.parentNode.replaceChild(clonedElement, element);
         
         clonedElement.addEventListener("click", function() {
-            stripeIntent(pb.collection("users").client.authStore.baseModel.email)
+            //stripeIntent(pb.collection("users").client.authStore.baseModel.email)
             doc.querySelector('#loginPanel').style.display="block";
             //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
         });
@@ -173,8 +176,11 @@ function showLoginPanel() {
     document.querySelector('#loginPanel').style.display="block";
 }
 function showUserPanel() {
-    stripeIntent(pb.collection("users").client.authStore.baseModel.email)
     document.querySelector('#userPanel').style.display="block";
+}
+function showPayPanel() {
+    stripeIntent(pb.collection("users").client.authStore.baseModel.email)
+    document.querySelector('#payPanel').style.display="block";
 }
 
 async function loadLinks(doc) {
@@ -220,13 +226,47 @@ async function pbLogin(doc) {
 }
 
 function loggedIn(email,doc){
-    doc.querySelector("#popout").style.visibility="visible";
     doc.querySelector("#loginPanel").style.display="none";
     doc.querySelector("#signupPanel").style.display="none";
+
+    //need to check if the user is a pro user ...TODO
+    if (pb?.authStore?.baseModel?.plan !== undefined && pb.authStore.baseModel.plan !== '') {
+        console.log("user plan!=",pb.authStore.baseModel.plan)
+        //scroll to the app popout button
+        //scrollToSection("demo",null)
+
+        const targetElement = doc.getElementById("demo"); //scroll to the popup button
+        if(targetElement){
+            // Get the element's distance from the top of the viewport
+            const elementTop = targetElement.getBoundingClientRect().top;
+            // Calculate the scroll position by adding the current scroll position to the element's distance from the top
+            //const scrollToPosition = window.pageYOffset + elementTop;
+            // Scroll to the desired position
+            //doc.window.scrollTo({ top: scrollToPosition, behavior: 'smooth' });
+
+
+            // Calculate the scroll position by adding the current scroll position to the element's distance from the top
+            const scrollToPosition = doc.documentElement.scrollTop + elementTop;
+            console.log("scrollToPosition=",scrollToPosition)
+            // Scroll to the desired position
+            doc.documentElement.scroll({ top: scrollToPosition, behavior: 'smooth' });
+
+
+            //const elementPosition = element.getBoundingClientRect().top;
+            //const containerPosition = scrollContainer.getBoundingClientRect().top;
+            ////const scrollOffset = elementPosition - containerPosition -40; //-20 so we can still see the prior question
+            //const scrollOffset = elementPosition - containerPosition; 
+            //element.style.textDecorationLine = "underline";
+            //scrollContainer.scrollBy({ top: scrollOffset, behavior: 'instant' });
+        }
+        doc.querySelector("#popout").style.visibility="visible"; 
+    }else{
+        doc.querySelector("#payPanel").style.display="block"; //not on a plan yet
+    }
     //doc.querySelector("#signupButton").innerHTML=record.email;
         
-    doc.querySelector("#leetcodeLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
-    doc.querySelector("#proLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+    //doc.querySelector("#leetcodeLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
+    //doc.querySelector("#proLink").href="https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
     doc.querySelectorAll(".loginLink").forEach(function(element) {
         // Clone and replace the element without event listeners
         const trimmedEmail = email.split("@")[0];
@@ -258,8 +298,13 @@ function loggedIn(email,doc){
     });
 
     //now really do it
-    doc.querySelector("#leetcodeLink").onclick=null
-    doc.querySelector("#proLink").onclick=null
+    doc.querySelector("#leetcodeLink").onclick = function() {
+        doc.querySelector('#payPanel').style.display="block";
+    };
+      
+    doc.querySelector("#proLink").onclick = function() {
+        doc.querySelector('#payPanel').style.display="block";
+    };
 
 }
 async function pbSignup(doc) {

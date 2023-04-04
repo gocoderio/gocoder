@@ -231,23 +231,11 @@ function pathOpen(filepath,focusName,openRightSide){
         }   
     }
 }
-/*
-function scrollToSection(event, id) {
-    event.preventDefault();
-    
-    const element = document.getElementById(id);
-  
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-    }
-  
-    return false;
-}
-*/
 
-function scrollToSection(event, id) {
-    event.preventDefault();
-  
+function scrollToSection(id,event) {
+    if(event){
+        event.preventDefault();
+    }
     const element = document.getElementById(id);
     const scrollContainer = document.getElementById('readmeContent');
     //const scrollContainer = document.getElementById('menu');
@@ -294,13 +282,13 @@ function runReadme(filepath){
         document.querySelector("#settings-btn").style.display = 'block';
         //backButton=`<div style="white-space: nowrap;"><b id="backButton" class="grayscale" onclick=showFiles()>📁</b><b onclick="nextOpen()">▶</b></div>`
     
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection(event,'menuButton')" style="outline: none;text-decoration:none">📁</a><b id="prevButton" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection('menuButton',event)" style="outline: none;text-decoration:none">📁</a><b id="prevButton" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
         
         //}else{
     //    console.log("not showing pro buttons")
     //}
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection(event,'readmeButton')" style="outline: none;text-decoration:none">📖</a>`+menuResult
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>`+menuResult
    
     // Select all elements with the target class
     const elementsWithClass = document.querySelectorAll('.language-mermaid');

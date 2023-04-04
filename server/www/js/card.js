@@ -17,7 +17,24 @@ async function stripeIntent(email){
     });
   
     const elements = stripe.elements();
-    const card = elements.create('card');
+    //const card = elements.create('card');
+
+    const card = elements.create('card', {
+        style: {
+          base: {
+            fontSize: '22px', // Change the value to your desired font size
+            color: '#32325d',
+            '::placeholder': {
+              color: '#aab7c4',
+            },
+          },
+          invalid: {
+            color: '#fa755a',
+            iconColor: '#fa755a',
+          },
+        },
+      });    
+    
     card.mount('#card-element');
   
     // When the form is submitted...

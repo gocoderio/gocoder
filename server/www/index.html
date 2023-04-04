@@ -29,6 +29,27 @@
   <section class="hero is-default is-bold" >
 
 <style>
+
+  #input-container {
+    display: flex;
+    align-items: center;
+    font-size: 22px;
+    color: #aab7c4;
+    font-weight: 600;
+    margin-bottom:7px;
+  }
+  #input-container label {
+    margin-right: 10px; /* Adjust the value as needed */
+  }
+
+  #input-container input {
+    font-size: 22px;
+  }
+  #submit {
+    font-size: 18px;
+    margin-top:7px;
+  }
+
   .middle {
     max-width: 600px;
     width: 0;
@@ -36,7 +57,8 @@
   }
   
   #userPanel {
-    height:400px;
+    /*min-height:200px;
+    width: 500px;*/
   /*  min-width:500px;*/
   }
   @media screen and (min-width: 768px) {
@@ -200,7 +222,7 @@
   </div>
 </div-->
 
-<div id="demo" class="section is-medium" style="padding-top:80px">
+<div id="demo" class="section is-medium" style="padding-top:90px">
   <div>
     <a style="outline: none;">
       <h2 style="outline: none;" class="title is-2"></h2>
@@ -361,8 +383,8 @@
     <button id="show-login">Login</button>
   </div--> 
 
-  <div id="loginPanel" class="popup active" style="display:none">
-    <div onclick="document.querySelector('#loginPanel').style.display='none';" style="cursor:pointer">&times;</div>
+  <div id="loginPanel" class="popup active" style="display:none;z-index:1000">
+    <div onclick="document.querySelector('#loginPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</div>
     <div class="form">
       <h2>Login</h2>
       <div class="form-element">
@@ -383,8 +405,8 @@
     </div>
   </div>
 
-  <div id="signupPanel" class="popup active" style="display:none">
-    <b onclick="document.querySelector('#signupPanel').style.display='none';" style="cursor:pointer">&times;</b>
+  <div id="signupPanel" class="popup active" style="display:none;z-index:1000">
+    <b onclick="document.querySelector('#signupPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
     <div class="form">
       <h2>Sign up</h2>
       <div class="form-element">
@@ -409,17 +431,21 @@
     </div>
   </div>
 
-  <div id="userPanel" class="popup active" style="display:none">
+  <div id="userPanel" class="popup active" style="display:none;z-index:1000">
     <center><span onclick='app.pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
-    <b onclick="document.querySelector('#userPanel').style.display='none';">&times;</b>
+    <b onclick="document.querySelector('#userPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
+</div>
 
+  <div id="payPanel" class="popup active" style="display:none;z-index:1000">
+    <center style="font-weight: 600;font-size: 22px;color: #aab7c4;margin-bottom:7px">Basic Leetcode</center>
+    <b onclick="document.querySelector('#payPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
     <form id="payment-form">
-      <label for="name">
-        Name
-      </label>
-      <input id="name" required />
-
-
+      <div id="input-container">
+        <label for="name" >
+          Name
+        </label>
+        <input id="name" required />
+      </div>
       <label for="card-element">
       </label>
       <div id="card-element">
@@ -428,25 +454,13 @@
 
       <!-- We'll put the error messages in this element -->
       <div id="card-errors" role="alert"></div>
-
       <button id="submit">Pay</button>
     </form>
 
     <div id="messages" role="alert" style="display: none;"></div>
-
-    <!--div id="paymentPage">
-      <form id="payment-form">
-        <div id="card-element-container">
-        <div id="card-element"></div>
-        </div>
-        <div id="card-errors" role="alert"></div>
-        <button type="submit">Submit Payment</button>
-      </form>
-    </div>
-    <div id="card-errors" role="alert"></div-->
   </div>
-  <!--iframe id="userPanelFrame" src="" style="width:100%;height:100%;border:0"></iframe-->
 
+  <!--iframe id="userPanelFrame" src="" style="width:100%;height:100%;border:0"></iframe-->
   <script src="app/js/jquery.min.js"></script>
 
 
