@@ -619,7 +619,6 @@ function findActiveButton() {
     return -1
 }
 
-
 $(document).ready(function() {
     //initSharing({
     //    codeEl: '#code',
@@ -636,7 +635,9 @@ $(document).ready(function() {
  
     let cmds = {};
     let saveResult = {}; //unused , this is a placeholder to cache the compiled wasm instances in a hash table
+    
     const exec = (wasm, name, args) => new Promise((resolve, reject) => {
+        alert("WUT")
         const go = new Go();
         go.exit = resolve;
         go.argv = go.argv.concat(args || []);

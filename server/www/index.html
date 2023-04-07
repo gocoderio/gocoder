@@ -353,7 +353,7 @@
             </div>
             <div class="card-action" style="margin-top:86px">
               <center class="card-text" style="color:grey">$7/mo</center>
-              <a id="leetcodeLink" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+              <a id="leetcodeLink" price_id="price_1MZP55KTU4Uot7OZYlP0bFOB" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
             </div>
           </div>
         </div>
@@ -370,7 +370,7 @@
             </div>
             <div class="card-action" style="margin-top:60px">
               <center style="color:grey">$14/mo</center>
-              <a id="proLink" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
+              <a id="proLink" price_id="price_1MtUXtKTU4Uot7OZjxqCQ9lv" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
             </div>
           </div>
         </div>
@@ -669,6 +669,7 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
 <script src="https://js.stripe.com/v3/"></script>
 <!--script src="js/stripe.js"></script-->
 <script src="js/card.js"></script>
+<!--script src="js/pb.js"></script-->
 <!--script src="https://unpkg.com/feather-icons"></script-->
 <script src="/js/fresh.js"></script>
 <script src="/js/jquery.panelslider.min.js"></script>
@@ -720,7 +721,7 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
           // Variable is ready, run the code
           clearInterval(intervalId);
           email=app.pb.authStore.baseModel.email
-          stripeIntent(email) //only run this if the user is logged in (email is set)
+          //stripeIntent(email) //only run this if the user is logged in (email is set)
           console.log("email=",email);
           app.loggedIn(email, document)
           app.loadLinks(document); //load the oath links

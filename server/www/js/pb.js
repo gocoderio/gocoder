@@ -178,8 +178,11 @@ function showLoginPanel() {
 function showUserPanel() {
     document.querySelector('#userPanel').style.display="block";
 }
-function showPayPanel() {
-    stripeIntent(pb.collection("users").client.authStore.baseModel.email)
+function showPayPanel(price_id) {
+    //stripeIntent(pb.collection("users").client.authStore.baseModel.email)
+    console.log("price_id=",price_id)
+    console.log("customer_id=",pb.authStore.baseModel.customer_id)
+    createSubscription(pb.authStore.baseModel.customer_id,price_id)
     document.querySelector('#payPanel').style.display="block";
 }
 
@@ -261,7 +264,7 @@ function loggedIn(email,doc){
         }
         doc.querySelector("#popout").style.visibility="visible"; 
     }else{
-        doc.querySelector("#payPanel").style.display="block"; //not on a plan yet
+        //doc.querySelector("#payPanel").style.display="block"; //not on a plan yet
     }
     //doc.querySelector("#signupButton").innerHTML=record.email;
         
@@ -299,11 +302,20 @@ function loggedIn(email,doc){
 
     //now really do it
     doc.querySelector("#leetcodeLink").onclick = function() {
-        doc.querySelector('#payPanel').style.display="block";
+        //stripe_id
+        //doc.querySelector('#payPanel').style.display="block";
+        console.log("====================================")
+        console.log("=================Basic Leetcode===================")
+        console.log("price_id=",this.getAttribute("price_id"))
+        showPayPanel(this.getAttribute("price_id"))
     };
       
     doc.querySelector("#proLink").onclick = function() {
-        doc.querySelector('#payPanel').style.display="block";
+        console.log("====================================")
+        console.log("================Pro====================")
+        console.log("price_id=",this.getAttribute("price_id"))
+       
+        showPayPanel(this.getAttribute("price_id"))
     };
 
 }

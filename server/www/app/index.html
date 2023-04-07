@@ -29,12 +29,12 @@
       // clear the auth store on failed refresh
       pb.authStore.clear();
     }
-    console.log("=================================")
-    console.log("plan=",app.pb.authStore.baseModel.plan)
     pb.authStore.onChange(() => {
       document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+      console.log("=================================")
       console.log("app authStore=",pb.authStore.isValid);
-
+      console.log("plan=",pb.authStore.baseModel.plan)
+      
 /*
       if(app.pb.authStore.baseModel.email) {
         //user is logged in from the start with the cookie
@@ -1316,13 +1316,40 @@ function dDraw() {
 dDraw();
 	
 //document.querySelector('#code').textContent='package main\nimport "runtime"\nfunc main() {\n\tprintln("Hello, WebAssembly!",runtime.Version())\n}\n'
+//let mod, inst;
+
 var go2 = new Go();
-let mod, inst;
-var wasmBytes
+var module
+
+async function compile(wasmBytes) {
+  console.time('WebAssembly.compile');
+  const module = await WebAssembly.compile(wasmBytes);
+  console.timeEnd('WebAssembly.compile');
+  return module;
+}
+async function instantiateModule(module) {
+  console.time('WebAssembly.instantiate');
+  const instance = await WebAssembly.instantiate(module, go.importObject); // Pass the importObject from the Go object
+  console.time('WebAssembly.instantiate');
+  return instance;
+}
+async function instantiateCompiledModule(module, importObject) {
+  try {
+    const instance = await new WebAssembly.Instance(module, importObject);
+    return instance;
+  } catch (error) {
+    console.error('Error while instantiating the compiled module:', error);
+    // Handle the error or retry with a delay if needed
+  }
+}
 
 //loads the wasm into go2 
+var wasmBytes
 async function downloadWASM(url) {
-	console.log("downloadWASM(",url,")")
+	resp = await fetch('https://gocoder.io/app/wasm/gocoder.wasm');
+  wasmBytes = await resp.arrayBuffer(); 
+  /*
+  console.log("downloadWASM(",url,")")
 	const response = await fetch(url);
 	console.log("downloading2 WASM")
   const length = response.headers.get('Content-Length');
@@ -1350,8 +1377,9 @@ async function downloadWASM(url) {
   //$('#status').text('Loaded'); //clear
   document.querySelector('#status').textContent='Loaded'
 
-  //fileBytes = pako.ungzip(new Uint8Array(array))
-  wasmBytes = pako.ungzip(new Uint8Array(array))
+  //wasmBytes = pako.ungzip(new Uint8Array(array))
+  wasmBytes = array
+  
   //$('#status').html(''); //clear
   document.querySelector('#status').innerHTML=''
   startUngzip = Math.round(performance.now());
@@ -1368,19 +1396,14 @@ async function downloadWASM(url) {
       clearInterval(animation);
 	  }
   }
-
-  //wasmBytes=fileBytes	 
-  
-  // Failed to execute 'compile' on 'WebAssembly': An argument must be provided, which must be a Response or Promise<Response> object
-  //WebAssembly.instantiateStreaming(fetch("wasm/xrunner.wasm"), go2.importObject).then((result) => {
+*/
+  //module=compile(wasmBytes)
+//  WebAssembly.instantiateStreaming(fetch(url), go2.importObject).then((result) => {
   WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
-    mod = result.module;
-    inst = result.instance;
+  //instantiateCompiledModule(module, go2.importObject).then((result) => {
     document.getElementById("runButton").disabled = false;
-    //$('#container').attr("style", "display:none")
     document.querySelector('#container').setAttribute("style", "display:none")
     go2.run(result.instance); //saving in case there is a crash later
-    //$('#runButton').val('Run');
     document.querySelector('#runButton').value='Run'
     //$('#testButton').val('Test');
     document.querySelector('#testButton').value='Test'
@@ -1419,7 +1442,8 @@ async function downloadWASM(url) {
 }
 
 console.log("about to downloadWASM")
-downloadWASM('wasm/gocoder.wasm.gz')
+//downloadWASM('wasm/gocoder.wasm.gz')
+downloadWASM('wasm/gocoder.wasm')
 
 async function goRunner(fileName,buttonName) {
   document.querySelector('#output').innerHTML = '' //clear old results
@@ -1455,20 +1479,9 @@ function runJavascriptCode() {
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 }
 
-//async function runCode(code) {
-//  const [module1, module2] = await Promise.all([
-//    import('module-name-1'),
-//    import('module-name-2')
-//  ]);  
-//  eval(code);
-//}
-
-
 var currentFile='/home' //default until it gets set by the user
+
 function runner(buttonName) {
-
-
-
   console.log("runner(",buttonName,")")
   console.log("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
@@ -1483,7 +1496,7 @@ function runner(buttonName) {
 	  console.log("try to start go2")
 	  go2=new Go()
 	  console.log("reload wasm");
-    WebAssembly.instantiate(wasmBytes, go2.importObject).then(result =>{
+    WebAssembly.instantiate(module, go2.importObject).then(result =>{
 	    go2.run(result.instance); //saving in case there is a crash later
 	  }).then(function() {
 	    console.log("worked");

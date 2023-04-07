@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -32,6 +34,42 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	pb.OnRecordAfterCreateRequest("users").Add(func(e *core.RecordCreateEvent) error {
+		fmt.Printf("Record created: %+v\n", e.Record)
+		//get the email address from the record
+		email := e.Record.Email()
+		id, err := createStripeCustomer(email)
+		if err != nil {
+			return err
+		}
+		db := pb.DB()
+		q := db.NewQuery("UPDATE users SET customer_id='" + id + "' WHERE email='" + email + "'")
+
+		result, err := q.Execute()
+		if err != nil {
+			return err
+		}
+
+		i, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("customer_id Rows affected: %d", i)
+		/*
+			message := &mailer.Message{
+				From: mail.Address{
+					Address: pb.Settings().Meta.SenderAddress,
+					Name:    pb.Settings().Meta.SenderName,
+				},
+				To:      mail.Address{Address: email},
+				Subject: "YOUR_SUBJECT...",
+				HTML:    "YOUR_HTML_BODY...",
+				// bcc, cc, attachments and custom headers are also supported...
+			}
+			return app.NewMailClient().Send(message)
+		*/
+		return nil
+	})
 	pb.OnBeforeServe().Add(func(e *core.ServeEvent) error {
 		e.Router.AddRoute(echo.Route{
 			Method:  http.MethodGet,
@@ -52,18 +90,31 @@ func main() {
 			},
 		})
 		e.Router.AddRoute(echo.Route{
-			Method:  http.MethodPost,
-			Path:    "/create-payment-intent",
-			Handler: handleStripe,
+			Method: http.MethodPost,
+			//Path:    "/create-payment-intent",
+			//Handler: handleIntentHandler,
+			Path:    "/create-subscription",
+			Handler: handleCreateSubscription,
 			Middlewares: []echo.MiddlewareFunc{
 				apis.ActivityLogger(pb),
 				//apis.RequireAdminAuth(),
 			},
 		})
+		/*
+			e.Router.AddRoute(echo.Route{
+				Method:  http.MethodPost,
+				Path:    "/create-customer",
+				Handler: handleCreateCustomer,
+				Middlewares: []echo.MiddlewareFunc{
+					apis.ActivityLogger(pb),
+					//apis.RequireAdminAuth(),
+				},
+			})
+		*/
 		e.Router.AddRoute(echo.Route{
 			Method:  http.MethodGet,
 			Path:    "/config",
-			Handler: handleGetStripePubKey,
+			Handler: handleConfig,
 			Middlewares: []echo.MiddlewareFunc{
 				apis.ActivityLogger(pb),
 				//apis.RequireAdminAuth(),
@@ -87,10 +138,24 @@ func main() {
 				//apis.RequireAdminAuth(),
 			},
 		})
+		// Route to handle the root path and serve the index.html file
+
+		e.Router.AddRoute(echo.Route{
+			Method:  http.MethodGet,
+			Path:    "/app/wasm/gocoder.wasm",
+			Handler: echo.WrapHandler(http.FileServer(http.FS(www))),
+			Middlewares: []echo.MiddlewareFunc{
+				apis.ActivityLogger(pb),
+				GzipMiddleware,
+			},
+		})
 		e.Router.AddRoute(echo.Route{
 			Method:  http.MethodGet,
 			Path:    "/*",
 			Handler: echo.WrapHandler(http.FileServer(http.FS(www))),
+			//Middlewares: []echo.MiddlewareFunc{
+			//	PrintRequestPathMiddleware,
+			//},
 		})
 		//indexFallback := false //if page is not found, serve index.html. Goot for SPA
 		//e.Router.GET("/*", apis.StaticDirectoryHandler(appDir, indexFallback))
@@ -103,12 +168,49 @@ func main() {
 	}
 
 }
+func PrintRequestPathMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
+	println("PrintRequestPathMiddleware")
+	return func(c echo.Context) error {
+		// Print the incoming request path
+		fmt.Println("Incoming request path:", c.Request().URL.Path)
+
+		// Continue processing the request
+		return next(c)
+	}
+}
+
+type gzipResponseWriter struct {
+	io.Writer
+	http.ResponseWriter
+}
+
+func (grw *gzipResponseWriter) Write(b []byte) (int, error) {
+	return grw.Writer.Write(b)
+}
+func GzipMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
+	println("GzipMiddleware")
+	return func(c echo.Context) error {
+		res := c.Response()
+		origWriter := res.Writer
+
+		gzipWriter := gzip.NewWriter(origWriter)
+		defer gzipWriter.Close()
+
+		res.Header().Set("Content-Encoding", "gzip")
+		res.Header().Set("Vary", "Accept-Encoding")
+
+		gzw := &gzipResponseWriter{Writer: gzipWriter, ResponseWriter: origWriter}
+		res.Writer = gzw
+		return next(c)
+	}
+}
 
 // function to print hello world to the browser client
 func handleHello(c echo.Context) error {
+	println("handleHello")
 	db := pb.DB()
 	email := "dougwatson@protonmail.com"
-	q := db.NewQuery("UPDATE users SET payday=datetime(), plan='Pro' WHERE email='" + email + "'")
+	q := db.NewQuery("UPDATE users SET payday=datetime(), plan='Hello' WHERE email='" + email + "'")
 
 	result, err := q.Execute()
 	if err != nil {

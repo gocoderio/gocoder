@@ -1,7 +1,35 @@
 //document.addEventListener('DOMContentLoaded', async () => {
 //    pb.authStore.onChange(() => {
 
+async function createSubscription(customerId, priceId) {
+    console.log('createSubscription(', '['+customerId+']', '['+priceId+'])');
+    return fetch('/create-subscription', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        priceId: priceId,
+        customerId: customerId,
+      }),
+    })
+      .then(function(response) {
+        return response.json();
+      })
+      .then(function(data) {
+        window.sessionStorage.setItem('subscriptionId', data.subscriptionId);
+        window.sessionStorage.setItem('clientSecret', data.clientSecret);
+       // window.location.href = '/subscribe.html';
+      })
+      .catch(function(error) {
+        console.error('Error:', error);
+      });
+  }
+  
+
+//old way
 async function stripeIntent(email){
+    console.log('stripeIntent(', '['+email+']')
     // Load the publishable key from the server. The publishable key
     // is set in your .env file.
     const {publishableKey} = await fetch('/config').then((r) => r.json());
@@ -47,7 +75,7 @@ async function stripeIntent(email){
       if(submitted) { return; }
       submitted = true;
       form.querySelector('button').disabled = true;
-  
+  /*
       // Make a call to the server to create a new
       // payment intent and store its client_secret. 
       const {error: backendError, clientSecret} = await fetch(
@@ -63,6 +91,22 @@ async function stripeIntent(email){
           }),
         }
       ).then((r) => r.json());
+*/
+
+      // Make a call to the server to create a new subscription
+        const {error: backendError, clientSecret} = await fetch(
+            '/create-subscription?email=' + email, // Remove the amount parameter
+            {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                plan: 'price_1MZP55KTU4Uot7OZYlP0bFOB', // Replace with the actual plan or price ID from your Stripe Dashboard
+                paymentMethodType: 'card',
+            }),
+            }
+        ).then((r) => r.json());
   
       if (backendError) {
         addMessage(backendError.message);
