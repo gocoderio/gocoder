@@ -3,50 +3,61 @@
 
 async function createSubscription(customerId, priceId) {
     console.log('createSubscription(', '['+customerId+']', '['+priceId+'])');
-    return fetch('/create-subscription', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        priceId: priceId,
-        customerId: customerId,
-      }),
-    })
-      .then(function(response) {
-        return response.json();
-      })
-      .then(function(data) {
-        window.sessionStorage.setItem('subscriptionId', data.subscriptionId);
-        window.sessionStorage.setItem('clientSecret', data.clientSecret);
-       // window.location.href = '/subscribe.html';
-      })
-      .catch(function(error) {
-        console.error('Error:', error);
+    try {
+      const response = await fetch('/create-subscription', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          priceId: priceId,
+          customerId: customerId,
+        }),
       });
-  }
   
+      if (!response.ok) {
+        throw new Error('Failed to create subscription');
+      }
+  
+      const data = await response.json();
+      window.sessionStorage.setItem('subscriptionId', data.subscriptionId);
+      window.sessionStorage.setItem('clientSecret', data.clientSecret);
+      console.log('got subscriptionId', data.subscriptionId);
+      console.log('got clientSecret', data.clientSecret);
+      console.log("createSubscription() done. clientSecret=" + data.clientSecret);
+      return data.clientSecret;
+    } catch (error) {
+      console.error('Error:', error);
+      addMessage(backendError.message);
+      return null;
+    }
+}
+  
+async function makePayPanel(customerId, priceId){
+    let clientSecret
+    try {
+        clientSecret = await createSubscription(customerId, priceId);
+        console.log('clientSecret:', clientSecret);
+        // Use the clientSecret to initiate the payment
+      } catch (error) {
+        console.error('Error:', error);
+        addMessage(backendError.message);
+      }
 
-//old way
-async function stripeIntent(email){
-    console.log('stripeIntent(', '['+email+']')
     // Load the publishable key from the server. The publishable key
-    // is set in your .env file.
     const {publishableKey} = await fetch('/config').then((r) => r.json());
     if (!publishableKey) {
-      addMessage(
-        'No publishable key returned from the server. Please check `.env` and try again'
-      );
-      alert('Please set your Stripe publishable API key in the .env file');
+        addMessage(
+            'No publishable key returned from the server. Please check `.env` and try again'
+        );
+        console.log('Please set your Stripe publishable API key in the .env file');
     }
-  
-    const stripe = Stripe(publishableKey, {
-      apiVersion: '2022-11-15',
-    });
-  
-    const elements = stripe.elements();
-    //const card = elements.create('card');
 
+    //Create an instance of Elements with the following JavaScript:
+    const stripe = Stripe(publishableKey, {
+        apiVersion: '2022-11-15',
+    });
+    const elements = stripe.elements();
     const card = elements.create('card', {
         style: {
           base: {
@@ -61,20 +72,51 @@ async function stripeIntent(email){
             iconColor: '#fa755a',
           },
         },
-      });    
-    
+    });    
     card.mount('#card-element');
-  
+    console.log("mounted card")
+
     // When the form is submitted...
     const form = document.getElementById('payment-form');
     let submitted = false;
+    
+    /*
     form.addEventListener('submit', async (e) => {
-      e.preventDefault();
+        e.preventDefault();
   
-      // Disable double submission of the form
-      if(submitted) { return; }
-      submitted = true;
-      form.querySelector('button').disabled = true;
+        // Disable double submission of the form
+        if(submitted) {
+            return;
+        }
+        submitted = true;
+        form.querySelector('button').disabled = true; //????
+        ///
+        */
+
+    const btn = document.querySelector('#submit-payment-btn');
+    btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const nameInput = document.getElementById('name');
+
+        // Create payment method and confirm payment intent.
+        stripe.confirmCardPayment(clientSecret, {
+            payment_method: {
+                card: card,
+                billing_details: {
+                    name: nameInput.value,
+                },
+            }
+        }).then((result) => {
+            if(result.error) {
+                alert(result.error.message);
+            } else {
+                console.log("Payment successful")
+                // Successful subscription payment
+            }
+        });
+    });
+    
+}
   /*
       // Make a call to the server to create a new
       // payment intent and store its client_secret. 
@@ -94,7 +136,8 @@ async function stripeIntent(email){
 */
 
       // Make a call to the server to create a new subscription
-        const {error: backendError, clientSecret} = await fetch(
+/*
+      const {error: backendError, clientSecret} = await fetch(
             '/create-subscription?email=' + email, // Remove the amount parameter
             {
             method: 'POST',
@@ -146,8 +189,26 @@ async function stripeIntent(email){
       }
   
       addMessage(`Payment ${paymentIntent.status}: ${paymentIntent.id}`);
-    });    
-}
+    });    */
+
+
+//
+
+
+//Elements validates user input as it is typed. To catch mistakes, listen to change events on the card Element and display any errors.
+card.on('change', function (event) {
+    displayError(event);
+  });
+  function displayError(event) {
+    changeLoadingStatePrices(false);
+    let displayError = document.getElementById('card-element-errors');
+    if (event.error) {
+      displayError.textContent = event.error.message;
+    } else {
+      displayError.textContent = '';
+    }
+  }
+
   // Helper for displaying status messages.
 const addMessage = (message) => {
     const messagesDiv = document.querySelector('#messages');

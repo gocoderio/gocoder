@@ -45,7 +45,7 @@
   #input-container input {
     font-size: 22px;
   }
-  #submit {
+  #submit-payment-btn {
     font-size: 18px;
     margin-top:7px;
   }
@@ -396,7 +396,7 @@
         <input type="password" id="loginPassword" placeholder="Enter password">
       </div>
       <div class="form-element">
-        <button onclick="app.pbLogin(document)">Login</button>
+        <button onclick="pbLogin(document)">Login</button>
       </div>
       <div id="loginList"></div>
       <div class="form-element">
@@ -422,7 +422,7 @@
         <input type="password" id="signupPasswordConfirm" placeholder="Enter password">
       </div>
       <div class="form-element">
-        <button onclick="app.pbSignup(document)">Sign up</button>
+        <button onclick="pbSignup(document)">Sign up</button>
       </div>
       <div id="signupList"></div>
       <div class="form-element">
@@ -432,7 +432,7 @@
   </div>
 
   <div id="userPanel" class="popup active" style="display:none;z-index:1000">
-    <center><span onclick='app.pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
+    <center><span onclick='pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
     <b onclick="document.querySelector('#userPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
 </div>
 
@@ -454,7 +454,9 @@
 
       <!-- We'll put the error messages in this element -->
       <div id="card-errors" role="alert"></div>
-      <button id="submit">Pay</button>
+      <div id="card-element-errors" role="alert"></div>
+      
+      <button id="submit-payment-btn">Subscribe</button>
     </form>
 
     <div id="messages" role="alert" style="display: none;"></div>
@@ -668,8 +670,28 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
 </script-->
 <script src="https://js.stripe.com/v3/"></script>
 <!--script src="js/stripe.js"></script-->
+<script src="/js/pocketbase.umd.js"></script>
+<script src="js/pb.js"></script>
 <script src="js/card.js"></script>
-<!--script src="js/pb.js"></script-->
+<script>
+  pb = new PocketBase('https://gocoder.io');
+  console.log('pb.authStore=', pb.authStore)
+  pb.authStore.loadFromCookie(document.cookie);
+  try {
+    // get an up-to-date auth store state by veryfing and refreshing the loaded auth model (if any)
+    pb.authStore.isValid && pb.collection('users').authRefresh();
+  } catch (_) {
+    // clear the auth store on failed refresh
+    pb.authStore.clear();
+  }
+  pb.authStore.onChange(() => {
+    document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+    console.log("=================================")
+    console.log("app authStore=",pb.authStore.isValid);
+    console.log("plan=",pb.authStore.baseModel.plan)    
+  })
+
+</script>
 <!--script src="https://unpkg.com/feather-icons"></script-->
 <script src="/js/fresh.js"></script>
 <script src="/js/jquery.panelslider.min.js"></script>
@@ -710,26 +732,25 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
        // });
 
       // Check the variable every second to see if the iframe has loaded
+     /*
       var counter = 0;
       let intervalId = setInterval(function() {
         counter++;
         if (counter>30) {
           clearInterval(intervalId); //only try to get the login cookie for 30 seconds
         }
-        if (app?.pb?.authStore?.baseModel?.email !== undefined && app.pb.authStore.baseModel.email !== null) {
-
+        */
+        if (pb?.authStore?.baseModel?.email !== undefined && pb.authStore.baseModel.email !== null) {
           // Variable is ready, run the code
-          clearInterval(intervalId);
-          email=app.pb.authStore.baseModel.email
+          //clearInterval(intervalId);
+          email=pb.authStore.baseModel.email
           //stripeIntent(email) //only run this if the user is logged in (email is set)
           console.log("email=",email);
-          app.loggedIn(email, document)
-          app.loadLinks(document); //load the oath links
-//          app.pb.authStore.onChange(() => {
-  //          stripeIntent(email) //only run this if the user is logged in (email is set)
-    //      });
+          loggedIn(email, document)
+          loadLinks(document); //load the oath links
         }
-      }, 1000);
+
+      //}, 1000);
 
 /*
       app.pb.authStore.onChange(() => {

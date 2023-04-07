@@ -34,16 +34,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
 	pb.OnRecordAfterCreateRequest("users").Add(func(e *core.RecordCreateEvent) error {
 		fmt.Printf("Record created: %+v\n", e.Record)
 		//get the email address from the record
 		email := e.Record.Email()
-		id, err := createStripeCustomer(email)
+		//referral := e.Record.Get("referral").(string)
+
+		// Get the referrer cookie from the HttpContext
+		cookie, err := e.HttpContext.Cookie("referrer")
+		if err != nil {
+			log.Printf("Failed to get referrer cookie: %s", err.Error())
+			return err
+		}
+		referral := cookie.Value
+
+		//e.HttpContext
+
+		//if e.Record.Collection().Name == "posts" {
+		//	e.Record.Set("status", "pending")
+		//}
+		id, err := createStripeCustomer(email, referral)
 		if err != nil {
 			return err
 		}
 		db := pb.DB()
-		q := db.NewQuery("UPDATE users SET customer_id='" + id + "' WHERE email='" + email + "'")
+		q := db.NewQuery("UPDATE users SET customer_id='" + id + "', referral='" + referral + "' WHERE email='" + email + "'")
 
 		result, err := q.Execute()
 		if err != nil {

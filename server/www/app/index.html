@@ -16,47 +16,9 @@
   <script src="js/graphlib-dot.js"></script>
   <script src="js/dagre-d3.js"></script>
   <script src="wasm/util.js"></script>
-  <script src="/js/pocketbase.umd.js"></script>
-  <script src="/js/pb.js"></script>
-  <script>
-    pb = new PocketBase('https://gocoder.io');
-    console.log('pb.authStore=', pb.authStore)
-    pb.authStore.loadFromCookie(document.cookie);
-    try {
-      // get an up-to-date auth store state by veryfing and refreshing the loaded auth model (if any)
-      pb.authStore.isValid && pb.collection('users').authRefresh();
-    } catch (_) {
-      // clear the auth store on failed refresh
-      pb.authStore.clear();
-    }
-    pb.authStore.onChange(() => {
-      document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
-      console.log("=================================")
-      console.log("app authStore=",pb.authStore.isValid);
-      console.log("plan=",pb.authStore.baseModel.plan)
-      
-/*
-      if(app.pb.authStore.baseModel.email) {
-        //user is logged in from the start with the cookie
-        loggedIn(app.pb.authStore.baseModel.email, document)
-      }else{
-        document.querySelectorAll(".loginLink").forEach(function(element) {
-          element.addEventListener("click", function() {
-              showSignupPanel()
-          });
-        });
-      }
-*/
-    })
+  <!--script src="/js/pocketbase.umd.js"></script-->
+  <!--script src="/js/pb.js"></script-->
 
-    // triggered once right after registration and everytime on store change
-    //const removeListener2 = pb.authStore.onChange((token, model) => {
-    //console.log('New store data 2:', token, model)
-    //}, true);
-    
-    
-    //pb.authStore.baseModel.email
-  </script>
   
   <script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
   <script type="text/javascript" src="evaluation/hyperformula.full.min.js"></script>

@@ -20,33 +20,32 @@ let items = null;
 let newItem = null;
 
 async function init() {
-  // initialize pocketbase
-  client = new PocketBase('https://gocoder.io');
+    // initialize pocketbase
+    client = new PocketBase('https://gocoder.io');
 
-  // capture invalid token
-  client.afterSend = function (response, data) {
-    if (response.status === 401) {
-      showLogin = true;
+    // capture invalid token
+    client.afterSend = function (response, data) {
+        if (response.status === 401) {
+            showLogin = true;
+        }
+        return data;
+    };
+
+    // if user is not logged in, show login / signup page
+    if (!window.localStorage.getItem('pocketbase_auth')) {
+        showLogin = true;
+        return;
     }
 
-    return data;
-  };
+    // resume session
+    const auth = JSON.parse(window.localStorage.getItem('pocketbase_auth'));
+    client.authStore.save(auth.token, auth.model);
 
-  // if user is not logged in, show login / signup page
-  if (!window.localStorage.getItem('pocketbase_auth')) {
-    showLogin = true;
-    return;
-  }
+    // fetch todo lists
+    await getLists();
 
-  // resume session
-  const auth = JSON.parse(window.localStorage.getItem('pocketbase_auth'));
-  client.authStore.save(auth.token, auth.model);
-
-  // fetch todo lists
-  await getLists();
-
-  // suscribe to live update events
-  await subscribeToLists();
+    // suscribe to live update events
+    await subscribeToLists();
 }
 
 // login
@@ -182,7 +181,8 @@ function showPayPanel(price_id) {
     //stripeIntent(pb.collection("users").client.authStore.baseModel.email)
     console.log("price_id=",price_id)
     console.log("customer_id=",pb.authStore.baseModel.customer_id)
-    createSubscription(pb.authStore.baseModel.customer_id,price_id)
+    console.log("makePayPanel(",pb.authStore.baseModel.customer_id,price_id,")")
+    makePayPanel(pb.authStore.baseModel.customer_id,price_id)
     document.querySelector('#payPanel').style.display="block";
 }
 

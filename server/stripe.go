@@ -272,10 +272,12 @@ func handleCreateCustomer(c echo.Context) error {
 	return nil
 }
 */
-func createStripeCustomer(email string) (id string, err error) {
+func createStripeCustomer(email string, referral string) (id string, err error) {
 	params := &stripe.CustomerParams{
 		Email: stripe.String(email),
 	}
+	params.AddMetadata("referral", referral)
+
 	reply, err := customer.New(params) //just setting up the customer with email
 	if err == nil {
 		fmt.Printf("customer created: %+v\n", reply)
