@@ -777,6 +777,31 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
     })
 */
     </script>
+    <script>
+      // Function to parse the URL for the affiliate identifier
+      function getQueryParam(name) {
+          const urlParams = new URLSearchParams(window.location.search);
+          return urlParams.get(name);
+      }
+
+      // Function to set a cookie
+      function setCookie(name, value, days) {
+        alert("setCookie")
+        console.log("setCookie", name, value, days)
+          const date = new Date();
+          date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+          const expires = "expires=" + date.toUTCString();
+          document.cookie = name + "=" + value + ";" + expires + ";path=/";
+      }
+
+      // Check for the affiliate identifier in the URL (e.g., ?affiliate_id=123)
+      const refferal = getQueryParam('ref');
+
+      // If the affiliate identifier is found, set a cookie
+      if (referral) {
+          setCookie('referral', referral, 30); // Set the cookie to expire in 30 days
+      }
+  </script>
 
     <script type="text/javascript">
       (function() {

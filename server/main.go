@@ -42,9 +42,9 @@ func main() {
 		//referral := e.Record.Get("referral").(string)
 
 		// Get the referrer cookie from the HttpContext
-		cookie, err := e.HttpContext.Cookie("referrer")
+		cookie, err := e.HttpContext.Cookie("ref")
 		if err != nil {
-			log.Printf("Failed to get referrer cookie: %s", err.Error())
+			log.Printf("Failed to get referral cookie: %s", err.Error())
 			return err
 		}
 		referral := cookie.Value
@@ -59,7 +59,7 @@ func main() {
 			return err
 		}
 		db := pb.DB()
-		q := db.NewQuery("UPDATE users SET customer_id='" + id + "', referral='" + referral + "' WHERE email='" + email + "'")
+		q := db.NewQuery("UPDATE users SET customer_id='" + id + "', ref='" + referral + "' WHERE email='" + email + "'")
 
 		result, err := q.Execute()
 		if err != nil {
