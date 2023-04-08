@@ -92,4 +92,4 @@ require (
 	modernc.org/token v1.1.0 // indirect
 )
 
-replace github.com/gocoderio/easyfs => /Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderio/easyfs
+replace github.com/gocoderio/easyfs => ./home/src/github.com/gocoderio/easyfs
