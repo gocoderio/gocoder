@@ -25,3 +25,6 @@
 [submodule "home/src/github.com/gocoderio/spreadsheet"]
 	path = home/src/github.com/gocoderio/spreadsheet
 	url = git@github.com:gocoderio/spreadsheet.git
+[submodule "goroot"]
+	path = goroot
+	url = git@github.com:dougwatson/goroot.git
