@@ -29,7 +29,6 @@
   <section class="hero is-default is-bold" >
 
 <style>
-
   #input-container {
     display: flex;
     align-items: center;
@@ -89,7 +88,13 @@
             Try It
         </a>
         <a href="#features" class="navbar-item is-secondary">
-        Features
+          Features
+        </a>
+        <a onclick="document.querySelector('#loginPanel').style.display='block';" class="login navbar-item is-secondary">
+          Login
+        </a>
+        <a onclick="document.querySelector('#logoutPanel').style.display='block';" class="logout navbar-item is-secondary" style="display:none">
+          Logout
         </a>
         <a href="#plan" class="loginLink navbar-item">
           <span class="button signup-button rounded secondary-btn raised">
@@ -116,6 +121,10 @@
         <a href="#features" class="navbar-item is-secondary">
           Features
         </a>
+        <a onclick="document.querySelector('#loginPanel').style.display='block';" class="login navbar-item is-secondary">
+          Login
+        </a>
+        
         <a href="#plan" id="signupButton" class="loginLink navbar-item">
           <span class="button signup-button rounded secondary-btn raised">
             Sign up
@@ -352,7 +361,7 @@
                 <p>Practice leetcode and algoritms with AI support - new programming lessons added every month.</p>
             </div>
             <div class="card-action" style="margin-top:86px">
-              <center class="card-text" style="color:grey">$7/mo</center>
+              <center class="card-text" style="color:grey">$8/mo</center>
               <a id="leetcodeLink" price_id="price_1MZP55KTU4Uot7OZYlP0bFOB" onclick="document.querySelector('#signupPanel').style.display='block';" class="appLink button btn-align-md accent-btn raised">Free Trial</a>
             </div>
           </div>
@@ -389,11 +398,11 @@
       <h2>Login</h2>
       <div class="form-element">
         <label for="email">Email</label>
-        <input type="text" id="loginEmail" placeholder="Enter email">
+        <input type="text" id="loginEmail" placeholder="Enter email" autocapitalize="none" autocomplete="off">
       </div>
       <div class="form-element">
         <label for="password">Password</label>
-        <input type="password" id="loginPassword" placeholder="Enter password">
+        <input type="password" id="loginPassword" placeholder="Enter password" autocapitalize="none" autocomplete="off">
       </div>
       <div class="form-element">
         <button onclick="pbLogin(document)">Login</button>
@@ -411,15 +420,15 @@
       <h2>Sign up</h2>
       <div class="form-element">
         <label for="email">Email</label>
-        <input type="text" id="signupEmail" placeholder="Enter email">
+        <input type="text" id="signupEmail" placeholder="Enter email" autocapitalize="none" autocomplete="off">
       </div>
       <div class="form-element">
         <label for="password">Password</label>
-        <input type="password" id="signupPassword" placeholder="Enter password">
+        <input type="password" id="signupPassword" placeholder="Enter password" autocapitalize="none" autocomplete="off">
       </div>
       <div class="form-element">
         <label for="passwordConfirm">Password(confirm)</label>
-        <input type="password" id="signupPasswordConfirm" placeholder="Enter password">
+        <input type="password" id="signupPasswordConfirm" placeholder="Enter password" autocapitalize="none" autocomplete="off">
       </div>
       <div class="form-element">
         <button onclick="pbSignup(document)">Sign up</button>
@@ -434,6 +443,10 @@
   <div id="userPanel" class="popup active" style="display:none;z-index:1000">
     <center><span onclick='pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
     <b onclick="document.querySelector('#userPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
+</div>
+<div id="logoutPanel" class="popup active" style="display:none;z-index:1000">
+  <center><span onclick='pbLogout(document)' class="button signup-button rounded secondary-btn raised">Logout</span></center>
+  <b onclick="document.querySelector('#logoutPanel').style.display='none';" style="cursor:pointer;position: absolute;top:10px;right:10px">&times;</b>
 </div>
 
   <div id="payPanel" class="popup active" style="display:none;z-index:1000">
@@ -499,7 +512,7 @@
                 <input class="input is-medium" type="text" name="name" placeholder="Enter your name">
               </div>
               <div class="column is-6">
-                <input class="input is-medium" type="email" name="email" placeholder="Enter your email address">
+                <input class="input is-medium" type="email" name="email" placeholder="Enter your email address" autocapitalize="none" autocomplete="off">
               </div>
               <div class="column is-12">
                 <textarea class="textarea" rows="5" name="message" placeholder="Write someting..."></textarea>
@@ -688,7 +701,10 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
     document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
     console.log("=================================")
     console.log("app authStore=",pb.authStore.isValid);
-    console.log("plan=",pb.authStore.baseModel.plan)    
+    if (!pb.authStore.isValid) {
+      
+    }
+    //console.log("plan=",pb.authStore.baseModel.plan)    
   })
 
 </script>
@@ -786,7 +802,6 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
 
       // Function to set a cookie
       function setCookie(name, value, days) {
-        alert("setCookie")
         console.log("setCookie", name, value, days)
           const date = new Date();
           date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
@@ -795,11 +810,11 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
       }
 
       // Check for the affiliate identifier in the URL (e.g., ?affiliate_id=123)
-      const refferal = getQueryParam('ref');
+      const ref = getQueryParam('ref');
 
       // If the affiliate identifier is found, set a cookie
-      if (referral) {
-          setCookie('referral', referral, 30); // Set the cookie to expire in 30 days
+      if (ref) {
+          setCookie('ref', ref, 30); // Set the cookie to expire in 30 days
       }
   </script>
 

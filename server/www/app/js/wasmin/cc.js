@@ -57,7 +57,7 @@ function resetQuestionBox(){
 var lastAnswer=""
 var lastQuestion=""
 async function handleQuestion(level,question){
-    console.log("_________________________________________________")
+    console.log("_______________________HQ__________________________")
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
     if (lastAnswer==""){
         //console.log("handleQuestion:: lastAnswer is empty")
@@ -75,11 +75,13 @@ async function handleQuestion(level,question){
         if (window.location.hostname !== "localhost") {
             if (question.length > 40) {
                 //TODO - would be good to check the syntax of the code before sending it to the AI
-                
+                document.getElementById('askButton').innerHTML = '<img src="img/gear.gif" style="width: 16px; height: 16px;" />'; //spinner
                 //do a real AI lookup
                 const res = await fetch("https://gocoder.io/ai?q=" + encodeURIComponent(question));
                 aiString = await res.text();
                 aiString = aiString.trim()
+                document.getElementById('askButton').innerHTML = "Ask";//clear spinner
+
                 console.log("handleQuestion:: aiString=["+aiString+"]")
                 lastAnswer=aiString
                 lastQuestion=question
@@ -124,7 +126,9 @@ askButton.textContent = 'Ask';
 
 // Attach the event listener to the new "Ask" button
 askButton.addEventListener('click', function () {
-  handleQuestion(selectedLevel, questionTextarea.value);
+    //askButton
+    console.log("call handleQuestion")
+    handleQuestion(selectedLevel, questionTextarea.value);
 });
 
 
@@ -217,9 +221,20 @@ $(document).ready(function(){
                 data=extractBlock(cm.getValue(),line) //line is the prefix to search
             }
             returnAll=true //return the entire message
+           
+            //https://icons8.com/preloaders/en/search/gear 
+            const lineNumberElement = cm.display.lineDiv.getElementsByClassName('CodeMirror-linenumber')[lineNumber];
+            if (lineNumberElement) {
+                console.log("start lineNumberElement=",lineNumberElement)
+                lineNumberElement.innerHTML = '<img src="img/gear-999.gif" style="width:30px; height: 30px;margin-top:-5px;" />'; //spinner
+            }
+
             ai=await getAiString("What does this Go code do? ", data,returnAll)
             aiPopup(ai)
-            //alert(ai);
+            if (lineNumberElement) {
+                console.log("stop lineNumberElement=",lineNumber)
+                lineNumberElement.innerHTML = lineNumber+1; //revert back to line number
+            }
         }
     });
 
@@ -227,32 +242,36 @@ $(document).ready(function(){
     parent.addEventListener('mouseover', function(event) {
         const element = event.target.closest('.CodeMirror-linenumber');
         if (element) {
-            element.setAttribute("rowNumber", element.innerHTML)
-            row=element.getAttribute("rowNumber")-1
-            endRow=findEndRowOfCodeBlock(editor.getValue(),row)
-            console.log("endRow=",endRow)
-            if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
-                //we skip the first line for now because it is just the package main
+            const startsWithInteger = /^\d/.test(element.innerHTML);
+            if(startsWithInteger){
+                //only want to run this if we are not spinning the gear.gif
+                element.setAttribute("rowNumber", element.innerHTML)
+                row=element.getAttribute("rowNumber")-1
+                endRow=findEndRowOfCodeBlock(editor.getValue(),row)
+                console.log("endRow=",endRow)
+                if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
+                    //we skip the first line for now because it is just the package main
 
-                /*
-                const rect = element.getBoundingClientRect();
-                const x = event.clientX - rect.left;
-                const y = event.clientY - rect.top;
-                const charIndex = x / element.clientWidth * element.textContent.length;
-                const char = element.textContent.charAt(charIndex);
-                console.log("char=",char,"x",x,"y",y)
-                if (char === "•") {
-                    //element.innerHTML='<span style="color: red;">•🤔</span>';
-                    element.innerHTML='<span style="color: red;">🤔</span>';
-                } else {
-                    //element.innerHTML='•🤔';
+                    /*
+                    const rect = element.getBoundingClientRect();
+                    const x = event.clientX - rect.left;
+                    const y = event.clientY - rect.top;
+                    const charIndex = x / element.clientWidth * element.textContent.length;
+                    const char = element.textContent.charAt(charIndex);
+                    console.log("char=",char,"x",x,"y",y)
+                    if (char === "•") {
+                        //element.innerHTML='<span style="color: red;">•🤔</span>';
+                        element.innerHTML='<span style="color: red;">🤔</span>';
+                    } else {
+                        //element.innerHTML='•🤔';
+                        element.innerHTML='🤔';
+                    }
+                    */
+
                     element.innerHTML='🤔';
+                    element.style.cursor = "pointer";
+                    editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
                 }
-                */
-
-                element.innerHTML='🤔';
-                element.style.cursor = "pointer";
-                editor.markText({line: row, ch: 0}, {line: endRow, ch: editor.getLine(endRow).length}, {className: "highlight"});
             }
         }
     });
@@ -325,7 +344,9 @@ $(document).ready(function(){
             console.log("lineNo=",lineNo)
             let line = editor.getLine(lineNo)
             returnAll=false //we just want the function block back
+            document.getElementById('askButton').innerHTML = '<img src="img/gear.gif" style="width: 16px; height: 16px;" />'; //spinner
             const newLine = await getAiString("Complete the function in Go: ",line)
+            document.getElementById('askButton').innerHTML = "Ask";
             console.log("newLine=",newLine)
             /*
             let comment = line.trim();
@@ -477,7 +498,7 @@ function replaceSelection(cm, active, startEnd, url) {
 }
 */
 
-async function getAiString(prompt,comment,returnAll=false){
+async function getAiString(prompt,comment,returnAll=false){ 
     comment = comment.trim();
     const encodedComment=encodeURIComponent(prompt+comment) //should include space after the prompt
     var aiString=`Example message (only for localhost testing): func swap(x, y string) (string, string) { return y, x } This Go code defines a function named "main" and defines a function named "swap". The main function calls the swap function, passing in two strings, "hello" and "world". The swap function then swaps the two strings and returns them. Finally, the main function prints out the two strings, in their swapped order, "world hello".`
@@ -485,6 +506,9 @@ async function getAiString(prompt,comment,returnAll=false){
         aiString=await fetch("https://gocoder.io/ai?q="+encodedComment).then(res => res.text())
     }
     console.log("aiString=",aiString)
+//    document.getElementById('spinner').style.display = 'none';
+  
+
     if(returnAll) return aiString //return the whole string
 
     return extractBlock(aiString,comment) //return just the block of code that matches the comment
@@ -519,7 +543,7 @@ function extractBlock(str, prefix) {
 function findEndRowOfCodeBlock(str, startingRow) {
     
     //console.log("str=",str)
-    //console.log("startingRow=",startingRow)
+    console.log("startingRow=",startingRow)
     const lines = str.split('\n');
     if (lines[startingRow].startsWith('import (') || lines[startingRow].startsWith('package ')) {
         // we don't want to do ai lookup on this string fragment

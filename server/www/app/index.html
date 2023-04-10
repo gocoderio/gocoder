@@ -818,11 +818,11 @@ function getPreviousElement(node) {
         </div>
         <div class="item2" style="padding-top:0px;">
           <!--input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  /-->
-          <input id="argString" type="hidden" title="First argument, os.Args[1]"  name="argString" value=""  />
+          <input id="argString" type="hidden" title="First argument, os.Args[1]"  name="argString" value="" autocapitalize="none" autocomplete="off"/>
         </div>
         <div class="item3" style="margin-top:3px;" >
-          <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;">
-            <img src="img/startup.png"  alt="My super animation" />
+          <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;padding-right:50px">
+            <img src="img/gear.gif" style="z-index:1000;width:60px;height:60px;overflow: visible;position:absolute;" alt="My super animation" />
           </span>
           <span id="status"></span>
         </div>
@@ -832,7 +832,7 @@ function getPreviousElement(node) {
         </div>
         <div class="item5" >
           <!--match the ask button margin-right-->
-          <input type="button" id="modal-button" style="width:50px;visibility: inline-block;margin-right:9px" onclick="setConfig()" value="Help">
+          <input type="button" id="modal-button" style="width:50px;visibility: inline-block;margin-right:9px;display:none" onclick="setConfig()" value="Help">
         </div>
         <div class="item6 PRO">
           <!--i  style="color:#999;align-self: center;">Upgrade to PRO</i-->
@@ -862,7 +862,7 @@ function getPreviousElement(node) {
             </div>
             
             <div id="question-row" style="display: table-row">
-              <textarea rows="2"  style="padding-top:5px;vertical-align:middle;width:395px;" type="text" id="question" autocorrect="off"></textarea>
+              <textarea rows="2"  style="padding-top:5px;vertical-align:middle;width:395px;" type="text" id="question" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
             </div>
             <div id="button-row" style="width:100%;text-align:right;padding-top:10px;margin-bottom:5px;width:395px;">
               <button type="button" id="askButton" onclick="handleQuestion(document.querySelector('#level').value,document.querySelector('#question').value)" style="width:50px">Ask</button>
@@ -1364,7 +1364,6 @@ async function downloadWASM(url) {
   WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
   //instantiateCompiledModule(module, go2.importObject).then((result) => {
     document.getElementById("runButton").disabled = false;
-    document.querySelector('#container').setAttribute("style", "display:none")
     go2.run(result.instance); //saving in case there is a crash later
     document.querySelector('#runButton').value='Run'
     //$('#testButton').val('Test');
@@ -1400,7 +1399,9 @@ async function downloadWASM(url) {
     console.log("BIG ERROR3")
     console.error(err);
   });
+  document.querySelector('#container').setAttribute("style", "display:none")
     
+  document.getElementById('modal-button').style.display = 'block'; //gear done loading
 }
 
 console.log("about to downloadWASM")

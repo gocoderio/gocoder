@@ -103,7 +103,8 @@ async function pbLogout(doc) {
         // Clone and replace the element without event listeners
         //const trimmedEmail = authData.record.email.split("@")[0];
         //element.innerHTML="<b>"+trimmedEmail+"<b>";
-        element.innerHTML='<span class="button signup-button rounded secondary-btn raised">Login</span>'
+        element.innerHTML='<span class="button signup-button rounded secondary-btn raised">Sign up</span>'
+
         var clonedElement = element.cloneNode(true);
         element.parentNode.replaceChild(clonedElement, element);
         
@@ -113,7 +114,9 @@ async function pbLogout(doc) {
             //doc.querySelector('#userPanelFrame').src = "https://buy.stripe.com/test_cN2cQm2ex0b75oc8ww";
         });
     });
-
+    doc.querySelectorAll(".login").forEach(function(element) {
+        element.style.display="block";
+    });
     doc.querySelectorAll(".appLink").forEach(function(element) {
         // Clone and replace the element without event listeners
         //const trimmedEmail = authData.record.email.split("@")[0];
@@ -225,12 +228,21 @@ async function pbLogin(doc) {
     console.log("email=",authData.record.email);
     if (authData.record.email) {
         loggedIn(email,doc) //setup all the links for a logged in user
+        document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+    
     }
 }
 
 function loggedIn(email,doc){
     doc.querySelector("#loginPanel").style.display="none";
     doc.querySelector("#signupPanel").style.display="none";
+
+    doc.querySelectorAll(".login").forEach(function(element) {
+        element.style.display="none";
+    });
+    doc.querySelectorAll(".logout").forEach(function(element) {
+        element.style.display="block";
+    });
 
     //need to check if the user is a pro user ...TODO
     if (pb?.authStore?.baseModel?.plan !== undefined && pb.authStore.baseModel.plan !== '') {
@@ -329,12 +341,20 @@ async function pbSignup(doc) {
         "emailVisibility": true,
         "password": password,
         "passwordConfirm": passwordConfirm,
-        "name": "test"
+        "name": "test",
+        "ref": getQueryParam('ref')
     };
 
     const record = await pb.collection('users').create(data);
+    console.log("### ref=",getQueryParam('ref'))
+    console.log("pb.collection('users').create(data) record=",record)
     await pb.collection('users').requestVerification(email); //(optional) send an email verification request
+    
+    //const authData = await pb.collection('users').authWithPassword(email,password);
+    console.log("signup record.email=",record.email)
     if (record.email) {
+        document.cookie = pb.authStore.exportToCookie({ httpOnly: false });
+        console.log("set signup cookie document.cookie=",document.cookie)
         loggedIn(email,doc) //setup all the links for a logged in user
         /*
         doc.querySelector("#popout").style.visibility="visible";
