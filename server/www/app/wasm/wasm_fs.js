@@ -165,32 +165,19 @@ function pathOpen(filepath,focusName,openRightSide){
  
         for (i=0;i<fileList.length;i++){
             if (fileList[i]=="README.md"){
-                    //console.log("openInEditor: YYY found README.md filepath=",filepath,"fileList[i]=",fileList[i])
-                    runReadme(filepath+"/README.md")
-                    //if (openRightSide){
-                    //console.log("openInEditor: YYY openRightSide=",openRightSide)
-                    openFileName=document.querySelector("#fileName").title
-                    //console.log("openInEditor: YYY openFileName=",openFileName)
-                    
-                    if (openFileName.length==0){
-                        //console.log("openInEditor: YYY look for "+filepath+"/start.js")
-                        if (fileList.indexOf('start.js') > -1){
-                            //found start.js
-                            //console.log("openInEditor: start.js file found in path=",filepath)
-                            openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
-                               
-                            }else{                
-                                //console.log("openInEditor: start.js file not found in path=",filepath)
-
-                                openInEditor(filepath+"/main.go") //this is the default file to open if there is not a start.js file                            
-                           
-                                // console.log("openInEditor: start.js file found in path=",filepath)
-                           // openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
-                           
-                        }
-        
-                    }
-                //console.log("openInEditor: fileList[i]=",fileList[i])
+                runReadme(filepath+"/README.md")
+                openFileName=document.querySelector("#fileName").title                    
+                if (openFileName.length==0){
+                    //console.log("openInEditor: YYY look for "+filepath+"/start.js")
+                    if (fileList.indexOf('start.js') > -1){
+                        //found start.js
+                        //console.log("openInEditor: start.js file found in path=",filepath)
+                        openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
+                        }else{                
+                            //console.log("openInEditor: start.js file not found in path=",filepath)
+                            openInEditor(filepath+"/main.go") //this is the default file to open if there is not a start.js file
+                    }        
+                }
                 break
             }
         }
@@ -231,7 +218,23 @@ function pathOpen(filepath,focusName,openRightSide){
         }   
     }
 }
+let scrollPosFromBottom = 0;
+let lastScrollTop = 0;
+function captureScrollPosition() {
+  const div = document.querySelector('#readmeContent');
+  lastScrollTop=div.scrollTop;
+  scrollPosFromBottom = div.scrollHeight - (div.scrollTop + div.clientHeight);
+  console.log('Captured scroll position from bottom:', scrollPosFromBottom);
+}
 
+function restoreScrollPosition() {
+  const div = document.querySelector('#readmeContent');
+  if(lastScrollTop==0){
+    return; //don't restore if we are at the top
+  }
+  div.scrollTop = div.scrollHeight - div.clientHeight - scrollPosFromBottom;
+  console.log('Restored scroll position from bottom:', scrollPosFromBottom);
+}
 function scrollToSection(id,event) {
     if(event){
         event.preventDefault();
@@ -631,4 +634,11 @@ timer = setTimeout(function() {
     cm.replaceRange(newLine + "\n", { line: change.from.line + 1, ch: 0 });
 }, 2000);
 });
+*/
+
+/*
+<a onclick="window.top.scrollToPlan()">signup to continue</a><br>
+<a onClick="console.log(window.top.pb)">pb</a><br>
+<a onClick="console.log(window.top.pb.authStore.isValid)">isValid</a><br>
+<a onclick="console.log(window.top.pb.authStore.baseModel.plan)">plan</a><br></br>
 */

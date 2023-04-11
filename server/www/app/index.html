@@ -99,7 +99,7 @@
     .CodeMirror {
       border-top: 1px solid grey;
       border-bottom: 1px solid grey;
-      height: 80%; /* #over-riding the 70% code editor initial height*/
+      height: 65%; /* #over-riding the 70% code editor initial height*/
     }
     .CodeMirror-focused .cm-matchhighlight {
       background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVQI12NgYGBgkKzc8x9CMDAwAAAmhwSbidEoSQAAAABJRU5ErkJggg==);
@@ -304,12 +304,13 @@
   width:100%;
   text-align: right;
   display:none;
+  text-decoration: underline;
 }
 .nextLink a {
   margin-right: 4px;
 }
-a:hover {
-  text-decoration: underline;
+.nextLink:hover {
+  text-decoration: none;
 }
 
 #modal-content {
@@ -526,7 +527,7 @@ nodes.forEach((node) => {
     function showNextLink() {
       var nextLinks = document.getElementsByClassName('nextLink');
       for (var i = 0; i < nextLinks.length; i++) {
-        nextLinks[i].style.display = 'block';
+        nextLinks[i].style.display = 'inline-block';
       }
     }
     function hideNextLink() {
@@ -537,10 +538,11 @@ nodes.forEach((node) => {
     }
 let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
 //let relativeObj
-function nextOpen(startPath){
-  if (startPath==null) {
+//function nextOpen(startPath){
+function nextOpen(){
+//  if (startPath==null) {
     startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  }
+  //}
   console.log("nextOpen() startPath=",startPath)
   //trim
   startPath=trimSlashes(startPath)
@@ -549,19 +551,35 @@ function nextOpen(startPath){
     return //end of the line
   }
   var nextPath=nextElement.id
+  console.log("nextOpen() nextPath=",nextPath)
+  pathOpen(nextPath)
+
   if (nextElement.hasAttribute("lastLesson")) {
     console.log("nextOpen() lastLesson=",nextElement.lastLesson)
     confetti()
+    if(window.top!=window.self){
+      //in iframe
+      pb=window.top.pb
+      console.log("nextOpen() in iframe pb=",pb)
+      if( pb?.authStore?.isValid && pb.authStore.baseModel.plan!=""){
+        //user is logged in and has a plan
+        //show the next lesson button
+        console.log("continue with the lessons because the user is logged in with a plan")
+        showNextLink()
+      }else{
+        console.log("need to show scrollToPlan() here after lastLesson because user not logged in or no plan")
+      }
+
+    }
   }else{
     console.log("nextOpen() not lastLesson nextPath=",nextPath)
   }
-  console.log("nextOpen() nextPath=",nextPath)
-  pathOpen(nextPath)
 }
-function prevOpen(startPath){
-  if (startPath==null) {
+//function prevOpen(startPath){
+function prevOpen(){
+  //if (startPath==null) {
     startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  }
+  //}
   console.log("prevOpen() startPath=",startPath)
   //trim
   startPath=trimSlashes(startPath)
@@ -578,9 +596,11 @@ function prevOpen(startPath){
   pathOpen(prevPath)
 }
 function lessonOpen(obj){
+  captureScrollPosition()
   id=obj.srcElement.id
+ 
   //relativeObj=obj
-  console.log("lessonOpen("+id+") id=",id)
+  console.log("bold lessonOpen("+id+") id=",id)
   //const footer = document.querySelector('#footer');
   resetQuestionBox()
 
@@ -609,7 +629,13 @@ function lessonOpen(obj){
       return
     }
   }
-  scrollToSection(id,event)  
+  //scrollToSection(id,event)  
+  restoreScrollPosition()
+  var lessonLinks = document.getElementsByClassName('lessonLink');
+  for (var i = 0; i < lessonLinks.length; i++) {
+    lessonLinks[i].style.fontWeight = 'normal';
+  }
+  obj.srcElement.style.fontWeight="bold"
   //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
   console.log("scroll to section=",id)
 }
@@ -818,10 +844,13 @@ function getPreviousElement(node) {
       <hr id="rightSlider" class="slider">
       <div id="controls" class="controls">
         <div class="item1" >
-          <input id="runButton" type="button" name="button" value="loading.." style="width:80px;margin-left:5px" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
-           <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px;" onclick="runner('test')" disabled/>
+          <input id="runButton" type="button" name="button" value="loading.." style="width:80px;margin-left:5px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);showNextLink()" disabled/>
+          <!--div class="nextLink" style="display:inline-block;"><a onclick="nextOpen()">next lesson</a></div-->
+          <input name="button" class="nextLink" value="next lesson" style="width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()"/> 
+          <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px;" onclick="runner('test')" disabled/>
         </div>
         <div class="item2" style="padding-top:0px;">
+          
           <!--input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  /-->
           <input id="argString" type="hidden" title="First argument, os.Args[1]"  name="argString" value="" autocapitalize="none" autocomplete="off"/>
         </div>
@@ -940,7 +969,7 @@ container.addEventListener('mouseleave', function() {
 
 const readmeContainer = document.querySelector('#readmeContent');
 function checkReadmeOverflow() {
-  console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
+  //console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
   if (readmeContainer.scrollHeight > readmeContainer.clientHeight) {
    // console.log("Scroll for more!!!")
    /* 

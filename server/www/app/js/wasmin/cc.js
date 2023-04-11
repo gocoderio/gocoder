@@ -8,7 +8,7 @@ let originalPos
     let lines = str.split("\n");
     let originalLine = cursorPosition.line;
     let originalCh = cursorPosition.ch;
-    console.log("WHY lines.length=",lines.length)
+    //console.log("WHY lines.length=",lines.length)
     if(lines.length > 1) {
         //no need to include originalCh here because we are replacing the entire line
         return {line: lines.length  + originalLine, ch: lines[lines.length - 1].length};
@@ -248,7 +248,7 @@ $(document).ready(function(){
                 element.setAttribute("rowNumber", element.innerHTML)
                 row=element.getAttribute("rowNumber")-1
                 endRow=findEndRowOfCodeBlock(editor.getValue(),row)
-                console.log("endRow=",endRow)
+                //console.log("endRow=",endRow)
                 if (endRow>0 && (endRow-row >1 || editor.getLine(endRow).length>3)){
                     //we skip the first line for now because it is just the package main
 
@@ -336,35 +336,70 @@ $(document).ready(function(){
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
-        }else if(checkPro() && event.keyCode == 9 && editor.getLine(editor.getCursor().line).startsWith("func ")){
-            //tab key - aiString will only get set for pro users
+        //}else if(checkPro() && event.keyCode == 9 && editor.getLine(editor.getCursor().line).startsWith("func ")){
+        }else if(event.keyCode == 9 && /\S/.test(editor.getLine(editor.getCursor().line))){
+            //&& editor.getLine(editor.getCursor().line).startsWith("func ")){
+            //tab key
+            //and checks for non-blank characters in the line (we don't ai search tabs for line indents in blank lines)
             event.preventDefault();
             //let line = cm.getLine(change.from.line);
             const lineNo=editor.getCursor().line
-            console.log("lineNo=",lineNo)
+
+            const startPos = { line: 0, ch: 0 };
+            const endPromptPos = { line: lineNo, ch: editor.getLine(lineNo).length };
+            let code = editor.getRange(startPos, endPromptPos);
+
+
+
             let line = editor.getLine(lineNo)
+            //console.log("lineNo=",lineNo,"code=",code)
+
             returnAll=false //we just want the function block back
-            document.getElementById('askButton').innerHTML = '<img src="img/gear.gif" style="width: 16px; height: 16px;" />'; //spinner
-            const newLine = await getAiString("Complete the function in Go: ",line)
-            document.getElementById('askButton').innerHTML = "Ask";
-            console.log("newLine=",newLine)
+            //document.getElementById('askButton').innerHTML = '<img src="img/gear.gif" style="width: 16px; height: 16px;" />'; //spinner
+
+            const lineNumberElement = cm.display.lineDiv.getElementsByClassName('CodeMirror-linenumber')[lineNo];
+            if (lineNumberElement) {
+                //console.log("start lineNumberElement=",lineNumberElement)
+                lineNumberElement.innerHTML = '<img src="img/gear-999.gif" style="width:30px; height: 30px;margin-top:-5px;" />'; //spinner
+            }
+
+            let ai = await getAiString("Complete the function in Go: ",code,true) //true means return everything
+            addNewline=false
+            if (ai[0] === '\n') {
+                addNewline=true //save this for after the regex that removes blank lines because we need to keep the first one
+            }
+            ai = ai.replace(/^\s*[\r\n]/gm, ''); //append question line to ai answer and remove blank lines
+            //const lastLineNo = editor.lineCount() - 1;
+
+            if(addNewline) {
+                // && lineNo === lastLineNo){
+                ai = "\n"+ai 
+                console.log("added newline at the top")
+            }
+
+            if (lineNumberElement) {
+                console.log("stop lineNumberElement=",lineNo)
+                lineNumberElement.innerHTML = lineNo+1; //revert back to line number
+            }
+//            document.getElementById('askButton').innerHTML = "Ask";
+            console.log("ai=",ai)
             /*
             let comment = line.trim();
 //            const aiString=await fetch("https://app.gocoder.io/ai?q="+encodeURIComponent("Complete the fuction in Go: "+comment)).then(res => res.text())            
             let newLine = aiString.replace(/^(.*\n)*(?=^func )/gms, ""); //removes all the characters before the word "^func ",then trims the string of trailing whitespace
             */
             
-            
-            line=editor.getCursor().line
-            //console.log("line=",line)
+            //lineNo=editor.getCursor().line
+            //console.log("lineNo=",lineNo,"line=",line)
             ch=editor.getCursor().ch
-            let pos = { line: line, ch: 0}; //line.length }; //replace the entire line
-            //let poso = { line: line, ch: ch };
-            originalPos = { line: line, ch: ch };
-            endingPos=getLineAndCharPos(pos,newLine)
+            //let pos = { line: lineNo, ch: 0}; //line.length }; //replace the entire line
+//            originalPos = { line: lineNo, ch: ch };
+
+            endingPos=getLineAndCharPos(endPromptPos,ai)
             
-            editor.replaceRange(newLine+"\n", pos,{line: line+1, ch: 0});
-            console.log("EDITOR, pos=",pos,"newLine=",newLine,"newLine.length=",newLine.length,"originalPos=",originalPos,"endingPos=",endingPos)
+            editor.replaceRange(ai+"\n", endPromptPos,{line: lineNo+1, ch: 0});
+  //          console.log("EDITOR, pos=",pos,"newLine=",ai,"ai.length=",ai.length,"originalPos=",originalPos,"endingPos=",endingPos)
+            console.log("EDITOR, ai.length=",ai.length,"endPromptPos=",endPromptPos,"endingPos=",endingPos)
            // cm.markText(pos, { line: pos.line, ch: pos.ch + newLine.length }, {
            //     className: "inserted-text"
            // });
@@ -543,7 +578,7 @@ function extractBlock(str, prefix) {
 function findEndRowOfCodeBlock(str, startingRow) {
     
     //console.log("str=",str)
-    console.log("startingRow=",startingRow)
+    //console.log("startingRow=",startingRow)
     const lines = str.split('\n');
     if (lines[startingRow].startsWith('import (') || lines[startingRow].startsWith('package ')) {
         // we don't want to do ai lookup on this string fragment

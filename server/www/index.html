@@ -338,7 +338,7 @@
   <div class="container">
     <div class="title-wrapper has-text-centered">
 
-    <a name="plan" style="outline: none;">
+    <a id="plan" style="outline: none;">
       <h2 style="outline: none;padding-top: 100px;" class="title is-2">Go coders</h2>
     </a>
 
@@ -725,6 +725,14 @@ document.querySelectorAll('a[href^="#"]').forEach(function(anchor) {
     
     <script src="/js/util.js"></script>
     <script>
+
+      function scrollToPlan(){
+        const e=document.getElementById('plan')
+        if(e){
+          console.log("scrollToSignup",e)
+          e.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
       // Get the iframe element window
       var app = document.getElementById('gocoderApp').contentWindow;
 
