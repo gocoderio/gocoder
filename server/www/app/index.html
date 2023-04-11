@@ -301,6 +301,7 @@
     /*box-shadow: 0px 0px 10px #000000;*/
 }
 .nextLink {
+  color: brown;
   width:100%;
   text-align: right;
   display:none;
@@ -520,7 +521,7 @@ nodes.forEach((node) => {
         console.log("lastCheck nextLesson=",nextLesson.innerHTML)
         nextLesson.classList.remove("greyedOut")
         //nextLink
-        showNextLink()
+        //showNextLink()
         return lastCheckAnchor
       }
 
@@ -844,9 +845,13 @@ function getPreviousElement(node) {
       <hr id="rightSlider" class="slider">
       <div id="controls" class="controls">
         <div class="item1" >
-          <input id="runButton" type="button" name="button" value="loading.." style="width:80px;margin-left:5px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);showNextLink()" disabled/>
+          <div style="display: flex; align-items: center;">
+          <input id="runButton" type="button" name="button" value="loading.." style="font-size:12px;width:80px;margin-left:5px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
           <!--div class="nextLink" style="display:inline-block;"><a onclick="nextOpen()">next lesson</a></div-->
-          <input name="button" class="nextLink" value="next lesson" style="width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()"/> 
+          <span name="button" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
+            next lesson
+          </span>
+          </div>  
           <input id="testButton" type="hidden" name="button" value="loading.." style="width:80px;" onclick="runner('test')" disabled/>
         </div>
         <div class="item2" style="padding-top:0px;">
@@ -1526,26 +1531,11 @@ function goRunnerCallback(pathName,arr){
   console.log("stderr="+myStderr);
   console.log("stdout="+myStdout);
   console.log(Date.now());
-  //$('#inputGraph').val(dotStr);
   document.querySelector('#inputGraph').value = dotStr;
-  //$('#inputGraph').val($('#inputGraph').val()+'}');
   document.querySelector('#inputGraph').value = document.querySelector('#inputGraph').value+'}';
   dDraw();
-  //document.querySelector("#files").style.display = 'none';
-  //document.querySelector("#readme").style.display = 'block';
-            
-  //$('#output').find('pre').html(myStdout+"<br/><b style='color:black'>"+myStderr+"</b><br/><b style='color:brown'>Done in " +Math.round(performance.now() - start)/1000+"s </b>")
   document.querySelector('#output').innerHTML = myStdout+"<b style='color:black'>"+myStderr+"</b>"
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
-  /*
-  if (myStderr != ""){
-    editor.focus()
-    errRow=6-1
-	  errCol=12-1
-	  editor.setCursor({line:errRow, ch: errCol})
-  }
-  */
-  console.log("B myStderr="+myStderr)
                         
   if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
     console.log("B Program error myStdout=",myStdout)
@@ -1555,8 +1545,10 @@ function goRunnerCallback(pathName,arr){
       console.log("C Program error: "+buggyLine)
       highlightCodeMirrorRow(editor,buggyLine - 1, "red") //red or grey allowed to mark the first buggy line, class defined above in styles
     }
+  }else{
+    console.log("No error so showNextLink() myStderr=[",myStderr,"]")
+    showNextLink() //only show the next link if there is no compilation error
   }
-  //editor.setValue(goRead(fileName))
   findLastCheckmark() //need to update the checkmarks
 }
 console.log("-------------------")

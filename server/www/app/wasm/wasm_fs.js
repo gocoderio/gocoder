@@ -264,7 +264,7 @@ function runReadme(filepath){
     var result = md.render(strData) //(editor.getValue())            
     //rewrite relative links to add the current path in the file tree
     //console.log("README.md result=",result)
-    justPath=filepath.replace(/\/README.md$/, '')
+    justPath=filepath.replace(/\/README.md$/, '') //also could have used getPath(filepath)
     //result = result.replace(/```mermaid([\s\S]*?)```/g, (match, innerContent) => {
     //    return '<div id="chart" class="mermaid">' + innerContent + '</div>';
     //});
@@ -335,7 +335,14 @@ function runReadme(filepath){
     console.log("lastCheck after pathOpen rendered the menu",xx)
    // resizeOutputHeight()
    hideNextLink() //don't show the next link until the user runs the program with the correct answer
-         
+    
+   const e = document.getElementById(justPath)
+   console.log("eeeeeeee=",justPath)
+
+   if(e){
+    console.log("eee found the element")
+    e.style.fontWeight="bold";
+   }
 }
 var backFile=""
 function toggleEditor(file){
@@ -414,7 +421,9 @@ function showNavigation(width){
     }
 }
 
-
+function getPath(fileName){
+    return fileName.substring(0,fileName.lastIndexOf('/')) //strip the filename off (without the trailing slash)
+}
 //this creates the top path breadcrumb navigation and also the left side file and folder list
 //focusName is the name of the file or folder we last visited, path is where we want to go in the horizontal navigation/filelist
 //at the end we set the currentPath to match the path at the top navigation
@@ -425,7 +434,8 @@ function makeFileNavigation(path,focusName){
     var fileNamePath=fileName //first assume the path is a directory, so we don't need to strip the filename off
     if (!goIsdir(path)){
         console.log("makeFileNavigation is a file")
-        fileNamePath=fileName.substring(0,fileName.lastIndexOf('/')) //strip the filename off (without the trailing slash)
+        //fileNamePath=fileName.substring(0,fileName.lastIndexOf('/')) //strip the filename off (without the trailing slash)
+        getPath(fileName)
     }
     trimCurrentPath=trimSlashes(currentPath)
     //console.log("makeFileNavigation does fileNamePath=",fileNamePath," == path=",trimCurrentPath,"? focusName=",focusName)
