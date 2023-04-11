@@ -1548,6 +1548,16 @@ function goRunnerCallback(pathName,arr){
   }else{
     console.log("No error so showNextLink() myStderr=[",myStderr,"]")
     showNextLink() //only show the next link if there is no compilation error
+
+    const redList = document.querySelectorAll('.red'); //remove all red highlights (bugs) because the compilation succeeded
+    if (redList.length > 0) {
+      console.log("lastCheck checkAnchors.length=",redList.length)
+      for (let i = 0; i < redList.length; i++) {
+        redList[i].classList.remove("red")
+        console.log("redlist remove",i)
+      }
+    }
+
   }
   findLastCheckmark() //need to update the checkmarks
 }

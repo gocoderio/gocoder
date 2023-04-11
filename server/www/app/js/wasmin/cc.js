@@ -304,46 +304,42 @@ $(document).ready(function(){
         let lineHandle = editor.getLineHandle(rowNumber);
         editor.removeLineClass(lineHandle, 'wrap', 'red'); //cleanup,clear red highlight from prior run of buggy code
         editor.removeLineClass(lineHandle, 'wrap', 'grey'); //cleanup,clear grey highlight from prior run of buggy code
+        let lineNo=editor.getCursor().line
+        let ch=editor.getCursor().ch
+        let line = editor.getLine(lineNo)
+        console.log("line.length=",line.length,"ch=",ch)
+        /*    
         if (event.keyCode == 9 && aiString.length>0){
             //tab key - aiString will only get set for pro users
             event.preventDefault();
-            line=editor.getCursor().line
-            ch=editor.getCursor().line
+            //line=editor.getCursor().line
+            //ch=editor.getCursor().line
             let oPos = {line: line, ch: ch};
-
             let endingPos=getLineAndCharPos(oPos,aiString)
-            
             console.log("KEEP ai suggestion: tab key aiString=",aiString,endingPos)
-            //let newCursor = getNewCursorPosition(cm, aiString.length);
-            // Set the cursor to the new position
-            //console.log("old cursor pos=",editor.getCursor())
-            //console.log("new cursor pos=",newCursor)
             cm.setCursor(endingPos);
-
             aiString="" //reset
         }else if(aiString.length>0){
             //any other key - aiString will only get set for pro users
             //clear ai suggestion if user does not hit tab key
             console.log("clear ai suggestion aiString.length=",aiString.length,"cm.getCursor",cm.getCursor())
-            line=editor.getCursor().line
-            ch=editor.getCursor().line
+            //line=editor.getCursor().line
+            //ch=editor.getCursor().line
             console.log("clear ai suggestion aiString.length=",aiString.length,"line=",line,"ch=",ch)
-            
             let oPos = {line: line, ch: ch};
-            
             endingPos=getLineAndCharPos(oPos,aiString)
             console.log("clear ai = getLineAndCharPos(aiString)=endingPos",aiString,endingPos)
             cm.replaceRange("", originalPos,endingPos)
             aiString="" //reset
             cm.setCursor(originalPos);
-        //}else if(checkPro() && event.keyCode == 9 && editor.getLine(editor.getCursor().line).startsWith("func ")){
-        }else if(event.keyCode == 9 && /\S/.test(editor.getLine(editor.getCursor().line))){
+        }else */ 
+        if(event.keyCode == 9 && /\S/.test(editor.getLine(line)) && ch==line.length){
             //&& editor.getLine(editor.getCursor().line).startsWith("func ")){
             //tab key
             //and checks for non-blank characters in the line (we don't ai search tabs for line indents in blank lines)
+            //and the cursor is at the end of the line
             event.preventDefault();
-            //let line = cm.getLine(change.from.line);
-            const lineNo=editor.getCursor().line
+            //const lineNo=editor.getCursor().line
 
             const startPos = { line: 0, ch: 0 };
             const endPromptPos = { line: lineNo, ch: editor.getLine(lineNo).length };
@@ -351,7 +347,7 @@ $(document).ready(function(){
 
 
 
-            let line = editor.getLine(lineNo)
+           
             //console.log("lineNo=",lineNo,"code=",code)
 
             returnAll=false //we just want the function block back
