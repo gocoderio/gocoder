@@ -406,7 +406,7 @@ function getBackPath(path){
 function showNavigation(width){
     console.log("FUNC showNavigation(",width,")")
     if (width==0 || width==undefined){
-        width=400
+        width=600  //default width for the file tree (left column)
     }
     wStr=document.getElementById("separator").style.left
     if (wStr==undefined || wStr==''){

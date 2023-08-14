@@ -303,11 +303,12 @@ func handleContact(c echo.Context) error {
 	date := time.Now()
 	datestr := date.String()
 
-	to := "damoxet427@cmeinbox.com"
+	//	to := "damoxet427@cmeinbox.com"
+	to := "doug@gocoder.io"
 	subject := "Support request from " + name + "at" + fromEmail
 	body := "Email:" + fromEmail + " Message=" + message + " at " + datestr
 
-	respContent := "Thank you"
+	respContent := "Thank you!"
 	rstatus := http.StatusOK
 
 	err := sendMail(pb, to, fromEmail, subject, body)

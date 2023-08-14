@@ -54,10 +54,16 @@ function resetQuestionBox(){
     lastAnswer=""
     lastQuestion=""
 }
+
 var lastAnswer=""
 var lastQuestion=""
 async function handleQuestion(level,question){
     console.log("_______________________HQ__________________________")
+if(question.startsWith("import \"")){
+
+    return
+}
+
     selectedLevel = level; //beginner, advanced, from wasm_fs.js 
     if (lastAnswer==""){
         //console.log("handleQuestion:: lastAnswer is empty")
@@ -97,7 +103,8 @@ async function handleQuestion(level,question){
     } catch (error) {
         console.error(error);
     }
-} 
+}
+
 function showAnswerAndForm(aiString){
     //console.log("showAnswerAndForm:: aiString=",aiString)
 

@@ -110,7 +110,7 @@
 
     div.scroll {
       background-color: #fed9ff;
-      width: 600px;
+      /*width: 800px;*/
       height: 150px;
       overflow-x: hidden;
       overflow-y: hidden;
@@ -911,21 +911,6 @@ function getPreviousElement(node) {
           <div id="modal-answer">
           </div>
 
-
-
-          <!--div id="modal-content">
-            <form>
-              <label for="import">Go Imports</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
-              </div>
-              <label for="proxy">CORS Proxy</label>
-              <div >
-                <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-              </div>
-            </form>
-          </div-->
-          <!---------------------------->
         </div>
       </div>
 
@@ -933,44 +918,6 @@ function getPreviousElement(node) {
 	</div>
 
 <script>
-  
-  ///scroll for more///
-
-////////////////////
-/*
-const container = document.querySelector('#menuContent');
-function checkMenuOverflow() {
-  console.log("checkOverflow scrollHeight: " + container.scrollHeight + " clientHeight: " + container.clientHeight )
-  if (container.scrollHeight > container.clientHeight) {
-    console.log("Scroll for more!!!")
-    
-    const indicator = document.createElement('div');
-    indicator.textContent = 'Scroll for more';
-    indicator.style.position = 'absolute';
-    indicator.style.left = '50%';
-    indicator.style.transform = 'translateX(-50%)';
-    indicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    if (document.querySelector("#head").style.display == "none") {
-      console.log("head is hidden 25")
-      indicator.style.bottom = 25 + 'px';
-    } else {
-      console.log("head is visible 100")
-      indicator.style.bottom = 100 + 'px';
-    }
-    indicator.id="indicatorMenu"
-    container.appendChild(indicator);
-  }
-}
-container.addEventListener('mouseenter', checkMenuOverflow);
-// Remove indicator element on mouseleave
-container.addEventListener('mouseleave', function() {
-  var item = document.getElementById("indicatorMenu");
-  if (item != null){
-    container.removeChild(document.querySelector('#indicatorMenu'));
-  }
-});
-*/
-///
 
 const readmeContainer = document.querySelector('#readmeContent');
 function checkReadmeOverflow() {
