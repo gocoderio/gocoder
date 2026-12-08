@@ -460,7 +460,8 @@ ul {
 	        chart.parentNode.replaceChild(svgDiv,chart)
           //svgDiv.id="chart"
           svgDiv.classList.add("mermaid")
-          mermaid.mermaidAPI.render("chart1", chartCode, (svgCode) => {
+          window.chartSeq = (window.chartSeq || 0) + 1;
+          mermaid.mermaidAPI.render("chart" + window.chartSeq, chartCode, (svgCode) => {
               svgDiv.innerHTML = svgCode;
 
         });
@@ -1294,8 +1295,13 @@ async function instantiateCompiledModule(module, importObject) {
 //loads the wasm into go2 
 var wasmBytes
 async function downloadWASM(url) {
-	resp = await fetch('https://gocoder.io/app/wasm/gocoder.wasm');
-  wasmBytes = await resp.arrayBuffer(); 
+	resp = await fetch(url);
+  wasmBytes = await resp.arrayBuffer();
+  // The binary is stored gzipped (static hosts cap file size). Unpack it if the host did not already.
+  var head = new Uint8Array(wasmBytes, 0, 2);
+  if (head[0] === 0x1f && head[1] === 0x8b) {
+    wasmBytes = await new Response(new Blob([wasmBytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
   /*
   console.log("downloadWASM(",url,")")
 	const response = await fetch(url);
@@ -1392,7 +1398,7 @@ async function downloadWASM(url) {
 
 console.log("about to downloadWASM")
 //downloadWASM('wasm/gocoder.wasm.gz')
-downloadWASM('wasm/gocoder.wasm')
+downloadWASM('wasm/gocoder.wasm.gz')
 
 async function goRunner(fileName,buttonName) {
   document.querySelector('#output').innerHTML = '' //clear old results
