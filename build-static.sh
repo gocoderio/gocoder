@@ -24,7 +24,7 @@ rm -f site/app/wasm/gocoder.wasm
 # Pages caps files at 25 MB and the binary is ~35 MB, so ship it gzipped;
 # app/index.html unpacks it after download.
 gzip -9 -n -c gocoder.wasm > site/app/wasm/gocoder.wasm.gz
-printf '%s\n' '<!doctype html><meta charset="utf-8"><title>GoCoder</title><meta http-equiv="refresh" content="0; url=/app/"><a href="/app/">GoCoder</a>' > site/index.html
+printf '%s\n' '<!doctype html><meta charset="utf-8"><title>GoCoder</title><meta http-equiv="refresh" content="0; url=https://gocoder.io/app/"><a href="https://gocoder.io/app/">GoCoder</a>' > site/index.html
 
 echo "Built ./site ($(du -sh site | cut -f1)). To publish:"
 echo "  cd site && npx wrangler pages deploy . --project-name=gocoder-app --branch=main"
