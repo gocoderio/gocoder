@@ -8,6 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 GO=${GO:-goroot/bin/go}
+# Use the patched toolchain's own standard library, not a system Go that GOROOT may point at.
+export GOROOT="$(cd "$(dirname "$GO")/.." && pwd -P)"
 
 # Example sources are embedded in the binary as src.zip (skip .git files, keep .github).
 (cd home && rm -f ../src.zip && zip -D -x '*.git' -r -X -q src.zip src && mv src.zip ..)
