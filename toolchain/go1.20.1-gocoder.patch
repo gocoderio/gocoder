@@ -1,0 +1,1769 @@
+diff --git a/src/cmd/dist/build.go b/src/cmd/dist/build.go
+index c36a12e5e9..79aff9de24 100644
+--- a/src/cmd/dist/build.go
++++ b/src/cmd/dist/build.go
+@@ -1355,8 +1355,13 @@ func cmdbootstrap() {
+ 	gogcflags = os.Getenv("GO_GCFLAGS") // we were using $BOOT_GO_GCFLAGS until now
+ 	setNoOpt()
+ 	goldflags = os.Getenv("GO_LDFLAGS") // we were using $BOOT_GO_LDFLAGS until now
++	//bootstrap := os.Getenv("GOROOT_BOOTSTRAP") //doug
++	//println("STEP 1a", bootstrap)
+ 	goBootstrap := pathf("%s/go_bootstrap", tooldir)
++	//goBootstrap := bootstrap + "/bin/go" //doug
+ 	cmdGo := pathf("%s/go", gorootBin)
++	//cmdGo := goBootstrap //doug
++	println("STEP 1b cmdGo was", pathf("%s/go", gorootBin))
+ 	if debug {
+ 		run("", ShowOutput|CheckExit, pathf("%s/compile", tooldir), "-V=full")
+ 		copyfile(pathf("%s/compile1", tooldir), pathf("%s/compile", tooldir), writeExec)
+@@ -1384,13 +1389,18 @@ func cmdbootstrap() {
+ 	}
+ 	xprintf("Building Go toolchain2 using go_bootstrap and Go toolchain1.\n")
+ 	os.Setenv("CC", compilerEnvLookup(defaultcc, goos, goarch))
++	println("STEP1")
+ 	// Now that cmd/go is in charge of the build process, enable GOEXPERIMENT.
+ 	os.Setenv("GOEXPERIMENT", goexperiment)
++	println("STEP1b")
+ 	goInstall(goBootstrap, toolchain...)
++	println("STEP2 - never gets here")
++
+ 	if debug {
+ 		run("", ShowOutput|CheckExit, pathf("%s/compile", tooldir), "-V=full")
+ 		copyfile(pathf("%s/compile2", tooldir), pathf("%s/compile", tooldir), writeExec)
+ 	}
++	println("STEP3")
+ 
+ 	// Toolchain2 should be semantically equivalent to toolchain1,
+ 	// but it was built using the newly built compiler instead of the Go bootstrap compiler,
+@@ -1412,6 +1422,8 @@ func cmdbootstrap() {
+ 	if vflag > 0 {
+ 		xprintf("\n")
+ 	}
++	println("STEP4")
++
+ 	xprintf("Building Go toolchain3 using go_bootstrap and Go toolchain2.\n")
+ 	goInstall(goBootstrap, append([]string{"-a"}, toolchain...)...)
+ 	if debug {
+@@ -1517,6 +1529,7 @@ func wrapperPathFor(goos, goarch string) string {
+ }
+ 
+ func goInstall(goBinary string, args ...string) {
++	println("STEP inside goInstall", goBinary, args)
+ 	goCmd(goBinary, "install", args...)
+ }
+ 
+@@ -1544,8 +1557,9 @@ func goCmd(goBinary string, cmd string, args ...string) {
+ 	if gohostos == "plan9" && os.Getenv("sysname") == "vx32" {
+ 		goCmd = append(goCmd, "-p=1")
+ 	}
+-
++	println("STEP inside goCmd", goBinary, cmd, args)
+ 	run(workdir, ShowOutput|CheckExit, append(goCmd, args...)...)
++	println("STEP inside goCmd DONE")
+ }
+ 
+ func checkNotStale(goBinary string, targets ...string) {
+diff --git a/src/cmd/dist/util.go b/src/cmd/dist/util.go
+index fe36230207..c89b2a26aa 100644
+--- a/src/cmd/dist/util.go
++++ b/src/cmd/dist/util.go
+@@ -74,11 +74,15 @@ func run(dir string, mode int, cmd ...string) string {
+ 	if bin == "go" {
+ 		bin = gorootBinGo
+ 	}
++	println("STEP run: ", bin)
++	for i, arg := range cmd[1:] {
++		println("STEP run exec.Command: ", i, " ", arg)
++	}
+ 	xcmd := exec.Command(bin, cmd[1:]...)
+ 	setDir(xcmd, dir)
+ 	var data []byte
+ 	var err error
+-
++	println("STEP run: Middle")
+ 	// If we want to show command output and this is not
+ 	// a background command, assume it's the only thing
+ 	// running, so we can just let it write directly stdout/stderr
+diff --git a/src/go.mod b/src/go.mod
+index 2a1261f925..c51e8e018a 100644
+--- a/src/go.mod
++++ b/src/go.mod
+@@ -3,6 +3,7 @@ module std
+ go 1.20
+ 
+ require (
++	github.com/gocoderio/easyfs v0.0.24
+ 	golang.org/x/crypto v0.3.1-0.20221117191849-2c476679df9a
+ 	golang.org/x/net v0.3.1-0.20221206200815-1e63c2f08a10
+ )
+@@ -11,3 +12,5 @@ require (
+ 	golang.org/x/sys v0.3.0 // indirect
+ 	golang.org/x/text v0.5.0 // indirect
+ )
++
++//replace github.com/gocoderio/easyfs => ../../home/src/github.com/gocoderio/easyfs
+diff --git a/src/go.sum b/src/go.sum
+index ef6748d596..b93d012bc4 100644
+--- a/src/go.sum
++++ b/src/go.sum
+@@ -1,3 +1,5 @@
++github.com/gocoderio/easyfs v0.0.24 h1:KjQg7NUXP1UEUWvSS4W4nWUSq7rEgEHhq88cknRTu5Q=
++github.com/gocoderio/easyfs v0.0.24/go.mod h1:GUCna/BavyVdBZDtlqcmRdfbO5yxWDWx3rVmdrSoHKk=
+ golang.org/x/crypto v0.3.1-0.20221117191849-2c476679df9a h1:diz9pEYuTIuLMJLs3rGDkeaTsNyRs6duYdFyPAxzE/U=
+ golang.org/x/crypto v0.3.1-0.20221117191849-2c476679df9a/go.mod h1:hebNnKkNXi2UzZN1eVRvBB7co0a+JxK6XbPiWVs/3J4=
+ golang.org/x/net v0.3.1-0.20221206200815-1e63c2f08a10 h1:Frnccbp+ok2GkUS2tC84yAq/U9Vg+0sIO7aRL3T4Xnc=
+diff --git a/src/io/fs/walk.go b/src/io/fs/walk.go
+index cff26104f0..31d1b57289 100644
+--- a/src/io/fs/walk.go
++++ b/src/io/fs/walk.go
+@@ -70,6 +70,8 @@ type WalkDirFunc func(path string, d DirEntry, err error) error
+ 
+ // walkDir recursively descends path, calling walkDirFn.
+ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) error {
++	println("fs.walkDir", name)
++	println("isDir=", d.IsDir())
+ 	if err := walkDirFn(name, d, nil); err != nil || !d.IsDir() {
+ 		if err == SkipDir && d.IsDir() {
+ 			// Successfully skipped directory.
+@@ -115,7 +117,10 @@ func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) error {
+ // WalkDir does not follow symbolic links found in directories,
+ // but if root itself is a symbolic link, its target will be walked.
+ func WalkDir(fsys FS, root string, fn WalkDirFunc) error {
++	println("fs.WalkDir", root)
++
+ 	info, err := Stat(fsys, root)
++	println("info=", info, "err=", err)
+ 	if err != nil {
+ 		err = fn(root, nil, err)
+ 	} else {
+diff --git a/src/os/dir.go b/src/os/dir.go
+index 5306bcb3ba..e0f031c318 100644
+--- a/src/os/dir.go
++++ b/src/os/dir.go
+@@ -5,6 +5,7 @@
+ package os
+ 
+ import (
++	"errors"
+ 	"io/fs"
+ 	"sort"
+ )
+@@ -38,6 +39,10 @@ func (f *File) Readdir(n int) ([]FileInfo, error) {
+ 	if f == nil {
+ 		return nil, ErrInvalid
+ 	}
++	if WASM {
++		println("WASM Readdir not implemented")
++		return []FileInfo{}, errors.New("WASM Readdir not implemented")
++	}
+ 	_, _, infos, err := f.readdir(n, readdirFileInfo)
+ 	if infos == nil {
+ 		// Readdir has historically always returned a non-nil empty slice, never nil,
+@@ -67,6 +72,22 @@ func (f *File) Readdirnames(n int) (names []string, err error) {
+ 	if f == nil {
+ 		return nil, ErrInvalid
+ 	}
++	if WASM {
++		//println("WASM Readdirnames", f.Name(), "n=", n)
++		//printCaller()
++		//t := reflect.TypeOf(f) // get the type of the object
++		//println("f type=", t.String())
++
++		dirs, err := f.ReadDir(n)
++		if err != nil {
++			return nil, err
++		}
++		names = make([]string, len(dirs))
++		for i, dir := range dirs {
++			names[i] = dir.Name()
++		}
++		return names, nil
++	}
+ 	names, _, _, err = f.readdir(n, readdirName)
+ 	if names == nil {
+ 		// Readdirnames has historically always returned a non-nil empty slice, never nil,
+@@ -95,6 +116,35 @@ func (f *File) ReadDir(n int) ([]DirEntry, error) {
+ 	if f == nil {
+ 		return nil, ErrInvalid
+ 	}
++
++	if WASM {
++		//println("WASM os.File.ReadDir2", n)
++		//t := reflect.TypeOf(f) // get the type of the object
++		//println("fp type==", t.String()) //*easyfs.mapDir
++		//of, ok := f.(File)               // Write needs to use type assertion to get the underlying MapFile object
++		//if ok {
++		//println("WASM ReadDir(n) name=", f.Name())
++		return EFS.ReadDir(f.Name())
++		//}
++		//return f.ReadDir(n) //somehow needs to call the ReadDir in mapfs.go
++		/*
++			name := f.Name()
++			println("WASM os.File.ReadDir", name)
++			if n < 0 {
++				return ReadDir(name)
++			} else {
++				slice, err := EFS.ReadDir(name)
++				if err != nil {
++					return nil, err
++				}
++				if n > len(slice) {
++					n = len(slice)
++				}
++				return slice[:n], nil // TODO: check if this is correct
++			}
++		*/
++	}
++
+ 	_, dirents, _, err := f.readdir(n, readdirDirEntry)
+ 	if dirents == nil {
+ 		// Match Readdir and Readdirnames: don't return nil slices.
+@@ -113,6 +163,10 @@ var testingForceReadDirLstat bool
+ // ReadDir returns the entries it was able to read before the error,
+ // along with the error.
+ func ReadDir(name string) ([]DirEntry, error) {
++	if WASM {
++		println("WASM ReadDir(name)", name)
++		return EFS.ReadDir(name)
++	}
+ 	f, err := Open(name)
+ 	if err != nil {
+ 		return nil, err
+diff --git a/src/os/file.go b/src/os/file.go
+index 3d71ac068e..c134d62c54 100644
+--- a/src/os/file.go
++++ b/src/os/file.go
+@@ -41,19 +41,122 @@ package os
+ 
+ import (
+ 	"errors"
++	"hash/fnv"
+ 	"internal/poll"
+ 	"internal/safefilepath"
+ 	"internal/testlog"
+ 	"io"
+ 	"io/fs"
++	"math"
++	"reflect"
+ 	"runtime"
+ 	"syscall"
+ 	"time"
+ 	"unsafe"
++
++	"github.com/gocoderio/easyfs"
+ )
+ 
++var EFS = easyfs.MapFS{} //soon will make this package-only variable efs becaue can't use it from yaegi anyway
++
++var initialized bool
++var WASM bool = false
++var fnvHash = fnv.New64a()
++
++var FileMap = make(map[*File]fs.File) //this maps os.File to easyfs.File
++
++func init() {
++	if initialized {
++		return
++	}
++	// do initialization here
++	//Setenv("MYOS", runtime.Version())
++
++	if runtime.GOARCH == "wasm" || Getenv("FS") == "easyfs" {
++		println("running in browser")
++		WASM = true // running in browser because DOM is defined from gocoder.go
++	}
++	//EFS.WriteFile("home/foo", []byte("Hello from os"), 0777)
++	initialized = true
++}
++func hashFilename(filename string) uint64 {
++	fnvHash.Write([]byte(filename))
++	return fnvHash.Sum64()
++}
++
++func OpenOSFile(filename string, flag int) (*File, error) {
++	//println("OpenOSFile", filename, "flag=", flag)
++	hash := hashFilename(filename)
++	ptr := uintptr(hash % uint64(math.MaxUint32)) //this is a beautiful hack to get a unique pointer to use as a key in the map
++	filePointer := (*File)(unsafe.Pointer(ptr))
++	//var f easyfs.OpenMapFile
++	var err error
++	var f fs.File
++	writable := O_RDWR | O_CREATE | O_TRUNC
++	if flag&writable != 0 {
++		println("creating file", filename)
++		f, err = EFS.Create(filename)
++		if err != nil {
++			println("error in openOSFile:", err.Error())
++			return nil, err
++		}
++		//t := reflect.TypeOf(f) // get the type of the object
++		//println("f type=", t.String())
++		//println("!!! created file")
++	} else {
++		println("opening file for reading", filename)
++		f, err = EFS.Open(filename)
++		if err != nil {
++			println("error in openOSFile:", err.Error())
++			return nil, err
++		}
++		t := reflect.TypeOf(f)                                // get the type of the object
++		println("f type=", t.String(), "filename=", filename) //example: f type= *easyfs.mapDir filename= home/src/github.com/vikyd/go-checksum/checksum
++		//f.(*easyfs.OpenMapFile).Filename = filename
++	}
++	if err != nil {
++		println("error in openOSFile:", err.Error())
++		return nil, err
++	}
++	FileMap[filePointer] = f //save the mapping to global map
++	return filePointer, err  //give them back a fake os.File pointer that is backed by a map to the open fs.File
++}
++
+ // Name returns the name of the file as presented to Open.
+-func (f *File) Name() string { return f.name }
++func (f *File) Name() string {
++	if WASM {
++		if fp, ok := FileMap[f]; ok {
++			mfp, ok := fp.(*easyfs.OpenMapFile) // Write needs to use type assertion to get the underlying MapFile object
++			if !ok {
++				//if not a map file, then it's a directory
++				//t := reflect.TypeOf(fp)         // get the type of the object
++				//println("fp type=", t.String()) //*easyfs.mapDir
++				//mfp, ok = fp.(*easyfs.mapDir) // Write needs to use type assertion to get the underlying MapFile object
++				//if !ok {
++				//	println("error: not a MapFile")
++				//} else {
++				//	println("fp is a mapDir")
++				//}
++				md, err := fp.Stat()
++				if err != nil {
++					println("error: WASM os.Stat", err)
++					return ""
++				}
++				//println("md2")
++				//println("md=", md.Name())
++
++				return md.Name()
++			}
++			fileInfo, err := mfp.Stat() //will not autopopulate in IDE, that's fine
++			if err != nil {
++				println("error: WASM os.Stat", err)
++				return ""
++			}
++			return fileInfo.Name()
++		}
++	}
++	return f.name
++}
+ 
+ // Stdin, Stdout, and Stderr are open Files pointing to the standard input,
+ // standard output, and standard error file descriptors.
+@@ -112,6 +215,16 @@ func (e *LinkError) Unwrap() error {
+ // It returns the number of bytes read and any error encountered.
+ // At end of file, Read returns 0, io.EOF.
+ func (f *File) Read(b []byte) (n int, err error) {
++	if WASM {
++		fp := FileMap[f] //map[*File]fs.File - this maps *os.File to easyfs.File
++		n, err := fp.Read(b)
++		//if err != nil {
++		//	println("WASM os.Read err=", err.Error())
++		//}
++		//println("WASM os.Read n=", n, "b=", string(b))
++
++		return n, f.wrapErr("read", err)
++	}
+ 	if err := f.checkValid("read"); err != nil {
+ 		return 0, err
+ 	}
+@@ -124,6 +237,13 @@ func (f *File) Read(b []byte) (n int, err error) {
+ // ReadAt always returns a non-nil error when n < len(b).
+ // At end of file, that error is io.EOF.
+ func (f *File) ReadAt(b []byte, off int64) (n int, err error) {
++	//println("~")
++	//if WASM {
++	//	fp := FileMap[f] //map[*File]fs.File - this maps *os.File to easyfs.File
++	//	n, e := fp.ReadAt(b, off)
++	//	println("WASM os.ReadAt n=", n, "b=", string(b))
++	//	return n, f.wrapErr("readat", e)
++	//}
+ 	if err := f.checkValid("read"); err != nil {
+ 		return 0, err
+ 	}
+@@ -147,6 +267,7 @@ func (f *File) ReadAt(b []byte, off int64) (n int, err error) {
+ 
+ // ReadFrom implements io.ReaderFrom.
+ func (f *File) ReadFrom(r io.Reader) (n int64, err error) {
++	//println("%")
+ 	if err := f.checkValid("write"); err != nil {
+ 		return 0, err
+ 	}
+@@ -169,6 +290,29 @@ type onlyWriter struct {
+ // It returns the number of bytes written and an error, if any.
+ // Write returns a non-nil error when n != len(b).
+ func (f *File) Write(b []byte) (n int, err error) {
++	//println("&")
++	if WASM {
++		//println("1111")
++		if fp, ok := FileMap[f]; ok {
++			//println("222")
++
++			mfp, ok := fp.(*easyfs.OpenMapFile) // Write needs to use type assertion to get the underlying MapFile object
++			if !ok {
++				println("error: not a MapFile")
++			}
++			println("333")
++
++			n, err := mfp.Write(b)
++			if err != nil {
++				println("error: WASM os.Write", err)
++			}
++			println("444")
++
++			return n, f.wrapErr("write", err)
++		}
++		//println("fallthrough to non-WASM os.Write (needed for stdio and stderr)")
++		//println("-")
++	}
+ 	if err := f.checkValid("write"); err != nil {
+ 		return 0, err
+ 	}
+@@ -197,6 +341,12 @@ var errWriteAtInAppendMode = errors.New("os: invalid use of WriteAt on file open
+ //
+ // If file was opened with the O_APPEND flag, WriteAt returns an error.
+ func (f *File) WriteAt(b []byte, off int64) (n int, err error) {
++	//if WASM {
++	//	fp := FileMap[f] //map[*File]fs.File - this maps *os.File to easyfs.File
++	//	n, e := fp.WriteAt(b, off)
++	//	println("WASM os.WriteAt n=", n, "b=", string(b))
++	//	return n, f.wrapErr("writeat", e)
++	//}
+ 	if err := f.checkValid("write"); err != nil {
+ 		return 0, err
+ 	}
+@@ -244,6 +394,16 @@ func (f *File) Seek(offset int64, whence int) (ret int64, err error) {
+ // a slice of bytes.
+ func (f *File) WriteString(s string) (n int, err error) {
+ 	b := unsafe.Slice(unsafe.StringData(s), len(s))
++	if WASM {
++		fp := FileMap[f]                    //map[*File]fs.File - this maps *os.File to easyfs.File
++		mfp, ok := fp.(*easyfs.OpenMapFile) // need to use type assertion to get the underlying MapFile object
++		if !ok {
++			panic("not a MapFile")
++		}
++		n, e := mfp.Write(b)
++		//println("WASM os.WriteString n=", n, "b=", string(b))
++		return n, f.wrapErr("writestring", e)
++	}
+ 	return f.Write(b)
+ }
+ 
+@@ -251,6 +411,10 @@ func (f *File) WriteString(s string) (n int, err error) {
+ // bits (before umask).
+ // If there is an error, it will be of type *PathError.
+ func Mkdir(name string, perm FileMode) error {
++	if WASM {
++		println("WASM Mkdir", name)
++		return EFS.Mkdir(name, perm)
++	}
+ 	longName := fixLongPath(name)
+ 	e := ignoringEINTR(func() error {
+ 		return syscall.Mkdir(longName, syscallMode(perm))
+@@ -285,6 +449,10 @@ func setStickyBit(name string) error {
+ // Chdir changes the current working directory to the named directory.
+ // If there is an error, it will be of type *PathError.
+ func Chdir(dir string) error {
++	if WASM {
++		println("WASM Chdir", dir)
++		return Setenv("PWD", dir)
++	}
+ 	if e := syscall.Chdir(dir); e != nil {
+ 		testlog.Open(dir) // observe likely non-existent directory
+ 		return &PathError{Op: "chdir", Path: dir, Err: e}
+@@ -303,6 +471,10 @@ func Chdir(dir string) error {
+ // descriptor has mode O_RDONLY.
+ // If there is an error, it will be of type *PathError.
+ func Open(name string) (*File, error) {
++	if WASM {
++		//println("WASM Open:", name)
++		return OpenOSFile(name, O_RDONLY)
++	}
+ 	return OpenFile(name, O_RDONLY, 0)
+ }
+ 
+@@ -312,6 +484,11 @@ func Open(name string) (*File, error) {
+ // be used for I/O; the associated file descriptor has mode O_RDWR.
+ // If there is an error, it will be of type *PathError.
+ func Create(name string) (*File, error) {
++	//println("+")
++	if WASM {
++		println("WASM Create:", name)
++		return OpenOSFile(name, O_CREATE)
++	}
+ 	return OpenFile(name, O_RDWR|O_CREATE|O_TRUNC, 0666)
+ }
+ 
+@@ -322,6 +499,10 @@ func Create(name string) (*File, error) {
+ // methods on the returned File can be used for I/O.
+ // If there is an error, it will be of type *PathError.
+ func OpenFile(name string, flag int, perm FileMode) (*File, error) {
++	if WASM {
++		//println("WASM OpenFile:", name)
++		return OpenOSFile(name, flag)
++	}
+ 	testlog.Open(name)
+ 	f, err := openFileNolog(name, flag, perm)
+ 	if err != nil {
+@@ -619,6 +800,7 @@ func containsAny(s, chars string) bool {
+ type dirFS string
+ 
+ func (dir dirFS) Open(name string) (fs.File, error) {
++	println("!")
+ 	fullname, err := dir.join(name)
+ 	if err != nil {
+ 		return nil, &PathError{Op: "stat", Path: name, Err: err}
+@@ -672,42 +854,47 @@ func (dir dirFS) join(name string) (string, error) {
+ // Because ReadFile reads the whole file, it does not treat an EOF from Read
+ // as an error to be reported.
+ func ReadFile(name string) ([]byte, error) {
+-	f, err := Open(name)
+-	if err != nil {
+-		return nil, err
+-	}
+-	defer f.Close()
+-
+-	var size int
+-	if info, err := f.Stat(); err == nil {
+-		size64 := info.Size()
+-		if int64(int(size64)) == size64 {
+-			size = int(size64)
++	if WASM {
++		//return []byte("HERE IS SOME DATA FROM os"), nil
++		return EFS.ReadFile(name)
++	} else {
++		f, err := Open(name)
++		if err != nil {
++			return nil, err
+ 		}
+-	}
+-	size++ // one byte for final read at EOF
+-
+-	// If a file claims a small size, read at least 512 bytes.
+-	// In particular, files in Linux's /proc claim size 0 but
+-	// then do not work right if read in small pieces,
+-	// so an initial read of 1 byte would not work correctly.
+-	if size < 512 {
+-		size = 512
+-	}
++		defer f.Close()
+ 
+-	data := make([]byte, 0, size)
+-	for {
+-		if len(data) >= cap(data) {
+-			d := append(data[:cap(data)], 0)
+-			data = d[:len(data)]
++		var size int
++		if info, err := f.Stat(); err == nil {
++			size64 := info.Size()
++			if int64(int(size64)) == size64 {
++				size = int(size64)
++			}
+ 		}
+-		n, err := f.Read(data[len(data):cap(data)])
+-		data = data[:len(data)+n]
+-		if err != nil {
+-			if err == io.EOF {
+-				err = nil
++		size++ // one byte for final read at EOF
++
++		// If a file claims a small size, read at least 512 bytes.
++		// In particular, files in Linux's /proc claim size 0 but
++		// then do not work right if read in small pieces,
++		// so an initial read of 1 byte would not work correctly.
++		if size < 512 {
++			size = 512
++		}
++
++		data := make([]byte, 0, size)
++		for {
++			if len(data) >= cap(data) {
++				d := append(data[:cap(data)], 0)
++				data = d[:len(data)]
++			}
++			n, err := f.Read(data[len(data):cap(data)])
++			data = data[:len(data)+n]
++			if err != nil {
++				if err == io.EOF {
++					err = nil
++				}
++				return data, err
+ 			}
+-			return data, err
+ 		}
+ 	}
+ }
+@@ -718,13 +905,17 @@ func ReadFile(name string) ([]byte, error) {
+ // Since Writefile requires multiple system calls to complete, a failure mid-operation
+ // can leave the file in a partially written state.
+ func WriteFile(name string, data []byte, perm FileMode) error {
+-	f, err := OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
+-	if err != nil {
++	if WASM {
++		return EFS.WriteFile(name, data, perm)
++	} else {
++		f, err := OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
++		if err != nil {
++			return err
++		}
++		_, err = f.Write(data)
++		if err1 := f.Close(); err1 != nil && err == nil {
++			err = err1
++		}
+ 		return err
+ 	}
+-	_, err = f.Write(data)
+-	if err1 := f.Close(); err1 != nil && err == nil {
+-		err = err1
+-	}
+-	return err
+ }
+diff --git a/src/os/file_posix.go b/src/os/file_posix.go
+index c6d18ffeb6..65f1491cab 100644
+--- a/src/os/file_posix.go
++++ b/src/os/file_posix.go
+@@ -19,6 +19,11 @@ func sigpipe() // implemented in package runtime
+ // be canceled and return immediately with an ErrClosed error.
+ // Close will return an error if it has already been called.
+ func (f *File) Close() error {
++	if WASM {
++		//println("WASM Close")
++		delete(FileMap, f)
++		return nil
++	}
+ 	if f == nil {
+ 		return ErrInvalid
+ 	}
+diff --git a/src/os/getwd.go b/src/os/getwd.go
+index 90604cf2f4..a5ffc6ee70 100644
+--- a/src/os/getwd.go
++++ b/src/os/getwd.go
+@@ -20,6 +20,11 @@ var getwdCache struct {
+ // reached via multiple paths (due to symbolic links),
+ // Getwd may return any one of them.
+ func Getwd() (dir string, err error) {
++	if WASM {
++		println("os.Getwd in WASM!")
++		return Getenv("PWD"), nil //might need to handle . and ..
++	}
++	//println("%%%%%%%%%%%%%%%%%%%%%%%%")
+ 	if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
+ 		return syscall.Getwd()
+ 	}
+@@ -31,6 +36,8 @@ func Getwd() (dir string, err error) {
+ 		return "", err
+ 	}
+ 	dir = Getenv("PWD")
++	//println("os.Getwd dir=", dir)
++
+ 	if len(dir) > 0 && dir[0] == '/' {
+ 		d, err := statNolog(dir)
+ 		if err == nil && SameFile(dot, d) {
+diff --git a/src/os/stat.go b/src/os/stat.go
+index af66838e3e..bbb06d02d7 100644
+--- a/src/os/stat.go
++++ b/src/os/stat.go
+@@ -9,8 +9,23 @@ import "internal/testlog"
+ // Stat returns a FileInfo describing the named file.
+ // If there is an error, it will be of type *PathError.
+ func Stat(name string) (FileInfo, error) {
+-	testlog.Stat(name)
+-	return statNolog(name)
++	//print(":)")
++	//printCaller()
++	//WriteFile("log.txt", []byte("Stat was here :)"), 0644)
++
++	if WASM {
++		//println("os.Stat in WASM!")
++		fileInfo, err := EFS.Stat(name) //FAILURE HERE WITH FOLDERS AND ANY RELATIVE PATHS
++		if err != nil {
++			println("os.Stat in WASM err=", err.Error())
++		}
++		println("PWD=", Getenv("PWD"))
++		return fileInfo, err
++	} else {
++		//print("*")
++		testlog.Stat(name)
++		return statNolog(name)
++	}
+ }
+ 
+ // Lstat returns a FileInfo describing the named file.
+@@ -18,6 +33,17 @@ func Stat(name string) (FileInfo, error) {
+ // describes the symbolic link. Lstat makes no attempt to follow the link.
+ // If there is an error, it will be of type *PathError.
+ func Lstat(name string) (FileInfo, error) {
++	if WASM {
++		//println("os.Lstat in WASM name=", name)
++		fi, err := EFS.Stat(name)
++		if fi, ok := fi.(FileInfo); ok {
++			//println("os.Lstat in WASM", fi.Name())
++			return fi.(FileInfo), err
++		}
++		//x := fi.(FileInfo)
++		//println("os.Lstat in WASM", x.Name())
++		println("passthrough")
++	}
+ 	testlog.Stat(name)
+ 	return lstatNolog(name)
+ }
+diff --git a/src/os/stat_unix.go b/src/os/stat_unix.go
+index 437afc02b4..169cc11a2e 100644
+--- a/src/os/stat_unix.go
++++ b/src/os/stat_unix.go
+@@ -13,6 +13,9 @@ import (
+ // Stat returns the FileInfo structure describing file.
+ // If there is an error, it will be of type *PathError.
+ func (f *File) Stat() (FileInfo, error) {
++	//if WASM {
++	//	printCaller()
++	//}
+ 	if f == nil {
+ 		return nil, ErrInvalid
+ 	}
+@@ -27,6 +30,9 @@ func (f *File) Stat() (FileInfo, error) {
+ 
+ // statNolog stats a file with no test logging.
+ func statNolog(name string) (FileInfo, error) {
++	//if WASM {
++	//	printCaller()
++	//}
+ 	var fs fileStat
+ 	err := ignoringEINTR(func() error {
+ 		return syscall.Stat(name, &fs.sys)
+diff --git a/src/path/filepath/path.go b/src/path/filepath/path.go
+index 32dd887998..a02d695c05 100644
+--- a/src/path/filepath/path.go
++++ b/src/path/filepath/path.go
+@@ -476,11 +476,19 @@ func walkDir(path string, d fs.DirEntry, walkDirFn fs.WalkDirFunc) error {
+ 
+ // walk recursively descends path, calling walkFn.
+ func walk(path string, info fs.FileInfo, walkFn WalkFunc) error {
++	//println("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
++	//println("!!! walk path=", path, "info.Name()=", info.Name(), "info.IsDir()=", info.IsDir())
+ 	if !info.IsDir() {
++		//println("walkFn path=", path)
+ 		return walkFn(path, info, nil)
+ 	}
+ 
+ 	names, err := readDirNames(path)
++	if err != nil {
++		//println("! error walkFn path=", path, "err=", err.Error(), "len(names)=", len(names))
++		return walkFn(path, info, err)
++	}
++	//println("!walkFn path=", path, "len(names)=", len(names))
+ 	err1 := walkFn(path, info, err)
+ 	// If err != nil, walk can't walk into this directory.
+ 	// err1 != nil means walkFn want walk to skip this directory or stop walking.
+@@ -492,7 +500,7 @@ func walk(path string, info fs.FileInfo, walkFn WalkFunc) error {
+ 		// So walk should return whatever walkFn returns.
+ 		return err1
+ 	}
+-
++	//println("!len(names)=", len(names))
+ 	for _, name := range names {
+ 		filename := Join(path, name)
+ 		fileInfo, err := lstat(filename)
+@@ -564,10 +572,13 @@ func (d *statDirEntry) Info() (fs.FileInfo, error) { return d.info, nil }
+ // Walk is less efficient than WalkDir, introduced in Go 1.16,
+ // which avoids calling os.Lstat on every visited file or directory.
+ func Walk(root string, fn WalkFunc) error {
++	//println("### filepath.Walk root=", root)
+ 	info, err := os.Lstat(root)
+ 	if err != nil {
+ 		err = fn(root, nil, err)
+ 	} else {
++		//println("### Walk info=", info.Name(), info.IsDir(), info.Mode())
++
+ 		err = walk(root, info, fn)
+ 	}
+ 	if err == SkipDir || err == SkipAll {
+@@ -579,6 +590,7 @@ func Walk(root string, fn WalkFunc) error {
+ // readDir reads the directory named by dirname and returns
+ // a sorted list of directory entries.
+ func readDir(dirname string) ([]fs.DirEntry, error) {
++	println("filepath.readDir dirname=", dirname)
+ 	f, err := os.Open(dirname)
+ 	if err != nil {
+ 		return nil, err
+@@ -595,6 +607,7 @@ func readDir(dirname string) ([]fs.DirEntry, error) {
+ // readDirNames reads the directory named by dirname and returns
+ // a sorted list of directory entry names.
+ func readDirNames(dirname string) ([]string, error) {
++	//println("filepath.readDirNames dirname=", dirname)
+ 	f, err := os.Open(dirname)
+ 	if err != nil {
+ 		return nil, err
+diff --git a/src/syscall/fs_js.go b/src/syscall/fs_js.go
+index ce0aa88828..c0cac3b822 100644
+--- a/src/syscall/fs_js.go
++++ b/src/syscall/fs_js.go
+@@ -12,6 +12,8 @@ import (
+ 	"syscall/js"
+ )
+ 
++var CWD string
++
+ // Provided by package runtime.
+ func now() (sec int64, nsec int32)
+ 
+@@ -46,6 +48,8 @@ var files = map[int]*jsFile{
+ }
+ 
+ func fdToFile(fd int) (*jsFile, error) {
++	println("fs_js.go fdToFile", fd)
++
+ 	filesMu.Lock()
+ 	f, ok := files[fd]
+ 	filesMu.Unlock()
+@@ -56,6 +60,8 @@ func fdToFile(fd int) (*jsFile, error) {
+ }
+ 
+ func Open(path string, openmode int, perm uint32) (int, error) {
++	println("fs_js.go Open", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return 0, err
+ 	}
+@@ -102,7 +108,9 @@ func Open(path string, openmode int, perm uint32) (int, error) {
+ 	}
+ 
+ 	if path[0] != '/' {
+-		cwd := jsProcess.Call("cwd").String()
++		//cwd := jsProcess.Call("cwd").String()
++		cwd := CWD //easyfs
++
+ 		path = cwd + "/" + path
+ 	}
+ 	f := &jsFile{
+@@ -116,6 +124,8 @@ func Open(path string, openmode int, perm uint32) (int, error) {
+ }
+ 
+ func Close(fd int) error {
++	println("fs_js.go Close", fd)
++
+ 	filesMu.Lock()
+ 	delete(files, fd)
+ 	filesMu.Unlock()
+@@ -128,6 +138,8 @@ func CloseOnExec(fd int) {
+ }
+ 
+ func Mkdir(path string, perm uint32) error {
++	println("fs_js.go Mkdir", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -136,6 +148,8 @@ func Mkdir(path string, perm uint32) error {
+ }
+ 
+ func ReadDirent(fd int, buf []byte) (int, error) {
++	println("fs_js.go ReadDirent", fd)
++
+ 	f, err := fdToFile(fd)
+ 	if err != nil {
+ 		return 0, err
+@@ -184,19 +198,34 @@ func setStat(st *Stat_t, jsSt js.Value) {
+ 	st.CtimeNsec = (ctime % 1000) * 1000000
+ }
+ 
++/*
++	func printCaller() {
++		println("fs_js.go printCaller")
++		_, file, line, _ := runtime.Caller(2)
++		pc, _, _, _ := runtime.Caller(1)
++		funcInfo := runtime.FuncForPC(pc)
++		println("TRACE: ", funcInfo.Name(), " Called from file=", file, "line=", line)
++	}
++*/
+ func Stat(path string, st *Stat_t) error {
++	println("fs_js.go Stat", path) // #1
++	//printCaller()
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+-	jsSt, err := fsCall("stat", path)
+-	if err != nil {
+-		return err
+-	}
+-	setStat(st, jsSt)
++	//jsSt, err := fsCall("stat", path)
++	//jsSt, err := EFS.Stat(path) //easyfs
++	println("fs_fs.go NEED A SOLUTION HERE") // #3
++	//if err != nil {
++	//	return err
++	//}
++	//setStat(st, jsSt)
+ 	return nil
+ }
+ 
+ func Lstat(path string, st *Stat_t) error {
++	println("fs_js.go Lstat", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -209,6 +238,8 @@ func Lstat(path string, st *Stat_t) error {
+ }
+ 
+ func Fstat(fd int, st *Stat_t) error {
++	println("fs_js.go Fstat", fd)
++
+ 	jsSt, err := fsCall("fstat", fd)
+ 	if err != nil {
+ 		return err
+@@ -218,6 +249,8 @@ func Fstat(fd int, st *Stat_t) error {
+ }
+ 
+ func Unlink(path string) error {
++	println("fs_js.go Unlink", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -226,6 +259,8 @@ func Unlink(path string) error {
+ }
+ 
+ func Rmdir(path string) error {
++	println("fs_js.go Rmdir", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -234,6 +269,8 @@ func Rmdir(path string) error {
+ }
+ 
+ func Chmod(path string, mode uint32) error {
++	println("fs_js.go Chmod", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -242,11 +279,15 @@ func Chmod(path string, mode uint32) error {
+ }
+ 
+ func Fchmod(fd int, mode uint32) error {
++	println("fs_js.go Fchmod", fd)
++
+ 	_, err := fsCall("fchmod", fd, mode)
+ 	return err
+ }
+ 
+ func Chown(path string, uid, gid int) error {
++	println("fs_js.go Chown", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -255,11 +296,15 @@ func Chown(path string, uid, gid int) error {
+ }
+ 
+ func Fchown(fd int, uid, gid int) error {
++	println("fs_js.go Fchown", fd)
++
+ 	_, err := fsCall("fchown", fd, uint32(uid), uint32(gid))
+ 	return err
+ }
+ 
+ func Lchown(path string, uid, gid int) error {
++	println("fs_js.go Lchown", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -273,6 +318,8 @@ func Lchown(path string, uid, gid int) error {
+ }
+ 
+ func UtimesNano(path string, ts []Timespec) error {
++	println("fs_js.go UtimesNano", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -286,6 +333,8 @@ func UtimesNano(path string, ts []Timespec) error {
+ }
+ 
+ func Rename(from, to string) error {
++	println("fs_js.go Rename", from)
++
+ 	if err := checkPath(from); err != nil {
+ 		return err
+ 	}
+@@ -297,6 +346,8 @@ func Rename(from, to string) error {
+ }
+ 
+ func Truncate(path string, length int64) error {
++	println("fs_js.go Truncate", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -305,27 +356,56 @@ func Truncate(path string, length int64) error {
+ }
+ 
+ func Ftruncate(fd int, length int64) error {
++	println("fs_js.go Ftruncate", fd)
++
+ 	_, err := fsCall("ftruncate", fd, length)
+ 	return err
+ }
+ 
+ func Getcwd(buf []byte) (n int, err error) {
++	println("fs_js.go Getcwd", string(buf))
++	//printCaller()
+ 	defer recoverErr(&err)
+-	cwd := jsProcess.Call("cwd").String()
++	//cwd := jsProcess.Call("cwd").String()
++	cwd := CWD //easyfs
++	//cwd, ok := getenv("PWD")
++	//if !ok {
++	//	println("fs_js.go Getcwd: PWD not found")
++	//}
++	//cwd := []byte(os.Getenv("PWD")) //for easyfs
++	println("fs_js.go Getcwd: CWD =", cwd)
+ 	n = copy(buf, cwd)
+ 	return
+ }
+ 
++/*
++	func getenv(name string) (string, bool) {
++		//read from the "environment block"
++		for _, p := range **(**[]*byte)(unsafe.Pointer(&environ)) {
++			if s := string(*(*string)(unsafe.Pointer(&p))); len(s) > len(name) && s[:len(name)] == name && s[len(name)] == '=' {
++				return s[len(name)+1:], true
++			}
++		}
++		return "", false
++	}
++*/
+ func Chdir(path string) (err error) {
++	println("fs_js.go Chdir", path)
++	//printCaller()
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+ 	defer recoverErr(&err)
+-	jsProcess.Call("chdir", path)
++	//jsProcess.Call("chdir", path)
++	//err := Setenv("PWD", path) //for easyfs
++	CWD = path //for easyfs
++	//println("fs_js.go Chdir: NEED A FIX HERE")
+ 	return
+ }
+ 
+ func Fchdir(fd int) error {
++	println("fs_js.go Fchdir", fd)
++
+ 	f, err := fdToFile(fd)
+ 	if err != nil {
+ 		return err
+@@ -334,6 +414,8 @@ func Fchdir(fd int) error {
+ }
+ 
+ func Readlink(path string, buf []byte) (n int, err error) {
++	println("fs_js.go Readlink", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return 0, err
+ 	}
+@@ -346,6 +428,8 @@ func Readlink(path string, buf []byte) (n int, err error) {
+ }
+ 
+ func Link(path, link string) error {
++	println("fs_js.go Link", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -357,6 +441,8 @@ func Link(path, link string) error {
+ }
+ 
+ func Symlink(path, link string) error {
++	println("fs_js.go Symlink", path)
++
+ 	if err := checkPath(path); err != nil {
+ 		return err
+ 	}
+@@ -368,11 +454,15 @@ func Symlink(path, link string) error {
+ }
+ 
+ func Fsync(fd int) error {
++	println("fs_js.go Fsync", fd)
++
+ 	_, err := fsCall("fsync", fd)
+ 	return err
+ }
+ 
+ func Read(fd int, b []byte) (int, error) {
++	println("fs_js.go Read", fd)
++
+ 	f, err := fdToFile(fd)
+ 	if err != nil {
+ 		return 0, err
+@@ -397,6 +487,8 @@ func Read(fd int, b []byte) (int, error) {
+ }
+ 
+ func Write(fd int, b []byte) (int, error) {
++	println("fs_js.go Write", fd)
++
+ 	f, err := fdToFile(fd)
+ 	if err != nil {
+ 		return 0, err
+@@ -428,6 +520,8 @@ func Write(fd int, b []byte) (int, error) {
+ }
+ 
+ func Pread(fd int, b []byte, offset int64) (int, error) {
++	println("fs_js.go Pread", fd)
++
+ 	buf := uint8Array.New(len(b))
+ 	n, err := fsCall("read", fd, buf, 0, len(b), offset)
+ 	if err != nil {
+@@ -438,6 +532,8 @@ func Pread(fd int, b []byte, offset int64) (int, error) {
+ }
+ 
+ func Pwrite(fd int, b []byte, offset int64) (int, error) {
++	println("fs_js.go Pwrite", Pwrite)
++
+ 	buf := uint8Array.New(len(b))
+ 	js.CopyBytesToJS(buf, b)
+ 	n, err := fsCall("write", fd, buf, 0, len(b), offset)
+@@ -448,6 +544,8 @@ func Pwrite(fd int, b []byte, offset int64) (int, error) {
+ }
+ 
+ func Seek(fd int, offset int64, whence int) (int64, error) {
++	println("fs_js.go Seek", fd)
++
+ 	f, err := fdToFile(fd)
+ 	if err != nil {
+ 		return 0, err
+@@ -492,6 +590,8 @@ func Pipe(fd []int) error {
+ }
+ 
+ func fsCall(name string, args ...any) (js.Value, error) {
++	println("fs_js.go fsCall", name)
++
+ 	type callResult struct {
+ 		val js.Value
+ 		err error
+@@ -523,6 +623,8 @@ func fsCall(name string, args ...any) (js.Value, error) {
+ 
+ // checkPath checks that the path is not empty and that it contains no null characters.
+ func checkPath(path string) error {
++	println("fs_js.go checkPath", path) // #2
++
+ 	if path == "" {
+ 		return EINVAL
+ 	}
+@@ -535,6 +637,8 @@ func checkPath(path string) error {
+ }
+ 
+ func recoverErr(errPtr *error) {
++	println("fs_js.go recoverErr")
++
+ 	if err := recover(); err != nil {
+ 		jsErr, ok := err.(js.Error)
+ 		if !ok {
+@@ -546,6 +650,8 @@ func recoverErr(errPtr *error) {
+ 
+ // mapJSError maps an error given by Node.js to the appropriate Go error.
+ func mapJSError(jsErr js.Value) error {
++	println("fs_js.go mapJSError")
++
+ 	errno, ok := errnoByCode[jsErr.Get("code").String()]
+ 	if !ok {
+ 		panic(jsErr)
+diff --git a/src/syscall/syscall_js.go b/src/syscall/syscall_js.go
+index c9c6522980..5f4b4a09d8 100644
+--- a/src/syscall/syscall_js.go
++++ b/src/syscall/syscall_js.go
+@@ -281,11 +281,14 @@ func Sysctl(key string) (string, error) {
+ const ImplementsGetwd = true
+ 
+ func Getwd() (wd string, err error) {
++	println("syscall_js Getwd **********************")
++	//printCaller()
+ 	var buf [PathMax]byte
+ 	n, err := Getcwd(buf[0:])
+ 	if err != nil {
+ 		return "", err
+ 	}
++	println("syscall_js Getwd", string(buf[:n]))
+ 	return string(buf[:n]), nil
+ }
+ 
+diff --git a/src/vendor/github.com/gocoderio/easyfs/mapfs.go b/src/vendor/github.com/gocoderio/easyfs/mapfs.go
+new file mode 100644
+index 0000000000..f40c5b9975
+--- /dev/null
++++ b/src/vendor/github.com/gocoderio/easyfs/mapfs.go
+@@ -0,0 +1,429 @@
++// Copyright 2020 The Go Authors. All rights reserved.
++// Use of this source code is governed by a BSD-style
++// license that can be found in the LICENSE file.
++
++package easyfs
++
++import (
++	"io"
++	"io/fs"
++	"path"
++	"reflect"
++	"sort"
++	"strings"
++	"time"
++)
++
++// Do not import fmt in this package, this is meant to be a low-level package.
++
++// To use: first create an empty in-memory file system
++// fs := easyfs.MapFS{}
++// Then add files to it:
++// fs["foo/test.txt"] = &easyfs.MapFile{Data: []byte("hello")}
++// or
++// fs.WriteFile("foo/test.txt", []byte("hello"), 0777) //preferred
++
++// A MapFS is a simple in-memory file system for use in tests,
++// represented as a map from path names (arguments to Open)
++// to information about the files or directories they represent.
++//
++// The map need not include parent directories for files contained
++// in the map; those will be synthesized if needed.
++// But a directory can still be included by setting the MapFile.Mode's ModeDir bit;
++// this may be necessary for detailed control over the directory's FileInfo
++// or to create an empty directory.
++//
++// File system operations read directly from the map,
++// so that the file system can be changed by editing the map as needed.
++// An implication is that file system operations must not run concurrently
++// with changes to the map, which would be a race.
++// Another implication is that opening or reading a directory requires
++// iterating over the entire map, so a MapFS should typically be used with not more
++// than a few hundred entries or directory reads.
++type MapFS map[string]*MapFile
++
++// A mapDir is a directory fs.File (so also an fs.ReadDirFile) open for reading.
++type mapDir struct {
++	path string
++	mapFileInfo
++	entry  []mapFileInfo
++	offset int
++}
++
++// An OpenMapFile is a regular (non-directory) fs.File open for reading (and now writing).
++type OpenMapFile struct {
++	path string
++	mapFileInfo
++	offset int64
++}
++
++// A mapFileInfo implements fs.FileInfo and fs.DirEntry for a given map file.
++type mapFileInfo struct {
++	name string
++	f    *MapFile
++}
++
++// A MapFile describes a single file in a MapFS.
++type MapFile struct {
++	Data    []byte      // file content
++	Mode    fs.FileMode // FileInfo.Mode
++	ModTime time.Time   // FileInfo.ModTime
++	Sys     any         // FileInfo.Sys
++}
++
++var _ fs.FS = MapFS(nil)
++var _ fs.File = (*OpenMapFile)(nil)
++
++// adds write method to fs.File
++type FileWriter interface {
++	fs.File
++	Write(b []byte) (int, error)
++}
++
++// adds a Write method to fs.FS
++
++// fsOnly is a wrapper that hides all but the fs.FS methods,
++// to avoid an infinite recursion when implementing special
++// methods in terms of helpers that would use them.
++// (In general, implementing these methods using the package fs helpers
++// is redundant and unnecessary, but having the methods may make
++// MapFS exercise more code paths when used in tests.)
++type fsOnly struct{ fs.FS }
++
++func (fsys MapFS) ReadFile(name string) ([]byte, error) {
++	//println("mapfs.go: MapFS.ReadFile", name, "--------------------------------------------------------------")
++	return fs.ReadFile(fsOnly{fsys}, name)
++}
++
++func (fsys MapFS) Stat(name string) (fs.FileInfo, error) {
++	//println("mapfs.go: MapFS.Stat", name, "--------------------------------------------------------------")
++	//t := reflect.TypeOf(fsys) // get the type of the object
++	//println("mapfs.go: MapFS.Stat Open:  type=", t.String())
++	//println("----------------------------------")
++
++	return fs.Stat(fsOnly{fsys}, name)
++}
++
++func (fsys MapFS) ReadDir(name string) ([]fs.DirEntry, error) {
++	return fs.ReadDir(fsOnly{fsys}, name)
++}
++
++func (fsys MapFS) Glob(pattern string) ([]string, error) {
++	return fs.Glob(fsOnly{fsys}, pattern)
++}
++
++type noSub struct {
++	MapFS
++}
++
++func (noSub) Sub() {} // not the fs.SubFS signature
++
++func (fsys MapFS) Sub(dir string) (fs.FS, error) {
++	return fs.Sub(noSub{fsys}, dir)
++}
++
++func (i *mapFileInfo) Name() string               { return i.name }
++func (i *mapFileInfo) Size() int64                { return int64(len(i.f.Data)) }
++func (i *mapFileInfo) Mode() fs.FileMode          { return i.f.Mode }
++func (i *mapFileInfo) Type() fs.FileMode          { return i.f.Mode.Type() }
++func (i *mapFileInfo) ModTime() time.Time         { return i.f.ModTime }
++func (i *mapFileInfo) IsDir() bool                { return i.f.Mode&fs.ModeDir != 0 }
++func (i *mapFileInfo) Sys() any                   { return i.f.Sys }
++func (i *mapFileInfo) Info() (fs.FileInfo, error) { return i, nil }
++
++func (f *OpenMapFile) Stat() (fs.FileInfo, error) { return &f.mapFileInfo, nil }
++
++func (f *OpenMapFile) Close() error { return nil }
++
++func (f *OpenMapFile) Read(b []byte) (int, error) {
++	//println("mapfs.go: OpenMapFile.Read", f.Name(), len(f.f.Data), "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")
++	//println("f.f.Data len=", len(f.f.Data))
++	if f.offset >= int64(len(f.f.Data)) {
++		return 0, io.EOF
++	}
++	if f.offset < 0 {
++		return 0, &fs.PathError{Op: "read", Path: f.path, Err: fs.ErrInvalid}
++	}
++
++	n := copy(b, f.f.Data[f.offset:])
++	f.offset += int64(n)
++	return n, nil
++}
++
++//type TFile struct {
++//	file fs.File
++//}
++
++//func (f TFile) Close() error {
++//	return f.file.Close()
++//}
++
++// func (f *MapFile) Write(b []byte) (int, error) {
++// func (f *OpenMapFile) Write(b []byte) (int, error) {
++func (f *OpenMapFile) Write(b []byte) (int, error) {
++	println("mapfs.go: OpenMapFile.Write", f.Name(), len(f.f.Data), "--------------------------------------------------------------")
++
++	//of :=f(*OpenMapFile)
++	//f.file.
++	//if file, ok := f.file.(*OpenMapFile); ok {
++	n := copy(f.f.Data, b)
++	if n < len(b) {
++		f.f.Data = append(f.f.Data, b[n:]...)
++	}
++	//}
++	return len(b), nil
++	/*
++			if f.offset >= int64(len(f.f.Data)) {
++				return 0, io.EOF //fs.ErrPerm
++			}
++			if f.offset < 0 {
++				return 0, &fs.PathError{Op: "write", Path: f.path, Err: fs.ErrInvalid}
++			}
++			n := copy(f.f.Data[f.offset:], b)
++			f.offset += int64(n)
++		return n, nil
++	*/
++}
++func (f *OpenMapFile) MapFile() *MapFile {
++	return f.mapFileInfo.f
++}
++func (f *OpenMapFile) Name() string {
++	return f.mapFileInfo.name
++}
++func (f *OpenMapFile) Seek(offset int64, whence int) (int64, error) {
++	switch whence {
++	case 0:
++		// offset += 0
++	case 1:
++		offset += f.offset
++	case 2:
++		offset += int64(len(f.f.Data))
++	}
++	if offset < 0 || offset > int64(len(f.f.Data)) {
++		return 0, &fs.PathError{Op: "seek", Path: f.path, Err: fs.ErrInvalid}
++	}
++	f.offset = offset
++	return offset, nil
++}
++
++func (f *OpenMapFile) ReadAt(b []byte, offset int64) (int, error) {
++	if offset < 0 || offset > int64(len(f.f.Data)) {
++		return 0, &fs.PathError{Op: "read", Path: f.path, Err: fs.ErrInvalid}
++	}
++	n := copy(b, f.f.Data[offset:])
++	if n < len(b) {
++		return n, io.EOF
++	}
++	return n, nil
++}
++
++func (d *mapDir) Stat() (fs.FileInfo, error) { return &d.mapFileInfo, nil }
++func (d *mapDir) Close() error               { return nil }
++func (d *mapDir) Read(b []byte) (int, error) {
++	//println("mapfs.go: mapDir.Read", d.Name(), len(d.f.Data), "##########################################################")
++	//println("d.f.Data len=", len(d.f.Data))
++	return 0, &fs.PathError{Op: "read", Path: d.path, Err: fs.ErrInvalid}
++}
++
++func (d *mapDir) ReadDir(count int) ([]fs.DirEntry, error) {
++	//println("mapfs.go: mapDir.ReadDir", d.Name(), len(d.f.Data), "--------------------------------------------------------------")
++	n := len(d.entry) - d.offset
++	if n == 0 && count > 0 {
++		return nil, io.EOF
++	}
++	if count > 0 && n > count {
++		n = count
++	}
++	list := make([]fs.DirEntry, n)
++	for i := range list {
++		list[i] = &d.entry[d.offset+i]
++	}
++	d.offset += n
++	return list, nil
++}
++
++///////////////////////////////////////////////////////////////
++// new MapFS functions here
++///////////////////////////////////////////////////////////////
++
++// perm is unused, but you need to pass in something, like 0777
++func (fsys MapFS) Mkdir(name string, perm fs.FileMode) error {
++	fsys[name] = &MapFile{
++		Mode: fs.ModeDir,
++	}
++	return nil
++}
++
++// Remove removes the named file or (empty) directory.
++// If there is an error, it will be of type *PathError.
++func (fsys MapFS) Remove(name string) error {
++	if name[0] == '/' {
++		name = name[1:] // FS filesystem in go cannot start with /
++	}
++	delete(fsys, name)
++	return nil
++}
++
++// Rename renames (moves) oldpath to newpath.
++// If newpath already exists and is not a directory, Rename replaces it.
++// OS-specific restrictions may apply when oldpath and newpath are in different directories.
++// If there is an error, it will be of type *LinkError.
++func (fsys MapFS) Rename(oldname, newname string) error {
++	if oldname[0] == '/' {
++		oldname = oldname[1:] // FS filesystem in go cannot start with /
++	}
++	if newname[0] == '/' {
++		newname = newname[1:] // FS filesystem in go cannot start with /
++	}
++	fsys[newname] = fsys[oldname]
++	delete(fsys, oldname)
++	return nil
++}
++
++// Copy copies the file in src to dst.
++func (fsys MapFS) Copy(dst, src string) error {
++	srcFile := fsys[src]
++	if srcFile == nil {
++		return &fs.PathError{Op: "copy", Path: src, Err: fs.ErrNotExist}
++	}
++	fsys[dst] = srcFile
++	return nil
++}
++
++/////////////////////////////////////////////////////////////////////////////////
++
++// WriteFile writes data to a file named by filename. perm is not used but cn be set to
++func (fsys MapFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
++	//println("mapfs.go: MapFS.WriteFile", name, len(data), "--------------------------------------------------------------")
++
++	//perm is not implimented
++	if name[0] == '/' {
++		name = name[1:] // FS filesystem in go cannot start with /
++	}
++	fsys[name] = &MapFile{
++		Data:    data,
++		Mode:    perm,
++		ModTime: time.Now(),
++	}
++	return nil
++}
++
++// Create a new file with the specified name and permission bits (before umask).
++// If there is an error, it will be of type *PathError.
++// func (fsys MapFS) Create(name string) (OpenMapFile, error) {
++func (fsys MapFS) Create(name string) (fs.File, error) {
++	println("mapfs.go: MapFS.Create", name, "--------------------------------------------------------------")
++
++	if name[0] == '/' {
++		name = name[1:] // FS filesystem cannot start with /
++	}
++	//mfi := mapFileInfo{
++	//	name: name,
++	//	f:    fsys[name],
++	//}
++	fsys[name] = &MapFile{
++		Data:    []byte{},
++		Mode:    0666, //perm is not implimented
++		ModTime: time.Now(),
++	}
++	// Ordinary file
++	return &OpenMapFile{name, mapFileInfo{path.Base(name), fsys[name]}, 0}, nil
++	//return &OpenMapFile{path: name, mapFileInfo: mfi}, nil
++}
++
++// Open opens the named file.
++func (fsys MapFS) Open(name string) (fs.File, error) {
++	//println("mapfs.go: MapFS.Open", name, "[------------------------------------------------------------]")
++
++	if !fs.ValidPath(name) {
++		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
++	}
++	file, _ := fsys[name]
++	//if ok {
++	//	println("Open:  file found")
++	//} else {
++	//	println("Open:  file NOT found")
++	//}
++	if file != nil && file.Mode&fs.ModeDir == 0 {
++		// Ordinary file
++		t := reflect.TypeOf(file) // get the type of the object
++		println("Open:  type=", t.String())
++		println("#----------------------------------#")
++		return &OpenMapFile{name, mapFileInfo{path.Base(name), file}, 0}, nil
++	}
++
++	// Directory, possibly synthesized.
++	// Note that file can be nil here: the map need not contain explicit parent directories for all its files.
++	// But file can also be non-nil, in case the user wants to set metadata for the directory explicitly.
++	// Either way, we need to construct the list of children of this directory.
++	var list []mapFileInfo
++	var elem string
++	var need = make(map[string]bool)
++	if name == "." {
++		//println("Open:  name == . (dot)")
++		elem = "."
++		for fname, f := range fsys {
++			i := strings.Index(fname, "/")
++			if i < 0 {
++				if fname != "." {
++					list = append(list, mapFileInfo{fname, f})
++				}
++			} else {
++				need[fname[:i]] = true
++			}
++		}
++	} else {
++		//println("Open:  name != . (dot)")
++		elem = name[strings.LastIndex(name, "/")+1:]
++		prefix := name + "/"
++		for fname, f := range fsys {
++			// print if the file name starts with the prefix
++			//if strings.HasPrefix(fname, prefix) {
++			//	println("Open:  fname=", fname, "  prefix=", prefix)
++			//}
++			if strings.HasPrefix(fname, prefix) {
++				felem := fname[len(prefix):]
++				i := strings.Index(felem, "/")
++				if i < 0 {
++					list = append(list, mapFileInfo{felem, f})
++				} else {
++					need[fname[len(prefix):len(prefix)+i]] = true
++				}
++			}
++		}
++		//println("Open:  elem=", elem, "  len(list)=", len(list), "  len(need)=", len(need))
++		// If the directory name is not in the map,
++		// and there are no children of the name in the map,
++		// then the directory is treated as not existing.
++		if file == nil && list == nil && len(need) == 0 {
++			//println("DIRECTORY NOT FOUND (1)", name)
++			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
++		} else {
++			//println("DIRECTORY FOUND (1)", name)
++		}
++	}
++	for _, fi := range list {
++		//println("Open:  list:  fi.name=", fi.name, "  fi.f=", fi.f)
++		delete(need, fi.name)
++	}
++	for name := range need {
++		//println("Open:  need:  name=", name)
++		list = append(list, mapFileInfo{name, &MapFile{Mode: fs.ModeDir}})
++	}
++	sort.Slice(list, func(i, j int) bool {
++		//println("Open:  sort:  i=", i, "  j=", j, "  list[i].name=", list[i].name, "  list[j].name=", list[j].name)
++		return list[i].name < list[j].name
++	})
++	//println("Open:  len(list)=", len(list))
++	if file == nil {
++		//println("file==nil")
++		file = &MapFile{Mode: fs.ModeDir}
++	}
++	//println("TRUTH Open:  name", name)
++	ff := &mapDir{name, mapFileInfo{elem, file}, list, 0}
++	ff.name = name             //must set this or else it will be filename only without the path
++	ff.mapFileInfo.name = name //same here
++	//println("TRUTH Open:  ff.name", ff.name)
++	//, "ff.mapFileInfo.name=", ff.mapFileInfo.name)
++	return ff, nil
++}
+diff --git a/src/vendor/golang.org/x/net/http2/hpack/hpack.go b/src/vendor/golang.org/x/net/http2/hpack/hpack.go
+index fe52df95e8..ebdfbee964 100644
+--- a/src/vendor/golang.org/x/net/http2/hpack/hpack.go
++++ b/src/vendor/golang.org/x/net/http2/hpack/hpack.go
+@@ -359,7 +359,6 @@ func (d *Decoder) parseFieldLiteral(n uint8, it indexType) error {
+ 
+ 	var hf HeaderField
+ 	wantStr := d.emitEnabled || it.indexed()
+-	var undecodedName undecodedString
+ 	if nameIdx > 0 {
+ 		ihf, ok := d.at(nameIdx)
+ 		if !ok {
+@@ -367,27 +366,15 @@ func (d *Decoder) parseFieldLiteral(n uint8, it indexType) error {
+ 		}
+ 		hf.Name = ihf.Name
+ 	} else {
+-		undecodedName, buf, err = d.readString(buf)
++		hf.Name, buf, err = d.readString(buf, wantStr)
+ 		if err != nil {
+ 			return err
+ 		}
+ 	}
+-	undecodedValue, buf, err := d.readString(buf)
++	hf.Value, buf, err = d.readString(buf, wantStr)
+ 	if err != nil {
+ 		return err
+ 	}
+-	if wantStr {
+-		if nameIdx <= 0 {
+-			hf.Name, err = d.decodeString(undecodedName)
+-			if err != nil {
+-				return err
+-			}
+-		}
+-		hf.Value, err = d.decodeString(undecodedValue)
+-		if err != nil {
+-			return err
+-		}
+-	}
+ 	d.buf = buf
+ 	if it.indexed() {
+ 		d.dynTab.add(hf)
+@@ -472,52 +459,46 @@ func readVarInt(n byte, p []byte) (i uint64, remain []byte, err error) {
+ 	return 0, origP, errNeedMore
+ }
+ 
+-// readString reads an hpack string from p.
++// readString decodes an hpack string from p.
+ //
+-// It returns a reference to the encoded string data to permit deferring decode costs
+-// until after the caller verifies all data is present.
+-func (d *Decoder) readString(p []byte) (u undecodedString, remain []byte, err error) {
++// wantStr is whether s will be used. If false, decompression and
++// []byte->string garbage are skipped if s will be ignored
++// anyway. This does mean that huffman decoding errors for non-indexed
++// strings past the MAX_HEADER_LIST_SIZE are ignored, but the server
++// is returning an error anyway, and because they're not indexed, the error
++// won't affect the decoding state.
++func (d *Decoder) readString(p []byte, wantStr bool) (s string, remain []byte, err error) {
+ 	if len(p) == 0 {
+-		return u, p, errNeedMore
++		return "", p, errNeedMore
+ 	}
+ 	isHuff := p[0]&128 != 0
+ 	strLen, p, err := readVarInt(7, p)
+ 	if err != nil {
+-		return u, p, err
++		return "", p, err
+ 	}
+ 	if d.maxStrLen != 0 && strLen > uint64(d.maxStrLen) {
+-		// Returning an error here means Huffman decoding errors
+-		// for non-indexed strings past the maximum string length
+-		// are ignored, but the server is returning an error anyway
+-		// and because the string is not indexed the error will not
+-		// affect the decoding state.
+-		return u, nil, ErrStringLength
++		return "", nil, ErrStringLength
+ 	}
+ 	if uint64(len(p)) < strLen {
+-		return u, p, errNeedMore
++		return "", p, errNeedMore
+ 	}
+-	u.isHuff = isHuff
+-	u.b = p[:strLen]
+-	return u, p[strLen:], nil
+-}
+-
+-type undecodedString struct {
+-	isHuff bool
+-	b      []byte
+-}
+-
+-func (d *Decoder) decodeString(u undecodedString) (string, error) {
+-	if !u.isHuff {
+-		return string(u.b), nil
++	if !isHuff {
++		if wantStr {
++			s = string(p[:strLen])
++		}
++		return s, p[strLen:], nil
+ 	}
+-	buf := bufPool.Get().(*bytes.Buffer)
+-	buf.Reset() // don't trust others
+-	var s string
+-	err := huffmanDecode(buf, d.maxStrLen, u.b)
+-	if err == nil {
++
++	if wantStr {
++		buf := bufPool.Get().(*bytes.Buffer)
++		buf.Reset() // don't trust others
++		defer bufPool.Put(buf)
++		if err := huffmanDecode(buf, d.maxStrLen, p[:strLen]); err != nil {
++			buf.Reset()
++			return "", nil, err
++		}
+ 		s = buf.String()
++		buf.Reset() // be nice to GC
+ 	}
+-	buf.Reset() // be nice to GC
+-	bufPool.Put(buf)
+-	return s, err
++	return s, p[strLen:], nil
+ }
+diff --git a/src/vendor/modules.txt b/src/vendor/modules.txt
+index 3e4bb5b90b..13831502fa 100644
+--- a/src/vendor/modules.txt
++++ b/src/vendor/modules.txt
+@@ -1,3 +1,6 @@
++# github.com/gocoderio/easyfs v0.0.24
++## explicit; go 1.19
++github.com/gocoderio/easyfs
+ # golang.org/x/crypto v0.3.1-0.20221117191849-2c476679df9a
+ ## explicit; go 1.17
+ golang.org/x/crypto/chacha20

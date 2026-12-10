@@ -1,30 +1,21 @@
-[submodule "home/src/github.com/dougwatson/xdfs"]
-	path = home/src/github.com/dougwatson/xdfs
-	url = git@github.com:dougwatson/xdfs.git
 [submodule "home/src/github.com/dougwatson/xgoAES"]
 	path = home/src/github.com/dougwatson/xgoAES
-	url = git@github.com:dougwatson/xgoAES.git
+	url = https://github.com/dougwatson/xgoAES.git
 [submodule "home/src/github.com/dougwatson/xhello"]
 	path = home/src/github.com/dougwatson/xhello
-	url = git@github.com:dougwatson/xhello.git
-[submodule "home/src/github.com/dougwatson/foo"]
-	path = home/src/github.com/dougwatson/foo
-	url = git@github.com:dougwatson/foo.git
+	url = https://github.com/dougwatson/xhello.git
 [submodule "home/src/github.com/dougwatson/go-checksum"]
 	path = home/src/github.com/dougwatson/go-checksum
-	url = git@github.com:dougwatson/go-checksum.git
+	url = https://github.com/dougwatson/go-checksum.git
 [submodule "home/src/github.com/vikyd/go-checksum"]
 	path = home/src/github.com/vikyd/go-checksum
-	url = git@github.com:vikyd/go-checksum.git
+	url = https://github.com/vikyd/go-checksum.git
 [submodule "home/src/github.com/gocoderio/tour"]
 	path = home/src/github.com/gocoderio/tour
-	url = git@github.com:gocoderio/tour.git
+	url = https://github.com/gocoderio/tour.git
 [submodule "home/src/github.com/gocoderio/easyfs"]
 	path = home/src/github.com/gocoderio/easyfs
-	url = git@github.com:gocoderio/easyfs.git
+	url = https://github.com/gocoderio/easyfs.git
 [submodule "home/src/github.com/gocoderio/spreadsheet"]
 	path = home/src/github.com/gocoderio/spreadsheet
-	url = git@github.com:gocoderio/spreadsheet.git
-[submodule "goroot"]
-	path = goroot
-	url = git@github.com:dougwatson/goroot.git
+	url = https://github.com/gocoderio/spreadsheet.git

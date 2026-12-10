@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Builds the GoCoder static site into ./site, ready to serve or deploy to Cloudflare Pages.
+# The site is the editor and the in-browser Go runner (gocoder.wasm); it needs no server.
+#
+# Before the first build:
+#   git submodule update --init      # example code and the Go tour, embedded in the app
+#   ./scripts/build-toolchain.sh     # the patched Go 1.20.1 in ./goroot
+#
+# Set GO=/path/to/go to use a toolchain somewhere else.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+GO=${GO:-goroot/bin/go}
+if [ ! -x "$GO" ]; then
+  echo "No Go toolchain at $GO. Build it first with: ./scripts/build-toolchain.sh" >&2
+  exit 1
+fi
+if [ -z "$(ls -A home/src/github.com/gocoderio/tour 2>/dev/null)" ]; then
+  echo "The example code is missing. Fetch it first with: git submodule update --init" >&2
+  exit 1
+fi
+# Use the patched toolchain's own standard library, not a system Go that GOROOT may point at.
+export GOROOT="$(cd "$(dirname "$GO")/.." && pwd -P)"
+
+# Example sources are embedded in the binary as src.zip (skip .git files, keep .github).
+(cd home && rm -f ../src.zip && zip -D -x '*.git' -r -X -q src.zip src && mv src.zip ..)
+
+echo "Compiling gocoder.wasm with $("$GO" version)"
+GOFLAGS=-mod=vendor GOOS=js GOARCH=wasm "$GO" build -o gocoder.wasm -buildvcs=false -ldflags "-s -w"
+
+rm -rf site && mkdir site
+cp -R server/www/app site/app
+cp -R server/www/js site/js
+cp server/www/_headers site/_headers
+rm -f site/app/wasm/gocoder.wasm
+# Pages caps files at 25 MB and the binary is ~35 MB, so ship it gzipped;
+# app/index.html unpacks it after download.
+gzip -9 -n -c gocoder.wasm > site/app/wasm/gocoder.wasm.gz
+printf '%s\n' '<!doctype html><meta charset="utf-8"><title>GoCoder</title><meta http-equiv="refresh" content="0; url=app/"><a href="app/">GoCoder</a>' > site/index.html
+
+echo "Built ./site ($(du -sh site | cut -f1))."
+echo "Try it locally:  ./scripts/serve.sh"
+echo "Deploy it:       ./scripts/deploy.sh"
