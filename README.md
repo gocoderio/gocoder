@@ -7,7 +7,7 @@ VERY IMPORTANT: set GOROOT to the 'go' symbolic link. That way when the symlink 
 go env -w GOROOT=/usr/local/go
 
 ALSO: I THINK GOROOT_BOOTSTRAP must = go version or else you will get a build error
-doug@18:4e:16:b2:43:a7 src % ./all.bash                          
+$ ./all.bash                          
 Building Go cmd/dist using /usr/local/go1.20.1. (go1.20.1 darwin/arm64)
 Building Go toolchain1 using /usr/local/go1.20.1.
 Building Go bootstrap cmd/go (go_bootstrap) using Go toolchain1.
@@ -22,20 +22,20 @@ go tool dist: FAILED: /usr/local/goroot/pkg/tool/darwin_arm64/go_bootstrap insta
 
 FIX IT LIKE THIS:
 
-doug@18:4e:16:b2:43:a7 src % git status
+$ git status
 HEAD detached at go1.20.1
 Untracked files:
   (use "git add <file>..." to include in what will be committed)
 	time/tzdata/zzipdata.go
 
 nothing added to commit but untracked files present (use "git add" to track)
-doug@18:4e:16:b2:43:a7 src % rm time/tzdata/zzipdata.go
+$ rm time/tzdata/zzipdata.go
 
 go version go1.20.1 darwin/arm64
-doug@18:4e:16:b2:43:a7 src % GOROOT_BOOTSTRAP=/usr/local/go1.20.1
+$ GOROOT_BOOTSTRAP=/usr/local/go1.20.1
 
 GOROOT_BOOTSTRAP=/usr/local/go1.19.4
-doug@18:4e:16:b2:43:a7 src % which go
+$ which go
 /usr/local/go/bin/go
 
 go version go1.20.1 darwin/arm64
@@ -43,11 +43,11 @@ go version go1.20.1 darwin/arm64
 % cd /usr/local/
 POINT go symbolic link to binary version for go that you want to compile for source
 
-doug@18:4e:16:b2:43:a7 local % sudo ln -s go1.19.4 go
+$ sudo ln -s go1.19.4 go
 
 % sudo git clone https://go.googlesource.com/go goroot
 
-doug@18:4e:16:b2:43:a7 local % ls -l 
+$ ls -l 
 total 0
 drwxr-xr-x   6 root  wheel  192 Jan  9 18:36 bin
 lrwxr-xr-x   1 root  wheel    8 Feb 20 16:43 go -> go1.19.4
@@ -70,7 +70,7 @@ THEN WHEN YOU ARE DONE BULDING SET symlink to source compiled (first sudo rm go)
 sudo ln -s goroot go
 
 If you don't do this you will see an error next time you build!
-doug@18:4e:16:b2:43:a7 gocoder-app % GOOS=js GOARCH=wasm go bui./build -o gocoder.wasm
+$ GOOS=js GOARCH=wasm go bui./build -o gocoder.wasm
 go: no such tool "compile"
 go: no such tool "compile"
 go: no such tool "compile"
@@ -80,13 +80,13 @@ go: no such tool "compile"
 
 MY SETTINGS:
 GOARCH="arm64"
-GOCACHE="/Users/doug/Library/Caches/go-build"
-GOENV="/Users/doug/Library/Application Support/go/env"
+GOCACHE="/Users/you/Library/Caches/go-build"
+GOENV="/Users/you/Library/Application Support/go/env"
 GOHOSTARCH="arm64"
 GOHOSTOS="darwin"
-GOMODCACHE="/Users/doug/go/pkg/mod"
+GOMODCACHE="/Users/you/go/pkg/mod"
 GOOS="darwin"
-GOPATH="/Users/doug/go"
+GOPATH="/Users/you/go"
 GOROOT="/usr/local/go1.19.4"
 GOTOOLDIR="/usr/local/go1.19.4/pkg/tool/darwin_arm64"
 GOVERSION="devel go1.21-99bc53f5e8 Mon Feb 20 02:28:50 2023 +0000"
@@ -105,9 +105,9 @@ GOGCCFLAGS="-fPIC -arch arm64 -pthread -fno-caret-diagnostics -Qunused-arguments
 
 
 FINALLY: to verify that everything worked in the build.
-doug@18:4e:16:b2:43:a7 src % ../bin/go version
+$ ../bin/go version
 go version go1.20.1 darwin/arm64
-doug@18:4e:16:b2:43:a7 src % ../bin/go tool   
+$ ../bin/go tool   
 addr2line
 asm
 buildid
@@ -130,11 +130,11 @@ vet
 
 wget https://go.dev/dl/go1.19.4.linux-arm64.tar.gz
 
-doug@gocoder1:~$ cat ~/.bash_profile
+$ cat ~/.bash_profile
 PATH=$PATH:~/code/kubo:~/code/go/bin
 
 #here is how to copy IPFS keys from one UDM server to another
-doug@Dream-Machine-Special-Edition:~/code/gocoder$ scp cp ~/.ipfs/keystore/key_m5xwg33emvzc2 doug@192.168.2.119:.ipfs/keystore
+$ scp cp ~/.ipfs/keystore/key_m5xwg33emvzc2 user@host:.ipfs/keystore
 
 
 TOKENS:
@@ -173,7 +173,7 @@ It will add the submodule to your project, and you will be able to use the packa
 HERE IS HOW TO ADD A git submodule for testing gocoder:
 git submodule add git@github.com:dougwatson/hello.git github.com/dougwatson/hello
 run this in the home/src directory
-doug@Dylans-MacBook-Pro gocoder % git submodule update --init --recursive
+$ git submodule update --init --recursive
 Submodule path 'home/src/github.com/dougwatson/hello': checked out 'f9baf689953feca0c766e4178578e388cdeccdb6'
 
 git submodule add git@github.com:dougwatson/ytd.git home/src/github.com/dougwatson/ytd
@@ -188,7 +188,7 @@ If you get the error:
 If you run 'git push' in a submodule and get this error: Username for 'https://github.com'
 You need to switch the remote origin url in the config file to use the .git ssh connection instead of https:
 
-doug@Dylans-MacBook-Pro gocoder % cat emacs .git/modules/home/src/github.com/dougwatson/hello/config
+$ cat emacs .git/modules/home/src/github.com/dougwatson/hello/config
 cat: emacs: No such file or directory
 [core]
 	repositoryformatversion = 0
@@ -211,7 +211,7 @@ git checkout main
 git submodule add git@github.com:dougwatson/goAES.git home/src/github.com/dougwatson/goAES
 
 TAGS:
-doug@Dylans-MacBook-Pro goAES % git tag                                                      
+$ git tag                                                      
 1
 v1.0
 v1.0.0
@@ -222,7 +222,7 @@ v1.3.3
 
 git tag v1.3.4
 git push --tags
-doug@Dylans-MacBook-Pro goAES % curl 'proxy.golang.org/github.com/dougwatson/go!a!e!s/@v/v1.3.3.info'
+$ curl 'proxy.golang.org/github.com/dougwatson/go!a!e!s/@v/v1.3.3.info'
 {"Version":"v1.3.3","Time":"2023-01-18T17:43:50Z","Origin":{"VCS":"git","URL":"https://github.com/dougwatson/goAES","Ref":"refs/tags/v1.3.3","Hash":"5f8a9c904942da518095736e5e8b8d4cfc341277"}}% 
 
 Then test (-args not needed here):
@@ -231,7 +231,7 @@ Then test (-args not needed here):
 zip -x '*.git*' -r home home
 git lfs track "*.zip"
 
-doug@Dylans-MacBook-Pro gocoder % cat .gitattributes   
+$ cat .gitattributes   
 *.gz filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
 
@@ -248,22 +248,22 @@ time wget -v https://gocoder-static.pages.dev/gocoder.wasm.gz
 git submodule add git@github.com:gocoderpro/tour.git home/src/github.com/gocoderpro/tour
 
 go work use -r .
-doug@Dylans-MBP gocoder-app % git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
+$ git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
 fatal: 'home/src/github.com/gocoderpro/easyfs' already exists in the index
-doug@Dylans-MBP gocoder-app % git ls-files --stage |grep 1600                                                            
+$ git ls-files --stage |grep 1600                                                            
 160000 bb4774241291caafdda431c06433b4e4235fd92b 0	home/src/github.com/dougwatson/easyfs
 160000 dfc536f862e51b018334a32736f33f5f1ffb890a 0	home/src/github.com/dougwatson/xdfs
 160000 49d62aa8926830bd29c090df79cab7dd7f2f6eb0 0	home/src/github.com/dougwatson/xgoAES
 160000 feeb5610b556ac18e998ecc373f342a406df8010 0	home/src/github.com/dougwatson/xhello
 160000 bb4774241291caafdda431c06433b4e4235fd92b 0	home/src/github.com/gocoderpro/easyfs
 160000 382bac053533af5ddc24a376f084b094c25ce14e 0	home/src/github.com/gocoderpro/tour
-doug@Dylans-MBP gocoder-app % git rm --cached home/src/github.com/dougwatson/easyfs                            
+$ git rm --cached home/src/github.com/dougwatson/easyfs                            
 rm 'home/src/github.com/dougwatson/easyfs'
-doug@Dylans-MBP gocoder-app % git rm --cached home/src/github.com/gocoderpro/easyfs
+$ git rm --cached home/src/github.com/gocoderpro/easyfs
 rm 'home/src/github.com/gocoderpro/easyfs'
 
-doug@Dylans-MBP gocoder-app % git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
-Cloning into '/Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderpro/easyfs'...
+$ git submodule add git@github.com:gocoderpro/easyfs.git home/src/github.com/gocoderpro/easyfs
+Cloning into '/Users/you/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/gocoderpro/easyfs'...
 remote: Enumerating objects: 38, done.
 remote: Counting objects: 100% (38/38), done.
 remote: Compressing objects: 100% (22/22), done.
@@ -304,4 +304,4 @@ First leetcode lesson: linked list git
        checkout main
        commit
        commit
-cd /Users/doug/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/vikyd/go-checksum/hello ; /usr/bin/env GOPATH=/Users/doug/go /Users/doug/go/bin/dlv dap --log=true --log-output=debugger --client-addr=:55402
+cd /Users/you/go/src/github.com/dougwatson/gocoder-app/home/src/github.com/vikyd/go-checksum/hello ; /usr/bin/env GOPATH=/Users/you/go /Users/you/go/bin/dlv dap --log=true --log-output=debugger --client-addr=:55402
