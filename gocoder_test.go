@@ -5,22 +5,19 @@ import (
 	"testing"
 )
 
-type addTest struct {
-	path, button, argString, expected string
-}
-
-var addTests = []addTest{
-	//argString is not working for tests, so leave it blank for now
-	{"home/src/github.com/dougwatson/xgoAES", "run", "Doug", "Doug\n"}, //program_name first_arg
-	//{"home/src/github.com/dougwatson/xdfs", "run", "", "INSIDE README.md= # dfs\n"},
-	//{"home/src/github.com/dougwatson/xhello", "run", "Hello,World", "dlroW,olleH\nimport pkg: HELO from bar.go\n"},
-}
-
-func TestPath(t *testing.T) {
+// TestRunPath runs example programs from the embedded home/src folder
+// and checks what they print.
+func TestRunPath(t *testing.T) {
 	os.Setenv("FS", "easyfs")
-	for _, test := range addTests {
-		if output := runPath(test.path, test.button, test.argString); output != test.expected {
-			t.Errorf("Output %q not equal to expected %q", output, test.expected)
+	tests := []struct {
+		path, button, args, want string
+	}{
+		// xgoAES prints its first argument.
+		{"home/src/github.com/dougwatson/xgoAES", "run", "Doug", "Doug\n"},
+	}
+	for _, tt := range tests {
+		if got := runPath(tt.path, tt.button, tt.args); got != tt.want {
+			t.Errorf("runPath(%q, %q, %q) = %q, want %q", tt.path, tt.button, tt.args, got, tt.want)
 		}
 	}
 }
