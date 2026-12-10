@@ -4,7 +4,7 @@
 #   ./scripts/deploy.sh                      # deploys to the gocoder-app project (gocoder.io)
 #   PAGES_PROJECT=my-gocoder ./scripts/deploy.sh   # deploys to your own Pages project
 #
-# The first time, log in with: npx wrangler login
+# The first time, log in with: npx wrangler@4 login
 # Cloudflare keeps earlier deployments, so a bad deploy can be rolled back from the dashboard.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,4 +15,5 @@ if [ ! -f site/app/wasm/gocoder.wasm.gz ]; then
   exit 1
 fi
 # Deploy from inside ./site so wrangler does not also pick up the repo's functions/ folder.
-cd site && npx wrangler pages deploy . --project-name="$PROJECT" --branch=main
+# wrangler@4 is pinned so an older wrangler installed nearby is not used by mistake.
+cd site && npx --yes wrangler@4 pages deploy . --project-name="$PROJECT" --branch=main

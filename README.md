@@ -50,7 +50,7 @@ The "Help" box, which answers questions about your code with AI, is turned off b
 The site is static, so it can be hosted anywhere. The scripts deploy it to [Cloudflare Pages](https://pages.cloudflare.com):
 
 ```bash
-npx wrangler login                              # once
+npx wrangler@4 login                            # once
 PAGES_PROJECT=your-project ./scripts/deploy.sh  # without PAGES_PROJECT it deploys gocoder.io's project
 ```
 
