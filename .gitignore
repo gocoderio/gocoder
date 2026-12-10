@@ -6,4 +6,4 @@
 *.db
 .DS_Store
 site/
-goroot/
+.goroot/

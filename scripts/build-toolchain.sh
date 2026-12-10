@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Go toolchain GoCoder needs, in ./goroot.
+# Builds the Go toolchain GoCoder needs, in ./.goroot.
 #
 # GoCoder runs Go programs in the browser, so its WebAssembly build needs a Go 1.20.1
 # whose os, syscall and io/fs packages can use an in-memory file system (easyfs).
@@ -7,7 +7,7 @@
 # official Go 1.20.1 source, checks it is the real release, applies the patch and
 # builds it. It needs git and an installed Go (1.17.13 or newer) to build with.
 #
-# Run it again after changing the patch; it does nothing if goroot is already current.
+# Run it again after changing the patch; it does nothing if .goroot is already current.
 # Set GO_REPO to build from a local clone of the Go repository instead of go.googlesource.com.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,10 +16,10 @@ GO_VERSION=go1.20.1
 GO_COMMIT=202a1a57064127c3f19d96df57b9f9586145e21c # the go1.20.1 release tag
 GO_REPO=${GO_REPO:-https://go.googlesource.com/go}
 PATCH=toolchain/go1.20.1-gocoder.patch
-DEST=goroot
+DEST=.goroot
 
 if [ -x "$DEST/bin/go" ] && cmp -s "$DEST/.gocoder-patch" "$PATCH" 2>/dev/null; then
-  echo "goroot is already built with the current patch: $("$DEST/bin/go" version)"
+  echo ".goroot is already built with the current patch: $("$DEST/bin/go" version)"
   exit 0
 fi
 
