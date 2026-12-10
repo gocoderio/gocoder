@@ -34,6 +34,12 @@ rm -rf site && cp -R web site
 # app/index.html unpacks it after download.
 gzip -9 -n -c gocoder.wasm > site/app/wasm/gocoder.wasm.gz
 
+# Browsers keep scripts for hours, so a new page could run with old scripts.
+# Stamp each local script, stylesheet and the binary with a hash of this build
+# so a new build always loads its own files.
+VERSION=$(cd site/app && find . -type f ! -name index.html | LC_ALL=C sort | xargs shasum | shasum | cut -c1-10)
+perl -pi -e 's#((?:src|href)="(?!https?:|//)[^"?]+\.(?:js|css))"#$1?v='"$VERSION"'"#g; s#(wasm/gocoder\.wasm\.gz)\x27#$1?v='"$VERSION"'\x27#g' site/app/index.html
+
 echo "Built ./site ($(du -sh site | cut -f1))."
 echo "Try it locally:  ./scripts/serve.sh"
 echo "Deploy it:       ./scripts/deploy.sh"
