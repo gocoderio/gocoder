@@ -5,3 +5,4 @@
 *.linux
 *.db
 .DS_Store
+site/

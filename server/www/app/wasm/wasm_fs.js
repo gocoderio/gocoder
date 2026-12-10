@@ -294,7 +294,7 @@ function runReadme(filepath){
     document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>`+menuResult
    
     // Select all elements with the target class
-    const elementsWithClass = document.querySelectorAll('.language-mermaid');
+    const elementsWithClass = document.querySelectorAll('.language-mermaid, #readmeContent div.mermaid');
     // Loop over the elements and perform an action for each one
     elementsWithClass.forEach(element => {
     // Your action or operation on each element, for example:
