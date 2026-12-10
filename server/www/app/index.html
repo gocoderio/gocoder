@@ -886,7 +886,7 @@ function getPreviousElement(node) {
         </div>  
       
         <div class="item8" style="height: 100px;width:100%;grid-column: 1 / -1;">
-          <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
+          <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
         <div id="modal-container" class="modal-container" style="bottom: 30px; padding-right:20px;display: none;">
@@ -1395,7 +1395,7 @@ async function downloadWASM(url) {
   });
   document.querySelector('#container').setAttribute("style", "display:none")
     
-  document.getElementById('modal-button').style.display = 'block'; //gear done loading
+  if (AI_ENABLED) document.getElementById('modal-button').style.display = 'block'; //gear done loading
 }
 
 console.log("about to downloadWASM")
@@ -1489,14 +1489,23 @@ function goRunnerCallback(pathName,arr){
   document.querySelector('#inputGraph').value = dotStr;
   document.querySelector('#inputGraph').value = document.querySelector('#inputGraph').value+'}';
   dDraw();
-  document.querySelector('#output').innerHTML = myStdout+"<b style='color:black'>"+myStderr+"</b>"
+  // Program output is text, not HTML: escape it so Go output like <nil> or a<b shows as written.
+  const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
+  document.querySelector('#output').innerHTML = escapeHtml(myStdout)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
-                        
-  if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
+
+  // yaegi reports a crash as "path/main.go:LINE:COL: panic". Its line number is not reliable, so it is not highlighted.
+  const programPanicked = /:\d+:\d+: panic\b/.test(myStderr) || /^panic: /m.test(myStderr)
+  if (programPanicked) {
+    console.log("Program panicked, not showing the next lesson link")
+    hideNextLink()
+  } else if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
     console.log("B Program error myStdout=",myStdout)
+    hideNextLink()
     let arr = myStderr.split(":");
     buggyLine=Number(arr[1])
-    if ( typeof buggyLine === "number"){ //if it is a number, then it is a line number
+    if (Number.isInteger(buggyLine) && buggyLine > 0){ //if it is a number, then it is a line number
       console.log("C Program error: "+buggyLine)
       highlightCodeMirrorRow(editor,buggyLine - 1, "red") //red or grey allowed to mark the first buggy line, class defined above in styles
     }

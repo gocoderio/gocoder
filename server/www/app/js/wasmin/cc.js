@@ -1,3 +1,7 @@
+// The static demo on Cloudflare Pages has no /ai endpoint, so the Help box and
+// "explain this line" (click a line number) are turned off. Set to true once /ai works.
+var AI_ENABLED = false
+
 var start
 var editor
 var fromEditor=false
@@ -221,6 +225,7 @@ $(document).ready(function(){
         //extraKeys: {'Alt-F': 'findPersistent'}
     });
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
+        if (!AI_ENABLED) return
         if (gutter === 'CodeMirror-linenumbers') {
             var line=cm.getLine(lineNumber)
             var data=line
