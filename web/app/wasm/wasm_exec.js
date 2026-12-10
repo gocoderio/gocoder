@@ -19,8 +19,8 @@
 				outputBuf += decoder.decode(buf);
 				const nl = outputBuf.lastIndexOf("\n");
 				if (nl != -1) {
-					//console.log(outputBuf.substr(0, nl));
-					outputBuf = outputBuf.substr(nl + 1);
+					console.log(outputBuf.substring(0, nl));
+					outputBuf = outputBuf.substring(nl + 1);
 				}
 				return buf.length;
 			},
@@ -50,7 +50,7 @@
 			readlink(path, callback) { callback(enosys()); },
 			rename(from, to, callback) { callback(enosys()); },
 			rmdir(path, callback) { callback(enosys()); },
-		    stat(path, callback) { console.log("calling stat!",path);callback(enosys()); },
+			stat(path, callback) { callback(enosys()); },
 			symlink(path, link, callback) { callback(enosys()); },
 			truncate(path, length, callback) { callback(enosys()); },
 			unlink(path, callback) { callback(enosys()); },
@@ -120,8 +120,6 @@
 			}
 
 			const loadValue = (addr) => {
-				//console.log("loadValue", addr)
-
 				const f = this.mem.getFloat64(addr, true);
 				if (f === 0) {
 					return undefined;
@@ -136,7 +134,7 @@
 
 			const storeValue = (addr, v) => {
 				const nanHead = 0x7FF80000;
-				//console.log("storeValue", addr, v)
+
 				if (typeof v === "number" && v !== 0) {
 					if (isNaN(v)) {
 						this.mem.setUint32(addr + 4, nanHead, true);
@@ -215,9 +213,7 @@
 					// This changes the SP, thus we have to update the SP used by the imported function.
 
 					// func wasmExit(code int32)
-					
 					"runtime.wasmExit": (sp) => {
-						console.log("runtime.wasmExit", sp)
 						sp >>>= 0;
 						const code = this.mem.getInt32(sp + 8, true);
 						this.exited = true;
@@ -231,7 +227,6 @@
 
 					// func wasmWrite(fd uintptr, p unsafe.Pointer, n int32)
 					"runtime.wasmWrite": (sp) => {
-						//console.log("runtime.wasmWrite", sp)
 						sp >>>= 0;
 						const fd = getInt64(sp + 8);
 						const p = getInt64(sp + 16);
@@ -241,21 +236,18 @@
 
 					// func resetMemoryDataView()
 					"runtime.resetMemoryDataView": (sp) => {
-						console.log("runtime.resetMemoryDataView", sp)
 						sp >>>= 0;
 						this.mem = new DataView(this._inst.exports.mem.buffer);
 					},
 
 					// func nanotime1() int64
 					"runtime.nanotime1": (sp) => {
-						//console.log("runtime.nanotime1", sp)
 						sp >>>= 0;
 						setInt64(sp + 8, (timeOrigin + performance.now()) * 1000000);
 					},
 
 					// func walltime() (sec int64, nsec int32)
 					"runtime.walltime": (sp) => {
-						//console.log("runtime.walltime", sp)
 						sp >>>= 0;
 						const msec = (new Date).getTime();
 						setInt64(sp + 8, msec / 1000);
@@ -264,7 +256,6 @@
 
 					// func scheduleTimeoutEvent(delay int64) int32
 					"runtime.scheduleTimeoutEvent": (sp) => {
-						//console.log("runtime.scheduleTimeoutEvent", sp)
 						sp >>>= 0;
 						const id = this._nextCallbackTimeoutID;
 						this._nextCallbackTimeoutID++;
@@ -285,7 +276,6 @@
 
 					// func clearTimeoutEvent(id int32)
 					"runtime.clearTimeoutEvent": (sp) => {
-						//console.log("runtime.clearTimeoutEvent", sp)
 						sp >>>= 0;
 						const id = this.mem.getInt32(sp + 8, true);
 						clearTimeout(this._scheduledTimeouts.get(id));
@@ -430,7 +420,6 @@
 
 					// func copyBytesToGo(dst []byte, src ref) (int, bool)
 					"syscall/js.copyBytesToGo": (sp) => {
-						console.log("copyBytesToGo")
 						sp >>>= 0;
 						const dst = loadSlice(sp + 8);
 						const src = loadValue(sp + 32);
@@ -446,7 +435,6 @@
 
 					// func copyBytesToJS(dst ref, src []byte) (int, bool)
 					"syscall/js.copyBytesToJS": (sp) => {
-						console.log("copyBytesToJS")
 						sp >>>= 0;
 						const dst = loadValue(sp + 8);
 						const src = loadSlice(sp + 16);

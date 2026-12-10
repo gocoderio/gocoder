@@ -17,19 +17,7 @@
   <script src="js/d3.v4.js"></script>
   <script src="js/graphlib-dot.js"></script>
   <script src="js/dagre-d3.js"></script>
-  <script src="wasm/util.js"></script>
-  <!--script src="/js/pocketbase.umd.js"></script-->
-  <!--script src="/js/pb.js"></script-->
-
-  
-  <script type="text/javascript" src="evaluation/handsontable.full.min.js"></script>
-  <script type="text/javascript" src="evaluation/hyperformula.full.min.js"></script>
-  <link rel="stylesheet" href="evaluation/handsontable.full.min.css" />
-  
-  <!--script src="https://cdn.jsdelivr.net/npm/ipfs/dist/index.js"></script-->
-
   <link rel="stylesheet" href="css/chart.css">
-  <!-- link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.2/css/all.min.css" integrity="sha512-mz/JVf1O8X+7RLu0ASoWth1+0vBbkD/B0WMjKkU6QzU5rmPd6A5/HJ9KjW3q8USv1ZL2jKoGVcSfbx0CPvR+Og==" crossorigin="anonymous" / -->
 
   <meta charset="utf-8"/>
   <link rel="stylesheet" href="codemirror/doc/docs.css">
@@ -218,17 +206,6 @@
       width:100%;
       height:100%;
 
-      position:absolute;
-      z-index:20;
-      top:0;
-      left:0;
-      background-color:white;
-      display:none
-    }
-    #pinWindow {
-      width:100%;
-      height:100%;
-    
       position:absolute;
       z-index:20;
       top:0;
@@ -451,16 +428,12 @@ ul {
       // Render the Mermaid chart manually, for now only works with one chart per page                                                                                                                          
       function renderChart(chart) {
           const svgDiv = document.createElement("div");
-          //var chart = document.getElementById("chart");
-          //console.log("chart length: "+chart.innerHTML.length)
           if (chart==null || chart.innerHTML.length<10) {
             return
           }
           var chartCode = chart.firstChild.nodeValue;
            
-	        //document.getElementById("chart").parentNode.replaceChild(svgDiv,chart)
 	        chart.parentNode.replaceChild(svgDiv,chart)
-          //svgDiv.id="chart"
           svgDiv.classList.add("mermaid")
           window.chartSeq = (window.chartSeq || 0) + 1;
           mermaid.mermaidAPI.render("chart" + window.chartSeq, chartCode, (svgCode) => {
@@ -481,7 +454,7 @@ nodes.forEach((node) => {
       // Add code to handle the mouseover event here
 			var line=getLineNum(node)
       
-      console.log('Mouse over:', line);
+      debugLog('Mouse over:', line);
       if (line<0){
         return
       }
@@ -490,7 +463,7 @@ nodes.forEach((node) => {
 
 		node.addEventListener('mouseout', function() {
 			var line=getLineNum(node)
-			 console.log('Mouse out remove', line);
+			 debugLog('Mouse out remove', line);
        if (line<0){
         return
       }
@@ -507,11 +480,11 @@ nodes.forEach((node) => {
         if (checkAnchors.length == 0) {
           return null;
         }
-        console.log("lastCheck checkAnchors.length=",checkAnchors.length)
+        debugLog("lastCheck checkAnchors.length=",checkAnchors.length)
         for (let i = 0; i < checkAnchors.length; i++) {
           lastCheckAnchor = checkAnchors[i];
           lastCheckAnchor.classList.remove("greyedOut")
-          console.log("lastCheckAnchor.classList.remove(greyedOut)",lastCheckAnchor.innerHTML)
+          debugLog("lastCheckAnchor.classList.remove(greyedOut)",lastCheckAnchor.innerHTML)
         }
         if (lastCheckAnchor==null || lastCheckAnchor.parentNode==null || lastCheckAnchor.parentNode.nextElementSibling==null) {
           return null //this is the last lesson in menu
@@ -521,10 +494,8 @@ nodes.forEach((node) => {
         if (nextLesson==null) {
           return lastCheckAnchor
         }
-        console.log("lastCheck nextLesson=",nextLesson.innerHTML)
+        debugLog("lastCheck nextLesson=",nextLesson.innerHTML)
         nextLesson.classList.remove("greyedOut")
-        //nextLink
-        //showNextLink()
         return lastCheckAnchor
       }
 
@@ -547,7 +518,7 @@ function nextOpen(){
 //  if (startPath==null) {
     startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
   //}
-  console.log("nextOpen() startPath=",startPath)
+  debugLog("nextOpen() startPath=",startPath)
   //trim
   startPath=trimSlashes(startPath)
   var nextElement=findNextAnchor(startPath)
@@ -555,28 +526,14 @@ function nextOpen(){
     return //end of the line
   }
   var nextPath=nextElement.id
-  console.log("nextOpen() nextPath=",nextPath)
+  debugLog("nextOpen() nextPath=",nextPath)
   pathOpen(nextPath)
 
   if (nextElement.hasAttribute("lastLesson")) {
-    console.log("nextOpen() lastLesson=",nextElement.lastLesson)
+    debugLog("nextOpen() lastLesson=",nextElement.lastLesson)
     confetti()
-    if(window.top!=window.self){
-      //in iframe
-      pb=window.top.pb
-      console.log("nextOpen() in iframe pb=",pb)
-      if( pb?.authStore?.isValid && pb.authStore.baseModel.plan!=""){
-        //user is logged in and has a plan
-        //show the next lesson button
-        console.log("continue with the lessons because the user is logged in with a plan")
-        showNextLink()
-      }else{
-        console.log("need to show scrollToPlan() here after lastLesson because user not logged in or no plan")
-      }
-
-    }
   }else{
-    console.log("nextOpen() not lastLesson nextPath=",nextPath)
+    debugLog("nextOpen() not lastLesson nextPath=",nextPath)
   }
 }
 //function prevOpen(startPath){
@@ -584,7 +541,7 @@ function prevOpen(){
   //if (startPath==null) {
     startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
   //}
-  console.log("prevOpen() startPath=",startPath)
+  debugLog("prevOpen() startPath=",startPath)
   //trim
   startPath=trimSlashes(startPath)
   var prevElement=findPreviousAnchor(startPath)
@@ -593,7 +550,7 @@ function prevOpen(){
   }
   var prevPath=prevElement.id
   
-  console.log("prevOpen() prevPath=",prevPath)
+  debugLog("prevOpen() prevPath=",prevPath)
   if (prevPath==null) {
     return
   }
@@ -603,45 +560,40 @@ function lessonOpen(obj){
   captureScrollPosition()
   id=obj.srcElement.id
  
-  //relativeObj=obj
-  console.log("bold lessonOpen("+id+") id=",id)
-  //const footer = document.querySelector('#footer');
+  debugLog("bold lessonOpen("+id+") id=",id)
   resetQuestionBox()
 
   const cursorY = obj.clientY;
-  console.log("obj.srcElement.getBoundingClientRect()=",obj.srcElement.getBoundingClientRect())
-  console.log("cursorY=",cursorY)
+  debugLog("obj.srcElement.getBoundingClientRect()=",obj.srcElement.getBoundingClientRect())
+  debugLog("cursorY=",cursorY)
   const footerOffsetY = obj.srcElement.getBoundingClientRect().top;
-  console.log("footerOffsetY=",footerOffsetY)
-  //relativePosition = cursorY - footerOffsetY;
+  debugLog("footerOffsetY=",footerOffsetY)
   relativePosition = cursorY 
   
-  console.log("relativePosition=",relativePosition)
+  debugLog("relativePosition=",relativePosition)
   var el=document.getElementById(id)
-  console.log("el=",el)
+  debugLog("el=",el)
   if (!el.classList.contains('greyedOut')) {
     pathOpen(id)
     if (el.hasAttribute('lastLesson')) {
       confetti()
-      console.log("lastCheck lastLesson! el=",el)
+      debugLog("lastCheck lastLesson! el=",el)
       el.classList.add("check")
       
       setTimeout(() => {
         document.getElementById(id).classList.add("check")
-        console.log("lastCheck added check lastLesson! el=",el)
+        debugLog("lastCheck added check lastLesson! el=",el)
       }, 3);
       return
     }
   }
-  //scrollToSection(id,event)  
   restoreScrollPosition()
   var lessonLinks = document.getElementsByClassName('lessonLink');
   for (var i = 0; i < lessonLinks.length; i++) {
     lessonLinks[i].style.fontWeight = 'normal';
   }
   obj.srcElement.style.fontWeight="bold"
-  //document.querySelector("#readmeContent").scrollTop=relativePosition //from index.html lessonOpen function
-  console.log("scroll to section=",id)
+  debugLog("scroll to section=",id)
 }
 
 function findNextAnchor(path) {
@@ -649,18 +601,16 @@ function findNextAnchor(path) {
   if (currentElement==null) {
     path="menu" 
     currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
-    console.log("findNextAnchor default to id=menu")
+    debugLog("findNextAnchor default to id=menu")
   }
-  console.log("findNextAnchor("+path+") currentElement=",currentElement)
-  //let nextElement = currentElement.nextElementSibling;
+  debugLog("findNextAnchor("+path+") currentElement=",currentElement)
   let nextElement = getNextElement(currentElement)
   
   while (nextElement) {
-    console.log("findNextAnchor nextElement.tagName=",nextElement.tagName)
+    debugLog("findNextAnchor nextElement.tagName=",nextElement.tagName)
     if (nextElement.tagName === 'A' || nextElement.tagName === 'a') {
       return nextElement;
     }
-//    nextElement = nextElement.nextElementSibling;
     nextElement = getNextElement(nextElement)
   }
   return null;
@@ -670,23 +620,21 @@ function findPreviousAnchor(path) {
   if (currentElement==null) {
     return null
   }
-  console.log("findPreviousAnchor("+path+") currentElement=",currentElement)
-  //let nextElement = currentElement.nextElementSibling;
+  debugLog("findPreviousAnchor("+path+") currentElement=",currentElement)
   let prevElement = getPreviousElement(currentElement)
   
   while (prevElement) {
-    console.log("findPrevAnchor prevElement.tagName=",prevElement.tagName)
+    debugLog("findPrevAnchor prevElement.tagName=",prevElement.tagName)
     if (prevElement.tagName === 'A' || prevElement.tagName === 'a') {
-      console.log("found=",prevElement.innerHTML)
+      debugLog("found=",prevElement.innerHTML)
       return prevElement;
     }
-//    nextElement = nextElement.nextElementSibling;
     prevElement = getPreviousElement(prevElement)
   }
   return null;
 }
 function getNextElement(node) {
-  console.log("getNextElement("+node.id+")")
+  debugLog("getNextElement("+node.id+")")
   // If the node has a child, return the first child
   if (node.firstElementChild) {
     return node.firstElementChild;
@@ -709,30 +657,20 @@ function getNextElement(node) {
   return null;
 }
 function getPreviousElement(node) {
-  console.log("getPreviousElement("+node.id+")")
+  debugLog("getPreviousElement("+node.id+")")
 
   var list=document.getElementById('menu').querySelectorAll('a');
   var prevElement=null
   for (var i = 0; i < list.length; i++) {
-    console.log("list["+i+"].id=",list[i].id)
+    debugLog("list["+i+"].id=",list[i].id)
     if (list[i].id==node.id) {
-      console.log("found node.id=",node.id)
+      debugLog("found node.id=",node.id)
       return prevElement
     }
     prevElement=list[i]
   }
   return null;
 }
-/*
-  function resizeOutputHeight(){
-    //mouse
-    console.log("resizeOutputHeight()")
-    var hr = document.querySelector('#slider');
-    var rect = hr.getBoundingClientRect();
-    var hrHeightFromBottom = window.innerHeight - rect.bottom;      
-    document.querySelector('#menuContent').style.height= `${hrHeightFromBottom}px`;   
-  }
-*/
   function rightResizeOutputHeight(){
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
@@ -750,15 +688,15 @@ function getPreviousElement(node) {
   function toggleHead() {
     //currently the output window height is too short if page is refreshed without header
     //otherwise it looks fine
-    console.log("toggleHead()")
+    debugLog("toggleHead()")
     var x = document.getElementById("head");
     if (x.style.display === "none") {
       x.style.display = "block";
-      console.log("header!")
+      debugLog("header!")
       document.getElementById("indicatorReadme").style.bottom="90px"
 
     } else {
-      console.log("no header!")
+      debugLog("no header!")
       x.style.display = "none";
       document.getElementById("indicatorReadme").style.bottom="22px"
     }
@@ -772,21 +710,14 @@ function getPreviousElement(node) {
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>
 		    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-		    <b id="statIPFS"></b>  
                
-       <a target="_blank" class="loginLink" title="open your account settings in a new window" href="https://www.gocoder.io/login" style="color: grey;padding-right: 20px;font-weight: 100;padding-top: 0px;float: right;">
-        </a>
         
 
 
 		</div>
     <div>
-      <i id="unstoppable" style="color: grey;display:inline-block;padding-left: 140px;font-weight: 100;padding-top: 0px;">
-      </i>
 
       
-      <!--input id="search-term" type="text" placeholder="Search for a file" style="width: 200px;">
-      <button  id="search-btn">Search</button-->
     </div>
 	</div>
   
@@ -801,7 +732,7 @@ function getPreviousElement(node) {
     <span style="background-color:#eee;">
       <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
       <b id="fileName" onclick="saveFile()" title="">main.go</b>&nbsp;&nbsp;
-      <b id="ipfsPin" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
+      <b id="editReadme" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
       <b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
     </span>
@@ -813,8 +744,6 @@ function getPreviousElement(node) {
         <div id="files">
           <div style="white-space: nowrap; margin-bottom:8px;">
           <b id="backButton" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput">
-          <!--span id="ipfsPin" onclick="togglePin()">📌</span-->
-          <!--span id="ipfsPin" style=filter:grayscale(100%)" onclick="togglePin()">📝</span-->
           
           
           </div>
@@ -827,21 +756,13 @@ function getPreviousElement(node) {
           <div id="readmeContent" style="height:100%;border:1px;overflow-y:scroll; width: 100%; max-width: 600px; margin: 0 auto;"></div> 
         
           <!--hr id="slider" class="slider slider-on"-->
-          <!--div id="menuContent" style="height:50%;overflow-y: scroll;border: 3px;border-color: red;"></div--> 
            
         </div>
         
-        <div id="pinWindow">
-          <div style="white-space: nowrap; margin-bottom:8px;margin-left:5px;">
-            <b id="pinButton" onclick="document.querySelector('#pinWindow').style.display='none'">🔙</b>
-            </div>
-          <span id="pinOutput" style="padding-left:10px;">Save folder to IPFS</span>
-        </div>
        
       </div>
 
     </div>
-    <!--div id="referenceFile"></div-->
 	  <div id="separator" ></div>	    
 	  <div id="second" style="float: left;display:block">
 	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -850,7 +771,6 @@ function getPreviousElement(node) {
         <div class="item1" >
           <div style="display: flex; align-items: center;">
           <input id="runButton" type="button" name="button" value="loading.." style="font-size:12px;width:80px;margin-left:5px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
-          <!--div class="nextLink" style="display:inline-block;"><a onclick="nextOpen()">next lesson</a></div-->
           <span name="button" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
@@ -870,18 +790,15 @@ function getPreviousElement(node) {
         </div>
         <div class="item4">
           &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-          <!--b id="findBugs" title="bug check" onclick="handleFindBugs()" style="margin-left:5px;margin-right:5px;display:block">🐞</b-->
         </div>
         <div class="item5" >
           <!--match the ask button margin-right-->
           <input type="button" id="modal-button" style="width:50px;visibility: inline-block;margin-right:9px;display:none" onclick="setConfig()" value="Help">
         </div>
         <div class="item6 PRO">
-          <!--i  style="color:#999;align-self: center;">Upgrade to PRO</i-->
         </div>
         <div class="item7" style="margin-top: -2px;">
           <span id="settings-btn" name="config" style="font-size:xx-large;cursor: pointer;display:none;" onclick="toggleModal()">
-            <!--b style="margin-top: 3px;margin-right:4px;margin-left:4px;font-size: large;" name="config">⚙</b-->
           </span>
         </div>  
       
@@ -924,20 +841,7 @@ function getPreviousElement(node) {
 
 const readmeContainer = document.querySelector('#readmeContent');
 function checkReadmeOverflow() {
-  //console.log("checkOverflow README scrollHeight: " + readmeContainer.scrollHeight + " clientHeight: " + readmeContainer.clientHeight )
   if (readmeContainer.scrollHeight > readmeContainer.clientHeight) {
-   // console.log("Scroll for more!!!")
-   /* 
-    const readmeIndicator = document.createElement('div');
-    readmeIndicator.textContent = 'Scroll for more';
-    readmeIndicator.style.position = 'absolute';
-    readmeIndicator.style.left = '50%';
-    readmeIndicator.style.transform = 'translateX(-50%)';
-    readmeIndicator.className = 'overflow-indicator'; // Add a class to the indicator element
-    readmeIndicator.style.bottom = window.innerHeight - 20 + 'px'; //was -20
-    readmeIndicator.id="indicatorReadme"
-    readmeContainer.appendChild(readmeIndicator);
-    */
     document.querySelector('#indicatorReadme').style.display="block"
 
   }
@@ -948,45 +852,11 @@ readmeContainer.addEventListener('mouseleave', function() {
   var item = document.getElementById("indicatorReadme");
   if (item != null){
     document.querySelector('#indicatorReadme').style.display="none"
-//    readmeContainer.removeChild(item);
   }
 });
 
 /////end scrooll for more/////
 
-/*
-  const slider = document.querySelector('#slider');
-  const topPanel = document.querySelector('#readmeContent');
-  const bottomPanel = document.querySelector('#menuContent');
-
-  let sliderStartY = 0;
-  let topPanelStartHeight = 0;
-  let bottomPanelStartHeight = 0;
-
-  slider.addEventListener('mousedown', e => {
-    e.preventDefault();
-    sliderStartY = e.clientY;
-    topPanelStartHeight = topPanel.offsetHeight;
-    bottomPanelStartHeight = bottomPanel.offsetHeight;
-    document.addEventListener('mousemove', sliderMove);
-    document.addEventListener('mouseup', sliderStop);
-  });
-
-  function sliderMove(e) {
-    var mouseHeight = window.innerHeight - event.clientY;
-    if (mouseHeight<30) {
-      return
-    }
-    const delta = e.clientY - sliderStartY;
-    topPanel.style.height = `${topPanelStartHeight + delta}px`;
-    bottomPanel.style.height = `${mouseHeight}px`;  
-  }
-
-  function sliderStop() {
-    document.removeEventListener('mousemove', sliderMove);
-    document.removeEventListener('mouseup', sliderStop);
-  }
-  */
 /////////////////////////////////////////////////////////
  
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
@@ -995,26 +865,16 @@ readmeContainer.addEventListener('mouseleave', function() {
   var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
 function setConfig(){
   var modalButton = document.querySelector("#modal-button")
-  console.log("setConfig() modalButton.value=",modalButton.value)
+  debugLog("setConfig() modalButton.value=",modalButton.value)
 
   if ( modalButton.value == "Close"){
     // this is set in cc.js in handleFindBugs(). Sometimes you just want to close the modal
     document.getElementById("modal-container").style.display = "none";
-    //modalButton.style.visibility = "hidden"
-    //modalButton.value = "Save"
     resetQuestionBox()
     
     modalButton.value = "Help"
     return
   }
-/*
-  PROXY = document.querySelector("#PROXY").value
-  if (document.querySelector("#import").value.length > 0){
-    console.log("importing: " + document.querySelector("#import").value)
-    goImport(document.querySelector("#import").value)
-    document.querySelector("#import").value=""
-  }
-  */
   document.getElementById("modal-content").style.display="block"
   document.getElementById("question").value = "";
 
@@ -1031,107 +891,21 @@ function toggleModal() {
   if (modalContainer.style.display === "none") {
       rightResizeOutputHeight() //this is to set the bottom of the modal conatoner on the line
  
- /*
-      modalContainer.style.width="200px"
-      modalContainer.innerHTML = `
-      <div id="modal-content">
-          <form>
-            <label for="import">Github Import</label>
-            <div >
-              <span style="color: darkgray;vertical-align:middle;">import "</span><input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="import" autocorrect="off"><span style="color: darkgray;">"</span>
-            </div>
-            <label for="proxy">CORS Proxy</label>
-            <div >
-              <span style="color: darkgray;vertical-align:middle;">https://</span>&nbsp;<input style="padding-top:5px;vertical-align:middle;width:115px" type="text" id="PROXY" autocorrect="off">
-            </div>
-          </form>
-        </div>
-      `
-      */
       modalContainer.style.width="400px"
-/*
-      modalContainer.innerHTML = `
-      <div id="modal-content">
-          <form  style="margin-top:0px;padding-top:0px">
-            <div style="display: flex; align-items: center;">
-  
-            <label for="question" style="margin-top:0px;padding-top:0px">Question about this program?</label>
-            <select id="level" style="margin-left: 10px;margin-top:1px">
-              <option value="beginner">beginner</option>
-              <option value="advanced">advanced</option>
-            </select>
-            </div>
-            <div >
-              <textarea rows="4"  style="padding-top:5px;vertical-align:middle;width:395px" type="text" id="question" autocorrect="off"></textarea>
-              </div>
-              <div style="width:100%;text-align:right;padding-top:10px;width:395px">
-                <button type="button" onclick="handleQuestion(document.querySelector('#level').value,document.querySelector('#question').value)" style="width:50px">Ask</button>
-              </div>
-          </form>
-        </div>
-      `
-*/
 
       modalContainer.style.display = "block";
       document.getElementById("question").focus()
-    //setTimeout(function () {
-    //document.getElementById("question").focus();
-    //}, 100);
   } else {
       modalContainer.style.display = "none";
   }
-  console.log("modalButton.style.visibility=",modalButton.style.visibility)
-  /*
-  if (modalButton.style.visibility === "hidden") {
-    //modalButton.style.display = "block";
-
-    console.log("SHOW",modalButton.style.visibility)
-    modalButton.value="Save"
-    modalButton.style.visibility = "visible";      
-  } else {
-    //modalButton.style.display = "none";
-    console.log("HIDE",modalButton.style.visibility)
-    modalButton.style.visibility = "hidden";
-  }
-  */
+  debugLog("modalButton.style.visibility=",modalButton.style.visibility)
   modalButton.value="Close"
   modalButton.style.visibility = "visible";
 }
 
-//modalButton.style.vertical-align = "middle";
-  var _data=`Access-Control-Expose-Headers: X-Stream-Output, X-Chunked-Output, X-Content-Length
-Content-Type: text/plain
-Server: kubo/0.16.0
-Trailer: X-Stream-Error
-Vary: Origin
-X-Content-Length: 30
-X-Stream-Output: 1
-Date: Sun, 04 Dec 2022 02:17:42 GMT
-Transfer-Encoding: chunked
-
-1e
-Ht there, this is a test !@#$
-`.trim()
- 
-//mode: 'no-cors',
-//  body: JSON.stringify(_data),
-//  headers: {"Content-type": "application/json; charset=UTF-8"}
-  
-function togglePin(){
-  console.log("togglePin()")
-  fetch('http://localhost:5001/api/v0/add', {
-  method: "POST",
-  body: _data
-})
-.then(response => response.json()) 
-.then(json => console.log(json))
-.catch(err => console.log(err));
-}
-//var md = window.markdownit() //warning, this can break the horizontal adjusting center bar
-
 // A function is used for dragging and moving
 function dragElement(element, direction){
-  console.log("dragElement(",element,",",direction,")")
+  debugLog("dragElement(",element,",",direction,")")
     var   md; // remember mouse down info
     const first  = document.getElementById("first");
     const second = document.getElementById("second");
@@ -1170,13 +944,6 @@ function dragElement(element, direction){
         }
         //if(element.getBoundingClientRect().left+window.scrollX<270){
 
-        /*
-        if(element.getBoundingClientRect().left+window.scrollX<70){
-          document.querySelector("#ipfsPin").style.display = 'none'
-        }else{
-          document.querySelector("#ipfsPin").style.display = 'block'  
-        }
-        */
     }
 }
 dragElement( document.getElementById("separator"), "H" );
@@ -1197,7 +964,7 @@ dragElement( document.getElementById("separator"), "H" );
 
 
 function graphToURL() {
-  console.log("graphToURL()")
+  debugLog("graphToURL()")
   var elems = [window.location.protocol, '//',
              window.location.host,
              window.location.pathname,
@@ -1236,10 +1003,10 @@ svg.call(zoom);
 // Create and configure the renderer
 var render = dagreD3.render();
 var g;
-console.log("dDraw defined")
+debugLog("dDraw defined")
 
 function dDraw() {
-  console.log("dDraw()")
+  debugLog("dDraw()")
   if (oldInputGraphValue !== inputGraph.value) {
 	  inputGraph.setAttribute("class", "");
 	  oldInputGraphValue = inputGraph.value;
@@ -1247,7 +1014,7 @@ function dDraw() {
 	    g = graphlibDot.read(inputGraph.value);
 	  } catch (e) {
 	    inputGraph.setAttribute("class", "error");
-	    console.log("oof")
+	    debugLog("oof")
 	    throw e;
 	  }
 	  // Save link to new graph
@@ -1266,35 +1033,11 @@ function dDraw() {
 }
 dDraw();
 	
-//document.querySelector('#code').textContent='package main\nimport "runtime"\nfunc main() {\n\tprintln("Hello, WebAssembly!",runtime.Version())\n}\n'
-//let mod, inst;
 
 var go2 = new Go();
 var module
 
-async function compile(wasmBytes) {
-  console.time('WebAssembly.compile');
-  const module = await WebAssembly.compile(wasmBytes);
-  console.timeEnd('WebAssembly.compile');
-  return module;
-}
-async function instantiateModule(module) {
-  console.time('WebAssembly.instantiate');
-  const instance = await WebAssembly.instantiate(module, go.importObject); // Pass the importObject from the Go object
-  console.time('WebAssembly.instantiate');
-  return instance;
-}
-async function instantiateCompiledModule(module, importObject) {
-  try {
-    const instance = await new WebAssembly.Instance(module, importObject);
-    return instance;
-  } catch (error) {
-    console.error('Error while instantiating the compiled module:', error);
-    // Handle the error or retry with a delay if needed
-  }
-}
-
-//loads the wasm into go2 
+//loads the wasm into go2
 var wasmBytes
 async function downloadWASM(url) {
 	resp = await fetch(url);
@@ -1304,67 +1047,16 @@ async function downloadWASM(url) {
   if (head[0] === 0x1f && head[1] === 0x8b) {
     wasmBytes = await new Response(new Blob([wasmBytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
-  /*
-  console.log("downloadWASM(",url,")")
-	const response = await fetch(url);
-	console.log("downloading2 WASM")
-  const length = response.headers.get('Content-Length');
-  if (!length) {
-	  // something was wrong with response, just give up
-    console.log("something wrong")
-	  return await response.arrayBuffer();
-  }
-  console.log("11")
-  const array = new Uint8Array(length);
-  let at = 0;  // to index into the array
-  const reader = response.body.getReader();
-  console.log("22")
-	for (;;) {
-	  const {done, value} = await reader.read();
-	  if (done) {
-	    break;
-	  }
-	  array.set(value, at);
-	  at += value.length;
-//	  $('#status').text(`${(at / length *  100).toFixed(0)}%`);
-    document.querySelector('#status').textContent=`${(at / length *  100).toFixed(0)}%`
-  }
-  console.log("loaded")
-  //$('#status').text('Loaded'); //clear
-  document.querySelector('#status').textContent='Loaded'
-
-  //wasmBytes = pako.ungzip(new Uint8Array(array))
-  wasmBytes = array
-  
-  //$('#status').html(''); //clear
-  document.querySelector('#status').innerHTML=''
-  startUngzip = Math.round(performance.now());
-  var imgHeight = 16; //24;
-  var numImgs = 8; //6;
-  var cont = 0;
-  var img = $('#container').find('img');
-  //var img = document.querySelector('#container').querySelector('img')
-  var animation = setInterval( moveSprite,125);
-  function moveSprite(){
-	  img.css('margin-top', -1 * (cont*imgHeight));
-	  cont++;
-	  if(cont == numImgs){
-      clearInterval(animation);
-	  }
-  }
-*/
-  //module=compile(wasmBytes)
 //  WebAssembly.instantiateStreaming(fetch(url), go2.importObject).then((result) => {
   WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
   //instantiateCompiledModule(module, go2.importObject).then((result) => {
     document.getElementById("runButton").disabled = false;
     go2.run(result.instance); //saving in case there is a crash later
     document.querySelector('#runButton').value='Run'
-    //$('#testButton').val('Test');
     document.querySelector('#testButton').value='Test'
-    console.log("location1: " + window.location.href)
-    console.log("location2: " + location.hash)
-    console.log("location3: " + location.hash.slice(1))
+    debugLog("location1: " + window.location.href)
+    debugLog("location2: " + location.hash)
+    debugLog("location3: " + location.hash.slice(1))
     downloadURL = location.hash.slice(1);
      if (downloadURL != ''){
       if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
@@ -1373,7 +1065,7 @@ async function downloadWASM(url) {
         url="https://proxy.golang.org/"+downloadURL //@ in the url means the version is already set. WARNING, will likely be blocked by CORS
         //must be proxied or else: No 'Access-Control-Allow-Origin' header is present on the requested resource
       }
-      console.log("start url=",url)
+      debugLog("start url=",url)
       fileToOpen="home"
       arr = downloadURL.split("/")
       if (arr.length>2){
@@ -1388,29 +1080,24 @@ async function downloadWASM(url) {
       openInEditor("home/src/github.com/gocoderio/tour") //default path if one was not provided in the url #bar
     }
   }).catch((err) => {
-    console.log("BIG ERROR1")
-    console.log("BIG ERROR2")
-    console.log("BIG ERROR3")
-    console.error(err);
+    console.error("Could not start the Go runner:", err);
   });
   document.querySelector('#container').setAttribute("style", "display:none")
     
   if (AI_ENABLED) document.getElementById('modal-button').style.display = 'block'; //gear done loading
 }
 
-console.log("about to downloadWASM")
-//downloadWASM('wasm/gocoder.wasm.gz')
+debugLog("about to downloadWASM")
 downloadWASM('wasm/gocoder.wasm.gz')
 
 async function goRunner(fileName,buttonName) {
   document.querySelector('#output').innerHTML = '' //clear old results
-  console.log("goRunner(",fileName,buttonName,")")  
+  debugLog("goRunner(",fileName,buttonName,")")  
     try {
-        //const response = await MyGoFunc('https://api.taylor.rest/')
         argString=document.querySelector('#argString').value
-        console.log("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
+        debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
         const response = await goRun(currentPath,buttonName, argString)
-        console.log("javascript->go goRunner response=",response)
+        debugLog("javascript->go goRunner response=",response)
         goRunnerCallback(currentPath,response);
     } catch (err) {
         console.error('Caught exception', err)
@@ -1420,27 +1107,31 @@ function runJavascriptCode() {
   var code = editor.getValue();
   const logDiv = document.querySelector('#output')
 
-  // Save a reference to the original console.log method
+  // While the file runs, console.log writes each line to the output box as text.
+  const writeLine = (text, color) => {
+    const line = document.createElement('div')
+    line.style.flexBasis = '100%'
+    if (color) line.style.color = color
+    line.textContent = text
+    logDiv.append(line)
+  }
   const originalLog = console.log;
-
-  // Define a new console.log method that writes to the <div>
-  console.log = function(...args) {
-    logDiv.innerHTML += args.join(" ") + "<br>";
-  };
-
-  //console.log("Program started."); // Test the new console.log method
-  var result = eval(code);
-
-  // Restore the original console.log method
-  console.log = originalLog;
+  console.log = (...args) => writeLine(args.join(" "));
+  try {
+    eval(code);
+  } catch (err) {
+    writeLine(String(err), 'brown');
+  } finally {
+    console.log = originalLog;
+  }
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 }
 
 var currentFile='/home' //default until it gets set by the user
 
 function runner(buttonName) {
-  console.log("runner(",buttonName,")")
-  console.log("innerHTML=",document.querySelector('#output').innerHTML)
+  debugLog("runner(",buttonName,")")
+  debugLog("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
   saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
@@ -1450,30 +1141,30 @@ function runner(buttonName) {
   }
 
   if (go2.exited) {
-	  console.log("try to start go2")
+	  debugLog("try to start go2")
 	  go2=new Go()
-	  console.log("reload wasm");
+	  debugLog("reload wasm");
     WebAssembly.instantiate(module, go2.importObject).then(result =>{
 	    go2.run(result.instance); //saving in case there is a crash later
 	  }).then(function() {
-	    console.log("worked");
+	    debugLog("worked");
 	  }, function() {
-	    console.log("failed");
+	    debugLog("failed");
 	  });
-    console.log("reloaded go2.exited=",go2.exited)
-	  console.log("HERE")
+    debugLog("reloaded go2.exited=",go2.exited)
+	  debugLog("HERE")
   }
 
-  console.log("calling goRunner from index.html currentPath=",currentPath)
+  debugLog("calling goRunner from index.html currentPath=",currentPath)
   goRunner(currentPath,buttonName); //this runs the program, filePath is the current directory
   
   
 }
 function goRunnerCallback(pathName,arr){
     //all the rest of this needs to be in a callback
-    console.log("DDOONNEE")
+    debugLog("DDOONNEE")
   if (typeof arr == 'undefined' || arr.length<2){
-	  console.log("Fatal Error - recovering")
+	  debugLog("Fatal Error - recovering")
     alert("Fatal error in program- recovering")
     downloadWASM('wasm/gocoder.wasm.gz') //recover
 	  return;
@@ -1483,9 +1174,9 @@ function goRunnerCallback(pathName,arr){
   myFmt = arr[2];
   dotStr = arr[3];
   dotStrLastCharHack = arr[4];
-  console.log("stderr="+myStderr);
-  console.log("stdout="+myStdout);
-  console.log(Date.now());
+  debugLog("stderr="+myStderr);
+  debugLog("stdout="+myStdout);
+  debugLog(Date.now());
   document.querySelector('#inputGraph').value = dotStr;
   document.querySelector('#inputGraph').value = document.querySelector('#inputGraph').value+'}';
   dDraw();
@@ -1498,34 +1189,34 @@ function goRunnerCallback(pathName,arr){
   // yaegi reports a crash as "path/main.go:LINE:COL: panic". Its line number is not reliable, so it is not highlighted.
   const programPanicked = /:\d+:\d+: panic\b/.test(myStderr) || /^panic: /m.test(myStderr)
   if (programPanicked) {
-    console.log("Program panicked, not showing the next lesson link")
+    debugLog("Program panicked, not showing the next lesson link")
     hideNextLink()
   } else if (myStderr.startsWith("Program compile error=")||myStderr.startsWith("Program runtime error=")){
-    console.log("B Program error myStdout=",myStdout)
+    debugLog("B Program error myStdout=",myStdout)
     hideNextLink()
     let arr = myStderr.split(":");
     buggyLine=Number(arr[1])
     if (Number.isInteger(buggyLine) && buggyLine > 0){ //if it is a number, then it is a line number
-      console.log("C Program error: "+buggyLine)
+      debugLog("C Program error: "+buggyLine)
       highlightCodeMirrorRow(editor,buggyLine - 1, "red") //red or grey allowed to mark the first buggy line, class defined above in styles
     }
   }else{
-    console.log("No error so showNextLink() myStderr=[",myStderr,"]")
+    debugLog("No error so showNextLink() myStderr=[",myStderr,"]")
     showNextLink() //only show the next link if there is no compilation error
 
     const redList = document.querySelectorAll('.red'); //remove all red highlights (bugs) because the compilation succeeded
     if (redList.length > 0) {
-      console.log("lastCheck checkAnchors.length=",redList.length)
+      debugLog("lastCheck checkAnchors.length=",redList.length)
       for (let i = 0; i < redList.length; i++) {
         redList[i].classList.remove("red")
-        console.log("redlist remove",i)
+        debugLog("redlist remove",i)
       }
     }
 
   }
   findLastCheckmark() //need to update the checkmarks
 }
-console.log("-------------------")
+debugLog("-------------------")
 
 </script>
 
@@ -1561,14 +1252,10 @@ console.log("-------------------")
 
       window.onbeforeunload = function() { 
 
-        //saveFilesystem()
-        //localStorage.setItem("fs",JSON.stringify(filesystem)) //on-unload - save the filesystem
         return "Save your work... Please confirm to leave the page.";
       };
 		 ///document.getElementById("docs").innerHTML='<object style="width:100%;overflow-y:scroll;padding-top:30px;min-width: 801px;height: 1200px;" type="text/html" data="GoSpec.htm" ></object>';
   	      ///document.getElementById("docs").innerHTML='<object style="width:100%;overflow-y:scroll;padding-top:30px;min-width: 801px;height: 1200px;" type="text/html" data="https://ipfs.io/ipfs/QmTU9FqczWQkcxRxbaWEUwsCZSEpWBMFgz3vFxKVKjMU6E?filename=GoSpec.htm" ></object>';
-//	      document.getElementById("second").innerHTML='<object id="chartObject" border=1 style="border-color:black;float:left;width:100%;margin-right:0;padding-right:0;margin-top:0;padding-top:0px;min-width: 500px;min-height:500px" type="text/html" data="chart.html" ></object>';
-//x=new Ipfs()
 window.onresize = function() { 
   resizeAll()
 }
@@ -1577,25 +1264,19 @@ function resizeAll(){
   rightResizeOutputHeight() 
 }
 function codeResize(){
-  //console.log("codeResize()")
 
   document.getElementById("second").style.width = '100%';
- // var el = document.getElementsByClassName("CodeMirror");
- // for(var i=0;i<el.length;i++){
- //   //should just be one of these classes
- //   el[i].style.height = window.innerHeight-buttonBoxHeight+"px"; //140 or 200 for the header
- // }
 }
 document.addEventListener('DOMContentLoaded', async () => {
   if (window.self !== window.top){
     //we are in an iframe so don't show the header at startup (it can be toggled later if the user wants)
     var x = document.getElementById("head");
     x.style.display = "none";
-    console.log("gocoder frame in iframe, hiding header")
+    debugLog("gocoder frame in iframe, hiding header")
     document.body.style.fontSize = "10px"; /* Set the font size to a smaller value */
 
   }else{
-    console.log("gocoder frame not in iframe, show header")
+    debugLog("gocoder frame not in iframe, show header")
     document.querySelector("#code").setAttribute("autofocus", "true");
 
   }
@@ -1611,20 +1292,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   resizeAll()
-  console.log("Object=",document.getElementById("Object"))
-  if(window.location.toString().startsWith("http://bafy")){
-    document.getElementById("unstoppable").innerHTML='Unstoppable';
-    document.getElementById("domainExt").innerHTML='.x';
-  }else{
-    console.log("http")
-    document.getElementById("domainExt").innerHTML='.io';
-  }
+  document.getElementById("domainExt").innerHTML='.io';
 
 
   const rightSlider = document.querySelector('#rightSlider');
   const rightTopPanel = document.querySelector('#second > div.CodeMirror'); //#second > div.CodeMirror
   const rightBottomPanel = document.querySelector('#output');
-  //console.log("rightTopPanel=", rightTopPanel.style.height)
   let rightSliderStartY = 0;
   let rightTopPanelStartHeight = 0;
   let rightBottomPanelStartHeight = 0;
@@ -1658,39 +1331,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
 
-  //const projectId='YOUR_PROJECT_ID'
-	//const projectSecret='YOUR_PROJECT_SECRET'
-  //const auth = 'Basic ' + window.btoa(projectId + ':' + projectSecret).toString('base64');
 
-//  const insertAfter = (referenceNode, newNode) => {
-  //  referenceNode.parentNode.insertBefore(newNode, referenceNode.nextSibling);
- // }
 
-/*
-  const node = await Ipfs.create({ repo: 'ipfs-' + Math.random() })
-  window.node = node
-  const status = node.isOnline() ? 'online' : 'offline'
-  const id = await node.id()
-  console.log(`Node status: ${status}`)
-  const statusDOM = document.getElementById('statIPFS')
-  statusDOM.innerHTML = `Node status: ${status} ID: ${id.id}`
-
-  //const newDiv = document.createElement("div");
-  //newDiv.id = "node"
-  //const newContent = document.createTextNode(`ID: ${id.id}`);
-  //newDiv.appendChild(newContent);
-
-  //insertAfter(statusDOM, newDiv);
-
-  e = await node.add('hello6');
-  console.log("e=",e)
-  const source = node.cat("QmdWg97a6JLuHGQFK23KTtdt9kkUvbU5V752FKGJ1hZhcm")
-const decoder = new TextDecoder()
-
-for await (const chunk of source) {
-  console.log("DECODER=======================>",decoder.decode(chunk))
-}
-*/
 // You can write more code here to use it. Use methods like
   // node.add, node.get. See the API docs here:
   // https://github.com/ipfs/js-ipfs/tree/master/packages/interface-ipfs-core
@@ -1698,125 +1340,14 @@ for await (const chunk of source) {
 
 
 
-/*
-//document.addEventListener('DOMContentLoaded', async () => {
-const projectId='YOUR_PROJECT_ID'
-		  const projectSecret='YOUR_PROJECT_SECRET'
-		 // const { CID } = require('ipfs-http-client')
-const auth = 'Basic ' + window.btoa(projectId + ':' + projectSecret).toString('base64');
-//const ipfs = window.IpfsHttpClient()
-//const ipfsClient = require('ipfs-http-client');
-//import _ from 'ipfs-http-client'
-		//			       const ipfs = window.IpfsHttpClient()
-//const node = window.Ipfs.create({ host: 'localhost', port: 5001 })
-const node = window.Ipfs.create({ host: 'ipfs.infura.io', port: 5001 })
-//const node = window.Ipfs.create({ host: '127.0.0.1', port: 5001 })
-		  //const ipfs =IpfsHttpClient({ host: 'ipfs.infura.io', port: 5001, protocol: 'https', headers: { authorization: auth, } })
-
-//.Buffer('{message: "hello world"}')
-//const buf=Buffer.from('hello')
-//const addResult = ipfs.add(buff)
-//async function addFile () { const { cid } = await node.add('Hello world!')
-
-
-
-
-
-async function addFile () { const { cid } = await node.add('Hello world!')
-      console.log('successfully stored', cid) } addFile()
-
-const hash = addResult[0].hash
-console.log(hash)
-const pinset = node.pin.add(hash)
-console.log(pinset)
-const checkPins = node.pin.ls(hash)
-console.log(checkPins)
-
-ipfs = new Ipfs({
-      repo: "/"
-    })
-
-    ipfs.once('ready', function() {
-      ipfs.config.get().then((res) => console.log('node config:', res))
-      ipfs.ls('QmZPHFcKBw2N4ja2Gkvt2YbPHRuaWUbKDjuKw5TurRHJ4q').then((res) => console.log(res));
-    })
-
-*/
-/*
-async function main (){
-  const ipfs = await Ipfs.create()
-  const cid = await ipfs.object.new({
-    template: 'unixfs-dir'
-  })
-  console.log("cid=",cid);
-  const stream = ipfs.cat('QmPChd2hVbrJ6bfo3WBcTW4iZnpHm8TEzWkLHmLpXhF68A')
-  let data = '';
-  for await (const chunk of stream) {
-    data += chunk.toString();
-  };
-  console.log("data=",data);
-};
-
-main();
-*/
 })
 
 
 
-/*
-document.addEventListener('DOMContentLoaded', async () => {
-    alert("a")
-    const node = await Ipfs.create()
-    alert("b")
-    const results = await node.add('=^.^= meow meow')
-        alert("c")
-    const cid = results[0].hash
-        alert("d")
-    console.log('CID created via ipfs.add:', cid)
-        alert("e")
-    const data = await node.cat(cid)
-        alert("f")
-  console.log('Data read back via ipfs.cat:', new TextDecoder().decode(data))
-})
-*/
-/*
-		  const ipfsClient = require('ipfs-http-client');
-
-const projectId = '1qmt...XXX';
-const projectSecret = 'c920...XXX';
-const auth =
-    'Basic ' + Buffer.from(projectId + ':' + projectSecret).toString('base64');
-
-const client = ipfsClient.create({
-    host: 'ipfs.infura.io',
-    port: 5001,
-    protocol: 'https',
-    headers: {
-        authorization: auth,
-    },
-});
-
-client.pin.add('QmeGAVddnBSnKc1DLE7DLV9uuTqo5F7QbaveTjr45JUdQn').then((res) => {
-    console.log(res);
-});
-*/
 //		      		  })
-//var downloadURLHash = window.location.hash.substring(1);
 
 
 
 </script>
-<!-- Begin Inspectlet Asynchronous Code -->
-<script type="text/javascript">
-  (function() {
-  window.__insp = window.__insp || [];
-  __insp.push(['wid', 898987699]);
-  var ldinsp = function(){
-  if(typeof window.__inspld != "undefined") return; window.__inspld = 1; var insp = document.createElement('script'); insp.type = 'text/javascript'; insp.async = true; insp.id = "inspsync"; insp.src = ('https:' == document.location.protocol ? 'https' : 'http') + '://cdn.inspectlet.com/inspectlet.js?wid=898987699&r=' + Math.floor(new Date().getTime()/3600000); var x = document.getElementsByTagName('script')[0]; x.parentNode.insertBefore(insp, x); };
-  setTimeout(ldinsp, 0);
-  })();
-  </script>
-  <!-- End Inspectlet Asynchronous Code -->
-  <script async src="//static.getclicky.com/101396640.js"></script>
 </body>
 </html>

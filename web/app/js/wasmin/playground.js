@@ -196,7 +196,7 @@ function SocketTransport() {
 	}
 
 	websocket.onclose = function() {
-		console.log('websocket connection closed');
+		debugLog('websocket connection closed');
 	};
 
 	websocket.onmessage = function(e) {
@@ -245,14 +245,10 @@ function PlaygroundOutput(el) {
 
 		var m = write.Body;
 		if (write.Kind == 'end') {
-//		    m = '\nprogram1 exited' + (m?(': '+m):' in '+(Math.round((performance.now() - start)/100)/10)+"s\n");
-//    		    m = '\nprogram1 exited' + (m?(': '+m):' in '+(Math.round((performance.now() - start)/100)/10)+"s\n");
 		    if (!m){
 			///			m = '\nprogram exited in '+(Math.round((performance.now() - start)/100)/10)+"s\n";
 			m='';
 		    }			
-//		    console.log("m="+m)
-		    //m = 'hi';
 		}
 
 		if (m && m.indexOf('IMAGE:') === 0) {
@@ -405,13 +401,9 @@ function PlaygroundOutput(el) {
     var output = $('<pre/>').appendTo(outdiv);
 
     function body() {
-	// return $(opts.codeEl).val();
-	//console.log("body-------------------------------------------------");
-//	alert("here")
 	return editor.getValue(); //doug
     }
     function setBody(text) {
-	//$(opts.codeEl).val(text);
 	alert("text");
 	editor.setValue(text); //doug (doesn't seem to run
 
@@ -458,10 +450,7 @@ function PlaygroundOutput(el) {
     }
     function run() {
       loading();
-	//console.log("output[0]="+JSON.stringify(output[0]))
-//	running = transport.Run(body(), highlightOutput(PlaygroundOutput(output[0])));
 		running = transport.Run(body(), PlaygroundOutput(output[0]));
-//	      running = transport.Run(body(), output[0]);
     }
 
     function fmt() {
