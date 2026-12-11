@@ -60,7 +60,23 @@ func TestGorun(t *testing.T) {
 		{
 			name:   "panic shows the line",
 			source: "package main\n\nfunc main() {\n\ts := []int{1}\n\ti := 3\n\tprintln(s[i])\n}\n",
-			errs:   "panic: runtime error: index out of range [3] with length 1\n\ngoroutine 1 [running]:\nmain.main()\n\thome/src/gorun_test/panic_shows_the_line/main.go:6\n",
+			errs:   "panic: runtime error: index out of range [3] with length 1\n\ngoroutine 1 [running]:\nmain.main()\n\thome/src/gorun_test/panic_shows_the_line/main.go:6\nexit status 2\n",
+		},
+		{
+			name:   "panic in a goroutine ends the program",
+			source: "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\tfmt.Println(\"start\")\n\tgo func() {\n\t\tpanic(\"boom\")\n\t}()\n\ttime.Sleep(time.Second)\n\tfmt.Println(\"not reached\")\n}\n",
+			out:    "start\n",
+			errs:   "panic: boom\n\n(in a goroutine the program started)\nexit status 2\n",
+		},
+		{
+			name:   "recovered panic in a goroutine is not an error",
+			source: "package main\n\nimport (\n\t\"fmt\"\n\t\"sync\"\n)\n\nfunc main() {\n\tvar wg sync.WaitGroup\n\twg.Add(1)\n\tgo func() {\n\t\tdefer wg.Done()\n\t\tdefer func() { fmt.Println(\"recovered\", recover()) }()\n\t\tpanic(\"boom\")\n\t}()\n\twg.Wait()\n\tfmt.Println(\"done\")\n}\n",
+			out:    "recovered boom\ndone\n",
+		},
+		{
+			name:   "busy main is stopped by a goroutine panic",
+			source: "package main\n\nfunc main() {\n\tgo func() {\n\t\tpanic(\"boom\")\n\t}()\n\tfor {\n\t}\n}\n",
+			errs:   "panic: boom\n\n(in a goroutine the program started)\nexit status 2\n",
 		},
 		{
 			name:   "exit status",

@@ -185,6 +185,7 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
+	goPanic := make(chan any, 1) // what a goroutine of the program panicked with
 
 	entry := dir + "/" + entryFile
 	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
@@ -207,8 +208,13 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 		// Budget also stops it after it has run runBudget steps.
 		Cancel: true,
 		Budget: runBudget,
-		GoPanic: func(r any) { // a panic in a goroutine the program started
-			fmt.Fprintln(stderr, "panic: "+strings.TrimPrefix(strings.TrimPrefix(fmt.Sprint(r), "vm: "), "panic: ")+" [in a goroutine]")
+		// A panic in a goroutine the program started ends the whole program, as in Go.
+		GoPanic: func(r any) {
+			select {
+			case goPanic <- r:
+				cancel()
+			default: // another goroutine panicked first
+			}
 		},
 		// Programs written for the earlier yaegi were never checked by the Go compiler.
 		IgnoreSoftErrors:  true,
@@ -232,13 +238,28 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 		}
 	}()
 	var failure any
+	inGoroutine := false
 	select {
 	case failure = <-done:
+		// A goroutine may have panicked first: then that is why main ended.
+		select {
+		case failure = <-goPanic:
+			inGoroutine = true
+		default:
+		}
+	case failure = <-goPanic:
+		inGoroutine = true
+		// main has been told to stop: give it a moment, so it is not still printing
+		// when its output is read.
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
 	case <-time.After(runTimeout + time.Second):
 		failure = context.DeadlineExceeded
 	}
 	stack := ""
-	if failure != nil && failure != context.DeadlineExceeded {
+	if failure != nil && failure != context.DeadlineExceeded && !inGoroutine {
 		if res, err := program.Call(context.Background(), "GoCoderStack"); err == nil && len(res) == 1 {
 			if v, err := res[0].Interface(); err == nil {
 				stack, _ = v.(string)
@@ -247,7 +268,7 @@ func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr s
 	}
 	out, errOut := output()
 	if failure != nil {
-		if text := failureText(failure, stack); text != "" {
+		if text := failureText(failure, stack, inGoroutine); text != "" {
 			return out, errOut + text
 		}
 	}
@@ -267,10 +288,12 @@ func loadErrorText(err error, pkgPath string) string {
 }
 
 // failureText describes why a program stopped, the way Go does: "panic: ..." followed
-// by where it happened, or "exit status 3". It is empty for os.Exit(0), which is not a failure.
-// stack is the program's stack at the panic, from entrySource.
-func failureText(failure any, stack string) string {
-	if err, ok := failure.(error); ok {
+// by where it happened and "exit status 2", or "exit status 3" for os.Exit(3). It is
+// empty for os.Exit(0), which is not a failure.
+// stack is the program's stack at the panic, from entrySource. There is none for a
+// panic in a goroutine (inGoroutine): yaegi does not say where that happened.
+func failureText(failure any, stack string, inGoroutine bool) string {
+	if err, ok := failure.(error); ok && !inGoroutine {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, vm.ErrCanceled) {
 			return fmt.Sprintf("Program runtime error=[stopped after %v]", runTimeout)
 		}
@@ -289,8 +312,10 @@ func failureText(failure any, stack string) string {
 	text = "panic: " + text + "\n"
 	if where := panicFrames(stack); where != "" {
 		text += "\ngoroutine 1 [running]:\n" + where
+	} else if inGoroutine {
+		text += "\n(in a goroutine the program started)\n"
 	}
-	return text
+	return text + "exit status 2\n"
 }
 
 // panicFrames returns the program's own frames from a stack that entrySource took in a
