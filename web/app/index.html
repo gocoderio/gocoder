@@ -1134,6 +1134,12 @@ function runner(buttonName) {
   debugLog("runner(",buttonName,")")
   debugLog("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
+  // Text-only lessons, like the "Congratulations" pages, have no program to run.
+  if (editor.getValue().trim() === '') {
+    document.querySelector('#output').textContent = 'Nothing to run on this page.'
+    document.querySelector('#status').innerHTML = ''
+    return
+  }
   saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
   if (fileName.endsWith(".js")){
