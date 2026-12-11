@@ -9,21 +9,16 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/ioutil"
 	"net/http"
 	"os"
-	"reflect"
+	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
-	"testing"
 	"time"
 
-	"github.com/traefik/yaegi/interp"
-	"github.com/traefik/yaegi/stdlib"
-	"github.com/traefik/yaegi/stdlib/unsafe"
+	"github.com/traefik/yaegi/v2/vm"
 	"golang.org/x/mod/modfile"
 )
 
@@ -37,62 +32,10 @@ var (
 	domPointer = ""                 // set in gocoder_wasm.go: a pointer to the function that edits the DOM
 )
 
-// from https://go.dev/src/internal/fuzz/fuzz.go
-// including here to get around this error
-// "use of internal package internal/fuzz not allowed"
-//
-// CorpusEntry represents an individual input for fuzzing.
-//
-// We must use an equivalent type in the testing and testing/internal/testdeps
-// packages, but testing can't import this package directly, and we don't want
-// to export this type from testing. Instead, we use the same struct type and
-// use a type alias (not a defined type) for convenience.
-type corpusEntry = struct {
-	Parent string
-
-	// Path is the path of the corpus file, if the entry was loaded from disk.
-	// For other entries, including seed values provided by f.Add, Path is the
-	// name of the test, e.g. seed#0 or its hash.
-	Path string
-
-	// Data is the raw input data. Data should only be populated for seed
-	// values. For on-disk corpus files, Data will be nil, as it will be loaded
-	// from disk using Path.
-	Data []byte
-
-	// Values is the unmarshaled values from a corpus file.
-	Values []any
-
-	Generation int
-
-	// IsSeed indicates whether this entry is part of the seed corpus.
-	IsSeed bool
-}
-type matchStringOnly struct{}
-
-func (f matchStringOnly) MatchString(pat, str string) (bool, error)   { return true, nil }
-func (f matchStringOnly) StartCPUProfile(w io.Writer) error           { return nil }
-func (f matchStringOnly) StopCPUProfile()                             {}
-func (f matchStringOnly) WriteProfileTo(string, io.Writer, int) error { return nil }
-func (f matchStringOnly) ImportPath() string                          { return "" }
-func (f matchStringOnly) StartTestLog(io.Writer)                      {}
-func (f matchStringOnly) StopTestLog() error                          { return nil }
-func (f matchStringOnly) SetPanicOnExit0(bool)                        {}
-func (f matchStringOnly) CoordinateFuzzing(time.Duration, int64, time.Duration, int64, int, []corpusEntry, []reflect.Type, string, string) error {
-	return nil
-}
-func (f matchStringOnly) RunFuzzWorker(func(corpusEntry) error) error { return nil }
-func (f matchStringOnly) ReadCorpus(string, []reflect.Type) ([]corpusEntry, error) {
-	return nil, nil
-}
-func (f matchStringOnly) CheckCorpus([]any, []reflect.Type) error { return nil }
-func (f matchStringOnly) ResetCoverage()                          {}
-func (f matchStringOnly) SnapshotCoverage()                       {}
-
-// InitRuntimeCoverage (Go 1.21+) returns an empty mode: no coverage.
-func (f matchStringOnly) InitRuntimeCoverage() (string, func(string, string) (string, error), func() float64) {
-	return "", nil, nil
-}
+const (
+	goPath = "home"    // GOPATH: packages are in home/src/<import path>
+	runDir = "tmp/run" // where a running program's output is collected
+)
 
 var downloadURLMap = make(map[string]bool) //url and content hash value
 
@@ -140,188 +83,239 @@ func init() {
 	unzip(srcZip, "home", getModules) //load initial filesystem
 }
 
-// fileName should include the path without trailing /, like home/src/github.com/udhos/xrun
+// entryFile is a file GoCoder adds to a program's folder while it loads. yaegi can only
+// call exported functions, so this file exports a call to the program's main.
+const entryFile = "zz_gocoder_main.go"
+
+// entrySource is the contents of entryFile. When the program panics it keeps the stack,
+// which is the only place the line number of the panic can be read from.
+const entrySource = `package main
+
+import gocoderDebug "runtime/debug"
+
+var gocoderStack string
+
+func GoCoderMain() {
+	defer func() {
+		if r := recover(); r != nil {
+			gocoderStack = string(gocoderDebug.Stack())
+			panic(r)
+		}
+	}()
+	main()
+}
+
+func GoCoderStack() string { return gocoderStack }
+`
+
+// runTimeout is how long a program may run before it is stopped.
+const runTimeout = 5 * time.Second
+
+// runBudget is how many steps (calls and loop rounds) a program may run before it is
+// stopped. In the browser an empty loop uses it up in a few seconds.
+const runBudget = 300_000_000
+
+// gorun runs the Go program in the folder pathName (like home/src/github.com/udhos/xrun)
+// and returns what it wrote to standard output and standard error.
 func gorun(pathName, buttonName string, userArgs []string) (myStdout, myStderr string) {
 	printCaller()
-	args := []string{}
-	args = append(args, pathName+"/main.go")
-	args = append(args, userArgs...)
-
-	debugf("gorun pathName=%v buttonName=%v args[0]=%v\n", pathName, buttonName, args[0])
-	if pathName[0] == '/' {
-		pathName = pathName[1:] // remove leading / because FS filesystem in go cannot start with /
-	}
-	if pathName[len(pathName)-1] == '/' {
-		pathName = pathName[:len(pathName)-1] //remove trailing / because FS filesystem in go cannot end with /
-	}
-	goPath := "home"
+	pathName = strings.Trim(pathName, "/")
+	debugf("gorun pathName=%v buttonName=%v\n", pathName, buttonName)
 	defer func() {
 		if e := recover(); e != nil {
-			//this prevents breaking the whole program if there is a panic
+			// A panic here must not take the whole page down with it.
 			myStderr = fmt.Sprintf("%v", e)
 			debugln("recovered from panic:", myStderr)
 		}
 	}()
-	os.Setenv("YAEGI_AST_DOT", "0") //set to 1 to see the AST and build the graph
-	var myStdoutBuf, myStderrBuf bytes.Buffer
+	if buttonName != "run" {
+		return "", "Running tests is not supported."
+	}
 
-	s, err := os.Getwd()
+	fileName, err := findMainProgram(pathName)
 	if err != nil {
-		debugln("os.Getwd error:", err.Error())
+		debugln("findMainProgram error:", err.Error())
+		return "", err.Error()
 	}
-	debugln("PROXY=", PROXY, "os.Getwd=", s)
-
-	options := interp.Options{
-		GoPath:               goPath, //home/src for GOPATH
-		Stdout:               &myStdoutBuf,
-		Stderr:               &myStderrBuf,
-		SourcecodeFilesystem: dfs,
-		Args:                 args, //weird but, args[0] will be the command name in the script and args[1] is the argument
-		Env:                  []string{"PROXY=" + PROXY, "DOM=" + domPointer, "PWD=" + pathName},
+	dir := filepath.Dir(fileName)
+	if !strings.HasPrefix(dir, goPath+"/src/") {
+		return "", "A program has to be in a folder under /" + goPath + "/src to run."
 	}
-	debugOptions := interp.DebugOptions{
-		GoRoutineStartAt1: true, //home/src for GOPATH
+	pkgPath := strings.TrimPrefix(dir, goPath+"/src/") // its import path
+	if goMod, err := dfs.ReadFile(pathName + "/go.mod"); err == nil && len(goMod) > 0 {
+		fetchURLsInModFile(string(goMod)) // download what the program requires
 	}
 
-	iGo := interp.New(options)
-	if err := iGo.Use(stdlib.Symbols); err != nil {
-		fmt.Println(err)
+	// Output goes to a file, not a buffer: a program that uses os.Stdout itself needs
+	// a real file, and the browser has no pipes to connect one to a buffer.
+	outName, errName := runDir+"/stdout", runDir+"/stderr"
+	if err := dfs.Mkdir(runDir, 0o755); err != nil {
+		return "", err.Error()
 	}
-	if err := iGo.Use(interp.Symbols); err != nil {
-		fmt.Println(err)
+	stdout, err := os.Create(outName)
+	if err != nil {
+		return "", err.Error()
 	}
-	if err := iGo.Use(unsafe.Symbols); err != nil {
-		fmt.Println(err)
+	stderr, err := os.Create(errName)
+	if err != nil {
+		stdout.Close()
+		return "", err.Error()
+	}
+	cwd, _ := os.Getwd()
+	output := func() (string, string) {
+		// The program may have changed the current folder, which these paths are relative to.
+		if cwd != "" {
+			os.Chdir(cwd)
+		}
+		stdout.Close()
+		stderr.Close()
+		o, _ := os.ReadFile(outName)
+		e, _ := os.ReadFile(errName)
+		os.Remove(outName)
+		os.Remove(errName)
+		return string(o), string(e)
 	}
 
-	err = iGo.Use(interp.Exports{
-		"fs/fs": map[string]reflect.Value{
-			"easyFS": reflect.ValueOf(dfs), //was val but now we are giving access to the whole filesystem
+	// The program sees its own path and arguments as os.Args, read when it loads.
+	hostArgs := os.Args
+	os.Args = append([]string{fileName}, userArgs...)
+	// flag.CommandLine is created from os.Args[0] when the program starts, so make a new one.
+	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	defer func() { os.Args = hostArgs }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
+	defer cancel()
+
+	entry := dir + "/" + entryFile
+	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
+		return "", err.Error()
+	}
+	program, err := vm.LoadContext(ctx, vm.Options{
+		// Loading from the top of GOPATH, not from the program's folder, makes yaegi find every
+		// package under home/src by its import path, whether or not a folder has a go.mod.
+		Dir:       goPath + "/src",
+		GoPath:    goPath,
+		Stdout:    stdout,
+		Stderr:    stderr,
+		UseUnsafe: true,
+		Exec:      vm.ExecMock, // packages that import os/exec load; nothing is run
+		// The program is the user's own code, not a plugin to be kept in a box: let it
+		// use everything Go has (os.Chdir, the real environment). os.Exit still only ends the program.
+		Unrestricted: true,
+		// Two ways to stop a program that does not end. Cancel stops it when the time is
+		// up, but in the browser nothing can interrupt a busy program to say so, so
+		// Budget also stops it after it has run runBudget steps.
+		Cancel: true,
+		Budget: runBudget,
+		GoPanic: func(r any) { // a panic in a goroutine the program started
+			fmt.Fprintln(stderr, "panic: "+strings.TrimPrefix(strings.TrimPrefix(fmt.Sprint(r), "vm: "), "panic: ")+" [in a goroutine]")
 		},
-	})
+		// Programs written for the earlier yaegi were never checked by the Go compiler.
+		IgnoreSoftErrors:  true,
+		IgnoreUnusedExprs: true,
+		IgnoreTestFiles:   true,
+	}, pkgPath)
+	os.Remove(entry)
 	if err != nil {
-		fmt.Println("ERROR: iGo.Use", err)
+		out, errOut := output()
+		return out, errOut + "Program compile error=[" + loadErrorText(err, pkgPath) + "]"
 	}
+	defer program.Close()
 
-	var v reflect.Value
-	if buttonName == "run" {
-		fileName, err := findMainProgram(pathName)
-		if err != nil {
-			debugln("findMainProgram error:", err.Error())
-			return "", err.Error()
+	// Run in another goroutine: a program that is waiting inside Go's own code (a web
+	// server listening, a read from the keyboard) cannot be stopped, only left behind.
+	done := make(chan any, 1) // nil, or what the program panicked with
+	go func() {
+		defer func() { done <- recover() }()
+		if _, err := program.Call(ctx, "GoCoderMain"); err != nil {
+			panic(err)
 		}
-		GoModBytes, err := dfs.ReadFile(pathName + "/go.mod")
-		if err != nil {
-			debugln("no go.mod in", pathName)
-		}
-		if len(GoModBytes) > 0 {
-			debugf("go.mod=[%v]\n", string(GoModBytes))
-			fetchURLsInModFile(string(GoModBytes))
-		}
-
-		// Set a timeout of 5 seconds
-		timeoutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-
-		// Set a value on the context
-		type favContextKey string
-		key := favContextKey("language")
-		ctx := context.WithValue(timeoutCtx, key, "go")
-		r := regexp.MustCompile(`(.*)undefined selector: `)
-
-		program, err := iGo.CompilePath(fileName) //should be full path like home/src/hello
-		if err != nil {
-			if r.MatchString(err.Error()) {
-				return "", "Error: compile 'func main' is required.\n" + err.Error()
-			}
-			return "", "Program compile error=[" + err.Error() + "]"
-		}
-
-		events := func(event *interp.DebugEvent) {
-			// Handle debug events here
-			if event.Reason() == interp.DebugPause || event.Reason() == interp.DebugBreak {
-				f := event.Frames(0, 0)
-				popup := "Program file " + f[0].Name() + " " + f[0].Position().Filename + ":" + strconv.Itoa(f[0].Position().Line) + "\n" //"Program file " needed for debugAlert
-
-				debugln("debug", event.Reason(), f[0].Name(), f[0].Position().Filename, f[0].Position().Line, f[0].Position().Column)
-				scopeArr := f[0].Scopes()
-				for i := 0; i < len(scopeArr); i++ {
-					varArr := scopeArr[i].Variables()
-					for j := 0; j < len(varArr); j++ {
-						debugf("%v,%v %v=%v\n", i, j, scopeArr[i].Variables()[j].Name, scopeArr[i].Variables()[j].Value)
-						popup += scopeArr[i].Variables()[j].Name + fmt.Sprintf("=%v", scopeArr[i].Variables()[j].Value) + "\n"
-					}
-				}
-				debugAlert(popup) //this prints the variables in the scope we are debugging and waits until the user closes the dialog to continue
-			} else {
-				debugln("debug", event.Reason(), "fff is nil")
-			}
-		}
-
-		debugger := iGo.Debug(ctx, program, events, &debugOptions)
-		if debugger == nil {
-			panic("Failed to start debugger")
-		}
-		debugf("goroutines=%d\n", len(debugger.GoRoutines()))
-		bt := interp.AllBreakpointTarget()
-		bp := interp.FunctionBreakpoint("showVersion")
-		breakArr := debugger.SetBreakpoints(bt, bp)
-		debugf("breakpoint=%v %v %v\n", breakArr[0].Position.Filename, breakArr[0].Position.Line, breakArr[0].Valid)
-
-		err = debugger.Continue(1) //is it 0 or 1 ?
-		if err != nil {
-			if r.MatchString(err.Error()) {
-				return "", "Error1: execute 'func main' is required.\n" + err.Error()
-			}
-			return "", "Program1 runtime error=[" + err.Error() + "]"
-		}
-		if breakArr[0].Valid {
-			err = debugger.Continue(1) //if a breakpoint is set then we need this to continue
-		}
-
-		if err != nil {
-			if r.MatchString(err.Error()) {
-				return "", "Error: execute 'func main' is required.\n" + err.Error()
-			}
-			return "", "Program runtime error=[" + err.Error() + "]"
-		}
-
-		_, err = debugger.Wait()
-		if err != nil {
-			debugln("debugger.Wait:", err.Error())
-		}
-		//make sure flags have been reset before each run to avoid flag redefined errors
-		flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
-		flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
-	} else {
-		//run the tests
-		testName := pathName + "/main_test.go"
-		b, err := dfs.ReadFile(testName)
-		if err != nil {
-			logError("couldn't read the tests", testName+":", err.Error())
-		}
-		debugln("test source:", string(b))
-		packageName := strings.TrimPrefix(testName, "home/src/")
-		err = iGo.EvalTest(packageName) //should be full path like home/src/hello
-		if err != nil {
-			return "Please select a folder with GO code.", "GOCODER Test error=[" + err.Error() + "] buttonName=" + testName + "file=" + pathName
-		}
-
-		bar := v.Interface().(func(*testing.T)) //type assert value
-
-		m := testing.MainStart(
-			matchStringOnly{},
-			[]testing.InternalTest{
-				{testName, bar},
-			},
-			nil, nil, nil,
-		)
-		resultCode := m.Run()
-		debugln("test result:", resultCode)
-		return "nothing here", "exit " + strconv.Itoa(resultCode)
+	}()
+	var failure any
+	select {
+	case failure = <-done:
+	case <-time.After(runTimeout + time.Second):
+		failure = context.DeadlineExceeded
 	}
-	checkAnswer(pathName, myStdoutBuf.String())
-	return myStdoutBuf.String(), myStderrBuf.String()
+	stack := ""
+	if failure != nil && failure != context.DeadlineExceeded {
+		if res, err := program.Call(context.Background(), "GoCoderStack"); err == nil && len(res) == 1 {
+			if v, err := res[0].Interface(); err == nil {
+				stack, _ = v.(string)
+			}
+		}
+	}
+	out, errOut := output()
+	if failure != nil {
+		if text := failureText(failure, stack); text != "" {
+			return out, errOut + text
+		}
+	}
+	checkAnswer(pathName, out)
+	return out, errOut
+}
+
+// loadErrorText is the message of an error from loading a program, with paths as GoCoder
+// shows them (home/src/...) and without GoCoder's own file in it.
+func loadErrorText(err error, pkgPath string) string {
+	text := err.Error()
+	if strings.Contains(text, "GoCoderMain") || strings.Contains(text, entryFile) {
+		return "func main is required"
+	}
+	text = strings.TrimPrefix(text, pkgPath+": ")
+	return regexp.MustCompile(`(?m)^(\s*)\./`).ReplaceAllString(text, "${1}"+goPath+"/src/")
+}
+
+// failureText describes why a program stopped, the way Go does: "panic: ..." followed
+// by where it happened, or "exit status 3". It is empty for os.Exit(0), which is not a failure.
+// stack is the program's stack at the panic, from entrySource.
+func failureText(failure any, stack string) string {
+	if err, ok := failure.(error); ok {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, vm.ErrCanceled) {
+			return fmt.Sprintf("Program runtime error=[stopped after %v]", runTimeout)
+		}
+		if errors.Is(err, vm.ErrBudget) {
+			return "Program runtime error=[stopped: it ran for too long]"
+		}
+	}
+	text := strings.TrimPrefix(fmt.Sprint(failure), "vm: ")
+	text = strings.TrimPrefix(text, "panic: ")
+	if m := regexp.MustCompile(`^os\.Exit\((-?\d+)\)$`).FindStringSubmatch(text); m != nil {
+		if m[1] == "0" {
+			return ""
+		}
+		return "exit status " + m[1] + "\n"
+	}
+	text = "panic: " + text + "\n"
+	if where := panicFrames(stack); where != "" {
+		text += "\ngoroutine 1 [running]:\n" + where
+	}
+	return text
+}
+
+// panicFrames returns the program's own frames from a stack that entrySource took in a
+// deferred call: the ones after "panic(...)", without GoCoder's file, and with file
+// names as GoCoder shows them (home/src/...).
+func panicFrames(stack string) string {
+	_, after, found := strings.Cut(stack, "\npanic(")
+	if !found {
+		return ""
+	}
+	lines := strings.Split(after, "\n")
+	var frames strings.Builder
+	// lines[0] and lines[1] are the rest of the panic frame; then come pairs of function and file:line.
+	for i := 2; i+1 < len(lines); i += 2 {
+		file := strings.TrimSpace(lines[i+1])
+		if strings.Contains(file, entryFile) {
+			continue
+		}
+		if at := strings.Index(file, goPath+"/src/"); at >= 0 {
+			file = file[at:]
+		}
+		file, _, _ = strings.Cut(file, " +0x")
+		frames.WriteString(lines[i] + "\n\t" + file + "\n")
+	}
+	return frames.String()
 }
 
 var answerMap = make(map[string]string) //key is pathName, value is hash of the main.go source file submitted

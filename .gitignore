@@ -6,3 +6,5 @@
 *.db
 .DS_Store
 site/
+.yaegi/
+!yaegi_js/*.gz

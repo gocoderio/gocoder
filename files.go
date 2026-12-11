@@ -13,11 +13,11 @@ import (
 // Paths are relative, like home/src/github.com/gocoderio/tour.
 type fileSystem struct{}
 
-// dfs (Doug's file system) is GoCoder's file system. Programs can also reach it as easyFS
-// (import . "fs/fs"), the name it had when it was an easyfs.MapFS.
+// dfs (Doug's file system) is GoCoder's file system. Programs reach the same files
+// through Go's os package.
 var dfs fileSystem
 
-// Open makes fileSystem an fs.FS, so yaegi can load source code from it.
+// Open makes fileSystem an fs.FS.
 func (fileSystem) Open(name string) (fs.File, error)          { return os.Open(name) }
 func (fileSystem) ReadFile(name string) ([]byte, error)       { return os.ReadFile(name) }
 func (fileSystem) ReadDir(name string) ([]fs.DirEntry, error) { return os.ReadDir(name) }

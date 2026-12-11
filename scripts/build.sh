@@ -22,15 +22,18 @@ fi
 # Example sources are embedded in the binary as src.zip (skip .git files, keep .github).
 (cd home && rm -f ../src.zip && zip -D -x '*.git' -r -X -q src.zip src && mv src.zip ..)
 
+# GoCoder's copy of the yaegi interpreter, with the standard library types for the browser added.
+GO="$GO" ./scripts/yaegi.sh
+
 echo "Compiling gocoder.wasm with $("$GO" version)"
-GOFLAGS=-mod=vendor GOOS=js GOARCH=wasm "$GO" build -o gocoder.wasm -buildvcs=false -ldflags "-s -w"
+GOOS=js GOARCH=wasm "$GO" build -o gocoder.wasm -buildvcs=false -ldflags "-s -w"
 
 # ./site is ./web plus the compiled binary.
 rm -rf site && cp -R web site
 # wasm_exec.js must come from the same Go that compiled the binary.
 GOROOT_DIR=$("$GO" env GOROOT)
 cp "$GOROOT_DIR/lib/wasm/wasm_exec.js" site/app/wasm/ 2>/dev/null || cp "$GOROOT_DIR/misc/wasm/wasm_exec.js" site/app/wasm/
-# Pages caps files at 25 MB and the binary is ~39 MB, so ship it gzipped;
+# Pages caps files at 25 MB and the binary is ~69 MB, so ship it gzipped (~13 MB);
 # app/index.html unpacks it after download.
 gzip -9 -n -c gocoder.wasm > site/app/wasm/gocoder.wasm.gz
 

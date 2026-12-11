@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Makes ./.yaegi, GoCoder's copy of the yaegi interpreter, which go.mod points at.
+#
+# yaegi does not support the browser (js/wasm). The copy is yaegi as released, plus the
+# files in ./yaegi_js, which make it work there:
+#   - go1_26_std_js_wasm.gz, zz_gocoder_js_wasm.go: the standard library types for
+#     js/wasm. yaegi cannot load a program on a platform it has no types for.
+#   - getg_other.go, getg_wasm.s: a fast way to tell goroutines apart. yaegi's own
+#     way on wasm is so slow that sort.Slice of 10,000 numbers takes 11 seconds.
+# Nothing else is changed.
+#
+# scripts/build.sh runs this. Run it yourself before "go test" in a new clone.
+# The yaegi version is YAEGI_VERSION below: to move to another, change it, make the
+# data again with scripts/yaegi-jsdata.sh, and run this script.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+YAEGI_VERSION=v2.0.2
+GO=${GO:-go}
+
+# Each file of ./yaegi_js and where it goes in the copy. The Go files are kept as .txt
+# so that they are not built as part of GoCoder itself.
+add_files() { # $1 is "cmp -s" to check the copy, or "cp" to make it
+  $1 yaegi_js/go1_26_std_js_wasm.gz .yaegi/stdtypes/go1_26_std_js_wasm.gz &&
+    $1 yaegi_js/zz_gocoder_js_wasm.go.txt .yaegi/stdtypes/zz_gocoder_js_wasm.go &&
+    $1 yaegi_js/getg_other.go.txt .yaegi/vm/getg_other.go &&
+    $1 yaegi_js/getg_wasm.s.txt .yaegi/vm/getg_wasm.s
+}
+
+if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s"; then
+  exit 0 # already made
+fi
+
+# Download yaegi (checked against the Go checksum database) outside this module,
+# so the replace line in go.mod does not get in the way.
+SRC=$(cd "${TMPDIR:-/tmp}" && GOFLAGS=-mod=mod "$GO" mod download -json "github.com/traefik/yaegi/v2@$YAEGI_VERSION" | sed -n 's/^[[:space:]]*"Dir": "\(.*\)",\{0,1\}$/\1/p')
+if [ -z "$SRC" ] || [ ! -d "$SRC" ]; then
+  echo "Could not download yaegi $YAEGI_VERSION" >&2
+  exit 1
+fi
+
+if [ -d .yaegi ]; then
+  chmod -R u+w .yaegi
+  find .yaegi -mindepth 1 -delete
+fi
+mkdir -p .yaegi
+cp -R "$SRC"/. .yaegi/
+chmod -R u+w .yaegi
+add_files cp
+echo "$YAEGI_VERSION" > .yaegi/.version
+echo "Made ./.yaegi from yaegi $YAEGI_VERSION"

@@ -1,0 +1,11 @@
+//go:build wasm
+
+package vm
+
+// getg returns the address of the runtime structure of the current goroutine
+// (getg_wasm.s), as on the other platforms (getg_asm.go).
+//
+// GoCoder replaces yaegi's version of this file (scripts/yaegi.sh). That one reads the
+// goroutine id out of runtime.Stack on every call from Go's own code into the
+// program, which made sort.Slice of 10,000 numbers take 11 seconds in the browser.
+func getg() uintptr

@@ -4,6 +4,9 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -27,5 +30,124 @@ func TestRunPath(t *testing.T) {
 		if got := runPath(tt.path, tt.button, tt.args); got != tt.want {
 			t.Errorf("runPath(%q, %q, %q) = %q, want %q", tt.path, tt.button, tt.args, got, tt.want)
 		}
+	}
+}
+
+// TestGorun runs small programs and checks what gorun reports for each way a program can end.
+func TestGorun(t *testing.T) {
+	tests := []struct {
+		name, source string
+		args         []string
+		out, errs    string
+	}{
+		{
+			name:   "prints",
+			source: "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println(max(3, 7))\n}\n",
+			out:    "7\n",
+		},
+		{
+			name:   "stdout and stderr",
+			source: "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Fprintln(os.Stdout, \"out\")\n\tfmt.Fprintln(os.Stderr, \"err\")\n}\n",
+			out:    "out\n",
+			errs:   "err\n",
+		},
+		{
+			name:   "arguments",
+			source: "package main\n\nimport (\n\t\"flag\"\n\t\"fmt\"\n)\n\nfunc main() {\n\tn := flag.Int(\"n\", 1, \"\")\n\tflag.Parse()\n\tfmt.Println(*n, flag.Args())\n}\n",
+			args:   []string{"-n", "7", "rest"},
+			out:    "7 [rest]\n",
+		},
+		{
+			name:   "panic shows the line",
+			source: "package main\n\nfunc main() {\n\ts := []int{1}\n\ti := 3\n\tprintln(s[i])\n}\n",
+			errs:   "panic: runtime error: index out of range [3] with length 1\n\ngoroutine 1 [running]:\nmain.main()\n\thome/src/gorun_test/panic_shows_the_line/main.go:6\n",
+		},
+		{
+			name:   "exit status",
+			source: "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(\"bye\")\n\tos.Exit(3)\n}\n",
+			out:    "bye\n",
+			errs:   "exit status 3\n",
+		},
+		{
+			name:   "exit 0 is not an error",
+			source: "package main\n\nimport \"os\"\n\nfunc main() {\n\tos.Exit(0)\n}\n",
+		},
+		{
+			name:   "compile error shows the line",
+			source: "package main\n\nfunc main() {\n\tx := \n}\n",
+			errs:   "Program compile error=[home/src/gorun_test/compile_error_shows_the_line/main.go:5:1: expected operand, found '}']",
+		},
+		{
+			name:   "no main",
+			source: "package main\n\nfunc helper() {}\n",
+			errs:   "Program compile error=[func main is required]",
+		},
+		{
+			name:   "endless loop is stopped",
+			source: "package main\n\nfunc main() {\n\tfor {\n\t}\n}\n",
+			errs:   "Program runtime error=[stopped: it ran for too long]",
+		},
+		{
+			name:   "changing folder does not lose the output",
+			source: "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(\"before\")\n\tos.Chdir(os.TempDir())\n\tfmt.Println(\"after\")\n}\n",
+			out:    "before\nafter\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := "home/src/gorun_test/" + strings.ReplaceAll(tt.name, " ", "_")
+			if err := dfs.WriteFile(dir+"/main.go", []byte(tt.source), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			out, errs := gorun(dir, "run", tt.args)
+			if out != tt.out || errs != tt.errs {
+				t.Errorf("gorun:\n got out=%q errs=%q\nwant out=%q errs=%q", out, errs, tt.out, tt.errs)
+			}
+			// gorun adds a file to the folder while the program loads: it must be gone again.
+			if _, err := os.Stat(dir + "/" + entryFile); err == nil {
+				t.Errorf("%s was left in the program's folder", entryFile)
+			}
+		})
+	}
+}
+
+// TestTourAnswers runs every tour lesson whose answer is already in its main.go and
+// checks the output against the lesson's .answer pattern, as the page does.
+func TestTourAnswers(t *testing.T) {
+	// Lessons that are meant to fail until the learner changes the program, and the
+	// one whose output depends on the platform ("Go runs on js").
+	unsolved := map[string]bool{
+		"_02_basics/_03_exported-names":                    true,
+		"_03_flowcontrol/_08_exercise-loops-and-functions": true,
+		"_03_flowcontrol/_09_switch":                       true,
+		"_04_moretypes/_23_exercise-maps":                  true,
+		"_04_moretypes/_26_exercise-fibonacci-closure":     true,
+		"_05_methods/_09_interfaces":                       true,
+		"_05_methods/_18_exercise-stringer":                true,
+		"_05_methods/_20_exercise-errors":                  true,
+		"_05_methods/_22_exercise-reader":                  true,
+		"_05_methods/_23_exercise-rot-reader":              true,
+	}
+	const tour = "home/src/github.com/gocoderio/tour/"
+	answers, err := filepath.Glob(tour + "*/*/.answer")
+	if err != nil || len(answers) < 50 {
+		t.Fatalf("found %d lessons with an answer (err=%v)", len(answers), err)
+	}
+	for _, answer := range answers {
+		dir := filepath.Dir(answer)
+		lesson := strings.TrimPrefix(dir, tour)
+		if unsolved[lesson] {
+			continue
+		}
+		t.Run(lesson, func(t *testing.T) {
+			pattern, err := os.ReadFile(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, errs := gorun(dir, "run", nil)
+			if !regexp.MustCompile(string(pattern)).MatchString(out) {
+				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", answer, out, errs, pattern)
+			}
+		})
 	}
 }

@@ -1,0 +1,14 @@
+//go:build js && wasm && go1.26 && !go1.27
+
+package stdtypes
+
+import _ "embed"
+
+// yaegi needs the types of the standard library for the platform it runs on, and it
+// ships none for the browser (js/wasm). GoCoder adds this file and the data next to it
+// to its copy of yaegi (scripts/yaegi.sh). The data is made by scripts/yaegi-jsdata.sh.
+
+//go:embed go1_26_std_js_wasm.gz
+var jsWasmData []byte
+
+func init() { data = jsWasmData }

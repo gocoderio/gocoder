@@ -6,14 +6,15 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 
 ## How it works
 
-- **The Go runner** is [yaegi](https://github.com/traefik/yaegi), a Go interpreter, compiled to WebAssembly (`gocoder.wasm`). The page downloads it once and runs your programs locally.
+- **The Go runner** is [yaegi v2](https://github.com/traefik/yaegi), a Go interpreter, compiled to WebAssembly (`gocoder.wasm`). The page downloads it once and runs your programs locally. It uses Go's own parser and type checker, so programs are checked as the Go compiler checks them, and generics and the newer standard library work.
+- **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Type a module path in the import box, or open one from the address bar: `gocoder.io/app/#github.com/google/uuid`.
 - **Files** live in memory in the page, in [easyfs.js](https://github.com/gocoderio/easyfs) (`web/app/wasm/easyfs.js`). Go compiled for the browser sends every file operation to it, so programs can use `os.ReadFile`, `os.WriteFile`, `filepath.Walk` and the rest of the standard library as usual, with an unmodified Go.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
 - **The page** is plain HTML and JavaScript with a CodeMirror editor, in `web/app`.
 
 ## Build and run it
 
-You need `git`, `zip`, `python3` and [Go](https://go.dev/dl/) (tested with Go 1.24). To deploy, you also need Node.js for `npx`.
+You need `git`, `zip`, `python3`, `perl` and [Go](https://go.dev/dl/) 1.21 or newer. GoCoder builds with Go 1.26, which an older Go downloads by itself the first time. To deploy, you also need Node.js for `npx`.
 
 ```bash
 git clone --recurse-submodules https://github.com/gocoderio/gocoder.git
@@ -32,12 +33,25 @@ If you cloned without `--recurse-submodules`, fetch the example code with `git s
 | How programs are run | `gocoder.go`, `gocoder_wasm.go` | `./scripts/build.sh`, and test with the command below |
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
+| The "Try:" examples of the import box | `IMPORT_EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |
 
-Run the Go tests (natively; the example code is unpacked into a temporary folder):
+Run the Go tests (natively; the example code is unpacked into a temporary folder). They run small programs through the runner and every tour lesson that has an answer. Build first: the tests use the example code and the copy of yaegi that the build makes.
 
 ```bash
-GOFLAGS=-mod=vendor go test .
+./scripts/build.sh
+go test .
 ```
+
+### The yaegi copy
+
+yaegi does not support the browser, so GoCoder builds with its own copy of it, in `./.yaegi` (not checked in). `scripts/yaegi.sh` makes the copy from the released yaegi and adds the four files in `yaegi_js/`:
+
+| File | Why |
+|---|---|
+| `go1_26_std_js_wasm.gz`, `zz_gocoder_js_wasm.go.txt` | The types of Go's standard library for the browser. yaegi cannot load a program without them. Made by `scripts/yaegi-jsdata.sh`, with yaegi's own generator |
+| `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
+
+To move to a newer yaegi or Go release, change `YAEGI_VERSION` in `scripts/yaegi.sh` or the `go` line in `go.mod`, run `scripts/yaegi-jsdata.sh`, then build.
 
 ### Debug logging and switches
 
@@ -71,6 +85,7 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 | `gocoder_native.go`, `gocoder_test.go` | A command-line build of the runner, used by the tests |
 | `web/` | The site: `web/app` is the page, editor, scripts and styles. The build copies it to `./site` and adds the binary |
 | `home/src` | Example code and the Go tour (submodules), built into the binary |
+| `yaegi_js/` | The files GoCoder adds to yaegi so that it runs in the browser |
 | `scripts/` | Build, serve and deploy scripts |
 | `NOTES.md` | Development notes |
 
