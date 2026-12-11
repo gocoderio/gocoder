@@ -181,6 +181,23 @@
      min-width: 1px; /*was 100px, at least 1px is needed to prevent a render bug with the right side window content*/
       resize:horizontal;
     }
+    /* "Import a Go module" box in the page header */
+    #head { position: relative; }
+    #importBox {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      font-size: 12px;
+      text-align: right;
+      line-height: 22px;
+    }
+    #importBox .quote { color: darkgray; font-family: monospace; }
+    #importPath { width: 210px; font-family: monospace; font-size: 12px; }
+    #importExamples a { color: brown; cursor: pointer; margin-left: 8px; text-decoration: underline; }
+    #importStatus { color: gray; }
+    @media screen and (max-width: 700px) {
+      #importBox { display: none; } /* no room beside the logo on a phone */
+    }
     .leftColumn {
       width:160px;
 
@@ -709,6 +726,14 @@ function getPreviousElement(node) {
 <body style="overflow: hidden;">
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
+      <!-- Loads a public Go module from proxy.golang.org into /home/src. See importModule(). -->
+      <div id="importBox">
+        <form onsubmit="importModule(document.querySelector('#importPath').value); return false;">
+          <span class="quote">import "</span><input type="text" id="importPath" placeholder="github.com/user/module" title="Import a public Go module, for example github.com/google/uuid or github.com/google/uuid@v1.6.0" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false"><span class="quote">"</span>
+          <input type="submit" id="importButton" value="Import" style="font-size:12px;">
+        </form>
+        <div><span id="importStatus"></span><span id="importExamples">Try:</span></div>
+      </div>
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>
 		    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
                
@@ -1090,6 +1115,161 @@ async function downloadWASM(url) {
 
 debugLog("about to downloadWASM")
 downloadWASM('wasm/gocoder.wasm.gz')
+
+// ---- Import a Go module --------------------------------------------------------------
+// The Go module proxy (proxy.golang.org) allows requests from any web page, so the page
+// can download a public module's zip and unpack it into /home/src without a server.
+
+// Example programs for the "Try:" links. Each was run in GoCoder with the module's latest version.
+// module: the module to import. code: a program that uses it (left out when the module
+// has its own main.go to run).
+var IMPORT_EXAMPLES = {
+  hello: { module: 'github.com/dougwatson/hello' },
+  uuid: { module: 'github.com/google/uuid', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+)
+
+func main() {
+	fmt.Println(uuid.NewString())
+}
+` },
+  decimal: { module: 'github.com/shopspring/decimal', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/shopspring/decimal"
+)
+
+func main() {
+	a, _ := decimal.NewFromString("0.1")
+	b, _ := decimal.NewFromString("0.2")
+	fmt.Println("decimal:", a.Add(b).String())
+
+	x, y := 0.1, 0.2
+	fmt.Println("float64:", x+y)
+}
+` },
+  treeprint: { module: 'github.com/xlab/treeprint', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/xlab/treeprint"
+)
+
+func main() {
+	tree := treeprint.New()
+	src := tree.AddBranch("src")
+	src.AddNode("main.go")
+	src.AddNode("go.mod")
+	tree.AddNode("README.md")
+	fmt.Println(tree.String())
+}
+` },
+  wordwrap: { module: 'github.com/mitchellh/go-wordwrap', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/mitchellh/go-wordwrap"
+)
+
+func main() {
+	text := "The quick brown fox jumps over the lazy dog"
+	fmt.Println(wordwrap.WrapString(text, 16))
+}
+` },
+}
+
+var importPending = null // the import in progress: {module, dir, example}
+
+function importStatus(text) {
+  document.querySelector('#importStatus').textContent = text
+}
+
+// importModule downloads a module such as github.com/google/uuid (or github.com/google/uuid@v1.6.0)
+// and opens it. exampleName is set when one of the "Try:" links was clicked.
+function importModule(input, exampleName) {
+  if (importPending) return // one at a time
+  if (typeof goGetter !== 'function') {
+    importStatus('Still loading, try again in a moment.')
+    return
+  }
+  // Accept what people paste: a URL, quotes around the path, a trailing slash.
+  var path = String(input).trim().replace(/^["']+|["']+$/g, '').replace(/^https?:\/\//, '').replace(/^proxy\.golang\.org\//, '').replace(/\/+$/, '')
+  var version = ''
+  var at = path.indexOf('@')
+  if (at >= 0) {
+    version = path.slice(at + 1).replace(/^v\//, '').replace(/\.zip$/, '') // also accepts the proxy's own /@v/v1.2.3.zip form
+    path = path.slice(0, at).replace(/\/+$/, '')
+  }
+  if (!/^[A-Za-z0-9.-]+\.[A-Za-z]+(\/[A-Za-z0-9._~-]+)+$/.test(path)) {
+    importStatus('Type a module path like github.com/google/uuid')
+    return
+  }
+  var url = 'https://proxy.golang.org/' + path + (version && version != 'latest' ? '/@v/' + version + '.zip' : '/@latest')
+  importPending = { module: path, dir: 'home/src/' + path, example: IMPORT_EXAMPLES[exampleName] }
+  importStatus('Importing ' + path + '…')
+  document.querySelector('#importButton').disabled = true
+  goGetter(url, importPending.dir) // returns at once; Go calls importDone() when the download ends
+}
+
+// importDone is called from Go (goGetterWrapper) when a download started by goGetter has ended.
+function importDone() {
+  var job = importPending
+  if (!job) return // a module loaded from the #address bar, not from the import box
+  importPending = null
+  document.querySelector('#importButton').disabled = false
+  var output = document.querySelector('#output')
+  if (!goIsdir(job.dir)) {
+    importStatus('')
+    output.textContent = 'Could not import ' + job.module + '.\nIt has to be a public Go module (a repository with a go.mod file) that proxy.golang.org can serve, and you need to be online.'
+    pathOpen('home/src')
+    showFiles()
+    return
+  }
+  importStatus('')
+  document.querySelector('#importPath').value = ''
+  // Forget the file that was open, so it is not saved over when the next one opens.
+  document.getElementById('fileName').setAttribute('title', '')
+  var files = Object.keys(goLs(job.dir))
+  if (job.example && job.example.code) {
+    // A library: write a small program that uses it and open that.
+    var programDir = 'home/src/examples/' + job.module.split('/').pop()
+    goAddFile(programDir + '/main.go', job.example.code)
+    pathOpen(programDir + '/main.go')
+    output.textContent = 'Imported ' + job.module + ' into /' + job.dir + '\nThis program uses it. Click Run.'
+  } else if (files.indexOf('main.go') >= 0) {
+    pathOpen(job.dir + '/main.go')
+    output.textContent = 'Imported ' + job.module + ' into /' + job.dir + '\nClick Run.'
+  } else {
+    // Open the library's main source file: <name>.go or doc.go if there is one, otherwise the first file that is not a test.
+    var sources = files.filter(function (f) { return f.endsWith('.go') && !f.endsWith('_test.go') }).sort()
+    var name = job.module.split('/').pop().replace(/^go-/, '') + '.go'
+    var first = sources.indexOf(name) >= 0 ? name : sources.indexOf('doc.go') >= 0 ? 'doc.go' : sources[0]
+    pathOpen(first ? job.dir + '/' + first : job.dir)
+    output.textContent = 'Imported ' + job.module + ' into /' + job.dir + '\nIt is a library with no main.go. Use it in your own program with:\n\nimport "' + job.module + '"'
+  }
+  showFiles()
+}
+
+// Fill in the "Try:" links from IMPORT_EXAMPLES.
+Object.keys(IMPORT_EXAMPLES).forEach(function (name) {
+  var link = document.createElement('a')
+  link.textContent = name
+  link.title = 'import "' + IMPORT_EXAMPLES[name].module + '"'
+  link.onclick = function () { importModule(IMPORT_EXAMPLES[name].module, name) }
+  document.querySelector('#importExamples').appendChild(link)
+})
 
 async function goRunner(fileName,buttonName) {
   document.querySelector('#output').innerHTML = '' //clear old results

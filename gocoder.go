@@ -496,7 +496,15 @@ func goGetter(inputURL, path string, getMods bool) {
 	func() {
 		resp, err := http.Get(inputURL)
 		if err != nil {
+			// No response to read (offline, or the request was blocked): give up on this module.
 			fmt.Println("web error=", err.Error())
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			// The proxy does not have this module or version: there is nothing to unzip.
+			fmt.Println("web error=", resp.Status, inputURL)
+			return
 		}
 		body, err := ioutil.ReadAll(resp.Body)
 		if err != nil {

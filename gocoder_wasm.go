@@ -247,6 +247,10 @@ func goGetterWrapper() js.Func {
 			goGetter(inputURL, "home/src", getMods) //fetching from the begining on url bar #
 			js.Global().Call("showNavigation")      //show the leftColumn file list
 			js.Global().Call("pathOpen", fileToOpen)
+			// Tell the page the download has finished, so it can report a module that did not load.
+			if done := js.Global().Get("importDone"); done.Type() == js.TypeFunction {
+				done.Invoke(fileToOpen)
+			}
 		}()
 		return "done (not really)"
 	})
