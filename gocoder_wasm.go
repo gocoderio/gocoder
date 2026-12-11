@@ -38,6 +38,10 @@ func goReadBinary(this js.Value, args []js.Value) interface{} {
 	return n //number of bytes copied to Uint8Array
 }
 
+// prepareFiles has nothing to do in the browser: easyfs.js, loaded by the page,
+// is the file system, and Go's working directory there is /.
+func prepareFiles() {}
+
 // debugAlert shows data in the page's debug popup and waits until the user closes it.
 func debugAlert(data string) {
 	debugln("debugAlert:", data, "currentPath=", js.Global().Get("currentPath").String())

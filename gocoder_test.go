@@ -1,3 +1,5 @@
+//go:build !wasm
+
 package main
 
 import (
@@ -5,10 +7,16 @@ import (
 	"testing"
 )
 
+// TestMain removes the temporary folder prepareFiles made for the tests.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	removeFiles()
+	os.Exit(code)
+}
+
 // TestRunPath runs example programs from the embedded home/src folder
 // and checks what they print.
 func TestRunPath(t *testing.T) {
-	os.Setenv("FS", "easyfs")
 	tests := []struct {
 		path, button, args, want string
 	}{

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -14,6 +15,41 @@ var button = flag.String("button", "run", "button to run or test")
 var path = flag.String("path", "", "local directory path holding the golang repo you wan to run or test")
 var argString = flag.String("args", "", "space separated list of arguments with program name first(like -args \"gocoder Doug\")")
 
+var (
+	startDir string // the folder GoCoder was started in, for relative -path values
+	filesDir string // the temporary folder that holds GoCoder's files
+)
+
+// prepareFiles moves into a new temporary folder, so the example code
+// unpacked from src.zip (and anything programs write) stays out of the
+// current folder. removeFiles deletes it again.
+func prepareFiles() {
+	var err error
+	if startDir, err = os.Getwd(); err != nil {
+		logError("can't read the current folder:", err)
+		os.Exit(1)
+	}
+	if filesDir, err = os.MkdirTemp("", "gocoder-"); err != nil {
+		logError("can't create a temporary folder:", err)
+		os.Exit(1)
+	}
+	if err = os.Chdir(filesDir); err != nil {
+		logError("can't use the temporary folder:", err)
+		os.Exit(1)
+	}
+}
+
+func removeFiles() {
+	os.Chdir(startDir)
+	os.RemoveAll(filesDir)
+}
+
+// exit removes the temporary folder and exits.
+func exit(code int) {
+	removeFiles()
+	os.Exit(code)
+}
+
 // setup runs GoCoder from the command line (outside the browser).
 // It needs either -url or -path, loads the code at that location,
 // and then runs or tests it depending on the -button flag.
@@ -21,6 +57,10 @@ func setup() {
 	flag.Parse()
 	if !strings.HasPrefix(*argString, "gocoder ") {
 		*argString = "gocoder " + *argString //first argument needs to be the name of the program
+	}
+	defer removeFiles()
+	if *path != "" && !filepath.IsAbs(*path) && !strings.HasPrefix(*path, "home/") {
+		*path = filepath.Join(startDir, *path) // relative to where GoCoder was started
 	}
 	if *path == "" && *url == "" {
 		println("either url or path need to be set: run with -url <url> or -path <path> (can be relative path like ../hello)")
@@ -46,7 +86,7 @@ func setup() {
 		println("use relative instead like this:")
 		println()
 		println("import \"./morestrings\"")
-		os.Exit(1)
+		exit(1)
 	} else {
 		output := ""
 		if *path != "" {
@@ -61,12 +101,12 @@ func setup() {
 func runUrl(url, button, argString string) string {
 	if strings.HasPrefix(url, "home/src/") {
 		fmt.Println("Error: url must start with a domain name like github.com,", url)
-		os.Exit(1)
+		exit(1)
 	}
 	arr := strings.Split(url, "/")
 	if len(arr) < 3 {
 		println("Error: url should be in the format github.com/username or github.com/username/morefolders")
-		os.Exit(1)
+		exit(1)
 	}
 	baseUrl := arr[0] + "/" + arr[1] + "/" + arr[2]
 

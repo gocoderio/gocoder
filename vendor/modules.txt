@@ -10,4 +10,3 @@ golang.org/x/mod/internal/lazyregexp
 golang.org/x/mod/modfile
 golang.org/x/mod/module
 golang.org/x/mod/semver
-# github.com/gocoderio/easyfs => ./home/src/github.com/gocoderio/easyfs

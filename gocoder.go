@@ -37,8 +37,6 @@ var (
 	domPointer = ""                 // set in gocoder_wasm.go: a pointer to the function that edits the DOM
 )
 
-var dfs = os.EFS
-
 // from https://go.dev/src/internal/fuzz/fuzz.go
 // including here to get around this error
 // "use of internal package internal/fuzz not allowed"
@@ -91,6 +89,11 @@ func (f matchStringOnly) CheckCorpus([]any, []reflect.Type) error { return nil }
 func (f matchStringOnly) ResetCoverage()                          {}
 func (f matchStringOnly) SnapshotCoverage()                       {}
 
+// InitRuntimeCoverage (Go 1.21+) returns an empty mode: no coverage.
+func (f matchStringOnly) InitRuntimeCoverage() (string, func(string, string) (string, error), func() float64) {
+	return "", nil, nil
+}
+
 var downloadURLMap = make(map[string]bool) //url and content hash value
 
 // like regular unix ls command, it does not return "." dot files by default
@@ -127,15 +130,14 @@ func ls(path string, dotFlag bool) map[string]interface{} {
 
 func main() {
 	debugln("----------------", runtime.GOARCH, "--------------------")
-	debugf("len(os.EFS)=%v\n", len(os.EFS))
 
 	setup() //which setup to use is determined by the GOARCH
 }
 
 func init() {
+	prepareFiles()                    // where the files go: easyfs.js in the browser, a temporary folder natively
 	getModules := false               //because we are using vendor folder inside the zip
 	unzip(srcZip, "home", getModules) //load initial filesystem
-	debugf("after unzip: len(dfs)=%v\n", len(dfs))
 }
 
 // fileName should include the path without trailing /, like home/src/github.com/udhos/xrun
