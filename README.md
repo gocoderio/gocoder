@@ -73,6 +73,19 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 | `scripts/` | Build, serve and deploy scripts |
 | `NOTES.md` | Development notes |
 
+## History
+
+Go compiled for the browser sends file operations to a JavaScript object, `globalThis.fs`. GoCoder's first file system (2022) filled in the placeholder that Go's `wasm_exec.js` provides, but files were not handled reliably. So GoCoder moved its file system into Go itself, with its own fork of the Go 1.20.1 toolchain:
+
+- [easyfs](https://github.com/gocoderio/easyfs) was vendored into Go's standard library.
+- The `os` package was changed so that, in the browser, opening, creating, reading, writing, listing and stat-ing files, and the working directory, all used easyfs. So did `syscall`'s browser file layer, and `io/fs` and `path/filepath` for walking folders.
+- Setting `FS=easyfs` switched the same code on natively, so the tests ran against easyfs outside the browser too.
+- Tracing of every file system call, including during Go's own bootstrap build, could be switched on for debugging.
+
+The patch touched 22 files in Go's source, and GoCoder ran on this toolchain for several years. That version is tagged [`patched-go-1.20.1`](https://github.com/gocoderio/gocoder/tree/patched-go-1.20.1), with the 1,810-line patch in [`toolchain/go1.20.1-gocoder.patch`](https://github.com/gocoderio/gocoder/blob/patched-go-1.20.1/toolchain/go1.20.1-gocoder.patch).
+
+The cause turned out to be the placeholder's flag constants: they are all `-1`, so every file opened for writing looked as if it should be created, emptied and appended to, all at once. Reported to Go as [golang/go#83965](https://github.com/golang/go/issues/83965). With that understood, the patch was replaced by `easyfs.js`, a complete `globalThis.fs`, and GoCoder now builds with standard Go.
+
 ## License
 
 [Apache 2.0](LICENSE)
