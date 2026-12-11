@@ -17,7 +17,7 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 You need `git`, `zip`, `python3` and an installed Go (any version from 1.17.13 on; it is only used to build the patched Go). To deploy, you also need Node.js for `npx`.
 
 ```bash
-git clone --recurse-submodules https://github.com/dougwatson/gocoder.git
+git clone --recurse-submodules https://github.com/gocoderio/gocoder.git
 cd gocoder
 ./scripts/build-toolchain.sh   # builds the patched Go 1.20.1 into ./.goroot (once, about a minute)
 ./scripts/build.sh             # builds the site into ./site

@@ -31,4 +31,4 @@ The .io address will read the IPFS content and proxy it to the browser.
 https://gocoder.io
 
 
-# pull requests welcome, please send feature requests or bug reports to https://github.com/dougwatson/gocoder
+# pull requests welcome, please send feature requests or bug reports to https://github.com/gocoderio/gocoder
