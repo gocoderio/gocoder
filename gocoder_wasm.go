@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"syscall/js"
+	"time"
+
+	"github.com/traefik/yaegi/v2/stdtypes"
 )
 
 // This function works differently than goRead
@@ -66,6 +69,18 @@ func setup() {
 	js.Global().Set("goRead", goReadWrapper())
 	js.Global().Set("goDom", goDomWrapper())
 	js.Global().Set("goCheckSyntax", goCheckSyntaxWrapper())
+
+	// yaegi reads the types of Go's standard library the first time it loads a program,
+	// which takes a moment. Do it now, once the page has had time to show itself,
+	// so the first Run is as quick as the rest.
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		start := time.Now()
+		if _, err := stdtypes.Load(); err != nil {
+			logError("could not read the standard library types:", err.Error())
+		}
+		debugln("standard library types read in", time.Since(start))
+	}()
 
 	debugln("runtime.Version()", runtime.Version())
 	document := js.Global().Get("document")
