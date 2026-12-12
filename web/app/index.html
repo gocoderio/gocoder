@@ -1414,20 +1414,23 @@ func main() {
 }
 ` },
   hello: { text: 'Run a program from GitHub', module: 'github.com/dougwatson/hello' },
+  ytd: { text: 'Download a YouTube video', module: 'github.com/dougwatson/ytd' }, // FIRST_ARGS in js/options.js has a video for it
 }
 
 function openExample(name) {
   const example = EXAMPLES[name]
-  if (!example.code) {
-    importModule(example.module)
-    return
+  const file = 'home/src/' + (example.code ? 'examples/' + name : example.module) + '/main.go'
+  if (!easyfs.exists('/' + file)) { // it may have the user's changes
+    if (!example.code) {
+      importModule(example.module)
+      return
+    }
+    goAddFile(file, example.code)
   }
-  const file = 'home/src/examples/' + name + '/main.go'
-  if (!easyfs.exists('/' + file)) goAddFile(file, example.code) // it may have the user's changes
   showFiles()
   pathOpen(file)
   document.querySelector('#status').innerHTML = ''
-  document.querySelector('#output').textContent = 'This program uses ' + example.module + '. Click Run.'
+  document.querySelector('#output').textContent = (example.code ? 'This program uses ' : 'This program is ') + example.module + '. Click Run.'
 }
 
 // Fill the Examples menu.
