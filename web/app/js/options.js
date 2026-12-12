@@ -162,9 +162,14 @@ async function tryProxy(proxy) {
   return { text: 'It answered, but not with the page that was asked for. It has to take the address to fetch after its own, as in ' + proxy + site }
 }
 
-// fetchHint returns what to do when the browser refused a fetch of a program, or "" when the
-// output does not say that. Go's error is: Get "https://example.com/": net/http: fetch() failed: …
+// fetchHint returns what to do when the browser refused a fetch of a program, or YouTube the
+// proxy, or "" when the output does not say that. Go's error for the browser is: Get "https://example.com/": net/http: fetch() failed: …
 function fetchHint(output) {
+  // YouTube answers this to some requests from a data center, where GoCoder's proxy is, and not to others.
+  if (/confirm you.re not a bot/i.test(output) && PROXY === DEFAULT_PROXY && !window.GOCODER_PROXY) {
+    return "YouTube refused GoCoder's proxy, which it does at times. Try again later, or run GoCoder on your own computer, where it uses your own internet connection:\n" +
+      document.querySelector('#runLocally code').textContent
+  }
   const failed = /(?:\w+ "([^"\s]+)": )?net\/http: fetch\(\) failed/.exec(output)
   if (!failed) return ''
   const address = failed[1] || 'https://example.com/'
