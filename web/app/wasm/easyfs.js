@@ -85,11 +85,19 @@
 			isDirectory: () => n.dir, isFile: () => !n.dir, isSymbolicLink: () => false,
 		};
 	}
+	// n.data is the start of a buffer that can be larger: a file that grows gets room for as much
+	// again, so that a program which writes it in many small parts does not copy it each time.
 	function resize(n, size) {
-		if (size === n.data.length) return;
-		const data = new Uint8Array(size);
-		data.set(n.data.subarray(0, Math.min(size, n.data.length)));
-		n.data = data;
+		const old = n.data.length, room = n.data.buffer.byteLength;
+		if (size === old) return;
+		if (size <= room && size >= room / 4) {
+			n.data = new Uint8Array(n.data.buffer, 0, size);
+			if (size > old) n.data.fill(0, old); // it may have had more in it before
+		} else {
+			const data = new Uint8Array(new ArrayBuffer(size > old && old > 0 ? Math.max(size, 2 * old) : size), 0, size);
+			data.set(n.data.subarray(0, Math.min(size, old)));
+			n.data = data;
+		}
 		n.mtimeMs = n.ctimeMs = Date.now();
 	}
 	function writeAt(n, buf, at) {
