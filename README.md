@@ -83,6 +83,8 @@ yaegi does not support the browser, so GoCoder builds with its own copy of it, i
 | `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
 | `yield.go.txt` | Lets timers and the page run while a program computes, so that it can be stopped. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
 
+GoCoder is also built with a copy of Go, in `./.goroot`, that has two lines of the `reflect` package changed. Without that, programs that use large packages can crash Go in the browser. `scripts/goroot.sh` makes it and explains why.
+
 To move to a newer yaegi or Go release, change `YAEGI_VERSION` in `scripts/yaegi.sh` or the `go` line in `go.mod`, run `scripts/yaegi-jsdata.sh`, then build.
 
 ### Debug logging and switches

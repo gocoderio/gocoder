@@ -25,8 +25,11 @@ fi
 # GoCoder's copy of the yaegi interpreter, with the standard library types for the browser added.
 GO="$GO" ./scripts/yaegi.sh
 
+# The Go to build with, with a correction without which large packages crash it in the browser.
+GO="$GO" ./scripts/goroot.sh
+
 echo "Compiling gocoder.wasm with $("$GO" version)"
-GOOS=js GOARCH=wasm "$GO" build -o gocoder.wasm -buildvcs=false -ldflags "-s -w"
+GOTOOLCHAIN=local GOROOT="$PWD/.goroot" GOOS=js GOARCH=wasm "$("$GO" env GOROOT)/bin/go" build -o gocoder.wasm -buildvcs=false -ldflags "-s -w"
 
 # ./site is ./web plus the compiled binary.
 rm -rf site && cp -R web site

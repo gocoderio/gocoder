@@ -1161,28 +1161,74 @@ function dDraw() {
 dDraw();
 	
 
-var go2 = new Go();
-var module
+var go2 // the Go engine that runs now
+var engineModule // gocoder.wasm, compiled
+var engineReady // resolves to what was open last, when programs can run: the engine is up and the user's files are back
+var engineEnd // resolves to why the engine stopped, if it ever does
+var engineError = '' // the last "fatal error" that the engine printed
 
-var engineStarted // call it when programs can run: the Go side is up and the user's files are back
-const engineReady = new Promise(function (resolve) { engineStarted = resolve })
+var engineStarted // call it when the engine has started for the first time
+const engineFirstReady = new Promise(function (resolve) { engineStarted = resolve })
 
-//loads the wasm into go2
-var wasmBytes
+// startEngine starts the Go engine, and starts it again when it stops. It should not stop, but
+// Go's own runtime can, for example when a program needs more memory than a page can have.
+async function startEngine() {
+  await fileStore.pause()
+  process.chdir('/') // where Go expects to start; a program may have left it
+  const go = go2 = new Go()
+  let ended, up = false, down = false
+  engineEnd = new Promise(function (resolve) { ended = resolve })
+  engineError = ''
+  const stopped = function (reason) {
+    if (down) return // it is known
+    down = go.exited = true
+    console.error('GoCoder: the Go engine stopped:', reason)
+    goStop = function () { return false }
+    if (up) engineReady = startEngine() // otherwise it would fail to start again and again
+    ended(reason)
+  }
+  // An error in the engine, such as too many nested calls, reaches the page where it called Go.
+  go._resume = function () {
+    try {
+      return Go.prototype._resume.call(go)
+    } catch (err) {
+      stopped(engineError || String(err))
+      throw err
+    }
+  }
+  const instance = await WebAssembly.instantiate(engineModule, go.importObject)
+  go.run(instance).then(function () { stopped(engineError || 'it exited') }, function (err) { stopped(String(err)) })
+  const lastOpen = await fileStore.start() // the user's own files, over the examples that Go has just unpacked
+  up = !go.exited
+  return lastOpen
+}
+
+// What the engine prints goes to the console. Remember why it stopped.
+easyfs.onOutput = (function () {
+  const line = { 1: '', 2: '' }
+  return function (text, fd) {
+    const lines = (line[fd] + text).split('\n')
+    line[fd] = lines.pop()
+    for (const l of lines) {
+      if (fd === 2 && l.startsWith('fatal error: ')) engineError = l
+      ;(fd === 2 ? console.error : console.log)(l)
+    }
+  }
+})()
+
 async function downloadWASM(url) {
 	resp = await fetch(url);
-  wasmBytes = await resp.arrayBuffer();
+  let wasmBytes = await resp.arrayBuffer();
   // The binary is stored gzipped (static hosts cap file size). Unpack it if the host did not already.
   var head = new Uint8Array(wasmBytes, 0, 2);
   if (head[0] === 0x1f && head[1] === 0x8b) {
     wasmBytes = await new Response(new Blob([wasmBytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
-//  WebAssembly.instantiateStreaming(fetch(url), go2.importObject).then((result) => {
-  WebAssembly.instantiate(wasmBytes, go2.importObject).then(async (result) => {
-  //instantiateCompiledModule(module, go2.importObject).then((result) => {
-    await fileStore.pause()
-    go2.run(result.instance); //saving in case there is a crash later
-    const lastOpen = await fileStore.start() // the user's own files, over the examples that Go has just unpacked
+  engineReady = WebAssembly.compile(wasmBytes).then(function (compiled) {
+    engineModule = compiled
+    return startEngine()
+  })
+  engineReady.then((lastOpen) => {
     engineStarted()
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
@@ -1497,6 +1543,8 @@ function goProgress(text) {
   start = Math.round(runBegan)
 }
 
+const ENGINE_STOPPED = 'GoCoder itself stopped while running this program, and has started again: '
+
 // runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
 async function runProgram(dir, buttonName, args, timeout) {
   const button = document.querySelector('#runButton')
@@ -1513,7 +1561,25 @@ async function runProgram(dir, buttonName, args, timeout) {
   button.classList.add('stop')
   output.setAttribute('aria-busy', 'true')
   try {
-    return await goRun(dir, buttonName, args, timeout)
+    await engineReady
+    const engine = go2
+    const crash = engineEnd.then(async function (reason) {
+      await engineReady // it has started again
+      const helper = '/' + dir.replace(/^\//, '') + '/zz_gocoder_main.go' // see gocoder.go
+      if (easyfs.exists(helper)) easyfs.remove(helper)
+      const printed = function (name) {
+        const path = '/tmp/run/' + name
+        return easyfs.exists(path) ? easyfs.readTextFile(path) : ''
+      }
+      return [printed('stdout'), printed('stderr') + 'Program runtime error=[' + ENGINE_STOPPED + reason + ']', 'pretty', 'digraph ast {', '}']
+    })
+    let result
+    try {
+      result = goRun(dir, buttonName, args, timeout)
+    } catch (err) {
+      if (!engine.exited) throw err // otherwise it is from the crash
+    }
+    return await (result ? Promise.race([result, crash]) : crash)
   } finally {
     clearInterval(clock)
     status.innerHTML = before
@@ -1613,7 +1679,7 @@ window.gocoder = (function () {
   const dir = 'home/src/gocoder-run'
   let queue = Promise.resolve() // one program at a time: they share the engine
 
-  const ready = engineReady
+  const ready = engineFirstReady
   // Say so where a developer, or a tool that reads the console, will look.
   ready.then(function () {
     console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { ok, running, stdout, stderr, exitCode, error, ms }. If running is true, call  await gocoder.wait()  until it ends. To stop the program, call  gocoder.stop()  More: ' + new URL('../llms.txt', location.href))
@@ -1633,7 +1699,9 @@ window.gocoder = (function () {
     let m
     if ((m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr))) {
       fail('compile', m[1], lineIn(m[1]), 1)
-    } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr))) {
+    } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr)) && m[1].startsWith(ENGINE_STOPPED)) {
+      fail('internal', m[1], null, 2)
+    } else if (m) {
       fail(m[1] === 'stopped' ? 'stopped' : 'timeout', m[1], null, 2)
       if (result.error.kind === 'timeout') {
         result.error.hint = 'To give the program longer, pass { timeout: milliseconds } to gocoder.run, at most ' + MAX_TIMEOUT + '. gocoder.stop() ends a running program sooner.'
@@ -1741,21 +1809,6 @@ function runner(buttonName) {
     return
   }
 
-  if (go2.exited) {
-	  debugLog("try to start go2")
-	  go2=new Go()
-	  debugLog("reload wasm");
-    WebAssembly.instantiate(module, go2.importObject).then(result =>{
-	    go2.run(result.instance); //saving in case there is a crash later
-	  }).then(function() {
-	    debugLog("worked");
-	  }, function() {
-	    debugLog("failed");
-	  });
-    debugLog("reloaded go2.exited=",go2.exited)
-	  debugLog("HERE")
-  }
-
   debugLog("calling goRunner from index.html currentPath=",currentPath)
   goRunner(currentPath,buttonName); //this runs the program, filePath is the current directory
   
@@ -1764,12 +1817,6 @@ function runner(buttonName) {
 function goRunnerCallback(pathName,arr,timeout){
     //all the rest of this needs to be in a callback
     debugLog("DDOONNEE")
-  if (typeof arr == 'undefined' || arr.length<2){
-	  debugLog("Fatal Error - recovering")
-    alert("Fatal error in program- recovering")
-    downloadWASM('wasm/gocoder.wasm.gz') //recover
-	  return;
-  }
   myStdout = arr[0];
   myStderr = arr[1];
   myFmt = arr[2];

@@ -7,5 +7,6 @@
 .DS_Store
 site/
 .yaegi/
+.goroot/
 !yaegi_js/*.gz
 .wrangler/

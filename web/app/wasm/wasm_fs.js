@@ -112,7 +112,7 @@ function pathOpen(filepath,focusName,openRightSide){
 
     }else{
         debugLog("it's a file (not a directory)")
-        path=filepath.substring(0,filepath.lastIndexOf('/')+1) //cuts off the filename
+        let path=filepath.substring(0,filepath.lastIndexOf('/')+1) //cuts off the filename. A local variable: Go uses the global one
         if (path==""){
             path=filepath
         }

@@ -138,7 +138,7 @@ const fileStore = (function () {
     if (!typed) return
     typed = false
     const path = document.querySelector('#fileName').title
-    if (path !== '') goAddFile(path, editor.getValue())
+    if (path !== '') easyfs.writeFile('/' + path.replace(/^\//, ''), editor.getValue()) // not with Go, which may have stopped
   }
 
   function whatIsOpen() {
