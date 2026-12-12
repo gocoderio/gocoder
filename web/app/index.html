@@ -1314,6 +1314,86 @@ function runJavascriptCode() {
 
 var currentFile='/home' //default until it gets set by the user
 
+// gocoder.run(source) runs a Go program and gives back what happened as one value, for
+// scripts and tools that drive the page. For example, in the browser console:
+//
+//   await gocoder.run('package main\nfunc main() { println("hi") }')
+//
+// The promise resolves to
+//   { ok, stdout, stderr, exitCode, error, ms }
+// ok is true when the program compiled and ended without a panic or a non-zero exit.
+// error is null, or { kind, message, line }: kind is "compile", "panic", "timeout", "exit"
+// or "internal"; line is the line of the source it points at, or null when not known.
+// stderr is what the Run button shows in bold: the program's own stderr, then the error.
+// options.args is a command line for the program (one string, as in the Args box).
+// options.show opens the source in the editor and shows the result on the page as well.
+// The source is kept in /home/src/gocoder-run/main.go, which each call overwrites.
+window.gocoder = (function () {
+  const dir = 'home/src/gocoder-run'
+  let queue = Promise.resolve() // one program at a time: they share the engine
+
+  // The engine is ready once the Go side has set its functions on the page.
+  const ready = new Promise(function (resolve) {
+    (function check() {
+      if (typeof goRun === 'function' && typeof goAddFile === 'function') resolve()
+      else setTimeout(check, 50)
+    })()
+  })
+
+  function describe(stdout, stderr, ms) {
+    const result = { ok: true, stdout: stdout, stderr: stderr, exitCode: 0, error: null, ms: ms }
+    const fail = function (kind, message, line, exitCode) {
+      result.ok = false
+      result.exitCode = exitCode
+      result.error = { kind: kind, message: message, line: line }
+    }
+    const lineIn = function (text) {
+      const m = /gocoder-run\/main\.go:(\d+)/.exec(text)
+      return m ? Number(m[1]) : null
+    }
+    let m
+    if ((m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr))) {
+      fail('compile', m[1], lineIn(m[1]), 1)
+    } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr))) {
+      fail('timeout', m[1], null, 2)
+    } else if ((m = /^panic: (.*)$/m.exec(stderr))) {
+      fail('panic', m[1], lineIn(stderr.slice(m.index)), 2)
+    } else if ((m = /^exit status (\d+)\n$/m.exec(stderr))) {
+      fail('exit', 'exit status ' + m[1], null, Number(m[1]))
+    }
+    return result
+  }
+
+  async function runNow(source, options) {
+    await ready
+    const began = performance.now()
+    goMkdir(dir)
+    goAddFile(dir + '/main.go', String(source))
+    if (options.show) {
+      showFiles()
+      pathOpen(dir + '/main.go')
+      document.querySelector('#output').innerHTML = ''
+      start = Math.round(began) // what the page measures the run time from
+    }
+    const response = await goRun(dir, 'run', options.args || '')
+    if (!Array.isArray(response) || response.length < 2) {
+      return { ok: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
+        error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
+    }
+    if (options.show) goRunnerCallback(dir, response)
+    return describe(response[0], response[1], Math.round(performance.now() - began))
+  }
+
+  return {
+    ready: ready,
+    run: function (source, options) {
+      const next = queue.then(function () { return runNow(source, options || {}) })
+      queue = next.catch(function () {}) // a failed call must not block the ones after it
+      return next
+    },
+  }
+})()
+
 function runner(buttonName) {
   debugLog("runner(",buttonName,")")
   debugLog("innerHTML=",document.querySelector('#output').innerHTML)
