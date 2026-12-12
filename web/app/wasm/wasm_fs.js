@@ -392,6 +392,7 @@ function makeFileNavigation(path,focusName){
         
     }
     currentPath=thisPath
+    optionsFolder(currentPath)
     if (htmlStr==""){
         htmlStr="<b class='topRow' role='button' tabindex='0' aria-label='open folder /' title='/' onclick=showNavigation();pathOpen('/','',true)>/</b>"
         

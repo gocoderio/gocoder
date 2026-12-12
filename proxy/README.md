@@ -12,9 +12,19 @@ A program finds the first part in the environment variable `PROXY`:
 resp, err := http.Get(os.Getenv("PROXY") + "https://example.com/data.csv")
 ```
 
-Outside the browser GoCoder does not set `PROXY`, so the same line fetches directly. The address is the global variable `PROXY` in `web/app/index.html`.
+Outside the browser GoCoder does not set `PROXY`, so the same line fetches directly. The address is `DEFAULT_PROXY` in `web/app/js/options.js`.
 
 Many APIs allow requests from any page. Those do not need the proxy.
+
+## Use another proxy
+
+**Options**, next to Run in GoCoder, has a field for the address of your own proxy, and a button that tests it. The browser remembers it. Any proxy works that:
+
+- takes the address to fetch after its own, like this one, also when its own ends in `=`, as in `https://my-proxy.example/?url=`
+- answers with `Access-Control-Allow-Origin` for https://gocoder.io
+- uses https, or runs on your own computer (`http://localhost:8787/`)
+
+Proxies that a browser or a computer is set up to use, with a port and a password, do not work: a web page cannot use those.
 
 ## Privacy
 

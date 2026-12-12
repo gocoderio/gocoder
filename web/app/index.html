@@ -345,6 +345,7 @@
 #runKeys { margin: 0 16px 0 8px; font-size: 12px; color: #666; white-space: nowrap; }
 @media screen and (max-width: 700px) {
   #runKeys { display: none; }
+  #runButton { margin-right: 12px; }
 }
 .nextLink {
   color: brown;
@@ -445,16 +446,40 @@ ul {
 
 
 
-#argString {
-  width:500px;
+#optionsButton { flex: none; margin-right: 12px; padding: 0; border: none; background: none; font-size: 12px; color: brown; cursor: pointer; }
+#optionsButton:hover { text-decoration: underline; }
+.item2 { min-width: 0; }
+#optionsInUse { display: block; line-height: 22px; font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#optionsPanel {
+  position: fixed;
+  z-index: 100;
+  width: 400px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  background-color: white;
+  border: 1px solid #999;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
-@media screen and (max-width: 1200px) {
-   #argString {
-    width: 100%;
-     /*background: red;*/
-   }
-
-}
+#optionsPanel input[type=text] { display: block; width: 100%; box-sizing: border-box; margin: 4px 0; padding: 4px; font-family: monospace; font-size: 13px; }
+#optionsPanel small { display: block; font-size: 12px; line-height: 16px; color: #666; }
+#optionsPanel fieldset { margin: 12px 0 0; padding: 10px 0 0; border: none; border-top: 1px solid #ddd; }
+#optionsPanel legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; }
+#optionsPanel legend + label { clear: both; }
+#optionsPanel label { display: inline; margin: 0; padding: 0; }
+#optionsPanel b { font-weight: bold; }
+#optionsPanel fieldset label { margin-right: 12px; white-space: nowrap; }
+#optionsPanel input[type=radio] { margin: 0 2px 0 0; vertical-align: -1px; }
+#proxyTest { margin: 6px 6px 6px 0; }
+#proxyMessage { overflow-wrap: anywhere; }
+#proxyMessage.good { color: #196f3d; }
+#proxyMessage.bad { color: #a93226; }
+.hint { flex-basis: 100%; margin: 6px 0; font-size: 12px; color: #444; overflow-wrap: anywhere; }
 
 /* The folder path and name of the open file, and what can be done with it. */
 #filebar {
@@ -897,6 +922,7 @@ function getPreviousElement(node) {
           <div style="display: flex; align-items: center;">
           <input id="runButton" type="button" name="button" value="loading.." onclick="runOrStop()" disabled/>
           <span id="runKeys"></span>
+          <button type="button" id="optionsButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionsPanel">Options ▾</button>
           <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
@@ -905,8 +931,7 @@ function getPreviousElement(node) {
         </div>
         <div class="item2" style="padding-top:0px;">
           
-          <!--input id="argString" type="text" title="First argument, os.Args[1]"  name="argString" value=""  /-->
-          <input id="argString" type="hidden" title="First argument, os.Args[1]"  name="argString" value="" autocapitalize="none" autocomplete="off"/>
+<span id="optionsInUse"></span>
         </div>
         <div class="item3" style="margin-top:3px;" >
           <span id="container" style="width:100%;height:16px;overflow:hidden;display:inline-block;padding-right:50px">
@@ -932,6 +957,25 @@ function getPreviousElement(node) {
           <pre id="output" role="log" aria-label="program output" aria-busy="false" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
+        <!-- See js/options.js -->
+        <div id="optionsPanel" role="dialog" aria-label="Options" style="display:none">
+          <label for="argString"><b>Arguments</b> for this program</label>
+          <input type="text" id="argString" placeholder='file.txt "two words"' autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false">
+          <small>What you would type after its name in a terminal. Enter runs it.</small>
+          <fieldset>
+            <legend><b>Proxy</b> for sites that do not allow requests from a web page</legend>
+            <label><input type="radio" name="proxy" value="default" id="proxyChoice"> GoCoder's proxy</label>
+            <label><input type="radio" name="proxy" value="own"> My own</label>
+            <label><input type="radio" name="proxy" value="none"> None</label>
+            <div id="ownProxy" style="display:none">
+              <input type="text" id="proxyAddress" aria-label="Address of your proxy" placeholder="https://my-proxy.example/" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false">
+              <small>It has to take the address to fetch after its own. A proxy sees all that a program sends through it, passwords and API keys included: use one you trust.</small>
+            </div>
+            <button type="button" id="proxyTest">Test</button>
+            <span id="proxyMessage" role="status"></span>
+            <small>In a program: <code>http.Get(os.Getenv("PROXY") + "https://example.com/")</code></small>
+          </fieldset>
+        </div>
         <div id="modal-container" class="modal-container" style="bottom: 30px; padding-right:20px;display: none;">
           <!-- modal-content goes here -->
           <div id="modal-content" style="display: table;">
@@ -963,6 +1007,7 @@ function getPreviousElement(node) {
     </div>
 	</div>
 
+<script charset="utf-8" src="js/options.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -988,8 +1033,6 @@ readmeContainer.addEventListener('mouseleave', function() {
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
   //var md = window.markdownit().use(window.markdownitEmoji);
-  // What Go programs get as $PROXY (see proxy/README.md). "" means no proxy.
-  var PROXY="https://proxy.gocoder.io/"
 function setConfig(){
   var modalButton = document.querySelector("#modal-button")
   debugLog("setConfig() modalButton.value=",modalButton.value)
@@ -1711,6 +1754,8 @@ window.gocoder = (function () {
     } else if ((m = /^exit status (\d+)\n$/m.exec(stderr))) {
       fail('exit', 'exit status ' + m[1], null, Number(m[1]))
     }
+    const hint = fetchHint(stdout + stderr)
+    if (hint !== '') result.hint = hint
     return result
   }
 
@@ -1833,6 +1878,7 @@ function goRunnerCallback(pathName,arr,timeout){
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
   document.querySelector('#output').innerHTML = escapeHtml(myStdout)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout)
+  showHints(myStdout, myStderr)
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 
   // yaegi reports a crash as "path/main.go:LINE:COL: panic". Its line number is not reliable, so it is not highlighted.

@@ -23,6 +23,7 @@ It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit or internal. line is the line of the source, or null. A timeout also has a hint.
+- hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch.
 
 ## gocoder.wait()
 
