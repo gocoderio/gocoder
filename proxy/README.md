@@ -22,7 +22,7 @@ Many APIs allow requests from any page. Those do not need the proxy.
 
 - takes the address to fetch after its own, like this one, also when its own ends in `=`, as in `https://my-proxy.example/?url=`
 - answers with `Access-Control-Allow-Origin` for https://gocoder.io
-- uses https, or runs on your own computer (`http://localhost:8787/`)
+- uses https, or runs on your own computer (`http://localhost:8787/`): then Chrome asks for permission the first time
 
 Proxies that a browser or a computer is set up to use, with a port and a password, do not work: a web page cannot use those.
 

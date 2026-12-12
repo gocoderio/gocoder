@@ -95,13 +95,20 @@ function chooseProxy() {
   showOptionsInUse()
 }
 
+// asksPermission reports whether the browser asks the user first: Chrome does when a website
+// fetches from the computer that it is shown on.
+function asksPermission(proxy) {
+  const local = /^(localhost|127\.0\.0\.1)$/
+  return local.test(new URL(proxy).hostname) && !local.test(location.hostname)
+}
+
 // testProxy fetches a page through the proxy and says how that went.
 async function testProxy() {
   const proxy = PROXY
   if (proxy === '') return // chooseProxy has said what is wrong with the address
   const button = document.querySelector('#proxyTest')
   button.disabled = true
-  proxyMessage('Testing…')
+  proxyMessage(asksPermission(proxy) ? 'Testing… If the browser asks for access to this computer or its network, allow it.' : 'Testing…')
   const result = await tryProxy(proxy)
   button.disabled = false
   if (proxy === PROXY) proxyMessage(result.text, result.ok ? 'good' : 'bad')
@@ -109,8 +116,10 @@ async function testProxy() {
 
 async function tryProxy(proxy) {
   const site = 'https://example.com/'
+  const ask = asksPermission(proxy)
+  const seconds = ask ? 60 : 10 // time to answer the browser's question
   const get = function (options) {
-    return fetch(proxy + site, Object.assign({ cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10000) }, options))
+    return fetch(proxy + site, Object.assign({ cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(seconds * 1000) }, options))
   }
   const began = performance.now()
   let response, text
@@ -118,13 +127,13 @@ async function tryProxy(proxy) {
     response = await get()
     text = await response.text()
   } catch (err) {
-    if (err.name === 'TimeoutError') return { text: 'No answer after 10 seconds.' }
+    if (err.name === 'TimeoutError') return { text: 'No answer after ' + seconds + ' seconds.' + (ask ? ' The browser may still be asking for permission.' : '') }
     // The browser does not say why. Without reading the answer, it does allow a request to
     // any server, so that shows whether there is one.
     try {
       await get({ mode: 'no-cors' })
     } catch (err) {
-      return { text: 'Could not reach it. Check the address, and that it is running.' }
+      return { text: 'Could not reach it. Check the address, and that it is running' + (ask ? ', and that the browser lets this page reach your computer.' : '.') }
     }
     return { text: 'It is there, but it does not allow requests from ' + location.origin + '.' }
   }
