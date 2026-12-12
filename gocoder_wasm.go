@@ -80,6 +80,9 @@ func shareThread() {
 	port := channel.Get("port2")
 	// No lock: nothing interrupts a goroutine here.
 	vm.OnYield = func() {
+		if callbacks > 0 {
+			return // JavaScript waits for the program, so the page cannot have a turn
+		}
 		if turn == nil {
 			if time.Since(last) < pageInterval {
 				return

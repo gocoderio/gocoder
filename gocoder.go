@@ -260,6 +260,14 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		}
 	}
 	goPanic := make(chan any, 1) // what a goroutine of the program panicked with
+	onGoPanic := func(r any) {
+		select {
+		case goPanic <- r:
+			cancel()
+		default: // another goroutine panicked first
+		}
+	}
+	defer startCallbacks(onGoPanic)()
 
 	entry := dir + "/" + entryFile
 	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
@@ -281,13 +289,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		// yaegi (yaegi_js/yield.go.txt): without it no timer runs while a program computes.
 		Cancel: true,
 		// A panic in a goroutine the program started ends the whole program, as in Go.
-		GoPanic: func(r any) {
-			select {
-			case goPanic <- r:
-				cancel()
-			default: // another goroutine panicked first
-			}
-		},
+		GoPanic: onGoPanic,
 		// Programs written for the earlier yaegi were never checked by the Go compiler.
 		IgnoreSoftErrors:  true,
 		IgnoreUnusedExprs: true,
@@ -368,6 +370,11 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	checkAnswer(pathName, out)
 	return out, errOut
 }
+
+// startCallbacks is called when a program starts, and returns what to call when it has ended.
+// The browser sets it (syscall_js_wasm.go), for the functions that JavaScript calls: onPanic
+// is for a panic in one of them.
+var startCallbacks = func(onPanic func(any)) (end func()) { return func() {} }
 
 // loadErrorText is the message of an error from loading a program, with paths as GoCoder
 // shows them (home/src/...) and without GoCoder's own file in it.
