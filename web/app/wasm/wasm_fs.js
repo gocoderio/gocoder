@@ -76,6 +76,7 @@ function pathOpen(filepath,focusName,openRightSide){
     document.querySelector("#modal-answer").innerHTML = '';
 
     document.querySelector("#readmeContent").innerHTML = "";
+    hideNextLink() //runReadme puts the lesson back, and a run shows the link again
     arr = filepath.split("/")
     filepath=trimSlashes(filepath) //remove any leading and trailing slashes
     currentPath=trimSlashes(currentPath) //remove any leading and trailing slashes
@@ -194,6 +195,7 @@ function runReadme(filepath){
     result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\',false) href="') //rewrite relative links to full path
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
+    showNavigation()
     
     backButton=""
     //if logged in with pro account, show the edit and file folder buttons
@@ -313,23 +315,19 @@ function getBackPath(path){
     return backPath
 }
 
-//the width argument is optional, it sets the position of the divider bar
-function showNavigation(width){
-    debugLog("FUNC showNavigation(",width,")")
-    if (width==0 || width==undefined){
-        width=600  //default width for the file tree (left column)
+var panelDragged = false // whether the user has set the width of the left panel
+
+//showNavigation opens the left panel: narrow for the file list, wider for a lesson.
+//It leaves a width that the user has set, unless the panel is closed.
+function showNavigation(){
+    debugLog("FUNC showNavigation()")
+    const first = document.getElementById("first")
+    if (panelDragged && first.offsetWidth>=100){
+        return
     }
-    wStr=document.getElementById("separator").style.left
-    if (wStr==undefined || wStr==''){
-        wStr="0px"
-    }
-    w=parseInt(wStr) //get the number part out from "0px"
-    debugLog("w=",w)
-    if (w<100){
-        debugLog("showNavigation width=",document.getElementById("separator").style.left)
-        document.getElementById("separator").style.left = width+"px"; //open the file tree wide enough to show the output
-        document.getElementById("first").style.width = width+"px"; //open the file tree
-    }
+    panelDragged = false
+    const lesson = document.querySelector("#readme").style.display == 'block'
+    first.style.width = lesson ? "max(32%, 230px)" : "200px"
 }
 
 function getPath(fileName){

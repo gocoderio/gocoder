@@ -323,16 +323,18 @@ $(document).ready(function(){
 
         if (event.keyCode == 13) {
             //13 is enter key. control-key command-enter / command-return to run the code. escape key to close the file menu
-            var char = (event.metaKey ? '⌘-' : '') + String.fromCharCode(event.keyCode) //keycode mapping keymap command-enter in the editor so the meta-enter key to call runner
+            var char = (event.metaKey || event.ctrlKey ? '⌘-' : '') + String.fromCharCode(event.keyCode) //keycode mapping keymap command-enter in the editor so the meta-enter key to call runner
                 debugLog('char='+char+' keyConde='+event.keyCode+' char[0]='+char.charCodeAt(0)+' char[1]='+char.charCodeAt(1)+"char[2]="+char.charCodeAt(2)+"char.len="+char.length)
             if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r' && event.shiftKey ){
             //with shift key means to run test
             debugLog("----------------------------")
             debugLog("call gorunner test!!"+event.keyCode)
+            event.preventDefault() //or the editor adds a line
             runner("test")
             }else if (char.length==3 && char[0] == '⌘' && char[1] == '-' && char[2] == '\r'){
             debugLog("----------------------------")
             debugLog("call gorunner run!!"+event.keyCode)
+            event.preventDefault() //or the editor adds a line
             document.querySelector('#output').innerHTML = '' //kludge to clear the output before starting- would be better to get this working in the runner function
             runner("run")
             }

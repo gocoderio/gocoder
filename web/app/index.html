@@ -162,15 +162,16 @@
     }
     
     #separator:hover {
-      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='30'><path d='M2 0 v30 M5 0 v30 M8 0 v30' fill='blue' stroke='blue'/></svg>");
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='30'><path d='M2 0 v30 M4 0 v30' fill='none' stroke='blue'/></svg>");
     }
     #separator {
       cursor: col-resize;
-      background-color: #aaa;
-      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='30'><path d='M2 0 v30 M5 0 v30 M8 0 v30' fill='none' stroke='black'/></svg>");
+      background-color: #ccc;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='30'><path d='M2 0 v30 M4 0 v30' fill='none' stroke='dimgray'/></svg>");
       background-repeat: no-repeat;
       background-position: center;
-      width: 30px;
+      flex: none;
+      width: 8px;
       /*height: 80vh;*/
       height: 100%;
       /* Prevent the browser's built-in drag from interfering */
@@ -181,12 +182,15 @@
     }
     #first {
       background-color: #eee;
+      flex: none;
       width: 0%;
+      max-width: calc(100% - 8px); /* leave the divider in reach */
       height: 100%;
       min-width: 5px;
     }
     #second {
       background-color: #eee;
+      flex: 1 1 0;
       width: 100%;
       height: 100%;
      min-width: 1px; /*was 100px, at least 1px is needed to prevent a render bug with the right side window content*/
@@ -313,6 +317,27 @@
     overflow-y: scroll;
     /*box-shadow: 0px 0px 10px #000000;*/
 }
+#runButton {
+  flex: none;
+  width: 80px;
+  height: 22px;
+  margin-left: 5px;
+  border: none;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: bold;
+  color: white;
+  background-color: #1e8449;
+  cursor: pointer;
+}
+#runButton:hover { background-color: #196f3d; }
+#runButton.stop { background-color: #c0392b; }
+#runButton.stop:hover { background-color: #a93226; }
+#runButton:disabled { background-color: #999; cursor: default; }
+#runKeys { margin: 0 16px 0 8px; font-size: 12px; color: #666; white-space: nowrap; }
+@media screen and (max-width: 700px) {
+  #runKeys { display: none; }
+}
 .nextLink {
   color: brown;
   width:100%;
@@ -423,12 +448,23 @@ ul {
 
 }
 
+/* The folder path and name of the open file, and what can be done with it. */
 #filebar {
-    color: #eee;
-  }
-#filebar:hover {
-    color: #000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 24px;
+    padding: 0 12px 0 8px;
+    font-size: 13px;
+    background-color: #eee;
+    color: #555;
 }
+#filePath { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#filePath .topRow { font-weight: normal; }
+#fileName { color: #000; }
+#fileName:not(:empty)::before { content: "/"; font-weight: normal; color: #555; }
+#fileTools { display: flex; align-items: center; flex: none; white-space: nowrap; }
+#fileTools b { margin-left: 14px; cursor: pointer; }
 #filebar:hover .hider{
     display: inline;
     cursor: pointer;
@@ -438,7 +474,7 @@ ul {
     display: none;
 }
 .afile:hover {
-    background-color: grey;
+    background-color: #ccc;
 
 }
 
@@ -534,6 +570,11 @@ nodes.forEach((node) => {
       }
 
     function showNextLink() {
+      // The lesson menu is on the page only while a lesson is open.
+      if (!document.getElementById('menu')) {
+        hideNextLink()
+        return
+      }
       var nextLinks = document.getElementsByClassName('nextLink');
       for (var i = 0; i < nextLinks.length; i++) {
         nextLinks[i].style.display = 'inline-block';
@@ -766,20 +807,17 @@ function getPreviousElement(node) {
     </div>
 	</div>
   
-  <!-- text is only visible on mouseover -->
-  <div id="filebar" style="background-color:#eee; display: flex; justify-content: space-between;">
-    <span style="background-color:#eee;">
-      <b id="fileNavigation" style="cursor: pointer;">
+  <div id="filebar">
+    <span id="filePath">
+      <span id="fileNavigation" style="cursor: pointer;">
         <b class='topRow afile' role="button" tabindex="0" aria-label='open folder /home' title='/home' onclick="showFiles();pathOpen('home')">/</b>
-      </b>
-    </span>
-    <span style="flex-grow: 1; margin: 0 20px;"></span>
-    <span style="background-color:#eee;">
+      </span><b id="fileName" role="button" tabindex="0" aria-label="save main.go" onclick="saveFile()" title="">main.go</b>
       <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
-      <b id="fileName" role="button" tabindex="0" aria-label="save main.go" onclick="saveFile()" title="">main.go</b>&nbsp;&nbsp;
+    </span>
+    <span id="fileTools">
       <b id="editReadme" role="button" tabindex="0" aria-label="edit readme" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
-      <b id="download-button" role="button" tabindex="0" aria-label="download this file" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
-      <b role="button" tabindex="0" aria-label="toggle full screen mode" title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
+      <b id="download-button" role="button" tabindex="0" aria-label="download this file" title="download this file">⬇</b>
+      <b role="button" tabindex="0" aria-label="toggle full screen mode" title="toggle full screen mode" style="font-size:18px;line-height:1" onclick="toggleHead()">⤡</b>
     </span>
   </div>
 	  
@@ -788,7 +826,7 @@ function getPreviousElement(node) {
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
           <div style="white-space: nowrap; margin-bottom:8px;">
-          <b id="backButton" role="button" tabindex="0" aria-label="back to the folder above" title="back to the folder above" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput" aria-label="upload a file into this folder">
+          <b id="backButton" role="button" tabindex="0" aria-label="back to the folder above" title="back to the folder above" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;<input type="file" id="fileInput" title="upload a file into this folder" style="width:100px;color:transparent" aria-label="upload a file into this folder">
           
           
           </div>
@@ -815,7 +853,8 @@ function getPreviousElement(node) {
       <div id="controls" class="controls">
         <div class="item1" >
           <div style="display: flex; align-items: center;">
-          <input id="runButton" type="button" name="button" value="loading.." style="font-size:12px;width:80px;margin-left:5px;" onclick="runOrStop()" disabled/>
+          <input id="runButton" type="button" name="button" value="loading.." onclick="runOrStop()" disabled/>
+          <span id="runKeys"></span>
           <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
@@ -983,7 +1022,7 @@ function dragElement(element, direction){
             delta.x = Math.min(Math.max(delta.x, -md.firstWidth),
                        md.secondWidth);
 
-            element.style.left = md.offsetLeft + delta.x + "px";
+            panelDragged = true
             first.style.width = (md.firstWidth + delta.x) + "px";
             second.style.width = (md.secondWidth - delta.x) + "px";
         }
@@ -1322,6 +1361,7 @@ async function runProgram(dir, buttonName, args, timeout) {
   const output = document.querySelector('#output')
   running++
   button.value = 'Stop'
+  button.classList.add('stop')
   output.setAttribute('aria-busy', 'true')
   try {
     return await goRun(dir, buttonName, args, timeout)
@@ -1329,6 +1369,7 @@ async function runProgram(dir, buttonName, args, timeout) {
     running--
     if (running === 0) {
       button.value = 'Run'
+      button.classList.remove('stop')
       output.setAttribute('aria-busy', 'false')
     }
   }
@@ -1343,6 +1384,8 @@ document.addEventListener('keydown', function (event) {
   }
 })
 
+document.querySelector('#runKeys').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter'
+
 // runOrStop is what the Run button does.
 function runOrStop() {
   if (running > 0) {
@@ -1356,6 +1399,7 @@ function runOrStop() {
 async function goRunner(fileName,buttonName) {
   const timeout = runTimeout
   document.querySelector('#output').innerHTML = '' //clear old results
+  document.querySelector('#status').innerHTML = ''
   debugLog("goRunner(",fileName,buttonName,")")  
     try {
         argString=document.querySelector('#argString').value
@@ -1466,6 +1510,7 @@ window.gocoder = (function () {
       showFiles()
       pathOpen(dir + '/main.go')
       document.querySelector('#output').innerHTML = ''
+      document.querySelector('#status').innerHTML = ''
       start = Math.round(began) // what the page measures the run time from
     }
     const response = await runProgram(dir, 'run', options.args || '', timeout)
