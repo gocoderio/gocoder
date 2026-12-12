@@ -107,7 +107,8 @@ function asksPermission(proxy) {
 function safariRefuses(proxy) {
   return asksPermission(proxy) && location.protocol === 'https:' && /^Apple/.test(navigator.vendor)
 }
-const SAFARI_REFUSES = 'Safari does not let a website reach a proxy on this computer. Use Chrome, or a proxy with an https address.'
+const SAFARI_REFUSES = 'Safari does not let a website reach a proxy on this computer. Use Chrome, or run GoCoder itself on this computer, which has its own proxy:\n' +
+  document.querySelector('#runLocally code').textContent
 
 // testProxy fetches a page through the proxy and says how that went.
 async function testProxy() {
@@ -243,7 +244,10 @@ function showHints(stdout, stderr) {
     }
   }, true)
 
-  if (window.GOCODER_PROXY) document.querySelector('#proxyName').textContent = 'This computer'
+  if (window.GOCODER_PROXY) {
+    document.querySelector('#proxyName').textContent = 'This computer'
+    document.querySelector('#runLocally').style.display = 'none'
+  }
 
   let saved = null
   try {

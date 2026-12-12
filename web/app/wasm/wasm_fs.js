@@ -217,7 +217,7 @@ function runReadme(filepath){
         //}else{
     //}
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' aria-label="go to the top of the lesson" onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>`+menuResult
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' aria-label="go to the top of the lesson" onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>` // the menu is added after it below
    
     // Select all elements with the target class
     const elementsWithClass = document.querySelectorAll('.language-mermaid, #readmeContent div.mermaid');
