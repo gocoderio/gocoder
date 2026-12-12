@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/build"
 	"go/parser"
 	"go/token"
 	"io"
@@ -15,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	pathpkg "path"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,8 +66,8 @@ type importedPkg struct {
 
 // fetchImports downloads what the program in the folder dir needs. The error is about a line
 // of the program, like a compile error, or the error of ctx. packages is how many there are in
-// home/src that the program uses.
-func fetchImports(ctx context.Context, dir string) (packages int, err error) {
+// home/src that the program uses. With tests, it is also for the test files in dir.
+func fetchImports(ctx context.Context, dir string, tests bool) (packages int, err error) {
 	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile()}
 	if mod := nearestGoMod(dir); mod != nil {
 		if mod.Module != nil {
@@ -84,7 +82,7 @@ func fetchImports(ctx context.Context, dir string) (packages int, err error) {
 	seen := map[string]bool{dir: true} // folders
 	// One level of imports at a time: so the go.mod files of all the program's own imports
 	// have been read when the packages that those have in common are downloaded.
-	for level := importsOf(dir, importedPkg{}); len(level) > 0; {
+	for level := importsOf(dir, importedPkg{}, tests); len(level) > 0; {
 		var next []importedPkg
 		for _, pkg := range level {
 			pkgDir, err := f.fetch(pkg)
@@ -105,7 +103,7 @@ func fetchImports(ctx context.Context, dir string) (packages int, err error) {
 			if mod := nearestGoMod(pkgDir); mod != nil {
 				f.want(mod)
 			}
-			next = append(next, importsOf(pkgDir, pkg)...)
+			next = append(next, importsOf(pkgDir, pkg, false)...)
 		}
 		level = next
 	}
@@ -356,17 +354,16 @@ func modulePaths(pkgPath string, known map[string]string) []string {
 }
 
 // importsOf returns what the Go files in dir import: the files that yaegi loads, so not the
-// tests or the files for another system. by is the package in dir, or empty for the program.
-func importsOf(dir string, by importedPkg) []importedPkg {
-	bctx := build.Default
-	bctx.GOOS, bctx.GOARCH = runtime.GOOS, runtime.GOARCH
-	bctx.CgoEnabled = false
+// files for another system, or the tests unless tests is true. by is the package in dir, or
+// empty for the program.
+func importsOf(dir string, by importedPkg, tests bool) []importedPkg {
+	bctx := buildContext()
 	files, _ := dfs.ReadDir(dir)
 	var pkgs []importedPkg
 	seen := map[string]bool{}
 	for _, file := range files {
 		name := file.Name()
-		if file.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if file.IsDir() || !strings.HasSuffix(name, ".go") || !tests && strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		if ok, err := bctx.MatchFile(dir, name); err != nil || !ok {

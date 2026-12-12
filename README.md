@@ -17,6 +17,10 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
 - **The page** is plain HTML and JavaScript with a CodeMirror editor, in `web/app`.
 
+## Run tests
+
+The **Test** button is there in a folder that has `_test.go` files. It runs them as `go test -v` does, with Go's own `testing` package: subtests, examples, benchmarks (`-bench .` in the arguments, under Options), the seeds of fuzz tests, `TestMain` and tests in package `x_test`. The keys of Run with Shift do the same. A test that panics ends the run, as in Go. `-race`, `-cover` and `-fuzz` do not work in the browser.
+
 ## Run Go from a script
 
 The page has one function for scripts and tools that drive it, such as a browser extension or an AI assistant with a browser. It runs a program and gives back what happened as one value:
@@ -32,18 +36,20 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `running` | `true` when the program has not ended yet; `ok` and `exitCode` are then `null`. See `gocoder.wait` below |
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
-| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
+| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit`, `test` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
+| `queued` | Only there when the program has not started yet: how many programs it waits for |
 | `hint` | What to do next, when there is something: how to wait for the program, or how to use the proxy after a browser refused a fetch |
 | `ms` | How long it took to compile and run the program, without downloading packages |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
 
 - `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
-- Calls run one at a time, in the order they were made.
-- The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
+- `gocoder.test(source, tests, options)` runs the tests in `tests`, the text of a `_test.go` file, as `go test -v` does. Its result also has `tests`, a list of `{ name, result, ms }` with `pass`, `fail` or `skip` as the result. When tests fail, `error.kind` is `test`. `{ args: '-run TestAdd' }` passes flags of `go test`.
+- Calls run one at a time, in the order they were made. A call that waits for its turn says so with `queued`. With `{ replace: true }` it does not wait: the program that runs is stopped, and the ones that wait are dropped.
+- The source is saved as `/home/src/gocoder-run/main.go`, and tests as `main_test.go` there, which each call overwrites.
 - A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. Downloading packages and compiling do not count; compiling has a limit of 30 seconds of its own. What the program printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
-- `gocoder.stop()` stops the program that is running, whoever started it, and returns whether there was one. Its `gocoder.run` call then resolves with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
-- Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait()` waits for it again, and gives its result once it has ended. `{ wait: 10000 }` and `gocoder.wait(10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
+- `gocoder.stop()` stops the program that is running, whoever started it, and the ones that wait for their turn, and returns whether there were any. Their `gocoder.run` calls then resolve with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
+- Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait()` waits for it again, and gives its result once it has ended. `gocoder.wait(0)` tells at once how it is doing. `{ wait: 10000 }` and `gocoder.wait(10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
 - [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.
 
 ## Build and run it
@@ -88,8 +94,9 @@ yaegi does not support the browser, so GoCoder builds with its own copy of it, i
 | `go1_26_std_js_wasm.gz`, `zz_gocoder_js_wasm.go.txt` | The types of Go's standard library for the browser. yaegi cannot load a program without them. Made by `scripts/yaegi-jsdata.sh`, with yaegi's own generator |
 | `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
 | `yield.go.txt` | Lets timers and the page run while a program computes, so that it can be stopped. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
+| `testing.go.txt` | What running tests needs: it loads `_test.go` files, gives the messages of a test the right line numbers, and keeps a test that panics from stopping GoCoder. `scripts/yaegi.sh` adds the calls to it |
 
-GoCoder is also built with a copy of Go, in `./.goroot`, that has two lines of the `reflect` package changed. Without that, programs that use large packages can crash Go in the browser. `scripts/goroot.sh` makes it and explains why.
+GoCoder is also built with a copy of Go, in `./.goroot`, that has three lines changed: two in the `reflect` package, without which programs that use large packages can crash Go in the browser, and one in `syscall`, which makes printing about five times as fast. `scripts/goroot.sh` makes it and explains why.
 
 To move to a newer yaegi or Go release, change `YAEGI_VERSION` in `scripts/yaegi.sh` or the `go` line in `go.mod`, run `scripts/yaegi-jsdata.sh`, then build.
 
@@ -121,6 +128,7 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 | Path | What it is |
 |---|---|
 | `gocoder.go`, `gocoder_wasm.go` | The Go side: runs programs with yaegi and connects them to the page |
+| `testrun.go` | Runs the tests of a folder |
 | `syscall_js_wasm.go` | Lets programs use `syscall/js` |
 | `modules.go` | Downloads the packages a program imports |
 | `proxy` | The proxy at proxy.gocoder.io, for fetching from sites that do not allow requests from a web page |

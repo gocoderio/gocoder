@@ -9,9 +9,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/ioutil"
 	"net/http"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -160,6 +162,7 @@ func proxyPrefix(proxy string) string {
 
 // gorun runs the Go program in the folder pathName (like home/src/github.com/udhos/xrun),
 // for at most timeout, and returns what it wrote to standard output and standard error.
+// When buttonName is "test" it runs the tests of the folder instead (testrun.go).
 // The time does not include downloading packages and compiling.
 // Programs run one at a time: a call waits for the ones before it.
 func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration) (myStdout, myStderr string) {
@@ -179,21 +182,38 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 			debugln("recovered from panic:", myStderr)
 		}
 	}()
-	if buttonName != "run" {
-		return "", "Running tests is not supported."
-	}
+	isTest := buttonName == "test"
 
-	fileName, err := findMainProgram(pathName)
-	if err != nil {
-		debugln("findMainProgram error:", err.Error())
-		return "", err.Error()
+	dir := pathName
+	fileName := dir + "/" + pathpkg.Base(dir) + ".test" // what go test makes
+	if !isTest {
+		var err error
+		if fileName, err = findMainProgram(pathName); err != nil {
+			debugln("findMainProgram error:", err.Error())
+			return "", err.Error()
+		}
+		dir = filepath.Dir(fileName)
 	}
-	dir := filepath.Dir(fileName)
 	if !strings.HasPrefix(dir, goPath+"/src/") {
 		return "", "A program has to be in a folder under /" + goPath + "/src to run."
 	}
 	pkgPath := strings.TrimPrefix(dir, goPath+"/src/") // its import path
-	packages, err := fetchImports(stopCtx, dir)        // before the clock of timeout starts
+	sources := map[string]string{dir + "/" + entryFile: entrySource}
+	var tests *testFiles
+	if isTest {
+		var err error
+		if tests, err = findTests(dir); err != nil {
+			return "", "Program compile error=[" + err.Error() + "]"
+		}
+		if tests == nil {
+			return "?   \t" + pkgPath + "\t[no test files]\n", ""
+		}
+		if userArgs, err = testArgs(userArgs); err != nil {
+			return "", err.Error() + "\nexit status 2\n"
+		}
+		pkgPath, sources = tests.loadPath(), tests.sources()
+	}
+	packages, err := fetchImports(stopCtx, dir, isTest) // before the clock of timeout starts
 	if err != nil {
 		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
 			return "", text
@@ -246,6 +266,18 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	// flag.CommandLine is created from os.Args[0] when the program starts, so make a new one.
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	defer func() { os.Args = hostArgs }()
+	var programStdout io.Writer = stdout
+	var run *testRun
+	if isTest {
+		run = newTestRun(tests)
+		defer run.end()
+		// Package testing writes to this os.Stdout. A nil Options.Stdout means the same one: it is
+		// another file while an example runs, to compare what that prints.
+		programStdout = nil
+		hostStdout := os.Stdout
+		os.Stdout = stdout
+		defer func() { os.Stdout = hostStdout }()
+	}
 
 	programCtx, cancel := context.WithCancel(stopCtx) // ends the program, also while it loads
 	defer cancel()
@@ -277,9 +309,10 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	}
 	defer startCallbacks(onGoPanic)()
 
-	entry := dir + "/" + entryFile
-	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
-		return "", err.Error()
+	for name, source := range sources {
+		if err := dfs.WriteFile(name, []byte(source), 0o666); err != nil {
+			return "", err.Error()
+		}
 	}
 	showPreparing(packages)
 	defer showPreparing(0)
@@ -288,7 +321,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		// package under home/src by its import path, whether or not a folder has a go.mod.
 		Dir:       goPath + "/src",
 		GoPath:    goPath,
-		Stdout:    stdout,
+		Stdout:    programStdout,
 		Stderr:    stderr,
 		UseUnsafe: true,
 		Exec:      vm.ExecMock, // packages that import os/exec load; nothing is run
@@ -305,7 +338,10 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		IgnoreUnusedExprs: true,
 		IgnoreTestFiles:   true,
 	}, pkgPath)
-	os.Remove(entry)
+	for name := range sources {
+		os.Remove(rooted(name))
+	}
+	os.Remove(rooted(dir + "/" + externalDir))
 	showPreparing(0)
 	if err != nil {
 		out, errOut := output()
@@ -314,7 +350,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		if text := stoppedText(err, stopCtx.Err() != nil, limit); text != "" {
 			return out, errOut + text
 		}
-		return out, errOut + "Program compile error=[" + loadErrorText(err, pkgPath) + "]"
+		return out, errOut + "Program compile error=[" + loadErrorText(err, pkgPath, dir) + "]"
 	}
 	defer program.Close()
 
@@ -324,6 +360,9 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	limitMu.Lock()
 	if began.IsZero() {
 		began = time.Now()
+	}
+	if isTest {
+		run.began = began
 	}
 	ctx, ended := context.WithDeadline(programCtx, began.Add(timeout))
 	limitMu.Unlock()
@@ -336,12 +375,31 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	done := make(chan any, 1) // nil, or what the program panicked with
 	go func() {
 		defer func() { done <- recover() }()
-		if _, err := program.Call(ctx, "GoCoderMain"); err != nil {
+		var args []any
+		if isTest {
+			args = []any{func() *os.File { return os.Stdout }, run.run}
+		}
+		if _, err := program.Call(ctx, "GoCoderMain", args...); err != nil {
 			panic(err)
 		}
 	}()
 	var failure any
 	inGoroutine := false
+	// A program that has been told to stop gets a moment, so it is not still printing when its
+	// output is read. One that waits inside Go's own code is left behind.
+	var testsOver <-chan struct{}
+	if isTest {
+		testsOver = ctx.Done()
+	}
+	waitForEnd := func() {
+		if isTest {
+			program.Close() // tests run in goroutines of package testing, which ctx does not stop
+		}
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
+	}
 	select {
 	case failure = <-done:
 		// A goroutine may have panicked first: then that is why main ended.
@@ -352,19 +410,18 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		}
 	case failure = <-goPanic:
 		inGoroutine = true
-		// main has been told to stop: give it a moment, so it is not still printing
-		// when its output is read.
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-		}
+		waitForEnd()
 	case <-stopCtx.Done():
 		failure = errStopped
-		// As above. A program that waits inside Go's own code is left behind.
+		waitForEnd()
+	case <-testsOver:
+		failure = ctx.Err()
 		select {
-		case <-done:
-		case <-time.After(time.Second):
+		case failure = <-goPanic: // which is why ctx ended
+			inGoroutine = true
+		default:
 		}
+		waitForEnd()
 	case <-time.After(timeout + time.Second):
 		failure = context.DeadlineExceeded
 	}
@@ -378,13 +435,20 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	}
 	program.Close() // stop the goroutines it left running, before its output is read
 	out, errOut := output()
-	if failure != nil {
-		if text := failureText(failure, stack, inGoroutine, stopCtx.Err() != nil, timeout); text != "" {
-			return out, errOut + text
-		}
+	if isTest {
+		failure, stack, inGoroutine = run.failure(failure, stack, inGoroutine)
 	}
-	checkAnswer(pathName, out)
-	return out, errOut
+	text := ""
+	if failure != nil {
+		text = failureText(failure, stack, inGoroutine, stopCtx.Err() != nil, timeout)
+	}
+	if isTest {
+		return out + run.summary(text != ""), errOut + text
+	}
+	if text == "" {
+		checkAnswer(pathName, out)
+	}
+	return out, errOut + text
 }
 
 // startCallbacks is called when a program starts, and returns what to call when it has ended.
@@ -393,10 +457,10 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 var startCallbacks = func(onPanic func(any)) (end func()) { return func() {} }
 
 // loadErrorText is the message of an error from loading a program, with paths as GoCoder
-// shows them (home/src/...) and without GoCoder's own file in it.
-func loadErrorText(err error, pkgPath string) string {
+// shows them (home/src/...) and without GoCoder's own file in it. dir is the program's folder.
+func loadErrorText(err error, pkgPath, dir string) string {
 	text := err.Error()
-	if strings.Contains(text, "GoCoderMain") || strings.Contains(text, entryFile) {
+	if pkgPath == strings.TrimPrefix(dir, srcDir+"/") && (strings.Contains(text, "GoCoderMain") || strings.Contains(text, entryFile)) {
 		return "func main is required"
 	}
 	text = strings.TrimPrefix(text, pkgPath+": ")
@@ -406,7 +470,7 @@ func loadErrorText(err error, pkgPath string) string {
 // stoppedText says why a program was stopped, when err is the error of a stopped program:
 // by stopRun (byCaller), or because its time was up. It is empty for another error.
 func stoppedText(err error, byCaller bool, timeout time.Duration) string {
-	if !errors.Is(err, errStopped) && !errors.Is(err, vm.ErrCanceled) &&
+	if !errors.Is(err, errStopped) && !errors.Is(err, vm.ErrCanceled) && !errors.Is(err, vm.ErrClosed) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return ""
 	}

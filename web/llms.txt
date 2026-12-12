@@ -1,6 +1,6 @@
 # GoCoder
 
-> GoCoder runs Go programs in the web browser, with no server and nothing to install. A script, or an AI assistant that can run JavaScript in a page, can run Go with one call.
+> GoCoder runs Go programs in the web browser, with no server and nothing to install. A script, or an AI assistant that can run JavaScript in a page, can run Go, and Go tests, with one call.
 
 Open https://gocoder.io/app/ and run this JavaScript in the page:
 
@@ -8,13 +8,14 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 
 ## gocoder.run(source, options)
 
-Runs a Go program and resolves when it ends. It waits for the page to finish loading, and calls run one at a time. source is one file, with package main and func main.
+Runs a Go program and resolves when it ends. It waits for the page to finish loading. source is one file, with package main and func main.
 
 Options, all optional:
 
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
 - show: true also opens the source in the editor and shows the output on the page.
 - args: a command line for the program, as one string.
+- replace: true stops the program that is running, and any that wait, and runs this one at once.
 - wait: how many milliseconds to wait for the program before returning. 25000 when not given. This does not stop the program; timeout does.
 
 It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
@@ -22,8 +23,19 @@ It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
 - ok: true when the program compiled and ended without a panic or a non-zero exit.
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
-- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit or internal. line is the line of the source, or null. A timeout also has a hint.
+- queued: only there when the program has not started yet: how many programs it waits for.
+- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal. line is the line of the source, or null. A timeout also has a hint.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch.
+
+## gocoder.test(source, tests, options)
+
+Runs tests, as go test -v does. source is the program or package, and tests is the text of its _test.go file:
+
+    JSON.stringify(await gocoder.test(
+      'package calc\nfunc Add(a, b int) int { return a + b }',
+      'package calc\nimport "testing"\nfunc TestAdd(t *testing.T) { if Add(1, 2) != 3 { t.Error("wrong") } }'))
+
+The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
 
 ## gocoder.wait()
 
@@ -31,13 +43,13 @@ gocoder.run returns after 25 seconds even when the program has not ended, so tha
 
     JSON.stringify(await gocoder.wait())
 
-It waits for the last program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(10000). It also gives the result of a program that has already ended, for example when your tool lost the first answer.
+It waits for the last program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(10000). It also gives the result of a program that has already ended, for example when your tool lost the first answer. gocoder.wait(0) does not wait: it tells at once how the program is doing.
 
 ## gocoder.stop()
 
-Stops the program that is running and returns whether there was one. Its gocoder.run call then resolves with error.kind "stopped".
+Stops the program that is running, and any that wait for their turn, and returns whether there were any. Their calls then resolve with error.kind "stopped".
 
-Programs run one at a time, so stop a program you no longer need before you run another.
+Programs run one at a time. A second gocoder.run waits for the first to end, and its result says so with queued. Pass { replace: true } when you no longer need the first one.
 
 ## Good to know
 
@@ -45,6 +57,7 @@ Programs run one at a time, so stop a program you no longer need before you run 
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies.
 - Programs can use syscall/js to run JavaScript in the browser and to work with the page. It is the GoCoder page itself, so run JavaScript that you do not trust in a sandboxed iframe.
 - A program runs in its own folder, as with go run. A relative path such as out.png is next to its main.go.
+- crypto/rand works: it uses the browser's secure random numbers.
 - Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
 - To click a button on the page, find it by its name, such as "Run" or "Stop".
 

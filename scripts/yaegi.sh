@@ -10,6 +10,8 @@
 #   - yield.go: lets timers and the page run while a program computes, so that it can be
 #     stopped. Two lines of yaegi's vm/budget.go are changed to call it. It also tells when
 #     a program's own code starts, for which a line is added to vm/plugin.go.
+#   - testing.go: what running tests needs: loading _test.go files, the line numbers in their
+#     messages, and panics. vm/srcload.go, vm/exit.go and vm/callers.go are changed to call it.
 # Nothing else is changed.
 #
 # scripts/build.sh runs this. Run it yourself before "go test" in a new clone.
@@ -28,7 +30,8 @@ add_files() { # $1 is "cmp -s" to check the copy, or "cp" to make it
     $1 yaegi_js/zz_gocoder_js_wasm.go.txt .yaegi/stdtypes/zz_gocoder_js_wasm.go &&
     $1 yaegi_js/getg_other.go.txt .yaegi/vm/getg_other.go &&
     $1 yaegi_js/getg_wasm.s.txt .yaegi/vm/getg_wasm.s &&
-    $1 yaegi_js/yield.go.txt .yaegi/vm/yield.go
+    $1 yaegi_js/yield.go.txt .yaegi/vm/yield.go &&
+    $1 yaegi_js/testing.go.txt .yaegi/vm/gocoder_testing.go
 }
 
 # Whether vm/budget.go and vm/plugin.go in the copy call yield.go in all three places.
@@ -37,7 +40,13 @@ calls_yield() {
     grep -q '^		callOnInit()$' .yaegi/vm/plugin.go
 }
 
-if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s" && calls_yield; then
+# Whether the copy calls testing.go in all four places.
+calls_testing() {
+  [ "$(grep -c 'importTested(&' .yaegi/vm/srcload.go)" = 2 ] && grep -q '^	if fn, ok := testMethod(t, name); ok {$' .yaegi/vm/exit.go &&
+    grep -q '^	cx.noteTestPanic(val)$' .yaegi/vm/callers.go
+}
+
+if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s" && calls_yield && calls_testing; then
   exit 0 # already made
 fi
 
@@ -61,6 +70,13 @@ perl -pi -e 's/^(func \(cx \*ctx\) refill\(\) \{)$/$1\n\tyield()/; s/^\tcx\.limi
 perl -pi -e 's/^(\t\tm\.runInits\(ctx, inits\))$/\t\tcallOnInit()\n$1/' .yaegi/vm/plugin.go
 calls_yield || {
   echo "Could not find where to call yield.go in vm/budget.go and vm/plugin.go of yaegi $YAEGI_VERSION" >&2
+  exit 1
+}
+perl -pi -e 's/\bl\.ctx\.ImportDir\(dir, 0\)/importTested(&l.ctx, dir)/; s/:= ctx\.ImportDir\(dir, 0\)/:= importTested(&ctx, dir)/' .yaegi/vm/srcload.go
+perl -pi -e 's/^(func \(m \*Machine\) lookupMethod\(.*\{)$/$1\n\tif fn, ok := testMethod(t, name); ok {\n\t\treturn &methodFunc{t: t, fn: fn, replaced: true}\n\t}/' .yaegi/vm/exit.go
+perl -pi -e 's/^(func \(cx \*ctx\) notePanic\(val any\) \{)$/$1\n\tcx.noteTestPanic(val)/' .yaegi/vm/callers.go
+calls_testing || {
+  echo "Could not find where to call testing.go in vm/srcload.go, vm/exit.go and vm/callers.go of yaegi $YAEGI_VERSION" >&2
   exit 1
 }
 echo "$YAEGI_VERSION" > .yaegi/.version
