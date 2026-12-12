@@ -1,8 +1,9 @@
 // The Options next to Run: the arguments of the program, and the proxy that programs use.
 
 // What programs get as $PROXY, which goes in front of the address to fetch: see
-// proxy/README.md. "" means no proxy. Options changes it.
-const DEFAULT_PROXY = 'https://proxy.gocoder.io/'
+// proxy/README.md. "" means no proxy. Options changes it. GOCODER_PROXY is set when GoCoder
+// runs on the user's own computer (local/main.go), which has a proxy of its own.
+const DEFAULT_PROXY = window.GOCODER_PROXY || 'https://proxy.gocoder.io/'
 var PROXY = DEFAULT_PROXY
 
 const programArgs = new Map() // folder -> the arguments typed for its program. Not saved: they can hold a key.
@@ -241,6 +242,8 @@ function showHints(stdout, stderr) {
       button.focus()
     }
   }, true)
+
+  if (window.GOCODER_PROXY) document.querySelector('#proxyName').textContent = 'This computer'
 
   let saved = null
   try {

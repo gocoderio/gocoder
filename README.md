@@ -58,6 +58,8 @@ cd gocoder
 
 If you cloned without `--recurse-submodules`, fetch the example code with `git submodule update --init`.
 
+To only use GoCoder on your own computer, there is no need to build it: `go run github.com/gocoderio/gocoder/local@latest` serves it together with a proxy that uses your own internet connection. See [local/README.md](local/README.md).
+
 ## Change it
 
 | To change | Edit | Then |

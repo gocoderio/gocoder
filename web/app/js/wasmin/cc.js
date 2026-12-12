@@ -174,7 +174,9 @@ $(document).ready(function(){
         //openDialog: {bottom: true},
         //extraKeys: {'Alt-F': 'findPersistent'}
     });
-    editor.getInputField().setAttribute('aria-label', 'code editor')
+    // Without the word code: password managers take such a field for one for a login code.
+    editor.getInputField().setAttribute('aria-label', 'Go source editor')
+    editor.getInputField().setAttribute('autocomplete', 'off')
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
         if (!AI_ENABLED) return
         if (gutter === 'CodeMirror-linenumbers') {

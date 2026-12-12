@@ -18,6 +18,8 @@ Many APIs allow requests from any page. Those do not need the proxy.
 
 ## Use another proxy
 
+The easiest is to run GoCoder on your own computer, which comes with a proxy: see [local/README.md](../local/README.md). It works in Safari too.
+
 **Options**, next to Run in GoCoder, has a field for the address of your own proxy, and a button that tests it. The browser remembers it. Any proxy works that:
 
 - takes the address to fetch after its own, like this one, also when its own ends in `=`, as in `https://my-proxy.example/?url=`
