@@ -87,7 +87,6 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 | `home/src` | Example code and the Go tour (submodules), built into the binary |
 | `yaegi_js/` | The files GoCoder adds to yaegi so that it runs in the browser |
 | `scripts/` | Build, serve and deploy scripts |
-| `NOTES.md` | Development notes |
 
 ## History
 
