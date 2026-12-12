@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/traefik/yaegi/v2/stdtypes"
+	"github.com/traefik/yaegi/v2/vm"
 )
 
 // This function works differently than goRead
@@ -57,9 +58,44 @@ func debugAlert(data string) {
 	<-done
 }
 
+// pageInterval is how long a program computes before the page gets a turn.
+const pageInterval = 50 * time.Millisecond
+
+// shareThread makes a program that computes give the page a turn every pageInterval, to
+// draw and to handle events such as a click on Stop: Go and the page share one thread,
+// and JavaScript only runs when every goroutine waits.
+func shareThread() {
+	var (
+		turn chan struct{} // closed when the page has had its turn; nil when it is not due
+		last time.Time     // when the last turn ended
+	)
+	// A message comes back after the events that are waiting. Unlike a timer, the browser
+	// does not slow it down in a tab that is not in front.
+	channel := js.Global().Get("MessageChannel").New()
+	channel.Get("port1").Set("onmessage", js.FuncOf(func(this js.Value, args []js.Value) any {
+		close(turn)
+		turn, last = nil, time.Now()
+		return nil
+	}))
+	port := channel.Get("port2")
+	// No lock: nothing interrupts a goroutine here.
+	vm.OnYield = func() {
+		if turn == nil {
+			if time.Since(last) < pageInterval {
+				return
+			}
+			turn = make(chan struct{})
+			port.Call("postMessage", js.Null())
+		}
+		<-turn // every busy goroutine has to wait, or the page gets no turn
+	}
+}
+
 func setup() {
+	shareThread()
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
+	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
 	js.Global().Set("goLs", goLsWrapper())
 	js.Global().Set("goMkdir", goMkdirWrapper())
 	js.Global().Set("goIsdir", goIsdirWrapper())

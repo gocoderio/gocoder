@@ -7,10 +7,17 @@ import "runtime"
 // goroutine, so while a program computed, no timer ran: not the one that stops a
 // program that takes too long, and not the program's own time.Sleep or time.After.
 
+// OnYield, when set, is called each time a busy goroutine of a program yields. GoCoder
+// uses it to let the page handle events (gocoder_wasm.go).
+var OnYield func()
+
 // yield lets the other goroutines and the timers run. The step count calls it each
 // time it takes a new chunk of steps, at most maxChunk steps after the last one.
 func yield() {
 	if runtime.GOARCH == "wasm" {
+		if OnYield != nil {
+			OnYield()
+		}
 		runtime.Gosched()
 	}
 }

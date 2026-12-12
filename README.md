@@ -26,7 +26,7 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `ok` | `true` when the program compiled and ended without a panic or a non-zero exit |
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
-| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `exit` or `internal`. `line` is the source line, or `null` when it is not known |
+| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known |
 | `ms` | How long the call took |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
@@ -34,8 +34,9 @@ A second argument takes options: `{ args: 'a "b c"' }` gives the program a comma
 - `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
 - Calls run one at a time, in the order they were made.
 - The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
-- A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button always stops a program after 5 seconds.
-- The page does not respond while a program computes. A tool that drives the page may give up on a call sooner than `timeout`, so keep it below the tool's own limit.
+- A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
+- `gocoder.stop()` stops the program that is running, whoever started it, and returns whether there was one. Its `gocoder.run` call then resolves with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
+- A tool that drives the page may give up on a call sooner than `timeout`. The program goes on running: call `gocoder.stop()` to end it.
 
 ## Build and run it
 
@@ -75,7 +76,7 @@ yaegi does not support the browser, so GoCoder builds with its own copy of it, i
 |---|---|
 | `go1_26_std_js_wasm.gz`, `zz_gocoder_js_wasm.go.txt` | The types of Go's standard library for the browser. yaegi cannot load a program without them. Made by `scripts/yaegi-jsdata.sh`, with yaegi's own generator |
 | `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
-| `yield.go.txt` | Lets timers run while a program computes, so that it can be stopped when its time is up. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
+| `yield.go.txt` | Lets timers and the page run while a program computes, so that it can be stopped. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
 
 To move to a newer yaegi or Go release, change `YAEGI_VERSION` in `scripts/yaegi.sh` or the `go` line in `go.mod`, run `scripts/yaegi-jsdata.sh`, then build.
 

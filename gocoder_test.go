@@ -140,6 +140,39 @@ func TestGorun(t *testing.T) {
 	}
 }
 
+// TestStopRun stops programs that would run for longer: one that computes, one that
+// waits, and one that computes while it loads. The next program has to run as usual.
+func TestStopRun(t *testing.T) {
+	sources := map[string]string{
+		"computes": "package main\n\nfunc main() {\n\tprintln(\"start\")\n\tfor {\n\t}\n}\n",
+		"waits":    "package main\n\nimport \"time\"\n\nfunc main() {\n\tprintln(\"start\")\n\ttime.Sleep(time.Hour)\n}\n",
+		"loads":    "package main\n\nvar x = spin()\n\nfunc spin() int {\n\tprintln(\"start\")\n\tfor {\n\t}\n}\n\nfunc main() { println(x) }\n",
+	}
+	if stopRun() {
+		t.Error("stopRun reports a program when none runs")
+	}
+	for name, source := range sources {
+		t.Run(name, func(t *testing.T) {
+			dir := "home/src/stop_test/" + name
+			if err := dfs.WriteFile(dir+"/main.go", []byte(source), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			time.AfterFunc(700*time.Millisecond, func() { stopRun() })
+			began := time.Now()
+			_, errs := gorun(dir, "run", nil, time.Minute)
+			if want := "start\nProgram runtime error=[stopped]"; errs != want {
+				t.Errorf("errs=%q, want %q", errs, want)
+			}
+			if d := time.Since(began); d > 5*time.Second {
+				t.Errorf("stopped after %v", d)
+			}
+			if got := runPath("home/src/github.com/dougwatson/xgoAES", "run", "Doug"); got != "Doug\n" {
+				t.Errorf("the next program printed %q", got)
+			}
+		})
+	}
+}
+
 // TestTourAnswers runs every tour lesson whose answer is already in its main.go and
 // checks the output against the lesson's .answer pattern, as the page does.
 func TestTourAnswers(t *testing.T) {

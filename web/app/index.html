@@ -1,4 +1,4 @@
-<html>
+<html style="overflow: hidden;">
 <!--
   To run Go from a script or a tool, without clicking: call gocoder.run(source) in this page.
 
@@ -7,6 +7,7 @@
   It resolves to { ok, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
   Pass { show: true } as a second argument to see the program and its output on the page too.
   A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
+  To stop it sooner, call gocoder.stop() while it runs.
   The README describes it: https://github.com/gocoderio/gocoder#run-go-from-a-script
 -->
 <head>
@@ -737,7 +738,10 @@ function getPreviousElement(node) {
   }
   </script>
 </head>
-<body style="overflow: hidden;">
+<!-- The page is taller than the window and must not scroll. "hidden" only stops the user: a script or tool
+     that scrolls a button into view would still shift the page. "clip" stops that too, and the browser
+     applies it to body only because html has an overflow of its own. -->
+<body style="overflow: clip;">
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
       <!-- Loads a public Go module from proxy.golang.org into /home/src. See importModule(). -->
@@ -765,16 +769,16 @@ function getPreviousElement(node) {
   <div id="filebar" style="background-color:#eee; display: flex; justify-content: space-between;">
     <span style="background-color:#eee;">
       <b id="fileNavigation" style="cursor: pointer;">
-        <b class='topRow afile' title='/home' onclick="showFiles();pathOpen('home')">/</b>
+        <b class='topRow afile' role="button" tabindex="0" aria-label='open folder /home' title='/home' onclick="showFiles();pathOpen('home')">/</b>
       </b>
     </span>
     <span style="flex-grow: 1; margin: 0 20px;"></span>
     <span style="background-color:#eee;">
       <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
-      <b id="fileName" onclick="saveFile()" title="">main.go</b>&nbsp;&nbsp;
-      <b id="editReadme" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
-      <b id="download-button" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
-      <b title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
+      <b id="fileName" role="button" tabindex="0" aria-label="save main.go" onclick="saveFile()" title="">main.go</b>&nbsp;&nbsp;
+      <b id="editReadme" role="button" tabindex="0" aria-label="edit readme" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
+      <b id="download-button" role="button" tabindex="0" aria-label="download this file" title="download this file" style="-webkit-text-stroke: 1px;cursor:pointer;font-size: x-small;">⬇</b>&nbsp;&nbsp;
+      <b role="button" tabindex="0" aria-label="toggle full screen mode" title="toggle full screen mode" style="-webkit-text-stroke: 2px; cursor:pointer;" onclick="toggleHead()">⤡</b>&nbsp;&nbsp;  
     </span>
   </div>
 	  
@@ -783,7 +787,7 @@ function getPreviousElement(node) {
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
           <div style="white-space: nowrap; margin-bottom:8px;">
-          <b id="backButton" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput">
+          <b id="backButton" role="button" tabindex="0" aria-label="back to the folder above" title="back to the folder above" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type="file" id="fileInput" aria-label="upload a file into this folder">
           
           
           </div>
@@ -810,8 +814,8 @@ function getPreviousElement(node) {
       <div id="controls" class="controls">
         <div class="item1" >
           <div style="display: flex; align-items: center;">
-          <input id="runButton" type="button" name="button" value="loading.." style="font-size:12px;width:80px;margin-left:5px;" onclick="document.querySelector('#output').innerHTML = '';setTimeout(function() {runner('run')}, 0);" disabled/>
-          <span name="button" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
+          <input id="runButton" type="button" name="button" value="loading.." style="font-size:12px;width:80px;margin-left:5px;" onclick="runOrStop()" disabled/>
+          <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
           </div>  
@@ -838,12 +842,12 @@ function getPreviousElement(node) {
         <div class="item6 PRO">
         </div>
         <div class="item7" style="margin-top: -2px;">
-          <span id="settings-btn" name="config" style="font-size:xx-large;cursor: pointer;display:none;" onclick="toggleModal()">
+          <span id="settings-btn" role="button" tabindex="0" aria-label="settings" name="config" style="font-size:xx-large;cursor: pointer;display:none;" onclick="toggleModal()">
           </span>
         </div>  
       
         <div class="item8" style="height: 100px;width:100%;grid-column: 1 / -1;">
-          <pre id="output" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
+          <pre id="output" role="log" aria-label="program output" aria-busy="false" style="height:50px;margin: 0px; display: flex; flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: scroll; white-space: pre-wrap;">output</pre>
         </div>
 
         <div id="modal-container" class="modal-container" style="bottom: 30px; padding-right:20px;display: none;">
@@ -1285,15 +1289,79 @@ Object.keys(IMPORT_EXAMPLES).forEach(function (name) {
   document.querySelector('#importExamples').appendChild(link)
 })
 
+const DEFAULT_TIMEOUT = 5000   // how many milliseconds a program may run before it is stopped
+const MAX_TIMEOUT = 600000     // ten minutes
+var runTimeout = DEFAULT_TIMEOUT // the limit of the Run button; offerLongerRun changes it until the page is reloaded
+
+// offerLongerRun adds a time limit box and a "Run again" button below the output of a
+// program that was stopped after timeout milliseconds. It suggests twice that time.
+function offerLongerRun(timeout) {
+  const form = document.createElement('form')
+  form.id = 'longerRun'
+  form.style.cssText = 'flex-basis:100%;margin:6px 0;font-size:12px;white-space:nowrap'
+  form.innerHTML = '<label style="display:inline">Time limit: <input type="number" min="1" step="any" required style="width:60px;font-size:12px"> seconds</label> <input type="submit" value="Run again" style="font-size:12px">'
+  const seconds = form.querySelector('input[type=number]')
+  seconds.max = MAX_TIMEOUT / 1000
+  seconds.value = Math.min(Math.max(Math.ceil(timeout * 2 / 1000), 1), MAX_TIMEOUT / 1000)
+  form.onsubmit = function (event) {
+    event.preventDefault()
+    runTimeout = Number(seconds.value) * 1000
+    runner('run')
+  }
+  const output = document.querySelector('#output')
+  output.appendChild(form)
+  output.scrollTop = output.scrollHeight // a program that printed a lot would hide it
+}
+
+var running = 0 // how many programs run or wait for their turn
+
+// runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
+async function runProgram(dir, buttonName, args, timeout) {
+  const button = document.querySelector('#runButton')
+  const output = document.querySelector('#output')
+  running++
+  button.value = 'Stop'
+  output.setAttribute('aria-busy', 'true')
+  try {
+    return await goRun(dir, buttonName, args, timeout)
+  } finally {
+    running--
+    if (running === 0) {
+      button.value = 'Run'
+      output.setAttribute('aria-busy', 'false')
+    }
+  }
+}
+
+// Controls that are not HTML buttons have role="button" and an aria-label, so that screen
+// readers and tools that drive the page can find them. Enter and Space press them.
+document.addEventListener('keydown', function (event) {
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.getAttribute('role') === 'button') {
+    event.preventDefault()
+    event.target.click()
+  }
+})
+
+// runOrStop is what the Run button does.
+function runOrStop() {
+  if (running > 0) {
+    goStop()
+    return
+  }
+  document.querySelector('#output').innerHTML = ''
+  setTimeout(function () { runner('run') }, 0)
+}
+
 async function goRunner(fileName,buttonName) {
+  const timeout = runTimeout
   document.querySelector('#output').innerHTML = '' //clear old results
   debugLog("goRunner(",fileName,buttonName,")")  
     try {
         argString=document.querySelector('#argString').value
         debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
-        const response = await goRun(currentPath,buttonName, argString)
+        const response = await runProgram(currentPath,buttonName, argString, timeout)
         debugLog("javascript->go goRunner response=",response)
-        goRunnerCallback(currentPath,response);
+        goRunnerCallback(currentPath,response,timeout);
     } catch (err) {
         console.error('Caught exception', err)
     }
@@ -1332,17 +1400,16 @@ var currentFile='/home' //default until it gets set by the user
 // The promise resolves to
 //   { ok, stdout, stderr, exitCode, error, ms }
 // ok is true when the program compiled and ended without a panic or a non-zero exit.
-// error is null, or { kind, message, line }: kind is "compile", "panic", "timeout", "exit"
-// or "internal"; line is the line of the source it points at, or null when not known.
+// error is null, or { kind, message, line }: kind is "compile", "panic", "timeout", "stopped",
+// "exit" or "internal"; line is the line of the source it points at, or null when not known.
 // stderr is what the Run button shows in bold: the program's own stderr, then the error.
 // options.args is a command line for the program (one string, as in the Args box).
 // options.timeout is how many milliseconds the program may run before it is stopped (5000
-// when not given, at most 600000). The page does not respond while a program computes.
+// when not given, at most 600000). gocoder.stop() stops the program that runs now.
 // options.show opens the source in the editor and shows the result on the page as well.
 // The source is kept in /home/src/gocoder-run/main.go, which each call overwrites.
 window.gocoder = (function () {
   const dir = 'home/src/gocoder-run'
-  const maxTimeout = 600000 // ten minutes: nothing but closing the page stops a program sooner
   let queue = Promise.resolve() // one program at a time: they share the engine
 
   // The engine is ready once the Go side has set its functions on the page.
@@ -1372,7 +1439,7 @@ window.gocoder = (function () {
     if ((m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr))) {
       fail('compile', m[1], lineIn(m[1]), 1)
     } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr))) {
-      fail('timeout', m[1], null, 2)
+      fail(m[1] === 'stopped' ? 'stopped' : 'timeout', m[1], null, 2)
     } else if ((m = /^panic: (.*)$/m.exec(stderr))) {
       fail('panic', m[1], lineIn(stderr.slice(m.index)), 2)
     } else if ((m = /^exit status (\d+)\n$/m.exec(stderr))) {
@@ -1382,9 +1449,9 @@ window.gocoder = (function () {
   }
 
   async function runNow(source, options) {
-    const timeout = options.timeout === undefined ? 5000 : options.timeout
-    if (typeof timeout !== 'number' || !(timeout >= 1 && timeout <= maxTimeout)) {
-      throw new TypeError('gocoder.run: timeout is in milliseconds, from 1 to ' + maxTimeout)
+    const timeout = options.timeout === undefined ? DEFAULT_TIMEOUT : options.timeout
+    if (typeof timeout !== 'number' || !(timeout >= 1 && timeout <= MAX_TIMEOUT)) {
+      throw new TypeError('gocoder.run: timeout is in milliseconds, from 1 to ' + MAX_TIMEOUT)
     }
     await ready
     const began = performance.now()
@@ -1396,12 +1463,12 @@ window.gocoder = (function () {
       document.querySelector('#output').innerHTML = ''
       start = Math.round(began) // what the page measures the run time from
     }
-    const response = await goRun(dir, 'run', options.args || '', timeout)
+    const response = await runProgram(dir, 'run', options.args || '', timeout)
     if (!Array.isArray(response) || response.length < 2) {
       return { ok: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
-    if (options.show) goRunnerCallback(dir, response)
+    if (options.show) goRunnerCallback(dir, response, timeout)
     return describe(response[0], response[1], Math.round(performance.now() - began))
   }
 
@@ -1412,6 +1479,9 @@ window.gocoder = (function () {
       queue = next.catch(function () {}) // a failed call must not block the ones after it
       return next
     },
+    // stop ends the program that runs now, whoever started it, and reports whether there was
+    // one. Its run call resolves with error.kind "stopped" and what it printed until then.
+    stop: function () { return typeof goStop === 'function' && goStop() },
   }
 })()
 
@@ -1425,6 +1495,7 @@ function runner(buttonName) {
     document.querySelector('#status').innerHTML = ''
     return
   }
+  if (running > 0) goStop() // from the keyboard: run this one instead
   saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
   if (fileName.endsWith(".js")){
@@ -1452,7 +1523,7 @@ function runner(buttonName) {
   
   
 }
-function goRunnerCallback(pathName,arr){
+function goRunnerCallback(pathName,arr,timeout){
     //all the rest of this needs to be in a callback
     debugLog("DDOONNEE")
   if (typeof arr == 'undefined' || arr.length<2){
@@ -1476,6 +1547,7 @@ function goRunnerCallback(pathName,arr){
   const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
   document.querySelector('#output').innerHTML = escapeHtml(myStdout)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+  if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout)
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 
   // yaegi reports a crash as "path/main.go:LINE:COL: panic". Its line number is not reliable, so it is not highlighted.

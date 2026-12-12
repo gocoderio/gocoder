@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/traefik/yaegi/v2/vm"
@@ -112,10 +113,43 @@ func GoCoderStack() string { return gocoderStack }
 // asks for another time.
 const runTimeout = 5 * time.Second
 
+// errStopped is why a program ended that stopRun stopped.
+var errStopped = errors.New("stopped")
+
+var (
+	runMu  sync.Mutex // held while a program runs: they share os.Args and the output files
+	stopMu sync.Mutex // guards stop
+	stop   func()     // stops the program that runs now, or nil
+)
+
+// stopRun stops the program that runs now, and reports whether there was one.
+func stopRun() bool {
+	stopMu.Lock()
+	defer stopMu.Unlock()
+	if stop == nil {
+		return false
+	}
+	stop()
+	return true
+}
+
+func setStop(f func()) {
+	stopMu.Lock()
+	stop = f
+	stopMu.Unlock()
+}
+
 // gorun runs the Go program in the folder pathName (like home/src/github.com/udhos/xrun),
 // for at most timeout, and returns what it wrote to standard output and standard error.
+// Programs run one at a time: a call waits for the ones before it.
 func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration) (myStdout, myStderr string) {
 	printCaller()
+	runMu.Lock()
+	defer runMu.Unlock()
+	stopCtx, stopNow := context.WithCancel(context.Background())
+	defer stopNow()
+	setStop(stopNow)
+	defer setStop(nil)
 	pathName = strings.Trim(pathName, "/")
 	debugf("gorun pathName=%v buttonName=%v\n", pathName, buttonName)
 	defer func() {
@@ -180,7 +214,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	defer func() { os.Args = hostArgs }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(stopCtx, timeout)
 	defer cancel()
 	goPanic := make(chan any, 1) // what a goroutine of the program panicked with
 
@@ -219,9 +253,9 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	os.Remove(entry)
 	if err != nil {
 		out, errOut := output()
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, vm.ErrCanceled) {
-			// Package variables and init functions run while the program loads.
-			return out, errOut + timeoutText(timeout)
+		// Package variables and init functions run while the program loads.
+		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
+			return out, errOut + text
 		}
 		return out, errOut + "Program compile error=[" + loadErrorText(err, pkgPath) + "]"
 	}
@@ -254,11 +288,18 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		case <-done:
 		case <-time.After(time.Second):
 		}
+	case <-stopCtx.Done():
+		failure = errStopped
+		// As above. A program that waits inside Go's own code is left behind.
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
 	case <-time.After(timeout + time.Second):
 		failure = context.DeadlineExceeded
 	}
 	stack := ""
-	if failure != nil && failure != context.DeadlineExceeded && !inGoroutine {
+	if failure != nil && failure != context.DeadlineExceeded && failure != errStopped && !inGoroutine {
 		if res, err := program.Call(context.Background(), "GoCoderStack"); err == nil && len(res) == 1 {
 			if v, err := res[0].Interface(); err == nil {
 				stack, _ = v.(string)
@@ -268,7 +309,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	program.Close() // stop the goroutines it left running, before its output is read
 	out, errOut := output()
 	if failure != nil {
-		if text := failureText(failure, stack, inGoroutine, timeout); text != "" {
+		if text := failureText(failure, stack, inGoroutine, stopCtx.Err() != nil, timeout); text != "" {
 			return out, errOut + text
 		}
 	}
@@ -287,8 +328,16 @@ func loadErrorText(err error, pkgPath string) string {
 	return regexp.MustCompile(`(?m)^(\s*)\./`).ReplaceAllString(text, "${1}"+goPath+"/src/")
 }
 
-// timeoutText says that a program was stopped because its time was up.
-func timeoutText(timeout time.Duration) string {
+// stoppedText says why a program was stopped, when err is the error of a stopped program:
+// by stopRun (byCaller), or because its time was up. It is empty for another error.
+func stoppedText(err error, byCaller bool, timeout time.Duration) string {
+	if !errors.Is(err, errStopped) && !errors.Is(err, vm.ErrCanceled) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		return ""
+	}
+	if byCaller {
+		return "Program runtime error=[" + errStopped.Error() + "]"
+	}
 	return fmt.Sprintf("Program runtime error=[stopped after %v]", timeout)
 }
 
@@ -297,10 +346,10 @@ func timeoutText(timeout time.Duration) string {
 // empty for os.Exit(0), which is not a failure.
 // stack is the program's stack at the panic, from entrySource. There is none for a
 // panic in a goroutine (inGoroutine): yaegi does not say where that happened.
-func failureText(failure any, stack string, inGoroutine bool, timeout time.Duration) string {
+func failureText(failure any, stack string, inGoroutine, byCaller bool, timeout time.Duration) string {
 	if err, ok := failure.(error); ok && !inGoroutine {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, vm.ErrCanceled) {
-			return timeoutText(timeout)
+		if text := stoppedText(err, byCaller, timeout); text != "" {
+			return text
 		}
 	}
 	text := strings.TrimPrefix(fmt.Sprint(failure), "vm: ")

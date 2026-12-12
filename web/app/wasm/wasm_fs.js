@@ -200,12 +200,12 @@ function runReadme(filepath){
         debugLog("showing pro buttons")
         document.querySelector("#settings-btn").style.display = 'block';
     
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" class="grayscale" onclick="return scrollToSection('menuButton',event)" style="outline: none;text-decoration:none">📁</a><b id="prevButton" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
+         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" aria-label="go to the lesson menu" class="grayscale" onclick="return scrollToSection('menuButton',event)" style="outline: none;text-decoration:none">📁</a><b id="prevButton" role="button" tabindex="0" aria-label="prev lesson" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" role="button" tabindex="0" aria-label="next lesson" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
         
         //}else{
     //}
     
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>`+menuResult
+    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' aria-label="go to the top of the lesson" onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>`+menuResult
    
     // Select all elements with the target class
     const elementsWithClass = document.querySelectorAll('.language-mermaid, #readmeContent div.mermaid');
@@ -234,6 +234,10 @@ function runReadme(filepath){
             const targetElement = document.getElementById('menuButton');
             if (targetElement) {
                 targetElement.insertAdjacentHTML('afterend', menuResult);
+                // A lesson that is not open yet says so in its title, which would hide its name.
+                document.querySelectorAll('#readmeContent a[title]').forEach(function (a) {
+                    if (a.textContent.trim() !== '') a.setAttribute('aria-label', a.textContent.trim() + ' (' + a.title + ')')
+                })
             }
         }else{
             debugLog("------------------------------- NOTHING -----------------------------------------")
@@ -295,6 +299,7 @@ function openInEditor(filepath){
         document.getElementById("fileName").setAttribute("title", filepath)
         newFileName=filepath.substring(filepath.lastIndexOf('/')+1,filepath.length) //just the end of the path 
         document.getElementById("fileName").innerHTML=newFileName
+        document.getElementById("fileName").setAttribute("aria-label", "save " + newFileName)
     }
 }
 function getBackPath(path){
@@ -382,12 +387,12 @@ function makeFileNavigation(path,focusName){
         trimmed = pathArr[i].replace(/_\d+_/g, "")
 
         //build the top horizontal file path
-        htmlStr+="/<b class='topRow afile' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
+        htmlStr+="/<b class='topRow afile' role='button' tabindex='0' aria-label='open folder "+trimmed+"' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
         
     }
     currentPath=thisPath
     if (htmlStr==""){
-        htmlStr="<b class='topRow' title='/' onclick=showNavigation();pathOpen('/','',true)>/</b>"
+        htmlStr="<b class='topRow' role='button' tabindex='0' aria-label='open folder /' title='/' onclick=showNavigation();pathOpen('/','',true)>/</b>"
         
     }
     $('#fileNavigation').html(htmlStr) //put the new fileNavigation in the html

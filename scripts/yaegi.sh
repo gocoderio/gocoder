@@ -7,8 +7,8 @@
 #     js/wasm. yaegi cannot load a program on a platform it has no types for.
 #   - getg_other.go, getg_wasm.s: a fast way to tell goroutines apart. yaegi's own
 #     way on wasm is so slow that sort.Slice of 10,000 numbers takes 11 seconds.
-#   - yield.go: lets timers run while a program computes, so that it can be stopped when
-#     its time is up. Two lines of yaegi's vm/budget.go are changed to call it.
+#   - yield.go: lets timers and the page run while a program computes, so that it can be
+#     stopped. Two lines of yaegi's vm/budget.go are changed to call it.
 # Nothing else is changed.
 #
 # scripts/build.sh runs this. Run it yourself before "go test" in a new clone.

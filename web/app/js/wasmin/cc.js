@@ -174,6 +174,7 @@ $(document).ready(function(){
         //openDialog: {bottom: true},
         //extraKeys: {'Alt-F': 'findPersistent'}
     });
+    editor.getInputField().setAttribute('aria-label', 'code editor')
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
         if (!AI_ENABLED) return
         if (gutter === 'CodeMirror-linenumbers') {
