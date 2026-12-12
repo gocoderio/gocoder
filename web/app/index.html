@@ -196,7 +196,11 @@
     #importExamples a { color: brown; cursor: pointer; margin-left: 8px; text-decoration: underline; }
     #importStatus { color: gray; }
     @media screen and (max-width: 700px) {
-      #importBox { display: none; } /* no room beside the logo on a phone */
+      /* On a phone there is no room for the box beside the logo: show only the "Try:" links, under the site's name. */
+      #importBox { left: 136px; right: 8px; top: auto; bottom: 2px; font-size: 13px; line-height: 17px; text-align: left; white-space: normal; background-color: rgba(255, 255, 255, 0.9); }
+      #importBox form { display: none; }
+      #importStatus { display: block; }
+      #importExamples a { margin-left: 10px; display: inline-block; } /* inline-block, so the row can wrap between links */
     }
     .leftColumn {
       width:160px;
