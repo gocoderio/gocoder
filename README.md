@@ -12,6 +12,30 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
 - **The page** is plain HTML and JavaScript with a CodeMirror editor, in `web/app`.
 
+## Run Go from a script
+
+The page has one function for scripts and tools that drive it, such as a browser extension or an AI assistant with a browser. It runs a program and gives back what happened as one value:
+
+```js
+await gocoder.run('package main\nfunc main() { println("hi") }')
+// { ok: true, stdout: "", stderr: "hi\n", exitCode: 0, error: null, ms: 6 }
+```
+
+| Field | What it holds |
+|---|---|
+| `ok` | `true` when the program compiled and ended without a panic or a non-zero exit |
+| `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
+| `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
+| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `exit` or `internal`. `line` is the source line, or `null` when it is not known |
+| `ms` | How long the call took |
+
+A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was.
+
+- `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
+- Calls run one at a time, in the order they were made.
+- The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
+- A program that does not end is stopped, as with the Run button.
+
 ## Build and run it
 
 You need `git`, `zip`, `python3`, `perl` and [Go](https://go.dev/dl/) 1.21 or newer. GoCoder builds with Go 1.26, which an older Go downloads by itself the first time. To deploy, you also need Node.js for `npx`.

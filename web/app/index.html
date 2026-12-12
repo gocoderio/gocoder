@@ -1,4 +1,13 @@
 <html>
+<!--
+  To run Go from a script or a tool, without clicking: call gocoder.run(source) in this page.
+
+    JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
+
+  It resolves to { ok, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
+  Pass { show: true } as a second argument to see the program and its output on the page too.
+  The README describes it: https://github.com/gocoderio/gocoder#run-go-from-a-script
+-->
 <head>
   <script>if (location.hostname === "www.gocoder.io") location.replace("https://gocoder.io" + location.pathname + location.search + location.hash);</script>
 
@@ -1338,6 +1347,10 @@ window.gocoder = (function () {
       if (typeof goRun === 'function' && typeof goAddFile === 'function') resolve()
       else setTimeout(check, 50)
     })()
+  })
+  // Say so where a developer, or a tool that reads the console, will look.
+  ready.then(function () {
+    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source)  It resolves to { ok, stdout, stderr, exitCode, error, ms }.')
   })
 
   function describe(stdout, stderr, ms) {
