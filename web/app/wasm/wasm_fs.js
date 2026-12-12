@@ -171,6 +171,49 @@ function scrollToSection(id,event) {
   
     return false;
 }
+//readmeLinks prepares the links in the HTML of the README.md of a folder: a website opens in a new tab, and
+//a file or folder opens in GoCoder (data-open has its path).
+function readmeLinks(html, folder){
+    folder = trimSlashes(folder)
+    const page = document.createElement('template')
+    page.innerHTML = html
+    page.content.querySelectorAll('a[href]').forEach(function (a) {
+        const href = a.getAttribute('href').trim()
+        if (a.querySelector('img[src*="gocoder.png"]') || href.startsWith('https://go.dev/tour/')) {
+            a.remove() //a picture of GoCoder itself, and the link to the original tour: only for readers on GitHub
+        } else if (/^(https?:)?\/\//i.test(href)) {
+            a.target = '_blank'
+            a.rel = 'noopener'
+        } else if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+            if (!/^mailto:/i.test(href)) a.removeAttribute('href')
+        } else if (!href.startsWith('#')) {
+            //a link that starts with a slash is from the top of the repository, as on GitHub
+            const top = href.startsWith('/') ? folder.split('/').slice(0, 5).join('/') : folder
+            let path = new URL(href.replace(/^\/+/, ''), 'http://files/' + top.split('/').map(encodeURIComponent).join('/') + '/').pathname
+            try { path = decodeURIComponent(path) } catch (err) {} //a name with a % in it
+            a.dataset.open = path.replace(/\/[^\/]+\.go$/, '/') //the folder of a program, which also opens its README
+        }
+    })
+    return page.innerHTML
+}
+document.addEventListener('click', function (event) {
+    const a = event.target.closest('#readmeContent a[href]')
+    if (!a) return
+    if (a.dataset.open !== undefined) {
+        event.preventDefault()
+        if (easyfs.exists(a.dataset.open.replace(/(.)\/$/, '$1'))) pathOpen(a.dataset.open, '', false)
+        else document.querySelector('#output').textContent = 'There is no ' + a.dataset.open + ' here.'
+    } else if (!a.onclick && a.getAttribute('href').length > 1 && a.getAttribute('href').startsWith('#')) {
+        //a heading, named as GitHub does
+        event.preventDefault() //the address of the page says which module to open
+        const name = decodeURIComponent(a.getAttribute('href').slice(1)).toLowerCase()
+        const heading = [...document.querySelectorAll('#readmeContent :is(h1, h2, h3, h4, h5, h6)')].find(function (h) {
+            return h.id === name || h.textContent.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-') === name
+        })
+        if (heading) heading.scrollIntoView({ block: 'start' })
+    }
+})
+
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
 //must include README.md in the filepath
@@ -185,12 +228,7 @@ function runReadme(filepath){
     //result = result.replace(/```mermaid([\s\S]*?)```/g, (match, innerContent) => {
     //    return '<div id="chart" class="mermaid">' + innerContent + '</div>';
     //});
-    debugLog("RESULT=[",result,"]")
-    result=result.replace(/<a .*gocoder.png.*>/,'') //remove the gocoder image of this same window to prevent inception lol
-    result=result.replace(/<a .*https:..go.dev.*>/,'') //remove the go.dev link, it should only be in the readme
-    result=result.replace(/">[0-9]+. /g,'') //cleanup the file names that start with a number like '24. Swap Nodes in Pairs'
-    result=result.replace(/\/.*\.go"/g,'/"') //remove the go source file from the link so we point just the the folder 
-    result=result.replace(/<a href="/g,'<a onclick=event.preventDefault();pathOpen(justPath+this.href.replace(this.origin,\'\').replace(/ipfs/,\'\').replace(\'//\',\'\'),\'\',false) href="') //rewrite relative links to full path
+    result=readmeLinks(result, justPath)
     document.querySelector("#files").style.display = 'none';
     document.querySelector("#readme").style.display = 'block';
     showNavigation()
