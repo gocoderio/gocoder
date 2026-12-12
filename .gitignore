@@ -8,3 +8,4 @@
 site/
 .yaegi/
 !yaegi_js/*.gz
+.wrangler/

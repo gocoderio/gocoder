@@ -113,6 +113,7 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 |---|---|
 | `gocoder.go`, `gocoder_wasm.go` | The Go side: runs programs with yaegi and connects them to the page |
 | `modules.go` | Downloads the packages a program imports |
+| `proxy` | The proxy at proxy.gocoder.io, for fetching from sites that do not allow requests from a web page |
 | `files.go` | Where GoCoder reads and writes files (through Go's `os` package) |
 | `gocoder_native.go`, `gocoder_test.go` | A command-line build of the runner, used by the tests |
 | `web/` | The site: `web/app` is the page, editor, scripts and styles. The build copies it to `./site` and adds the binary |
