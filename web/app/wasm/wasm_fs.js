@@ -36,19 +36,7 @@ function showFiles(){
     document.querySelector("#files").style.display = 'block';
     showNavigation()
 
-    if (window.self == window.top){
-        debugLog("openInEditor: we are not in an iframe, so set focus to the editor3")
-        //only set focus if we are not in an iframe
-     
-        if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
-            document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus() 
-        }else{
-            document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
-        }
-    }else{
-        debugLog("openInEditor: we are in an iframe, so do not set focus to the editor3")
-    }
-
+    focusList()
 }
 
 //not used yet
@@ -415,89 +403,94 @@ function makeFileNavigation(path,focusName){
     debugLog("make side bar fileList=",fileList)
     listFiles(path, focusName)
 
-    if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
-
-        if (window.self == window.top){
-            //only set focus if we are not in an iframe
-            document.getElementById('fileDirs').getElementsByTagName('button')[buttonFocusIndex].focus()
-        }else{
-        }
-
-        
-    }  else{
-        if (window.self == window.top){
-            //only set focus if we are not in an iframe
-            document.getElementById('fileDirs').getElementsByTagName('button')[0].focus()
-        }else{
-            debugLog("openInEditor: we are in an iframe, so do not set focus to the editor2")
-        }
-    }
+    focusList()
 }
 
-//listFiles fills the list at the left with what is in the folder path. The names are added as text,
-//because a name can have any character in it. focusName is the file to focus on.
+//listFiles fills the list at the left with what is in the folder path: the folders, then the files.
+//The names are added as text, because a name can have any character in it. focusName is the one to focus on.
 function listFiles(path, focusName) {
+    path = trimSlashes(path)
     const list = document.getElementById('fileDirs')
-    const add = function (name, title, open) {
-        const button = document.createElement('button')
-        button.className = 'leftColumn'
-        button.style.cursor = 'pointer'
-        button.textContent = name
-        button.title = title
-        button.onclick = open
-        return button
-    }
-    list.replaceChildren()
-    const names = Object.keys(goLs(path)).filter(function (name) { return name != "/" }).sort() //don't just show an empty slash directory at the top
-    names.forEach(function (name, i) {
-        if (focusName == name) buttonFocusIndex = i //save the index of the file that is currently open because we will come back and focus on it later
-        list.append(add(name, '', function () { pathOpen(path + '/' + name, '', false) }), document.createElement('br'))
+    const here = document.getElementById('folderName')
+    here.textContent = path.split('/').pop() || '/'
+    here.title = '/' + path
+    document.getElementById('backButton').disabled = path === '' || path === 'home'
+    const entries = Object.keys(goLs(path)).filter(function (name) { return name !== '/' }).map(function (name) {
+        return { name: name, key: name.toLowerCase(), folder: goIsdir(path + '/' + name) }
+    }).sort(function (a, b) {
+        if (a.folder !== b.folder) return a.folder ? -1 : 1
+        return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
     })
-    if (focusName == "main.go" && names[0] == "README.md") buttonFocusIndex = 0 //open the README.md file instead
-    //add a new file button at the bottom of the file list
-    const last = document.createElement('span')
-    last.id = 'buttonContainer'
-    last.style.display = 'inline-block'
-    last.append(add('+ New file', 'create new file', function () { openTextInput(path) }))
-    list.append(last, document.createElement('br'))
+    list.replaceChildren(...entries.map(function (entry) {
+        const row = document.createElement('button')
+        row.type = 'button'
+        row.className = 'leftColumn' //cc.js moves between these with the arrow keys
+        row.textContent = entry.name
+        row.title = entry.name //a long name is cut off
+        row.dataset.path = trimSlashes(path + '/' + entry.name)
+        if (entry.folder) {
+            row.dataset.folder = ''
+            row.setAttribute('aria-label', 'folder ' + entry.name)
+        }
+        row.onclick = function () { pathOpen(path + '/' + entry.name, '', false) }
+        return row
+    }))
+    const index = function (name) { return entries.findIndex(function (entry) { return entry.name === name }) }
+    buttonFocusIndex = index(focusName)
+    if (focusName === 'main.go' && index('README.md') >= 0) buttonFocusIndex = index('README.md') //the lesson comes first
+    markOpenFile()
 }
 
-function openTextInput(path) {
-    // Create a new text input element
-    var input = document.createElement("input");
-    input.type = "text";
-    
-    // Set the input's placeholder text and styles
-    input.placeholder = "Enter a filename";
-    input.style.marginLeft = "10px";
-    
-    // Add an event listener to the input to save the value on Enter
-    input.addEventListener("keydown", function(event) {
-      if (event.keyCode === 13) {
-        // Save the input's value to a variable or call a function to handle it
-        var filename = input.value;
-        
-        // Remove the input from the page
-        input.parentNode.removeChild(input);
-        pathOpen(path+'/'+filename,'',false) //may need to change this back to true for better arrow key flow
-      }
-    });
-    
-    // Insert the input after the button
-      // Create the input and add it to the container
-    while (buttonContainer.firstChild) {
-        buttonContainer.removeChild(buttonContainer.firstChild);
-    }
-    buttonContainer.appendChild(input);
+//markOpenFile highlights the open file in the list: the one shown over the editor, or else the one in it.
+function markOpenFile() {
+    const shown = document.querySelector('#fileView b')
+    const open = trimSlashes((shown && shown.title) || document.getElementById('fileName').title)
+    document.querySelectorAll('#fileDirs button').forEach(function (row) {
+        if (row.dataset.path === open) row.setAttribute('aria-current', 'true')
+        else row.removeAttribute('aria-current')
+    })
+}
 
-    if (window.self == window.top){
-        debugLog("openInEditor: we are not in an iframe, so set focus to the editor3")
-        //only set focus if we are not in an iframe
-        input.focus();
-    }else{
-        debugLog("openInEditor: we are in an iframe, so do not set focus to the editor3")
-    }
+//focusList puts the keyboard in the list, at buttonFocusIndex or else at the open file. Not in an iframe: it would scroll the page around it.
+function focusList() {
+    if (window.self !== window.top) return
+    markOpenFile()
+    const rows = document.getElementById('fileDirs').children
+    const row = rows[buttonFocusIndex] || document.querySelector('#fileDirs [aria-current]') || rows[0] || document.getElementById('backButton') //an empty folder has no rows
+    row.focus()
+}
 
+//askNewFile shows or hides the box for the name of a new file.
+function askNewFile(show) {
+    const form = document.getElementById('newFileForm')
+    form.style.display = show ? 'block' : 'none'
+    document.getElementById('newFile').setAttribute('aria-expanded', show)
+    if (!show) return
+    askPackage(false)
+    const input = document.getElementById('newFileName')
+    input.value = ''
+    input.focus()
+}
+
+//addNewFile makes a file in the open folder, or opens the one that has that name.
+function addNewFile(name) {
+    name = trimSlashes(name.trim())
+    if (name === '') return
+    askNewFile(false)
+    const folder = trimSlashes(currentPath)
+    const path = folder + '/' + name
+    if (!easyfs.exists('/' + path)) {
+        let text = ''
+        if (name.endsWith('.go')) {
+            //an empty .go file would stop the program next to it from running
+            const inside = path.slice(0, path.lastIndexOf('/'))
+            const other = Object.keys(goLs(inside)).find(function (f) { return f.endsWith('.go') && !f.endsWith('_test.go') })
+            const found = other && /^package[ \t]+(\w+)/m.exec(goRead(inside + '/' + other))
+            text = 'package ' + (found ? found[1] : 'main') + '\n'
+        }
+        goAddFile(path, text)
+    }
+    pathOpen(path, '', false)
 }
 
 function highlight(selector) {

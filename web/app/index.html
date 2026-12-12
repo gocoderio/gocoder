@@ -219,27 +219,28 @@
     #examplesMenu button { display: block; width: 100%; padding: 6px 12px; border: none; background: none; font: inherit; line-height: 17px; text-align: left; cursor: pointer; }
     #examplesMenu button:hover, #examplesMenu button:focus { background-color: #eee; outline: none; }
     #examplesMenu small { display: block; color: #666; }
-    /* Adding a package, below the file list */
-    #packageForm { width: 180px; font-size: 12px; white-space: normal; }
-    #packageForm input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0; font-family: monospace; font-size: 12px; }
+    /* The file list: the folder and what can be done in it, then a row for each folder and file */
+    #files { padding-right: 5px; }
+    #filesHead { display: flex; align-items: center; gap: 2px; padding: 4px 0; margin-bottom: 4px; border-bottom: 1px solid #ccc; }
+    #filesHead button { flex: none; width: 24px; height: 24px; padding: 4px; border: none; border-radius: 4px; background: none; color: #444; cursor: pointer; }
+    #filesHead button:hover, #filesHead button[aria-expanded=true] { background-color: #ddd; }
+    #filesHead button:disabled { visibility: hidden; }
+    #filesHead svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    #folderName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    #filesHead button:focus-visible, .leftColumn:focus-visible { outline: 2px solid #2a6fc9; outline-offset: -2px; }
+    /* Adding a file or a package, above the list */
+    #newFileForm, #packageForm { padding: 0 4px 8px; font-size: 12px; white-space: normal; }
+    #newFileForm input[type=text], #packageForm input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0; font-family: monospace; font-size: 12px; }
     #importStatus { color: #666; overflow-wrap: anywhere; }
     @media screen and (max-width: 700px) {
       #scriptLink { display: none; } /* no room beside the logo */
     }
-    .leftColumn {
-      width:160px;
-
-      display: inline-block;
-      overflow-wrap: break-word;
-      text-align: left;
-      /*height:80vh;*/
-    }
+    .leftColumn { display: block; width: 100%; padding: 4px 6px 4px 20px; border: none; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+    .leftColumn[data-folder] { padding-left: 6px; }
+    .leftColumn[data-folder]::before { content: '▸'; display: inline-block; width: 14px; color: #777; }
+    .leftColumn:hover { background-color: #e2e2e2; }
+    .leftColumn[aria-current] { background-color: #d3d3d3; font-weight: 600; }
     b .topRow {
-      cursor: pointer;
-    }
-    #backButton {
-      size: 25px;
-      padding-left: 3px;
       cursor: pointer;
     }
     /*start README.md customization*/
@@ -906,22 +907,25 @@ function getPreviousElement(node) {
 	  <div id="first" style="padding-right:0;padding-bottom:0;margin-bottom:0;float:left;max-height:100%;border:thick;visibility:show">
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
-          <div style="white-space: nowrap; margin-bottom:8px;">
-          <b id="backButton" role="button" tabindex="0" aria-label="back to the folder above" title="back to the folder above" onclick="pathOpen(backPath)">🔙</b>&nbsp;&nbsp;<input type="file" id="fileInput" title="upload a file into this folder" style="width:100px;color:transparent" aria-label="upload a file into this folder">
-          
-          
+          <div id="filesHead">
+            <button type="button" id="backButton" aria-label="back to the folder above" title="Back to the folder above" onclick="pathOpen(backPath, trimSlashes(currentPath).split('/').pop()); showFiles()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+            <b id="folderName"></b>
+            <button type="button" id="newFile" aria-label="new file" aria-expanded="false" title="New file" onclick="askNewFile(this.getAttribute('aria-expanded') !== 'true')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+            <button type="button" id="uploadFile" aria-label="upload a file into this folder" title="Upload a file into this folder" onclick="document.querySelector('#fileInput').value = ''; document.querySelector('#fileInput').click()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3"/></svg></button>
+            <button type="button" id="addPackage" aria-label="add package" aria-expanded="false" title="Add package: download a Go package to read its code. Run downloads the packages a program imports by itself." onclick="askPackage(this.getAttribute('aria-expanded') !== 'true')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg></button>
+            <input type="file" id="fileInput" style="display:none" aria-label="upload a file into this folder">
           </div>
-          <div id="fileDirs" style="border:1px;">
-	    	      <button class="leftColumn" onclick="pathOpen('home')">/</button>
-	        </div>
+          <form id="newFileForm" style="display:none" onsubmit="addNewFile(document.querySelector('#newFileName').value); return false;" onkeydown="if (event.key === 'Escape') { event.stopPropagation(); askNewFile(false); document.querySelector('#newFile').focus() }">
+            <input type="text" id="newFileName" aria-label="name of the new file" placeholder="name.go, then Enter" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false">
+          </form>
           <!-- Loads a public Go module from proxy.golang.org into /home/src, to read it. See importModule(). -->
-          <button type="button" id="addPackage" class="leftColumn" aria-label="add package" style="cursor:pointer" title="Download a Go package to read its code. Run downloads the packages a program imports by itself." onclick="askPackage(true)">+ Add package</button>
           <form id="packageForm" style="display:none" onsubmit="importModule(document.querySelector('#importPath').value); return false;">
             <label for="importPath">Go package to download:</label>
             <input type="text" id="importPath" placeholder="github.com/user/module" title="For example github.com/google/uuid or github.com/google/uuid@v1.6.0" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false">
             <input type="submit" id="importButton" value="Download"> <button type="button" onclick="askPackage(false)">Cancel</button>
             <div id="importStatus" role="status"></div>
           </form>
+          <div id="fileDirs"></div>
         </div>
         <div id="readme" style="user-select: none;overflow-y:hidden; height:100%">
           <div id="indicatorReadme" style="position:absolute; bottom:90px;background-color: #eee;width:100%;display:none;padding-left:10px;padding-right:10px;"><center><i>scroll for more</i></center></div>
@@ -1504,7 +1508,8 @@ document.addEventListener('keydown', function (event) {
 // askPackage shows or hides the form that asks for a package.
 function askPackage(show) {
   document.querySelector('#packageForm').style.display = show ? 'block' : 'none'
-  document.querySelector('#addPackage').style.display = show ? 'none' : ''
+  document.querySelector('#addPackage').setAttribute('aria-expanded', show)
+  if (show) askNewFile(false)
   importStatus('')
   if (show) document.querySelector('#importPath').focus()
 }

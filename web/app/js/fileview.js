@@ -56,6 +56,7 @@ function showOverEditor(name, path, tool, content) {
     if (event.key === 'Escape') closeFileView()
   }
   document.querySelector('.CodeMirror').appendChild(view)
+  markOpenFile()
   close.focus()
 }
 
@@ -103,7 +104,11 @@ function closeFileView() {
   view.remove()
   URL.revokeObjectURL(fileViewURL)
   fileViewURL = ''
+  markOpenFile()
 }
+
+// The list at the left also follows the file in the editor, whose path is this title.
+new MutationObserver(markOpenFile).observe(document.querySelector('#fileName'), { attributeFilter: ['title'] })
 
 // mediaSince returns the paths of the media files that were written at or after time.
 function mediaSince(time) {
