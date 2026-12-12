@@ -93,6 +93,7 @@ func shareThread() {
 
 func setup() {
 	shareThread()
+	showProgress = func(text string) { js.Global().Call("goProgress", text) }
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))

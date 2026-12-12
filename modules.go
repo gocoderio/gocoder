@@ -1,0 +1,404 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/build"
+	"go/parser"
+	"go/token"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	pathpkg "path"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
+)
+
+// Before a program runs, fetchImports downloads the packages it imports that are not in
+// home/src yet, and the packages those import, as "go run" does with a filled go.mod.
+// A go.mod in the program's folder, or above it, sets the versions. Without one it is the
+// latest version, or the version that the packages themselves ask for.
+
+const srcDir = goPath + "/src"
+
+// modulesFile lists the version of each module that was downloaded into home/src, as lines
+// of "path version". It is under home, so the browser saves it along with the modules.
+const modulesFile = goPath + "/.modules"
+
+var (
+	moduleProxy  = "https://proxy.golang.org/" // allows requests from any web page
+	showProgress = func(text string) {}        // set in gocoder_wasm.go: shows text on the page, until it is called with ""
+)
+
+// errNoModule is the error for a module, or a version of one, that the proxy does not have.
+var errNoModule = errors.New("not found")
+
+// fetcher is the state of one fetchImports call.
+type fetcher struct {
+	ctx   context.Context
+	dir   string            // the program's folder
+	own   string            // the module the program itself is in, or ""
+	fixed map[string]string // module -> version, from the program's go.mod
+	wants map[string]string // module -> the highest version that any go.mod asks for
+	have  map[string]string // module -> version, from modulesFile
+}
+
+// importedPkg is a package that has to be in home/src.
+type importedPkg struct {
+	path string
+	from string // the folder of the files that import it
+	pos  string // the line of the program that it is needed for
+	via  string // the package of the program's own import that needs it, or ""
+}
+
+// fetchImports downloads what the program in the folder dir needs. The error is about a line
+// of the program, like a compile error, or the error of ctx.
+func fetchImports(ctx context.Context, dir string) error {
+	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile()}
+	if mod := nearestGoMod(dir); mod != nil {
+		if mod.Module != nil {
+			f.own = mod.Module.Mod.Path
+		}
+		for _, r := range mod.Require {
+			f.fixed[r.Mod.Path] = r.Mod.Version
+		}
+		f.want(mod)
+	}
+	defer showProgress("")
+	seen := map[string]bool{dir: true} // folders
+	// One level of imports at a time: so the go.mod files of all the program's own imports
+	// have been read when the packages that those have in common are downloaded.
+	for level := importsOf(dir, importedPkg{}); len(level) > 0; {
+		var next []importedPkg
+		for _, pkg := range level {
+			pkgDir, err := f.fetch(pkg)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				needed := ""
+				if pkg.via != "" {
+					needed = " (needed by " + pkg.via + ")"
+				}
+				return fmt.Errorf("%s: %s%s: %w", pkg.pos, pkg.path, needed, err)
+			}
+			if pkgDir == "" || seen[pkgDir] {
+				continue
+			}
+			seen[pkgDir] = true
+			if mod := nearestGoMod(pkgDir); mod != nil {
+				f.want(mod)
+			}
+			next = append(next, importsOf(pkgDir, pkg)...)
+		}
+		level = next
+	}
+	return nil
+}
+
+// want notes the versions that a go.mod asks for.
+func (f *fetcher) want(mod *modfile.File) {
+	for _, r := range mod.Require {
+		if semver.Compare(r.Mod.Version, f.wants[r.Mod.Path]) > 0 {
+			f.wants[r.Mod.Path] = r.Mod.Version
+		}
+	}
+}
+
+// fetch returns the folder of a package, after downloading its module when that is needed.
+// The folder is "" for a package that is not downloaded: one of the standard library, or of
+// the program's own module.
+func (f *fetcher) fetch(pkg importedPkg) (string, error) {
+	first, _, _ := strings.Cut(pkg.path, "/")
+	if !strings.Contains(first, ".") {
+		return "", nil
+	}
+	// Where yaegi looks: in the vendor folders from the importing one up, then in home/src.
+	for d := pkg.from; ; d = pathpkg.Dir(d) {
+		if vendored := d + "/vendor/" + pkg.path; hasGoFiles(vendored) {
+			return vendored, nil
+		}
+		if d == srcDir || d == "." || d == "/" {
+			break
+		}
+	}
+	pkgDir := srcDir + "/" + pkg.path
+	if hasGoFiles(pkgDir) {
+		mod, version := f.otherVersion(pkg.path)
+		if mod == "" {
+			return pkgDir, nil
+		}
+		return pkgDir, f.install(mod, version, pkg.path)
+	}
+	if f.own != "" && within(pkg.path, f.own) {
+		return "", nil
+	}
+	for _, mod := range modulePaths(pkg.path, f.wants) {
+		err := f.install(mod, f.wants[mod], pkg.path)
+		if !errors.Is(err, errNoModule) {
+			return pkgDir, err
+		}
+	}
+	return "", errors.New("no public Go module has this package. Check its name.")
+}
+
+// otherVersion returns the module of a package that is in home/src, and the version to replace
+// it with, if a go.mod asks for another one than was downloaded. Otherwise mod is "".
+func (f *fetcher) otherVersion(pkgPath string) (mod, version string) {
+	for mod = pkgPath; mod != "." && f.have[mod] == ""; mod = pathpkg.Dir(mod) {
+	}
+	have, want := f.have[mod], f.wants[mod]
+	if have == "" || want == "" || have == want || within(f.dir, srcDir+"/"+mod) {
+		return "", "" // also when the user runs a program of the module itself
+	}
+	if f.fixed[mod] == "" && semver.Compare(have, want) > 0 {
+		return "", "" // newer than what is asked for, which is fine
+	}
+	return mod, want
+}
+
+// install downloads a module into home/src: the given version, or the latest if that is "".
+// The error is errNoModule if there is no such module, or if it does not have the package.
+func (f *fetcher) install(mod, version, pkgPath string) error {
+	escaped, err := module.EscapePath(mod)
+	if err != nil {
+		return errNoModule
+	}
+	if version == "" {
+		showProgress("Looking for " + mod + "…")
+		data, err := f.get(escaped + "/@latest")
+		if err != nil {
+			return err
+		}
+		var latest struct{ Version string }
+		if err := json.Unmarshal(data, &latest); err != nil || latest.Version == "" {
+			return errNoModule
+		}
+		version = latest.Version
+	}
+	escapedVersion, err := module.EscapeVersion(version)
+	if err != nil {
+		return errNoModule
+	}
+	showProgress("Downloading " + mod + " " + version + "…")
+	data, err := f.get(escaped + "/@v/" + escapedVersion + ".zip")
+	if err != nil {
+		return err
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return fmt.Errorf("could not unpack the download: %v", err)
+	}
+	prefix := mod + "@" + version + "/"
+	inModule := strings.TrimPrefix(strings.TrimPrefix(pkgPath, mod), "/")
+	if !slices.ContainsFunc(archive.File, func(file *zip.File) bool {
+		name := strings.TrimPrefix(file.Name, prefix)
+		return strings.HasSuffix(name, ".go") && strings.TrimPrefix(pathpkg.Dir("/"+name), "/") == inModule
+	}) {
+		return errNoModule
+	}
+	modDir := srcDir + "/" + mod
+	if f.have[mod] != "" && f.have[mod] != version {
+		os.RemoveAll(modDir) // a file that only the other version has would not compile
+	}
+	for _, file := range archive.File {
+		name, ok := strings.CutPrefix(file.Name, prefix)
+		// Tests are not needed to run a program, and can be most of a module.
+		if !ok || !fs.ValidPath(name) || strings.HasSuffix(name, "_test.go") || strings.Contains("/"+name, "/testdata/") {
+			continue
+		}
+		name = modDir + "/" + name
+		if _, err := dfs.Stat(name); err == nil {
+			continue // it may have the user's changes
+		}
+		if err := unpackFile(file, name); err != nil {
+			return fmt.Errorf("could not unpack %s: %v", file.Name, err)
+		}
+	}
+	f.have[mod] = version
+	noteModule(mod, version)
+	return nil
+}
+
+func unpackFile(file *zip.File, name string) error {
+	r, err := file.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	return dfs.WriteFile(name, data, 0o666)
+}
+
+// get reads a file of the module proxy.
+func (f *fetcher) get(name string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(f.ctx, "GET", moduleProxy+name, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		debugln("get", name, "error:", err.Error())
+		return nil, errors.New("could not download it. Are you online?")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound, http.StatusGone:
+		return nil, errNoModule
+	default:
+		return nil, errors.New("could not download it: proxy.golang.org answered " + resp.Status)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, errors.New("the download was cut off. Are you online?")
+	}
+	return data, nil
+}
+
+// modulePaths returns the modules that may have a package, the most likely one first. An
+// import path does not say where the path of its module ends. A go.mod may know it. Otherwise
+// it is most often the repository, as in github.com/user/repository/package.
+func modulePaths(pkgPath string, known map[string]string) []string {
+	var paths []string
+	add := func(mod string) {
+		if !slices.Contains(paths, mod) {
+			paths = append(paths, mod)
+		}
+	}
+	elems := strings.Split(pkgPath, "/")
+	for n := len(elems); n > 0; n-- {
+		if mod := strings.Join(elems[:n], "/"); known[mod] != "" {
+			add(mod)
+		}
+	}
+	shortest := 2 // such as gopkg.in/yaml.v3
+	switch elems[0] {
+	case "github.com", "gitlab.com", "bitbucket.org", "golang.org":
+		shortest = 3
+	}
+	// A major version ends the path of a module: github.com/user/repository/v2/package.
+	for n := shortest; n < len(elems); n++ {
+		if major, ok := strings.CutPrefix(elems[n], "v"); ok {
+			if i, err := strconv.Atoi(major); err == nil && i > 1 {
+				add(strings.Join(elems[:n+1], "/"))
+			}
+		}
+	}
+	for n := shortest; n <= len(elems); n++ {
+		add(strings.Join(elems[:n], "/"))
+	}
+	if shortest == 2 {
+		add(elems[0]) // such as gioui.org
+	}
+	return paths
+}
+
+// importsOf returns what the Go files in dir import: the files that yaegi loads, so not the
+// tests or the files for another system. by is the package in dir, or empty for the program.
+func importsOf(dir string, by importedPkg) []importedPkg {
+	bctx := build.Default
+	bctx.GOOS, bctx.GOARCH = runtime.GOOS, runtime.GOARCH
+	bctx.CgoEnabled = false
+	files, _ := dfs.ReadDir(dir)
+	var pkgs []importedPkg
+	seen := map[string]bool{}
+	for _, file := range files {
+		name := file.Name()
+		if file.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if ok, err := bctx.MatchFile(dir, name); err != nil || !ok {
+			continue
+		}
+		fset := token.NewFileSet()
+		// A file with a syntax error is for yaegi to report. Its imports may still be there.
+		parsed, _ := parser.ParseFile(fset, dir+"/"+name, nil, parser.ImportsOnly)
+		if parsed == nil {
+			continue
+		}
+		for _, spec := range parsed.Imports {
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || seen[importPath] || module.CheckImportPath(importPath) != nil {
+				continue
+			}
+			seen[importPath] = true
+			pkg := importedPkg{path: importPath, from: dir, pos: by.pos, via: by.via}
+			if by.path == "" {
+				pkg.pos = fset.Position(spec.Pos()).String()
+			} else if by.via == "" {
+				pkg.via = by.path
+			}
+			pkgs = append(pkgs, pkg)
+		}
+	}
+	return pkgs
+}
+
+func hasGoFiles(dir string) bool {
+	files, err := dfs.ReadDir(dir)
+	return err == nil && slices.ContainsFunc(files, func(file fs.DirEntry) bool {
+		return !file.IsDir() && strings.HasSuffix(file.Name(), ".go")
+	})
+}
+
+// nearestGoMod reads the go.mod of dir, or of the nearest folder above it in home/src.
+func nearestGoMod(dir string) *modfile.File {
+	for ; dir != srcDir && dir != "." && dir != "/"; dir = pathpkg.Dir(dir) {
+		data, err := dfs.ReadFile(dir + "/go.mod")
+		if err != nil {
+			continue
+		}
+		mod, err := modfile.ParseLax("go.mod", data, nil)
+		if err != nil {
+			debugln("nearestGoMod", dir, "error:", err.Error())
+			return nil
+		}
+		return mod
+	}
+	return nil
+}
+
+// within reports whether the slash-separated path name is dir, or in it.
+func within(name, dir string) bool {
+	return name == dir || strings.HasPrefix(name, dir+"/")
+}
+
+func readModulesFile() map[string]string {
+	versions := map[string]string{}
+	data, _ := dfs.ReadFile(modulesFile) // there is none before the first download
+	for _, line := range strings.Split(string(data), "\n") {
+		if mod, version, ok := strings.Cut(line, " "); ok {
+			versions[mod] = version
+		}
+	}
+	return versions
+}
+
+// noteModule puts the version of a module that was downloaded in modulesFile.
+func noteModule(mod, version string) {
+	versions := readModulesFile()
+	versions[mod] = version
+	var lines []string
+	for mod, version := range versions {
+		lines = append(lines, mod+" "+version+"\n")
+	}
+	slices.Sort(lines)
+	if err := dfs.WriteFile(modulesFile, []byte(strings.Join(lines, "")), 0o666); err != nil {
+		debugln("noteModule error:", err.Error())
+	}
+}

@@ -1400,6 +1400,18 @@ function offerLongerRun(timeout) {
 }
 
 var running = 0 // how many programs run or wait for their turn
+var runBegan = 0 // when the program that runs now began, after the downloads it needs
+var progress = '' // what is being downloaded for it, or ''
+
+// goProgress is called from Go (modules.go) before a program runs: with what is being
+// downloaded, and then with '' when the program is about to start.
+function goProgress(text) {
+  const output = document.querySelector('#output')
+  if (output.textContent === progress) output.textContent = text // it may show an earlier program's output
+  progress = text
+  runBegan = performance.now()
+  start = Math.round(runBegan)
+}
 
 // runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
 async function runProgram(dir, buttonName, args, timeout) {
@@ -1407,10 +1419,10 @@ async function runProgram(dir, buttonName, args, timeout) {
   const output = document.querySelector('#output')
   const status = document.querySelector('#status')
   const before = running > 0 ? '' : status.innerHTML // not the clock of another run
-  const began = performance.now()
+  runBegan = performance.now()
   // The time so far. goRunnerCallback shows the exact time when the program ends.
   const clock = setInterval(function () {
-    status.textContent = ((performance.now() - began) / 1000).toFixed(1) + 's'
+    status.textContent = progress ? '' : ((performance.now() - runBegan) / 1000).toFixed(1) + 's'
   }, 100)
   running++
   button.value = 'Stop'
@@ -1571,7 +1583,7 @@ window.gocoder = (function () {
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
     if (options.show) goRunnerCallback(dir, response, timeout)
-    return describe(response[0], response[1], Math.round(performance.now() - began))
+    return describe(response[0], response[1], Math.round(performance.now() - runBegan))
   }
 
   // Tools that drive a page give up on a call after a while, often 30 or 45 seconds. So a
@@ -1593,7 +1605,7 @@ window.gocoder = (function () {
         resolve({
           ok: null, running: true, stdout: printed('stdout'), stderr: printed('stderr'), exitCode: null, error: null,
           ms: Math.round(performance.now() - run.began),
-          hint: 'The program is still running. To wait for it, call  await gocoder.wait()  as often as needed. To end it, call  gocoder.stop()',
+          hint: (progress || 'The program is still running.') + ' To wait for it, call  await gocoder.wait()  as often as needed. To end it, call  gocoder.stop()',
         })
       }, wait)
     })

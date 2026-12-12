@@ -173,8 +173,11 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		return "", "A program has to be in a folder under /" + goPath + "/src to run."
 	}
 	pkgPath := strings.TrimPrefix(dir, goPath+"/src/") // its import path
-	if goMod, err := dfs.ReadFile(pathName + "/go.mod"); err == nil && len(goMod) > 0 {
-		fetchURLsInModFile(string(goMod)) // download what the program requires
+	if err := fetchImports(stopCtx, dir); err != nil { // before the clock of timeout starts
+		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
+			return "", text
+		}
+		return "", "Program compile error=[" + err.Error() + "]"
 	}
 
 	// Output goes to a file, not a buffer: a program that uses os.Stdout itself needs
@@ -621,6 +624,13 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 	if err != nil {
 		fmt.Println("error unzipping=", err)
 		return err
+	}
+	if len(r.File) > 0 {
+		// The files of a module are in a folder like github.com/google/uuid@v1.6.0
+		if mod, rest, ok := strings.Cut(r.File[0].Name, "@"); ok && strings.HasPrefix(rest, "v") {
+			version, _, _ := strings.Cut(rest, "/")
+			noteModule(mod, version)
+		}
 	}
 	for _, f := range r.File {
 		rc, err := f.Open() //reading from zip file

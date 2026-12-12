@@ -7,7 +7,7 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 ## How it works
 
 - **The Go runner** is [yaegi v2](https://github.com/traefik/yaegi), a Go interpreter, compiled to WebAssembly (`gocoder.wasm`). The page downloads it once and runs your programs locally. It uses Go's own parser and type checker, so programs are checked as the Go compiler checks them, and generics and the newer standard library work.
-- **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Type a module path in the import box, or open one from the address bar: `gocoder.io/app/#github.com/google/uuid`.
+- **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Run does this for whatever a program imports, and for what those packages import (`modules.go`). You get the latest version, or the one in a `go.mod` in the program's folder. To read a package's code, type its path in the import box, or open it from the address bar: `gocoder.io/app/#github.com/google/uuid`. Packages that need C code do not work.
 - **Files** live in memory in the page, in [easyfs.js](https://github.com/gocoderio/easyfs) (`web/app/wasm/easyfs.js`). Go compiled for the browser sends every file operation to it, so programs can use `os.ReadFile`, `os.WriteFile`, `filepath.Walk` and the rest of the standard library as usual, with an unmodified Go.
 - **Saving**: `web/app/wasm/filestore.js` saves the files under `/home` that differ from the built-in examples in the browser's IndexedDB, and puts them back when the page loads. The ↺ button deletes them. They stay in that browser: nothing is sent anywhere.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
@@ -29,7 +29,7 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
-| `ms` | How long the call took |
+| `ms` | How long the program took, without the packages it had to download |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
 
@@ -112,6 +112,7 @@ Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 | Path | What it is |
 |---|---|
 | `gocoder.go`, `gocoder_wasm.go` | The Go side: runs programs with yaegi and connects them to the page |
+| `modules.go` | Downloads the packages a program imports |
 | `files.go` | Where GoCoder reads and writes files (through Go's `os` package) |
 | `gocoder_native.go`, `gocoder_test.go` | A command-line build of the runner, used by the tests |
 | `web/` | The site: `web/app` is the page, editor, scripts and styles. The build copies it to `./site` and adds the binary |
