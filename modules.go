@@ -210,7 +210,7 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 	}
 	modDir := srcDir + "/" + mod
 	if f.have[mod] != "" && f.have[mod] != version {
-		os.RemoveAll(modDir) // a file that only the other version has would not compile
+		os.RemoveAll(rooted(modDir)) // a file that only the other version has would not compile
 	}
 	for _, file := range archive.File {
 		name, ok := strings.CutPrefix(file.Name, prefix)

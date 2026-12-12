@@ -140,6 +140,57 @@ func TestGorun(t *testing.T) {
 	}
 }
 
+// A program runs in its own folder, as with go run. GoCoder's own paths do not move with it.
+func TestProgramFolder(t *testing.T) {
+	const folder = "home/src/foldertest"
+	source := `package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+func main() {
+	data, err := os.ReadFile("in.txt")
+	fmt.Println(string(data), err, os.WriteFile("out.txt", data, 0o666))
+	time.Sleep(time.Second)
+}
+`
+	defer os.RemoveAll(folder)
+	for name, text := range map[string]string{"main.go": source, "in.txt": "hello"} {
+		if err := dfs.WriteFile(folder+"/"+name, []byte(text), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const out = folder + "/out.txt"
+	ended := make(chan string)
+	go func() {
+		stdout, stderr := gorun(folder, "run", nil, runTimeout)
+		ended <- stdout + stderr
+	}()
+	seen := false // while the program runs
+	for {
+		select {
+		case got := <-ended:
+			if got != "hello <nil> <nil>\n" {
+				t.Errorf("the program printed %q", got)
+			}
+			if !seen {
+				t.Error("GoCoder could not read the file while the program ran")
+			}
+			if _, err := os.Stat(out); err != nil {
+				t.Error("the current folder was not put back:", err)
+			}
+			return
+		case <-time.After(20 * time.Millisecond):
+			if data, err := dfs.ReadFile(out); err == nil && string(data) == "hello" {
+				seen = true
+			}
+		}
+	}
+}
+
 // TestStopRun stops programs that would run for longer: one that computes, one that
 // waits, and one that computes while it loads. The next program has to run as usual.
 func TestProxyPrefix(t *testing.T) {

@@ -72,6 +72,14 @@ function pathOpen(filepath,focusName,openRightSide){
     if (arguments.length<3){
         openRightSide=true
     }
+    closeFileView()
+    if (!isText(filepath)) {
+        //show it over the editor, and leave what is open there
+        const folder = getPath(trimSlashes(filepath))
+        if (trimSlashes(currentPath) !== folder) pathOpen(folder, '', false)
+        openFileView(filepath)
+        return
+    }
     document.querySelector("#modal-container").style.display = 'none'; //close AI modal
     //document.querySelector("#modal-button").style.visibility = 'hidden';
     document.querySelector("#modal-button").value = 'Help';
@@ -291,6 +299,8 @@ function openInEditor(filepath){
                 return
             }
         }
+    }else if (!isText(filepath)) {
+        openFileView(filepath)
     }else{
         debugLog("openInEditor: filepath is a file, not a directory")
         document.querySelector("#openFile").innerHTML = filepath;
@@ -403,28 +413,8 @@ function makeFileNavigation(path,focusName){
     fileName=document.getElementById('fileName').getAttribute('title')
     //make side bar
     debugLog("make side bar fileList=",fileList)
-    fileList=fileList.sort()
-    for (var i=0;i<fileList.length; i++){
-       thisFileDir=fileList[i]
-        if (thisFileDir!="/"){
-                    if (focusName==thisFileDir){
-                        buttonFocusIndex=buttonCounter //save the index of the file that is currently open because we will come back and focus on it later
-                    }
-                    //don't just show an empty slash directory at the top
-                    $('#fileDirs').append("<button class='leftColumn' style='cursor: pointer;' onclick=pathOpen('"+path+"/"+thisFileDir+"','',false)>"+thisFileDir+"</button><br\>")                
-            buttonCounter++
-        }
-        if (focusName=="main.go" && fileList[0]=="README.md"){
-            //if we are opening a go program, and there is a README.md file, then we want to open the README.md file instead
-            buttonFocusIndex=0 //the first item in the list should usually be README.md is that file is present
-        }
-    }
-    //add a new file button at the bottom of the file list
-    $('#fileDirs').append("<span id='buttonContainer' style='display: inline-block'><button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=openTextInput('"+path+"')>+ New file</button></span><br\>")                
-     
-    
+    listFiles(path, focusName)
 
-    
     if(document.getElementById('fileDirs').getElementsByTagName('button').length>buttonFocusIndex){
 
         if (window.self == window.top){
@@ -442,6 +432,34 @@ function makeFileNavigation(path,focusName){
             debugLog("openInEditor: we are in an iframe, so do not set focus to the editor2")
         }
     }
+}
+
+//listFiles fills the list at the left with what is in the folder path. The names are added as text,
+//because a name can have any character in it. focusName is the file to focus on.
+function listFiles(path, focusName) {
+    const list = document.getElementById('fileDirs')
+    const add = function (name, title, open) {
+        const button = document.createElement('button')
+        button.className = 'leftColumn'
+        button.style.cursor = 'pointer'
+        button.textContent = name
+        button.title = title
+        button.onclick = open
+        return button
+    }
+    list.replaceChildren()
+    const names = Object.keys(goLs(path)).filter(function (name) { return name != "/" }).sort() //don't just show an empty slash directory at the top
+    names.forEach(function (name, i) {
+        if (focusName == name) buttonFocusIndex = i //save the index of the file that is currently open because we will come back and focus on it later
+        list.append(add(name, '', function () { pathOpen(path + '/' + name, '', false) }), document.createElement('br'))
+    })
+    if (focusName == "main.go" && names[0] == "README.md") buttonFocusIndex = 0 //open the README.md file instead
+    //add a new file button at the bottom of the file list
+    const last = document.createElement('span')
+    last.id = 'buttonContainer'
+    last.style.display = 'inline-block'
+    last.append(add('+ New file', 'create new file', function () { openTextInput(path) }))
+    list.append(last, document.createElement('br'))
 }
 
 function openTextInput(path) {

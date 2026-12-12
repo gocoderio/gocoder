@@ -37,6 +37,7 @@ func prepareFiles() {
 		logError("can't use the temporary folder:", err)
 		os.Exit(1)
 	}
+	filesRoot = filesDir
 }
 
 func removeFiles() {

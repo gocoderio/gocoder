@@ -317,6 +317,11 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	ctx, ended := context.WithDeadline(programCtx, began.Add(timeout))
 	limitMu.Unlock()
 	defer ended()
+	// The program runs in its own folder, as with go run: there the user sees the files it
+	// makes, and the browser saves them. Not earlier, as loading uses relative paths.
+	if err := os.Chdir(rooted(dir)); err != nil {
+		debugln("could not go to the program's folder:", err.Error())
+	}
 	done := make(chan any, 1) // nil, or what the program panicked with
 	go func() {
 		defer func() { done <- recover() }()

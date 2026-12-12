@@ -479,6 +479,21 @@ ul {
 #proxyMessage { overflow-wrap: anywhere; }
 #proxyMessage.good { color: #196f3d; }
 #proxyMessage.bad { color: #a93226; }
+/* A file that is not text, over the editor: see js/fileview.js */
+#fileView { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; background-color: #222; font-family: sans-serif; }
+#fileView > div { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 10px; font-size: 13px; background-color: #eee; }
+#fileView b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#fileView a { color: brown; }
+#fileView video, #fileView img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+#fileView img { background-color: white; }
+#fileView audio { width: calc(100% - 40px); margin: auto 20px; }
+#fileView p { margin: auto; padding: 20px; color: white; white-space: normal; text-align: center; }
+@media screen and (max-width: 700px) {
+  #fileView { position: fixed; }
+}
+.madeFiles { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; }
+.madeFiles button { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+.madeFiles img { max-width: 120px; max-height: 60px; }
 .hint { flex-basis: 100%; margin: 6px 0; font-size: 12px; color: #444; overflow-wrap: anywhere; }
 
 /* The folder path and name of the open file, and what can be done with it. */
@@ -1007,6 +1022,7 @@ function getPreviousElement(node) {
     </div>
 	</div>
 
+<script charset="utf-8" src="js/fileview.js"></script>
 <script charset="utf-8" src="js/options.js"></script>
 <script>
 
@@ -1574,6 +1590,7 @@ function offerLongerRun(timeout) {
 
 var running = 0 // how many programs run or wait for their turn
 var runBegan = 0 // when the program that runs now began, after the downloads it needs
+var programBegan = 0 // the same as a time of day, to find the files that it writes
 var progress = '' // what is being downloaded for it, or ''
 
 // goProgress is called from Go (modules.go) before a program runs: with what is being
@@ -1582,6 +1599,7 @@ function goProgress(text) {
   const output = document.querySelector('#output')
   if (output.textContent === progress) output.textContent = text // it may show an earlier program's output
   progress = text
+  programBegan = Date.now()
   runBegan = performance.now()
   start = Math.round(runBegan)
 }
@@ -1595,6 +1613,7 @@ async function runProgram(dir, buttonName, args, timeout) {
   const status = document.querySelector('#status')
   const before = running > 0 ? '' : status.innerHTML // not the clock of another run
   runBegan = performance.now()
+  programBegan = Date.now()
   // The time so far. goRunnerCallback shows the exact time when the program ends.
   const clock = setInterval(function () {
     status.textContent = progress ? '' : ((performance.now() - runBegan) / 1000).toFixed(1) + 's'
@@ -1876,9 +1895,13 @@ function goRunnerCallback(pathName,arr,timeout){
   // Program output is text, not HTML: escape it so Go output like <nil> or a<b shows as written.
   const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
-  document.querySelector('#output').innerHTML = escapeHtml(myStdout)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+  // As in a terminal, a line that ends in \r is written over by the next one.
+  const shown = String(myStdout).replace(/[^\n]*\r(?!\n)/g, '')
+  document.querySelector('#output').innerHTML = escapeHtml(shown)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout)
   showHints(myStdout, myStderr)
+  showMadeFiles(programBegan)
+  if (trimSlashes(pathName) === trimSlashes(currentPath)) listFiles(trimSlashes(currentPath), '') // it may have made files
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"
 
   // yaegi reports a crash as "path/main.go:LINE:COL: panic". Its line number is not reliable, so it is not highlighted.

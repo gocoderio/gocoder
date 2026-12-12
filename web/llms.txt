@@ -44,6 +44,7 @@ Programs run one at a time, so stop a program you no longer need before you run 
 - The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version. Modules that need C code do not work.
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies.
 - Programs can use syscall/js to run JavaScript in the browser and to work with the page. It is the GoCoder page itself, so run JavaScript that you do not trust in a sandboxed iframe.
+- A program runs in its own folder, as with go run. A relative path such as out.png is next to its main.go.
 - Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
 - To click a button on the page, find it by its name, such as "Run" or "Stop".
 
