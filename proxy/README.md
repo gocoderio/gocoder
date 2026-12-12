@@ -6,6 +6,14 @@ A browser only lets a page fetch from sites that allow it. This proxy lets Go pr
 https://proxy.gocoder.io/https://example.com/data.csv
 ```
 
+A program finds the first part in the environment variable `PROXY`:
+
+```go
+resp, err := http.Get(os.Getenv("PROXY") + "https://example.com/data.csv")
+```
+
+Outside the browser GoCoder does not set `PROXY`, so the same line fetches directly. The address is the global variable `PROXY` in `web/app/index.html`.
+
 Many APIs allow requests from any page. Those do not need the proxy.
 
 ## Privacy

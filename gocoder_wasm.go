@@ -344,20 +344,10 @@ func goRunWrapper() js.Func {
 		handler := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 			resolve := args[0] // the promise's resolve function
 			go func() {
-				PROXY = js.Global().Get("PROXY").String() //read a javascript global variable
+				PROXY = proxyPrefix(js.Global().Get("PROXY").String()) // the page's global variable
 				f := domEdit
 				domPointer = fmt.Sprintf("%d", &f) //convert the function pointer to a string so yaegi can use it
 
-				if PROXY != "" {
-					//it's OK to have an empty proxy, just means no proxy
-					if PROXY[:len("https://")-1] != "https://" {
-						PROXY = "https://" + PROXY
-					}
-					lastChar := rune(PROXY[len(PROXY)-1])
-					if lastChar != '/' && lastChar != '=' {
-						PROXY = PROXY + "/" //we expect a proxy url like https://proxy.com/ or https://proxy.com/?url=
-					}
-				}
 				dotGraph := "digraph ast {"
 				dotGraphLast := "}"
 				userArgs := argParser(argString)

@@ -142,6 +142,41 @@ func TestGorun(t *testing.T) {
 
 // TestStopRun stops programs that would run for longer: one that computes, one that
 // waits, and one that computes while it loads. The next program has to run as usual.
+func TestProxyPrefix(t *testing.T) {
+	for proxy, want := range map[string]string{
+		"":                          "",
+		"proxy.gocoder.io":          "https://proxy.gocoder.io/",
+		"https://proxy.gocoder.io/": "https://proxy.gocoder.io/",
+		"https://proxy.com/?url=":   "https://proxy.com/?url=",
+		"http://localhost:8790":     "http://localhost:8790/",
+	} {
+		if got := proxyPrefix(proxy); got != want {
+			t.Errorf("proxyPrefix(%q) = %q, want %q", proxy, got, want)
+		}
+	}
+}
+
+// Every program gets $PROXY, also after one that changed it.
+func TestProgramGetsProxy(t *testing.T) {
+	t.Setenv("PROXY", "")
+	PROXY = "https://proxy.example/"
+	defer func() { PROXY = "" }()
+	const folder = "home/src/proxytest"
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(folder)
+	source := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Print(os.Getenv(\"PROXY\"))\n\tos.Setenv(\"PROXY\", \"changed\")\n}\n"
+	if err := os.WriteFile(folder+"/main.go", []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if stdout, stderr := gorun(folder, "run", []string{"proxytest"}, runTimeout); stdout != PROXY || stderr != "" {
+			t.Errorf("stdout %q, stderr %q, want %q", stdout, stderr, PROXY)
+		}
+	}
+}
+
 func TestStopRun(t *testing.T) {
 	sources := map[string]string{
 		"computes": "package main\n\nfunc main() {\n\tprintln(\"start\")\n\tfor {\n\t}\n}\n",

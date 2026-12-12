@@ -29,8 +29,8 @@ var (
 	srcZip []byte
 )
 var (
-	PROXY      = "proxy.gocoder.io" // set in gocoder_wasm.go; a trailing / or = is added if missing
-	domPointer = ""                 // set in gocoder_wasm.go: a pointer to the function that edits the DOM
+	PROXY      = "" // what programs get as $PROXY, see proxyPrefix; set in gocoder_wasm.go, as only a browser needs a proxy
+	domPointer = "" // set in gocoder_wasm.go: a pointer to the function that edits the DOM
 )
 
 const (
@@ -143,6 +143,21 @@ func setStop(f func()) {
 	stopMu.Unlock()
 }
 
+// proxyPrefix returns the address of a proxy in the form that goes in front of the address
+// to fetch: https://proxy.com/ or https://proxy.com/?url=. No proxy stays empty.
+func proxyPrefix(proxy string) string {
+	if proxy == "" {
+		return ""
+	}
+	if !strings.HasPrefix(proxy, "https://") && !strings.HasPrefix(proxy, "http://") {
+		proxy = "https://" + proxy
+	}
+	if !strings.HasSuffix(proxy, "/") && !strings.HasSuffix(proxy, "=") {
+		proxy += "/"
+	}
+	return proxy
+}
+
 // gorun runs the Go program in the folder pathName (like home/src/github.com/udhos/xrun),
 // for at most timeout, and returns what it wrote to standard output and standard error.
 // The time does not include downloading packages and compiling.
@@ -215,6 +230,9 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		return string(o), string(e)
 	}
 
+	if PROXY != "" {
+		os.Setenv("PROXY", PROXY) // for each run, as an earlier program may have changed it
+	}
 	// The program sees its own path and arguments as os.Args, read when it loads.
 	hostArgs := os.Args
 	os.Args = append([]string{fileName}, userArgs...)

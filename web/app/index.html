@@ -988,7 +988,8 @@ readmeContainer.addEventListener('mouseleave', function() {
   var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true }).use(window.markdownitEmoji); //.use(window.markdownitMermaid)
 //  var md = window.markdownit({ html: true, emoji: true, linkify: true, typographer: true });
   //var md = window.markdownit().use(window.markdownitEmoji);
-  var PROXY="" //in javascript, this is a global variable. must be set to "" to avoid undefined
+  // What Go programs get as $PROXY (see proxy/README.md). "" means no proxy.
+  var PROXY="https://proxy.gocoder.io/"
 function setConfig(){
   var modalButton = document.querySelector("#modal-button")
   debugLog("setConfig() modalButton.value=",modalButton.value)
