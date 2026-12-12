@@ -419,7 +419,7 @@ function makeFileNavigation(path,focusName){
         }
     }
     //add a new file button at the bottom of the file list
-    $('#fileDirs').append("<span id='buttonContainer' style='display: inline-block'><button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=openTextInput('"+path+"')>+</button></span><br\>")                
+    $('#fileDirs').append("<span id='buttonContainer' style='display: inline-block'><button class='leftColumn' style='cursor: pointer;' title='create new file' onclick=openTextInput('"+path+"')>+ New file</button></span><br\>")                
      
     
 

@@ -7,7 +7,7 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 ## How it works
 
 - **The Go runner** is [yaegi v2](https://github.com/traefik/yaegi), a Go interpreter, compiled to WebAssembly (`gocoder.wasm`). The page downloads it once and runs your programs locally. It uses Go's own parser and type checker, so programs are checked as the Go compiler checks them, and generics and the newer standard library work.
-- **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Run does this for whatever a program imports, and for what those packages import (`modules.go`). You get the latest version, or the one in a `go.mod` in the program's folder. To read a package's code, type its path in the import box, or open it from the address bar: `gocoder.io/app/#github.com/google/uuid`. Packages that need C code do not work.
+- **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Run does this for whatever a program imports, and for what those packages import (`modules.go`). You get the latest version, or the one in a `go.mod` in the program's folder. To read a package's code, click **+ Add package** in the file list, or open it from the address bar: `gocoder.io/app/#github.com/google/uuid`. Packages that need C code do not work.
 - **Files** live in memory in the page, in [easyfs.js](https://github.com/gocoderio/easyfs) (`web/app/wasm/easyfs.js`). Go compiled for the browser sends every file operation to it, so programs can use `os.ReadFile`, `os.WriteFile`, `filepath.Walk` and the rest of the standard library as usual, with an unmodified Go.
 - **Saving**: `web/app/wasm/filestore.js` saves the files under `/home` that differ from the built-in examples in the browser's IndexedDB, and puts them back when the page loads. The ↺ button deletes them. They stay in that browser: nothing is sent anywhere.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
@@ -63,7 +63,7 @@ If you cloned without `--recurse-submodules`, fetch the example code with `git s
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
-| The "Try:" examples of the import box | `IMPORT_EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |
+| The Examples menu | `EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |
 
 Run the Go tests (natively; the example code is unpacked into a temporary folder). They run small programs through the runner and every tour lesson that has an answer. Build first: the tests use the example code and the copy of yaegi that the build makes.
 
