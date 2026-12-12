@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMain removes the temporary folder prepareFiles made for the tests.
@@ -38,6 +39,7 @@ func TestGorun(t *testing.T) {
 	tests := []struct {
 		name, source string
 		args         []string
+		timeout      time.Duration // runTimeout when not given
 		out, errs    string
 	}{
 		{
@@ -99,9 +101,16 @@ func TestGorun(t *testing.T) {
 			errs:   "Program compile error=[func main is required]",
 		},
 		{
-			name:   "endless loop is stopped",
-			source: "package main\n\nfunc main() {\n\tfor {\n\t}\n}\n",
-			errs:   "Program runtime error=[stopped: it ran for too long]",
+			name:    "endless loop is stopped",
+			source:  "package main\n\nfunc main() {\n\tfor {\n\t}\n}\n",
+			timeout: 300 * time.Millisecond,
+			errs:    "Program runtime error=[stopped after 300ms]",
+		},
+		{
+			name:    "endless loop while loading is stopped",
+			source:  "package main\n\nvar x = spin()\n\nfunc spin() int {\n\tfor {\n\t}\n}\n\nfunc main() { println(x) }\n",
+			timeout: 300 * time.Millisecond,
+			errs:    "Program runtime error=[stopped after 300ms]",
 		},
 		{
 			name:   "changing folder does not lose the output",
@@ -115,7 +124,11 @@ func TestGorun(t *testing.T) {
 			if err := dfs.WriteFile(dir+"/main.go", []byte(tt.source), 0o666); err != nil {
 				t.Fatal(err)
 			}
-			out, errs := gorun(dir, "run", tt.args)
+			timeout := tt.timeout
+			if timeout == 0 {
+				timeout = runTimeout
+			}
+			out, errs := gorun(dir, "run", tt.args, timeout)
 			if out != tt.out || errs != tt.errs {
 				t.Errorf("gorun:\n got out=%q errs=%q\nwant out=%q errs=%q", out, errs, tt.out, tt.errs)
 			}
@@ -160,7 +173,7 @@ func TestTourAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, errs := gorun(dir, "run", nil)
+			out, errs := gorun(dir, "run", nil, runTimeout)
 			if !regexp.MustCompile(string(pattern)).MatchString(out) {
 				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", answer, out, errs, pattern)
 			}

@@ -147,7 +147,7 @@ func setup() {
 		}
 		file.Close()
 		userArgs := []string{}
-		out, errString := gorun(fname, "main", userArgs)
+		out, errString := gorun(fname, "main", userArgs, runTimeout)
 		fmt.Println(out, errString)
 	}
 	select {} //wait forever
@@ -289,14 +289,20 @@ func domEdit(args []string) {
 		}
 	}
 }
+
+// goRunWrapper makes goRun(folder, button, args, timeoutMs). timeoutMs may be left out.
 func goRunWrapper() js.Func {
 	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		if len(args) != 3 {
+		if len(args) != 3 && len(args) != 4 {
 			return "Invalid no of arguments passed"
 		}
 		fileName := args[0].String()
 		buttonName := args[1].String()
 		argString := args[2].String()
+		timeout := runTimeout
+		if len(args) == 4 && args[3].Type() == js.TypeNumber {
+			timeout = time.Duration(args[3].Float() * float64(time.Millisecond))
+		}
 
 		handler := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 			resolve := args[0] // the promise's resolve function
@@ -319,7 +325,7 @@ func goRunWrapper() js.Func {
 				dotGraphLast := "}"
 				userArgs := argParser(argString)
 
-				myStdout, myStderr := gorun(fileName, buttonName, userArgs)
+				myStdout, myStderr := gorun(fileName, buttonName, userArgs, timeout)
 				debugf("myStdout=%v\nmyStderr=%v\n", myStdout, myStderr)
 				resolve.Invoke([]interface{}{myStdout, myStderr, "pretty", dotGraph, dotGraphLast})
 			}()

@@ -29,12 +29,13 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `exit` or `internal`. `line` is the source line, or `null` when it is not known |
 | `ms` | How long the call took |
 
-A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was.
+A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
 
 - `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
 - Calls run one at a time, in the order they were made.
 - The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
-- A program that does not end is stopped, as with the Run button.
+- A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button always stops a program after 5 seconds.
+- The page does not respond while a program computes. A tool that drives the page may give up on a call sooner than `timeout`, so keep it below the tool's own limit.
 
 ## Build and run it
 
@@ -68,12 +69,13 @@ go test .
 
 ### The yaegi copy
 
-yaegi does not support the browser, so GoCoder builds with its own copy of it, in `./.yaegi` (not checked in). `scripts/yaegi.sh` makes the copy from the released yaegi and adds the four files in `yaegi_js/`:
+yaegi does not support the browser, so GoCoder builds with its own copy of it, in `./.yaegi` (not checked in). `scripts/yaegi.sh` makes the copy from the released yaegi and adds the files in `yaegi_js/`:
 
 | File | Why |
 |---|---|
 | `go1_26_std_js_wasm.gz`, `zz_gocoder_js_wasm.go.txt` | The types of Go's standard library for the browser. yaegi cannot load a program without them. Made by `scripts/yaegi-jsdata.sh`, with yaegi's own generator |
 | `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
+| `yield.go.txt` | Lets timers run while a program computes, so that it can be stopped when its time is up. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
 
 To move to a newer yaegi or Go release, change `YAEGI_VERSION` in `scripts/yaegi.sh` or the `go` line in `go.mod`, run `scripts/yaegi-jsdata.sh`, then build.
 

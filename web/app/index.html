@@ -6,6 +6,7 @@
 
   It resolves to { ok, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
   Pass { show: true } as a second argument to see the program and its output on the page too.
+  A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
   The README describes it: https://github.com/gocoderio/gocoder#run-go-from-a-script
 -->
 <head>
@@ -1335,10 +1336,13 @@ var currentFile='/home' //default until it gets set by the user
 // or "internal"; line is the line of the source it points at, or null when not known.
 // stderr is what the Run button shows in bold: the program's own stderr, then the error.
 // options.args is a command line for the program (one string, as in the Args box).
+// options.timeout is how many milliseconds the program may run before it is stopped (5000
+// when not given, at most 600000). The page does not respond while a program computes.
 // options.show opens the source in the editor and shows the result on the page as well.
 // The source is kept in /home/src/gocoder-run/main.go, which each call overwrites.
 window.gocoder = (function () {
   const dir = 'home/src/gocoder-run'
+  const maxTimeout = 600000 // ten minutes: nothing but closing the page stops a program sooner
   let queue = Promise.resolve() // one program at a time: they share the engine
 
   // The engine is ready once the Go side has set its functions on the page.
@@ -1378,6 +1382,10 @@ window.gocoder = (function () {
   }
 
   async function runNow(source, options) {
+    const timeout = options.timeout === undefined ? 5000 : options.timeout
+    if (typeof timeout !== 'number' || !(timeout >= 1 && timeout <= maxTimeout)) {
+      throw new TypeError('gocoder.run: timeout is in milliseconds, from 1 to ' + maxTimeout)
+    }
     await ready
     const began = performance.now()
     goMkdir(dir)
@@ -1388,7 +1396,7 @@ window.gocoder = (function () {
       document.querySelector('#output').innerHTML = ''
       start = Math.round(began) // what the page measures the run time from
     }
-    const response = await goRun(dir, 'run', options.args || '')
+    const response = await goRun(dir, 'run', options.args || '', timeout)
     if (!Array.isArray(response) || response.length < 2) {
       return { ok: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }

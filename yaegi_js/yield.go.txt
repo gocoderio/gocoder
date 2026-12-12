@@ -1,0 +1,21 @@
+package vm
+
+import "runtime"
+
+// GoCoder adds this file to its copy of yaegi, and the calls to it in budget.go
+// (scripts/yaegi.sh). Go in the browser has one thread and cannot interrupt a busy
+// goroutine, so while a program computed, no timer ran: not the one that stops a
+// program that takes too long, and not the program's own time.Sleep or time.After.
+
+// yield lets the other goroutines and the timers run. The step count calls it each
+// time it takes a new chunk of steps, at most maxChunk steps after the last one.
+func yield() {
+	if runtime.GOARCH == "wasm" {
+		runtime.Gosched()
+	}
+}
+
+// yieldLimit is the step limit of a goroutine that is at steps and may run to lim. It is at
+// most maxChunk steps away, so that a background goroutine yields too, and stops when the
+// program is closed.
+func yieldLimit(lim, steps int64) int64 { return min(lim, steps+maxChunk) }

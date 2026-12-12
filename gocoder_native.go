@@ -125,7 +125,7 @@ func runUrl(url, button, argString string) string {
 	file := baseUrl
 	debugln("runUrl gorun", file, button, argString)
 	args := argParser(argString)
-	myStdout, myStderr := gorun(file, button, args)
+	myStdout, myStderr := gorun(file, button, args, runTimeout)
 	debugln("runUrl stdout=", myStdout, "stderr=", myStderr)
 	return myStdout
 }
