@@ -193,7 +193,8 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		return "", "A program has to be in a folder under /" + goPath + "/src to run."
 	}
 	pkgPath := strings.TrimPrefix(dir, goPath+"/src/") // its import path
-	if err := fetchImports(stopCtx, dir); err != nil { // before the clock of timeout starts
+	packages, err := fetchImports(stopCtx, dir)        // before the clock of timeout starts
+	if err != nil {
 		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
 			return "", text
 		}
@@ -215,8 +216,14 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		stdout.Close()
 		return "", err.Error()
 	}
+	// Go's own code that a program calls writes to this os.Stderr, not to the program's: package
+	// flag does, for a wrong option and for the list of options.
+	hostStderr := os.Stderr
+	os.Stderr = stderr
+	defer func() { os.Stderr = hostStderr }()
 	cwd, _ := os.Getwd()
 	output := func() (string, string) {
+		os.Stderr = hostStderr
 		// The program may have changed the current folder, which these paths are relative to.
 		if cwd != "" {
 			os.Chdir(cwd)
@@ -252,6 +259,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	loadTimer := time.AfterFunc(limit, stopLoad)
 	defer loadTimer.Stop()
 	vm.OnInit = func() { // its package variables and init functions, which run while it loads
+		showPreparing(0)
 		limitMu.Lock()
 		defer limitMu.Unlock()
 		if began.IsZero() && loadTimer.Stop() {
@@ -273,6 +281,8 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
 		return "", err.Error()
 	}
+	showPreparing(packages)
+	defer showPreparing(0)
 	program, err := vm.LoadContext(loadCtx, vm.Options{
 		// Loading from the top of GOPATH, not from the program's folder, makes yaegi find every
 		// package under home/src by its import path, whether or not a folder has a go.mod.
@@ -296,6 +306,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		IgnoreTestFiles:   true,
 	}, pkgPath)
 	os.Remove(entry)
+	showPreparing(0)
 	if err != nil {
 		out, errOut := output()
 		limitMu.Lock()

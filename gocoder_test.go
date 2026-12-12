@@ -191,6 +191,54 @@ func main() {
 	}
 }
 
+// Package flag prints to the program's standard error, and not to GoCoder's.
+func TestProgramFlags(t *testing.T) {
+	const folder = "home/src/flagtest"
+	source := `package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+)
+
+func main() {
+	n := flag.Int("n", 1, "how ` + "`many`" + `")
+	flag.Parse()
+	if flag.NArg() == 0 {
+		flag.PrintDefaults()
+		os.Exit(2)
+	}
+	fs := flag.NewFlagSet("own", flag.ContinueOnError)
+	fs.Parse([]string{"-x"})
+	fmt.Println(*n)
+}
+`
+	defer os.RemoveAll(folder)
+	if err := dfs.WriteFile(folder+"/main.go", []byte(source), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	const list = "  -n many\n    \thow many (default 1)\n"
+	const usage = "Usage of " + folder + "/main.go:\n" + list
+	host := os.Stderr
+	for _, tt := range []struct {
+		args      []string
+		out, errs string
+	}{
+		{nil, "", list + "exit status 2\n"},
+		{[]string{"-h"}, "", usage},
+		{[]string{"-bad"}, "", "flag provided but not defined: -bad\n" + usage + "exit status 2\n"},
+		{[]string{"-n=3", "a"}, "3\n", "flag provided but not defined: -x\nUsage of own:\n"},
+	} {
+		if out, errs := gorun(folder, "run", tt.args, runTimeout); out != tt.out || errs != tt.errs {
+			t.Errorf("%q:\n got out=%q errs=%q\nwant out=%q errs=%q", tt.args, out, errs, tt.out, tt.errs)
+		}
+		if os.Stderr != host {
+			t.Fatal("os.Stderr was not put back")
+		}
+	}
+}
+
 // TestStopRun stops programs that would run for longer: one that computes, one that
 // waits, and one that computes while it loads. The next program has to run as usual.
 func TestProxyPrefix(t *testing.T) {

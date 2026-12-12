@@ -102,13 +102,19 @@ function asksPermission(proxy) {
   return local.test(new URL(proxy).hostname) && !local.test(location.hostname)
 }
 
+// Safari, and every browser on an iPhone or iPad, does not let an https page fetch from http://localhost.
+function safariRefuses(proxy) {
+  return asksPermission(proxy) && location.protocol === 'https:' && /^Apple/.test(navigator.vendor)
+}
+const SAFARI_REFUSES = 'Safari does not let a website reach a proxy on this computer. Use Chrome, or a proxy with an https address.'
+
 // testProxy fetches a page through the proxy and says how that went.
 async function testProxy() {
   const proxy = PROXY
   if (proxy === '') return // chooseProxy has said what is wrong with the address
   const button = document.querySelector('#proxyTest')
   button.disabled = true
-  proxyMessage(asksPermission(proxy) ? 'Testing… If the browser asks for access to this computer or its network, allow it.' : 'Testing…')
+  proxyMessage(asksPermission(proxy) && !safariRefuses(proxy) ? 'Testing… If the browser asks for access to this computer or its network, allow it.' : 'Testing…')
   const result = await tryProxy(proxy)
   button.disabled = false
   if (proxy === PROXY) proxyMessage(result.text, result.ok ? 'good' : 'bad')
@@ -133,6 +139,7 @@ async function tryProxy(proxy) {
     try {
       await get({ mode: 'no-cors' })
     } catch (err) {
+      if (safariRefuses(proxy)) return { text: SAFARI_REFUSES }
       return { text: 'Could not reach it. Check the address, and that it is running' + (ask ? ', and that the browser lets this page reach your computer.' : '.') }
     }
     return { text: 'It is there, but it does not allow requests from ' + location.origin + '.' }
@@ -153,13 +160,16 @@ function fetchHint(output) {
   const failed = /(?:\w+ "([^"\s]+)": )?net\/http: fetch\(\) failed/.exec(output)
   if (!failed) return ''
   const address = failed[1] || 'https://example.com/'
+  if (PROXY !== '' && safariRefuses(PROXY)) return SAFARI_REFUSES
   if (PROXY !== '' && address.startsWith(PROXY)) {
     return 'The proxy did not answer, or does not allow this page. Test it under Options, next to Run.'
   }
   if (PROXY === '') {
     return 'Many sites do not allow requests from a web page, and there is no proxy. Choose one under Options, next to Run, and put it in front of the address:\n' + proxyExample(address)
   }
-  return 'Many sites do not allow requests from a web page. Put the proxy in front of the address:\n' + proxyExample(address)
+  // A program can add the proxy where its errors do not show it.
+  return 'Many sites do not allow requests from a web page. Put the proxy in front of the address:\n' + proxyExample(address) +
+    '\nIf the program does that already, test the proxy under Options, next to Run.'
 }
 function proxyExample(address) {
   return 'http.Get(os.Getenv("PROXY") + "' + address + '")'

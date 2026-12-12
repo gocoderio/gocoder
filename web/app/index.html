@@ -1604,10 +1604,37 @@ function goProgress(text) {
   start = Math.round(runBegan)
 }
 
+// goPreparing is called from Go (gocoder.go) before it compiles a program that uses downloaded
+// packages, with their number, and with 0 when the program starts. The page cannot draw in between.
+var preparing = 0
+function goPreparing(packages) {
+  preparing = packages
+  if (packages > 0) document.querySelector('#status').textContent = 'Preparing ' + packages + (packages === 1 ? ' package…' : ' packages…')
+}
+
+// terminalText returns what a terminal would show of an output: a line that ends in \r is
+// written over by the next one.
+function terminalText(output) {
+  return String(output).replace(/[^\n]*\r(?=[^\n])/g, '')
+}
+
+// printedSoFar returns what the program that runs now has printed, or its last part.
+const MAX_LIVE = 20000 // bytes
+function printedSoFar() {
+  const decoder = new TextDecoder()
+  return ['stdout', 'stderr'].map(function (name) {
+    const path = '/tmp/run/' + name
+    if (!easyfs.exists(path) || easyfs.stat(path).size === 0) return ''
+    const data = easyfs.readFile(path)
+    return (data.length > MAX_LIVE ? '…\n' : '') + terminalText(decoder.decode(data.subarray(-MAX_LIVE)))
+  }).join('')
+}
+
 const ENGINE_STOPPED = 'GoCoder itself stopped while running this program, and has started again: '
 
 // runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
-async function runProgram(dir, buttonName, args, timeout) {
+// live is whether to show what it prints while it runs.
+async function runProgram(dir, buttonName, args, timeout, live) {
   const button = document.querySelector('#runButton')
   const output = document.querySelector('#output')
   const status = document.querySelector('#status')
@@ -1615,8 +1642,16 @@ async function runProgram(dir, buttonName, args, timeout) {
   runBegan = performance.now()
   programBegan = Date.now()
   // The time so far. goRunnerCallback shows the exact time when the program ends.
+  const first = running === 0 // otherwise this one waits, and the output is of another
+  let shown = ''
   const clock = setInterval(function () {
+    if (preparing > 0) return
     status.textContent = progress ? '' : ((performance.now() - runBegan) / 1000).toFixed(1) + 's'
+    if (!live || !first || progress) return
+    const text = printedSoFar()
+    if (text === shown) return
+    shown = output.textContent = text
+    output.scrollTop = output.scrollHeight
   }, 100)
   running++
   button.value = 'Stop'
@@ -1644,6 +1679,7 @@ async function runProgram(dir, buttonName, args, timeout) {
     return await (result ? Promise.race([result, crash]) : crash)
   } finally {
     clearInterval(clock)
+    preparing = 0 // also after a crash
     status.innerHTML = before
     running--
     if (running === 0) {
@@ -1684,7 +1720,7 @@ async function goRunner(fileName,buttonName) {
     try {
         argString=document.querySelector('#argString').value
         debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
-        const response = await runProgram(currentPath,buttonName, argString, timeout)
+        const response = await runProgram(currentPath,buttonName, argString, timeout, true)
         debugLog("javascript->go goRunner response=",response)
         goRunnerCallback(currentPath,response,timeout);
     } catch (err) {
@@ -1794,7 +1830,7 @@ window.gocoder = (function () {
       document.querySelector('#status').innerHTML = ''
       start = Math.round(began) // what the page measures the run time from
     }
-    const response = await runProgram(dir, 'run', options.args || '', timeout)
+    const response = await runProgram(dir, 'run', options.args || '', timeout, Boolean(options.show))
     if (!Array.isArray(response) || response.length < 2) {
       return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
@@ -1895,9 +1931,7 @@ function goRunnerCallback(pathName,arr,timeout){
   // Program output is text, not HTML: escape it so Go output like <nil> or a<b shows as written.
   const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
-  // As in a terminal, a line that ends in \r is written over by the next one.
-  const shown = String(myStdout).replace(/[^\n]*\r(?!\n)/g, '')
-  document.querySelector('#output').innerHTML = escapeHtml(shown)+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+  document.querySelector('#output').innerHTML = escapeHtml(terminalText(myStdout))+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout)
   showHints(myStdout, myStderr)
   showMadeFiles(programBegan)

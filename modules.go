@@ -39,6 +39,10 @@ const modulesFile = goPath + "/.modules"
 var (
 	moduleProxy  = "https://proxy.golang.org/" // allows requests from any web page
 	showProgress = func(text string) {}        // set in gocoder_wasm.go: shows text on the page, until it is called with ""
+
+	// showPreparing is set in gocoder_wasm.go: it shows that the program and this number of
+	// downloaded packages are being compiled, until it is called with 0.
+	showPreparing = func(packages int) {}
 )
 
 // errNoModule is the error for a module, or a version of one, that the proxy does not have.
@@ -63,8 +67,9 @@ type importedPkg struct {
 }
 
 // fetchImports downloads what the program in the folder dir needs. The error is about a line
-// of the program, like a compile error, or the error of ctx.
-func fetchImports(ctx context.Context, dir string) error {
+// of the program, like a compile error, or the error of ctx. packages is how many there are in
+// home/src that the program uses.
+func fetchImports(ctx context.Context, dir string) (packages int, err error) {
 	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile()}
 	if mod := nearestGoMod(dir); mod != nil {
 		if mod.Module != nil {
@@ -84,14 +89,14 @@ func fetchImports(ctx context.Context, dir string) error {
 		for _, pkg := range level {
 			pkgDir, err := f.fetch(pkg)
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return 0, ctx.Err()
 			}
 			if err != nil {
 				needed := ""
 				if pkg.via != "" {
 					needed = " (needed by " + pkg.via + ")"
 				}
-				return fmt.Errorf("%s: %s%s: %w", pkg.pos, pkg.path, needed, err)
+				return 0, fmt.Errorf("%s: %s%s: %w", pkg.pos, pkg.path, needed, err)
 			}
 			if pkgDir == "" || seen[pkgDir] {
 				continue
@@ -104,7 +109,7 @@ func fetchImports(ctx context.Context, dir string) error {
 		}
 		level = next
 	}
-	return nil
+	return len(seen) - 1, nil
 }
 
 // want notes the versions that a go.mod asks for.

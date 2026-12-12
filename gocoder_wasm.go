@@ -97,6 +97,12 @@ func shareThread() {
 func setup() {
 	shareThread()
 	showProgress = func(text string) { js.Global().Call("goProgress", text) }
+	showPreparing = func(packages int) {
+		js.Global().Call("goPreparing", packages)
+		if packages > 0 && !js.Global().Get("document").Get("hidden").Bool() {
+			time.Sleep(30 * time.Millisecond) // the page cannot draw while Go compiles: let it do so now
+		}
+	}
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
