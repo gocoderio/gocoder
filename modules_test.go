@@ -172,6 +172,23 @@ func TestFetchImportsStop(t *testing.T) {
 	}
 }
 
+// TestUnzipNotesModule checks that a downloaded module gets into modulesFile, and that the
+// built-in examples do not, although one of their folders has a version in its name.
+func TestUnzipNotesModule(t *testing.T) {
+	fakeProxy(t, nil, map[string]map[string]string{"example.com/a@v1.0.0": {"a.go": version("a", "1.0.0")}})
+	os.Remove(modulesFile)
+	if err := unzip(srcZip, "home", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := readModulesFile(); len(got) > 0 {
+		t.Errorf("the built-in examples were noted: %v", got)
+	}
+	goGetter(moduleProxy+"example.com/a/@v/v1.0.0.zip", "home/src", true)
+	if got, want := readModulesFile(), map[string]string{"example.com/a": "v1.0.0"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestModulePaths(t *testing.T) {
 	tests := []struct {
 		pkg   string

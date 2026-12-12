@@ -656,7 +656,7 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 		fmt.Println("error unzipping=", err)
 		return err
 	}
-	if len(r.File) > 0 {
+	if len(r.File) > 0 && strings.Trim(dest, "/") == srcDir { // not the built-in examples, or an upload elsewhere
 		// The files of a module are in a folder like github.com/google/uuid@v1.6.0
 		if mod, rest, ok := strings.Cut(r.File[0].Name, "@"); ok && strings.HasPrefix(rest, "v") {
 			version, _, _ := strings.Cut(rest, "/")
