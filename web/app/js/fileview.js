@@ -34,14 +34,9 @@ function fileURL(path, type) {
 
 let fileViewURL = '' // of the file that is shown, or ''
 
-// openFileView shows a file over the editor, which keeps what is open in it.
-function openFileView(path) {
-  path = '/' + path.replace(/^\/+/, '')
-  closeFileView()
-  const name = path.slice(path.lastIndexOf('/') + 1)
-  const type = mediaType(path)
-  fileViewURL = fileURL(path, type)
-
+// showOverEditor shows content over the editor, which keeps what is open in it. Above it are
+// the name, with path as its tooltip, the tool, and a button that closes it.
+function showOverEditor(name, path, tool, content) {
   const view = document.createElement('div')
   view.id = 'fileView'
   view.setAttribute('role', 'dialog')
@@ -50,15 +45,31 @@ function openFileView(path) {
   const title = document.createElement('b')
   title.textContent = name
   title.title = path
-  const download = document.createElement('a')
-  download.textContent = 'Download'
-  download.href = fileViewURL
-  download.download = name
   const close = document.createElement('button')
   close.type = 'button'
   close.textContent = 'Close'
   close.onclick = closeFileView
-  bar.append(title, download, close)
+  bar.append(title, tool, close)
+  view.append(bar, content)
+  view.onkeydown = function (event) {
+    event.stopPropagation() // not for the file list or the editor
+    if (event.key === 'Escape') closeFileView()
+  }
+  document.querySelector('.CodeMirror').appendChild(view)
+  close.focus()
+}
+
+// openFileView shows a file over the editor.
+function openFileView(path) {
+  path = '/' + path.replace(/^\/+/, '')
+  closeFileView()
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const type = mediaType(path)
+  fileViewURL = fileURL(path, type)
+  const download = document.createElement('a')
+  download.textContent = 'Download'
+  download.href = fileViewURL
+  download.download = name
 
   const cannot = function () {
     const text = document.createElement('p')
@@ -81,13 +92,7 @@ function openFileView(path) {
     content.onerror = function () { content.replaceWith(cannot()) }
     content.src = fileViewURL
   }
-  view.append(bar, content)
-  view.onkeydown = function (event) {
-    event.stopPropagation() // not for the file list or the editor
-    if (event.key === 'Escape') closeFileView()
-  }
-  document.querySelector('.CodeMirror').appendChild(view)
-  close.focus()
+  showOverEditor(name, path, download, content)
 }
 
 function closeFileView() {

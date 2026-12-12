@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -105,6 +106,7 @@ func setup() {
 	}
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
+	js.Global().Set("goOriginal", js.FuncOf(goOriginal))
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
 	js.Global().Set("goLs", goLsWrapper())
 	js.Global().Set("goMkdir", goMkdirWrapper())
@@ -334,6 +336,30 @@ func domEdit(args []string) {
 			element.Set(attr, val)
 		}
 	}
+}
+
+// goOriginal(path) returns a promise of the text of a file as it was downloaded, or of null if
+// there is no original, or if it cannot be downloaded now.
+func goOriginal(this js.Value, args []js.Value) any {
+	path := args[0].String()
+	var handler js.Func
+	handler = js.FuncOf(func(this js.Value, args []js.Value) any {
+		resolve := args[0]
+		go func() {
+			defer handler.Release()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			data, err := originalFile(ctx, path)
+			if err != nil {
+				debugln("goOriginal", path, err.Error())
+				resolve.Invoke(nil)
+				return
+			}
+			resolve.Invoke(string(data))
+		}()
+		return nil
+	})
+	return js.Global().Get("Promise").New(handler)
 }
 
 // goRunWrapper makes goRun(folder, button, args, timeoutMs). timeoutMs may be left out.

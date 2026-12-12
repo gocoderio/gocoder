@@ -493,6 +493,11 @@ ul {
 @media screen and (max-width: 700px) {
   #fileView { position: fixed; }
 }
+#fileView pre { flex: 1; margin: 0; padding: 8px 0; overflow: auto; font-size: 13px; line-height: 19px; background-color: white; }
+#fileView pre div { width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 10px; white-space: pre; }
+#fileView pre .added { background-color: #ddf4dd; }
+#fileView pre .removed { background-color: #fbdcdc; }
+#fileView pre .skipped { color: #777; background-color: #f3f3f3; }
 .madeFiles { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; }
 .madeFiles button { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 10px; font-size: 13px; cursor: pointer; }
 .madeFiles img { max-width: 120px; max-height: 60px; }
@@ -1026,6 +1031,7 @@ function getPreviousElement(node) {
 	</div>
 
 <script charset="utf-8" src="js/fileview.js"></script>
+<script charset="utf-8" src="js/restore.js"></script>
 <script charset="utf-8" src="js/options.js"></script>
 <script>
 
@@ -1937,6 +1943,7 @@ function goRunnerCallback(pathName,arr,timeout){
   document.querySelector('#output').innerHTML = escapeHtml(terminalText(myStdout))+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout)
   showHints(myStdout, myStderr)
+  offerOriginal(myStderr)
   showMadeFiles(programBegan)
   if (trimSlashes(pathName) === trimSlashes(currentPath)) listFiles(trimSlashes(currentPath), '') // it may have made files
   document.querySelector('#status').innerHTML = "<b style='color:brown;align-self: center;font-size: small;'>"+Math.round(performance.now() - start)/1000+"s </b>"

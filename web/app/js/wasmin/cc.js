@@ -177,6 +177,21 @@ $(document).ready(function(){
     // Without the word code: password managers take such a field for one for a login code.
     editor.getInputField().setAttribute('aria-label', 'Go source editor')
     editor.getInputField().setAttribute('autocomplete', 'off')
+    // Text of the lesson that is dragged over the editor, often by accident, must not end up in
+    // the code. A code example may be dragged there.
+    let lessonDragged = false
+    document.addEventListener('dragstart', function (event) {
+        const from = event.target.nodeType === Node.ELEMENT_NODE ? event.target : event.target.parentElement
+        lessonDragged = Boolean(from && from.closest('#readme') && !from.closest('pre'))
+    }, true)
+    document.addEventListener('dragend', function () { lessonDragged = false }, true)
+    for (const name of ['dragenter', 'dragover', 'drop']) {
+        editor.on(name, function (cm, event) {
+            if (!lessonDragged) return
+            event.codemirrorIgnore = true
+            if (name === 'drop') event.preventDefault()
+        })
+    }
     editor.on('gutterClick', async function(cm, lineNumber, gutter) {
         if (!AI_ENABLED) return
         if (gutter === 'CodeMirror-linenumbers') {

@@ -192,18 +192,10 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 		}
 		version = latest.Version
 	}
-	escapedVersion, err := module.EscapeVersion(version)
-	if err != nil {
-		return errNoModule
-	}
 	showProgress("Downloading " + mod + " " + version + "…")
-	data, err := f.get(escaped + "/@v/" + escapedVersion + ".zip")
+	archive, err := f.archive(mod, version)
 	if err != nil {
 		return err
-	}
-	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return fmt.Errorf("could not unpack the download: %v", err)
 	}
 	prefix := mod + "@" + version + "/"
 	inModule := strings.TrimPrefix(strings.TrimPrefix(pkgPath, mod), "/")
@@ -236,17 +228,67 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 	return nil
 }
 
-func unpackFile(file *zip.File, name string) error {
-	r, err := file.Open()
+// archive downloads a version of a module.
+func (f *fetcher) archive(mod, version string) (*zip.Reader, error) {
+	escaped, err := module.EscapePath(mod)
 	if err != nil {
-		return err
+		return nil, errNoModule
 	}
-	defer r.Close()
-	data, err := io.ReadAll(r)
+	escapedVersion, err := module.EscapeVersion(version)
+	if err != nil {
+		return nil, errNoModule
+	}
+	data, err := f.get(escaped + "/@v/" + escapedVersion + ".zip")
+	if err != nil {
+		return nil, err
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, fmt.Errorf("could not unpack the download: %v", err)
+	}
+	return archive, nil
+}
+
+func unpackFile(file *zip.File, name string) error {
+	data, err := readZipFile(file)
 	if err != nil {
 		return err
 	}
 	return dfs.WriteFile(name, data, 0o666)
+}
+
+func readZipFile(file *zip.File) ([]byte, error) {
+	r, err := file.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return io.ReadAll(r)
+}
+
+// originalFile returns a file under home/src as it is in the module that was downloaded, in the
+// same version. The error is errNoModule if it is not from a downloaded module.
+func originalFile(ctx context.Context, name string) ([]byte, error) {
+	name = strings.TrimPrefix(strings.Trim(name, "/"), srcDir+"/")
+	versions := readModulesFile()
+	mod := pathpkg.Dir(name)
+	for mod != "." && versions[mod] == "" { // the longest path, as a module can be inside another
+		mod = pathpkg.Dir(mod)
+	}
+	if mod == "." {
+		return nil, errNoModule
+	}
+	archive, err := (&fetcher{ctx: ctx}).archive(mod, versions[mod])
+	if err != nil {
+		return nil, err
+	}
+	inArchive := mod + "@" + versions[mod] + strings.TrimPrefix(name, mod)
+	for _, file := range archive.File {
+		if file.Name == inArchive {
+			return readZipFile(file)
+		}
+	}
+	return nil, errNoModule // a file that the user has added
 }
 
 // get reads a file of the module proxy.

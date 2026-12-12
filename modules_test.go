@@ -4,6 +4,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,36 @@ func writeFiles(t *testing.T, files map[string]string) {
 
 func version(pkg, v string) string {
 	return "package " + pkg + "\n\nconst Version = \"" + v + "\"\n"
+}
+
+func TestOriginalFile(t *testing.T) {
+	fakeProxy(t, nil, map[string]map[string]string{
+		"example.com/a@v1.0.0":       {"main.go": "first", "sub/x.go": "x"},
+		"example.com/a/inner@v0.2.0": {"i.go": "inner"},
+	})
+	noteModule("example.com/a", "v1.0.0")
+	noteModule("example.com/a/inner", "v0.2.0")
+	noteModule("example.com/gone", "v1.0.0")
+	writeFiles(t, map[string]string{"example.com/a/main.go": "changed"})
+	for name, want := range map[string]string{
+		"/home/src/example.com/a/main.go":     "first",
+		"home/src/example.com/a/sub/x.go":     "x",
+		"home/src/example.com/a/inner/i.go":   "inner",
+		"home/src/example.com/a/added.go":     "",
+		"home/src/example.com/gone/main.go":   "",
+		"home/src/example.com/ab/main.go":     "",
+		"home/src/examples/uuid/main.go":      "",
+		"home/src/example.com/a/../../x/a.go": "",
+		"main.go":                             "",
+	} {
+		data, err := originalFile(context.Background(), name)
+		if string(data) != want || (err == nil) != (want != "") {
+			t.Errorf("%s: got %q, %v, want %q", name, data, err, want)
+		}
+	}
+	if data, _ := dfs.ReadFile("home/src/example.com/a/main.go"); string(data) != "changed" {
+		t.Error("the user's file was changed")
+	}
 }
 
 func TestFetchImports(t *testing.T) {

@@ -8,10 +8,16 @@ var PROXY = DEFAULT_PROXY
 
 const programArgs = new Map() // folder -> the arguments typed for its program. Not saved: they can hold a key.
 
+// What the Arguments field has at first for a program that needs some, so that Run works at once.
+const FIRST_ARGS = {
+  'home/src/github.com/dougwatson/ytd': 'jNQXAC9IVRw', // a video of 19 seconds
+}
+
 // optionsFolder shows the arguments of the program in folder. wasm_fs.js calls it when another
 // folder opens.
 function optionsFolder(folder) {
-  document.querySelector('#argString').value = programArgs.get(folder) || ''
+  const typed = programArgs.get(folder) // can be empty, when the user has cleared it
+  document.querySelector('#argString').value = typed !== undefined ? typed : FIRST_ARGS[trimSlashes(folder)] || ''
   showOptionsInUse()
 }
 

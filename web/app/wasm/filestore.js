@@ -207,6 +207,12 @@ const fileStore = (function () {
 
     save: save,
 
+    // builtIn returns the text of a built-in file before any change, or null for another file.
+    builtIn: function (path) {
+      const data = base && base.get('/' + path.replace(/^\/+/, ''))
+      return data ? new TextDecoder().decode(data) : null
+    },
+
     // unsaved reports whether closing the page now would lose something.
     unsaved: function () { return typed || failure !== null },
 
