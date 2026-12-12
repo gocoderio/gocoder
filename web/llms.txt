@@ -1,0 +1,39 @@
+# GoCoder
+
+> GoCoder runs Go programs in the web browser, with no server and nothing to install. A script, or an AI assistant that can run JavaScript in a page, can run Go with one call.
+
+Open https://gocoder.io/app/ and run this JavaScript in the page:
+
+    JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
+
+## gocoder.run(source, options)
+
+Runs a Go program and resolves when it ends. It waits for the page to finish loading, and calls run one at a time. source is one file, with package main and func main.
+
+Options, all optional:
+
+- timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
+- show: true also opens the source in the editor and shows the output on the page.
+- args: a command line for the program, as one string.
+
+It resolves to { ok, stdout, stderr, exitCode, error, ms }:
+
+- ok: true when the program compiled and ended without a panic or a non-zero exit.
+- stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
+- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit or internal. line is the line of the source, or null. A timeout also has a hint.
+
+## gocoder.stop()
+
+Stops the program that is running and returns whether there was one. Its gocoder.run call then resolves with error.kind "stopped".
+
+If your tool gives up waiting for gocoder.run, the program is still running and later calls wait for it. Call gocoder.stop() to end it, or keep timeout below your tool's own limit.
+
+## Good to know
+
+- The standard library works. Import another module first, with the import box at the top of the page.
+- Files are kept in memory and are gone when the page is reloaded.
+- To click a button on the page, find it by its name, such as "Run" or "Stop".
+
+## More
+
+- [README](https://github.com/gocoderio/gocoder#run-go-from-a-script): the same calls in more detail, and how GoCoder works

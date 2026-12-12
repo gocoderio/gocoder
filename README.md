@@ -26,7 +26,7 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `ok` | `true` when the program compiled and ended without a panic or a non-zero exit |
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
-| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known |
+| `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
 | `ms` | How long the call took |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
@@ -37,6 +37,7 @@ A second argument takes options: `{ args: 'a "b c"' }` gives the program a comma
 - A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
 - `gocoder.stop()` stops the program that is running, whoever started it, and returns whether there was one. Its `gocoder.run` call then resolves with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
 - A tool that drives the page may give up on a call sooner than `timeout`. The program goes on running: call `gocoder.stop()` to end it.
+- [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.
 
 ## Build and run it
 

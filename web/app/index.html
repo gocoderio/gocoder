@@ -8,7 +8,7 @@
   Pass { show: true } as a second argument to see the program and its output on the page too.
   A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
   To stop it sooner, call gocoder.stop() while it runs.
-  The README describes it: https://github.com/gocoderio/gocoder#run-go-from-a-script
+  More: https://gocoder.io/llms.txt and https://github.com/gocoderio/gocoder#run-go-from-a-script
 -->
 <head>
   <script>if (location.hostname === "www.gocoder.io") location.replace("https://gocoder.io" + location.pathname + location.search + location.hash);</script>
@@ -205,11 +205,12 @@
     #importBox .quote { color: darkgray; font-family: monospace; }
     #importPath { width: 210px; font-family: monospace; font-size: 12px; }
     #importExamples a { color: brown; cursor: pointer; margin-left: 8px; text-decoration: underline; }
+    #scriptLink { color: brown; margin-left: 8px; padding-left: 10px; border-left: 1px solid darkgray; }
     #importStatus { color: gray; }
     @media screen and (max-width: 700px) {
       /* On a phone there is no room for the box beside the logo: show only the "Try:" links, under the site's name. */
       #importBox { left: 136px; right: 8px; top: auto; bottom: 2px; font-size: 13px; line-height: 17px; text-align: left; white-space: normal; background-color: rgba(255, 255, 255, 0.9); }
-      #importBox form { display: none; }
+      #importBox form, #scriptLink { display: none; }
       #importStatus { display: block; }
       #importExamples a { margin-left: 10px; display: inline-block; } /* inline-block, so the row can wrap between links */
     }
@@ -750,7 +751,7 @@ function getPreviousElement(node) {
           <span class="quote">import "</span><input type="text" id="importPath" placeholder="github.com/user/module" title="Import a public Go module, for example github.com/google/uuid or github.com/google/uuid@v1.6.0" autocorrect="off" autocapitalize="none" autocomplete="off" spellcheck="false"><span class="quote">"</span>
           <input type="submit" id="importButton" value="Import" style="font-size:12px;">
         </form>
-        <div><span id="importStatus"></span><span id="importExamples">Try:</span></div>
+        <div><span id="importStatus"></span><span id="importExamples">Try:</span><a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">Use from a script or AI</a></div>
       </div>
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>
 		    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
@@ -1402,6 +1403,7 @@ var currentFile='/home' //default until it gets set by the user
 // ok is true when the program compiled and ended without a panic or a non-zero exit.
 // error is null, or { kind, message, line }: kind is "compile", "panic", "timeout", "stopped",
 // "exit" or "internal"; line is the line of the source it points at, or null when not known.
+// A timeout also has a hint, which says how to give the program longer.
 // stderr is what the Run button shows in bold: the program's own stderr, then the error.
 // options.args is a command line for the program (one string, as in the Args box).
 // options.timeout is how many milliseconds the program may run before it is stopped (5000
@@ -1421,7 +1423,7 @@ window.gocoder = (function () {
   })
   // Say so where a developer, or a tool that reads the console, will look.
   ready.then(function () {
-    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source)  It resolves to { ok, stdout, stderr, exitCode, error, ms }.')
+    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { ok, stdout, stderr, exitCode, error, ms }. To stop the program sooner, call  gocoder.stop()  More: ' + new URL('../llms.txt', location.href))
   })
 
   function describe(stdout, stderr, ms) {
@@ -1440,6 +1442,9 @@ window.gocoder = (function () {
       fail('compile', m[1], lineIn(m[1]), 1)
     } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr))) {
       fail(m[1] === 'stopped' ? 'stopped' : 'timeout', m[1], null, 2)
+      if (result.error.kind === 'timeout') {
+        result.error.hint = 'To give the program longer, pass { timeout: milliseconds } to gocoder.run, at most ' + MAX_TIMEOUT + '. gocoder.stop() ends a running program sooner.'
+      }
     } else if ((m = /^panic: (.*)$/m.exec(stderr))) {
       fail('panic', m[1], lineIn(stderr.slice(m.index)), 2)
     } else if ((m = /^exit status (\d+)\n$/m.exec(stderr))) {
