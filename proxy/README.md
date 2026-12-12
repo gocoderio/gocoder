@@ -40,4 +40,4 @@ cd proxy && npx wrangler@4 dev       # runs it on your machine
 cd proxy && npx wrangler@4 deploy    # to your Cloudflare account
 ```
 
-`deploy` makes or replaces the Worker called `gocoder-proxy`. The domain is connected to a Worker in the Cloudflare dashboard.
+`deploy` replaces the Worker called `gocoder-proxy` and connects proxy.gocoder.io to it.
