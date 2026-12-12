@@ -221,13 +221,14 @@
     #examplesMenu small { display: block; color: #666; }
     /* The file list: the folder and what can be done in it, then a row for each folder and file */
     #files { padding-right: 5px; }
-    #filesHead { display: flex; align-items: center; gap: 2px; padding: 4px 0; margin-bottom: 4px; border-bottom: 1px solid #ccc; }
-    #filesHead button { flex: none; width: 24px; height: 24px; padding: 4px; border: none; border-radius: 4px; background: none; color: #444; cursor: pointer; }
-    #filesHead button:hover, #filesHead button[aria-expanded=true] { background-color: #ddd; }
-    #filesHead button:disabled { visibility: hidden; }
-    #filesHead svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-    #folderName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-    #filesHead button:focus-visible, .leftColumn:focus-visible { outline: 2px solid #2a6fc9; outline-offset: -2px; }
+    .panelHead { display: flex; align-items: center; gap: 2px; padding: 4px 0; margin-bottom: 4px; border-bottom: 1px solid #ccc; }
+    .panelHead button { flex: none; width: 24px; height: 24px; padding: 4px; border: none; border-radius: 4px; background: none; color: #444; cursor: pointer; }
+    .panelHead button:hover, .panelHead button[aria-expanded=true] { background-color: #ddd; }
+    .panelHead button:disabled { visibility: hidden; }
+    .panelHead button[hidden] { display: none; }
+    .panelHead svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .panelHead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .panelHead button:focus-visible, .leftColumn:focus-visible { outline: 2px solid #2a6fc9; outline-offset: -2px; }
     /* Adding a file or a package, above the list */
     #newFileForm, #packageForm { padding: 0 4px 8px; font-size: 12px; white-space: normal; }
     #newFileForm input[type=text], #packageForm input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0; font-family: monospace; font-size: 12px; }
@@ -269,19 +270,6 @@
       position: absolute;
       bottom: 5px;
       left: 5px;
-    }
-    #nextButton{
-      position: absolute;
-      top: 2px; /*was 5px*/
-      right: 5px;
-      cursor: pointer;
-    }
-    #prevButton{
-      position: absolute;
-      top: 1px; /*was 5px*/
-      padding-left:5px;
-      /*right: 20px;*/
-      cursor: pointer;
     }
     .CodeMirror {
       /* override codemirror.css */
@@ -554,7 +542,10 @@ ul {
 
 #readmeContent {
   font-family: Georgia, serif;
+  scroll-padding-top: 36px; /* below #readmeHead */
 }
+/* The bar stays in place while the text scrolls under it. */
+#readmeHead { position: sticky; top: 0; z-index: 5; padding-right: 5px; background-color: #eee; font-family: 'Source Sans Pro', Helvetica, Arial, sans-serif; }
 #readmeContent h1 {
   margin-top:0;
 }
@@ -664,48 +655,22 @@ nodes.forEach((node) => {
     }
 let relativePosition; //to scroll the div content back to the correct MENU link that was just clicked
 //let relativeObj
-//function nextOpen(startPath){
-function nextOpen(){
-//  if (startPath==null) {
-    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  //}
-  debugLog("nextOpen() startPath=",startPath)
-  //trim
-  startPath=trimSlashes(startPath)
-  var nextElement=findNextAnchor(startPath)
-  if (nextElement==null) {
-    return //end of the line
-  }
-  var nextPath=nextElement.id
-  debugLog("nextOpen() nextPath=",nextPath)
-  pathOpen(nextPath)
-
-  if (nextElement.hasAttribute("lastLesson")) {
-    debugLog("nextOpen() lastLesson=",nextElement.lastLesson)
-    confetti()
-  }else{
-    debugLog("nextOpen() not lastLesson nextPath=",nextPath)
-  }
+// lessonBeside returns the link in the list of lessons that is step places from the lesson in
+// the folder path, or null. The page before the first lesson, which is not in the list, has a next one.
+function lessonBeside(path, step) {
+  const lessons = [...document.querySelectorAll('#lessonMenu a[id]')]
+  const here = lessons.findIndex(function (a) { return a.id === trimSlashes(path) })
+  return lessons[here < 0 && step < 0 ? -1 : here + step] || null
 }
-//function prevOpen(startPath){
+function nextOpen(){
+  const next = lessonBeside(currentPath, 1)
+  if (next === null) return // the last lesson
+  pathOpen(next.id)
+  if (next.hasAttribute('lastLesson')) confetti()
+}
 function prevOpen(){
-  //if (startPath==null) {
-    startPath=currentPath //base id (like 'menu') to start looking for the next anchor. If blank we use currentPath for the id
-  //}
-  debugLog("prevOpen() startPath=",startPath)
-  //trim
-  startPath=trimSlashes(startPath)
-  var prevElement=findPreviousAnchor(startPath)
-  if (prevElement==null) {
-    return
-  }
-  var prevPath=prevElement.id
-  
-  debugLog("prevOpen() prevPath=",prevPath)
-  if (prevPath==null) {
-    return
-  }
-  pathOpen(prevPath)
+  const prev = lessonBeside(currentPath, -1)
+  if (prev !== null) pathOpen(prev.id)
 }
 function lessonOpen(obj){
   captureScrollPosition()
@@ -747,81 +712,6 @@ function lessonOpen(obj){
   debugLog("scroll to section=",id)
 }
 
-function findNextAnchor(path) {
-  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
-  if (currentElement==null) {
-    path="menu" 
-    currentElement=document.getElementById(path) //default to id=menu if this path is not found as an id
-    debugLog("findNextAnchor default to id=menu")
-  }
-  debugLog("findNextAnchor("+path+") currentElement=",currentElement)
-  let nextElement = getNextElement(currentElement)
-  
-  while (nextElement) {
-    debugLog("findNextAnchor nextElement.tagName=",nextElement.tagName)
-    if (nextElement.tagName === 'A' || nextElement.tagName === 'a') {
-      return nextElement;
-    }
-    nextElement = getNextElement(nextElement)
-  }
-  return null;
-}
-function findPreviousAnchor(path) {
-  currentElement=document.getElementById(path) //use the current path to find the current element (which is a link in the MENU)
-  if (currentElement==null) {
-    return null
-  }
-  debugLog("findPreviousAnchor("+path+") currentElement=",currentElement)
-  let prevElement = getPreviousElement(currentElement)
-  
-  while (prevElement) {
-    debugLog("findPrevAnchor prevElement.tagName=",prevElement.tagName)
-    if (prevElement.tagName === 'A' || prevElement.tagName === 'a') {
-      debugLog("found=",prevElement.innerHTML)
-      return prevElement;
-    }
-    prevElement = getPreviousElement(prevElement)
-  }
-  return null;
-}
-function getNextElement(node) {
-  debugLog("getNextElement("+node.id+")")
-  // If the node has a child, return the first child
-  if (node.firstElementChild) {
-    return node.firstElementChild;
-  }
-
-  // If the node has a next sibling, return the next sibling
-  if (node.nextElementSibling) {
-    return node.nextElementSibling;
-  }
-
-  // Traverse up the DOM tree to find the next sibling of an ancestor
-  while (node.parentElement) {
-    node = node.parentElement;
-    if (node.nextElementSibling) {
-      return node.nextElementSibling;
-    }
-  }
-
-  // If no more elements are found, return null
-  return null;
-}
-function getPreviousElement(node) {
-  debugLog("getPreviousElement("+node.id+")")
-
-  var list=document.getElementById('menu').querySelectorAll('a');
-  var prevElement=null
-  for (var i = 0; i < list.length; i++) {
-    debugLog("list["+i+"].id=",list[i].id)
-    if (list[i].id==node.id) {
-      debugLog("found node.id=",node.id)
-      return prevElement
-    }
-    prevElement=list[i]
-  }
-  return null;
-}
   function rightResizeOutputHeight(){
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
@@ -909,7 +799,7 @@ function getPreviousElement(node) {
 	  <div id="first" style="padding-right:0;padding-bottom:0;margin-bottom:0;float:left;max-height:100%;border:thick;visibility:show">
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
-          <div id="filesHead">
+          <div id="filesHead" class="panelHead">
             <button type="button" id="backButton" aria-label="back to the folder above" title="Back to the folder above" onclick="pathOpen(backPath, trimSlashes(currentPath).split('/').pop()); showFiles()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
             <b id="folderName"></b>
             <button type="button" id="newFile" aria-label="new file" aria-expanded="false" title="New file" onclick="askNewFile(this.getAttribute('aria-expanded') !== 'true')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>

@@ -154,22 +154,14 @@ function restoreScrollPosition() {
   div.scrollTop = div.scrollHeight - div.clientHeight - scrollPosFromBottom;
   debugLog('Restored scroll position from bottom:', scrollPosFromBottom);
 }
-function scrollToSection(id,event) {
-    if(event){
-        event.preventDefault();
-    }
-    const element = document.getElementById(id);
-    const scrollContainer = document.getElementById('readmeContent');
-  
-    if (element && scrollContainer) {
-      const elementPosition = element.getBoundingClientRect().top;
-      const containerPosition = scrollContainer.getBoundingClientRect().top;
-      const scrollOffset = elementPosition - containerPosition; 
-        element.style.textDecorationLine = "underline";
-      scrollContainer.scrollBy({ top: scrollOffset, behavior: 'instant' });
-    }
-  
-    return false;
+//toggleContents scrolls a lesson to the list of lessons below it, or back to the top.
+function toggleContents() {
+    const panel = document.getElementById('readmeContent')
+    const head = document.getElementById('readmeHead').getBoundingClientRect()
+    const below = document.getElementById('lessonMenu').getBoundingClientRect().top - head.bottom
+    const left = panel.scrollHeight - panel.clientHeight - panel.scrollTop
+    if (below > 1 && left > 1) panel.scrollTop += below
+    else panel.scrollTop = 0
 }
 //readmeLinks prepares the links in the HTML of the README.md of a folder: a website opens in a new tab, and
 //a file or folder opens in GoCoder (data-open has its path).
@@ -214,6 +206,21 @@ document.addEventListener('click', function (event) {
     }
 })
 
+//readmeHead is the bar above a README, like the one above the file list. Only lessons have the last three
+//buttons: runReadme shows those that lead somewhere.
+const readmeHead = `<div id="readmeHead" class="panelHead">
+<button type="button" id="filesButton" aria-label="show the files" title="Show the files" onclick="showFiles()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12.7V3.3h4.4l1.5 1.9h6.5v7.5z"/></svg></button>
+<b id="readmeFolder"></b>
+<button type="button" id="contentsButton" aria-label="go to the list of lessons, or back to the top" title="List of lessons" onclick="toggleContents()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4H14M5.5 8H14M5.5 12H14M2.3 4h.01M2.3 8h.01M2.3 12h.01"/></svg></button>
+<button type="button" id="prevButton" aria-label="previous lesson" title="Previous lesson" onclick="prevOpen()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+<button type="button" id="nextButton" aria-label="next lesson" title="Next lesson" onclick="nextOpen()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+</div>`
+
+//folderTitle is the name of a folder without the number that puts lessons in order, as in the path above.
+function folderTitle(path) {
+    return trimSlashes(path).split('/').pop().replace(/^_\d+_/, '') || '/'
+}
+
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
 //must include README.md in the filepath
@@ -233,17 +240,10 @@ function runReadme(filepath){
     document.querySelector("#readme").style.display = 'block';
     showNavigation()
     
-    backButton=""
-    //if logged in with pro account, show the edit and file folder buttons
-        debugLog("showing pro buttons")
-        document.querySelector("#settings-btn").style.display = 'block';
-    
-         backButton=`<div style="white-space: nowrap;"><a href="#" id="readmeButton" aria-label="go to the lesson menu" class="grayscale" onclick="return scrollToSection('menuButton',event)" style="outline: none;text-decoration:none">📁</a><b id="prevButton" role="button" tabindex="0" aria-label="prev lesson" title="prev lesson" style="color:gray" onclick="prevOpen()">◀</b><b id="nextButton" role="button" tabindex="0" aria-label="next lesson" title="next lesson" style="color:gray" onclick="nextOpen()">▶</b></div>`
-        
-        //}else{
-    //}
-    
-    document.querySelector("#readmeContent").innerHTML = backButton+result +`<hr><a href="#" id='menuButton' aria-label="go to the top of the lesson" onclick="return scrollToSection('readmeButton',event)" style="outline: none;text-decoration:none">📖</a>` // the menu is added after it below
+    document.querySelector("#settings-btn").style.display = 'block';
+    document.querySelector("#readmeContent").innerHTML = readmeHead + result
+    document.querySelector("#readmeFolder").textContent = folderTitle(justPath)
+    document.querySelector("#readmeFolder").title = '/' + justPath
    
     // Select all elements with the target class
     const elementsWithClass = document.querySelectorAll('.language-mermaid, #readmeContent div.mermaid');
@@ -269,14 +269,17 @@ function runReadme(filepath){
         menu=goRead(trimmedPath+"/MENU.md") //read the file from the go side (so we can get the completion checkmarks
         if (menu!=""){
             var menuResult = md.render(menu)
-            const targetElement = document.getElementById('menuButton');
-            if (targetElement) {
-                targetElement.insertAdjacentHTML('afterend', menuResult);
-                // A lesson that is not open yet says so in its title, which would hide its name.
-                document.querySelectorAll('#readmeContent a[title]').forEach(function (a) {
-                    if (a.textContent.trim() !== '') a.setAttribute('aria-label', a.textContent.trim() + ' (' + a.title + ')')
-                })
-            }
+            const lessons = document.createElement('div')
+            lessons.id = 'lessonMenu'
+            lessons.innerHTML = menuResult
+            document.querySelector('#readmeContent').append(document.createElement('hr'), lessons)
+            // A lesson that is not open yet says so in its title, which would hide its name.
+            lessons.querySelectorAll('a[title]').forEach(function (a) {
+                if (a.textContent.trim() !== '') a.setAttribute('aria-label', a.textContent.trim() + ' (' + a.title + ')')
+            })
+            document.querySelector('#contentsButton').hidden = false
+            document.querySelector('#prevButton').hidden = lessonBeside(justPath, -1) === null
+            document.querySelector('#nextButton').hidden = lessonBeside(justPath, 1) === null
         }else{
             debugLog("------------------------------- NOTHING -----------------------------------------")
         }
@@ -450,7 +453,7 @@ function listFiles(path, focusName) {
     path = trimSlashes(path)
     const list = document.getElementById('fileDirs')
     const here = document.getElementById('folderName')
-    here.textContent = path.split('/').pop() || '/'
+    here.textContent = folderTitle(path)
     here.title = '/' + path
     document.getElementById('backButton').disabled = path === '' || path === 'home'
     const entries = Object.keys(goLs(path)).filter(function (name) { return name !== '/' }).map(function (name) {
