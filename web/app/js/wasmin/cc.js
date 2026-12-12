@@ -369,6 +369,7 @@ $(document).ready(function(){
     //////////////////
     // CodeMirror editor for cleaning up coloring a buggy line red bug after it is fixed
     editor.on('change', (cm, changeObj) => {
+        if (changeObj.origin !== 'setValue') fileStore.typed() //setValue is the page opening a file
        //if (changeObj && changeObj.from && changeObj.from.line) {
         let lineHandle = editor.getLineHandle(changeObj.from.line);
         editor.removeLineClass(lineHandle, 'wrap', 'highlight-line');  

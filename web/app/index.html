@@ -4,10 +4,11 @@
 
     JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
 
-  It resolves to { ok, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
+  It resolves to { ok, running, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
   Pass { show: true } as a second argument to see the program and its output on the page too.
   A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
-  To stop it sooner, call gocoder.stop() while it runs.
+  If it returns { running: true }, the program needs more time: call gocoder.wait() until it ends.
+  To stop it sooner, call gocoder.stop().
   More: https://gocoder.io/llms.txt and https://github.com/gocoderio/gocoder#run-go-from-a-script
 -->
 <head>
@@ -21,6 +22,7 @@
   <script charset="utf-8" src="js/jquery.min.js"></script>
   <script charset="utf-8" src="js/wasmin/jquery-linedtextarea.js"></script>
   <script charset="utf-8" src="wasm/easyfs.js"></script> <!-- the file system Go uses in the browser -->
+  <script charset="utf-8" src="wasm/filestore.js"></script> <!-- saves those files in the browser -->
   <script charset="utf-8" src="wasm/wasm_exec.js"></script>
   <script charset="utf-8" src="js/wasmin/cc.js"></script>
   <script charset="utf-8" src="wasm/wasm_fs.js"></script>
@@ -464,6 +466,24 @@ ul {
 #fileName { color: #000; }
 #fileName:not(:empty)::before { content: "/"; font-weight: normal; color: #555; }
 #fileTools { display: flex; align-items: center; flex: none; white-space: nowrap; }
+#status { font-size: small; font-weight: bold; color: brown; }
+#saveState { color: #666; }
+#saveState.failed { color: #c0392b; font-weight: bold; }
+#resetButton { font-size: 16px; line-height: 1; }
+#resetQuestion {
+    position: absolute;
+    z-index: 100;
+    top: 98px;
+    right: 8px;
+    max-width: 320px;
+    padding: 12px;
+    font-size: 13px;
+    background-color: white;
+    border: 1px solid #999;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+#resetQuestion button { margin: 10px 8px 0 0; font-size: 13px; }
 #fileTools b { margin-left: 14px; cursor: pointer; }
 #filebar:hover .hider{
     display: inline;
@@ -760,6 +780,11 @@ function getPreviousElement(node) {
     mc.style.bottom = hrHeightFromBottom+4; //+3 is to make it look better, sit above the 2px wide border
   }
 
+  function askReset(show) {
+    document.querySelector('#resetQuestion').style.display = show ? 'block' : 'none'
+    if (show) document.querySelector('#resetNo').focus()
+  }
+
   function toggleHead() {
     //currently the output window height is too short if page is refreshed without header
     //otherwise it looks fine
@@ -807,6 +832,11 @@ function getPreviousElement(node) {
     </div>
 	</div>
   
+  <div id="resetQuestion" role="alertdialog" aria-label="reset all files" style="display:none">
+    Delete all your files and changes, and go back to the original examples? This cannot be undone.
+    <button type="button" id="resetYes" onclick="fileStore.reset()">Delete and reset</button>
+    <button type="button" id="resetNo" onclick="askReset(false)">Keep my files</button>
+  </div>
   <div id="filebar">
     <span id="filePath">
       <span id="fileNavigation" style="cursor: pointer;">
@@ -815,8 +845,10 @@ function getPreviousElement(node) {
       <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
     </span>
     <span id="fileTools">
+      <span id="saveState" role="status"></span>
       <b id="editReadme" role="button" tabindex="0" aria-label="edit readme" title="edit readme" class="grayscale hider" onclick="toggleEditor(currentPath+'README.md')">✍️</b>
       <b id="download-button" role="button" tabindex="0" aria-label="download this file" title="download this file">⬇</b>
+      <b id="resetButton" role="button" tabindex="0" aria-label="reset all files" title="reset all files" onclick="askReset(true)">↺</b>
       <b role="button" tabindex="0" aria-label="toggle full screen mode" title="toggle full screen mode" style="font-size:18px;line-height:1" onclick="toggleHead()">⤡</b>
     </span>
   </div>
@@ -1121,6 +1153,9 @@ dDraw();
 var go2 = new Go();
 var module
 
+var engineStarted // call it when programs can run: the Go side is up and the user's files are back
+const engineReady = new Promise(function (resolve) { engineStarted = resolve })
+
 //loads the wasm into go2
 var wasmBytes
 async function downloadWASM(url) {
@@ -1132,10 +1167,13 @@ async function downloadWASM(url) {
     wasmBytes = await new Response(new Blob([wasmBytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   }
 //  WebAssembly.instantiateStreaming(fetch(url), go2.importObject).then((result) => {
-  WebAssembly.instantiate(wasmBytes, go2.importObject).then((result) => {
+  WebAssembly.instantiate(wasmBytes, go2.importObject).then(async (result) => {
   //instantiateCompiledModule(module, go2.importObject).then((result) => {
-    document.getElementById("runButton").disabled = false;
+    await fileStore.pause()
     go2.run(result.instance); //saving in case there is a crash later
+    const lastOpen = await fileStore.start() // the user's own files, over the examples that Go has just unpacked
+    engineStarted()
+    document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
     document.querySelector('#testButton').value='Test'
     debugLog("location1: " + window.location.href)
@@ -1156,6 +1194,14 @@ async function downloadWASM(url) {
       fileToOpen="home/src/"+arr[0]+"/"+arr[1]+"/"+arr[2]+"/"+"README.md" //hope there is a README here
       }
       goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
+    }else if (lastOpen) {
+      const dir = getPath(lastOpen.path)
+      if (lastOpen.lesson) pathOpen(dir)
+      else showFiles()
+      if (document.querySelector('#fileName').title !== lastOpen.path) {
+        if (lastOpen.lesson) openInEditor(lastOpen.path)
+        else pathOpen(lastOpen.path)
+      }
     }else{
       //pathOpen might be general, we'll see how this works
     
@@ -1359,6 +1405,13 @@ var running = 0 // how many programs run or wait for their turn
 async function runProgram(dir, buttonName, args, timeout) {
   const button = document.querySelector('#runButton')
   const output = document.querySelector('#output')
+  const status = document.querySelector('#status')
+  const before = running > 0 ? '' : status.innerHTML // not the clock of another run
+  const began = performance.now()
+  // The time so far. goRunnerCallback shows the exact time when the program ends.
+  const clock = setInterval(function () {
+    status.textContent = ((performance.now() - began) / 1000).toFixed(1) + 's'
+  }, 100)
   running++
   button.value = 'Stop'
   button.classList.add('stop')
@@ -1366,6 +1419,8 @@ async function runProgram(dir, buttonName, args, timeout) {
   try {
     return await goRun(dir, buttonName, args, timeout)
   } finally {
+    clearInterval(clock)
+    status.innerHTML = before
     running--
     if (running === 0) {
       button.value = 'Run'
@@ -1443,7 +1498,10 @@ var currentFile='/home' //default until it gets set by the user
 //   await gocoder.run('package main\nfunc main() { println("hi") }')
 //
 // The promise resolves to
-//   { ok, stdout, stderr, exitCode, error, ms }
+//   { ok, running, stdout, stderr, exitCode, error, ms }
+// A program that still runs after options.wait milliseconds (25000 when not given) resolves
+// to what it has printed so far, with running true, ok null and a hint. It goes on running:
+// gocoder.wait() resolves to its result. { wait: Infinity } waits until it ends.
 // ok is true when the program compiled and ended without a panic or a non-zero exit.
 // error is null, or { kind, message, line }: kind is "compile", "panic", "timeout", "stopped",
 // "exit" or "internal"; line is the line of the source it points at, or null when not known.
@@ -1458,20 +1516,14 @@ window.gocoder = (function () {
   const dir = 'home/src/gocoder-run'
   let queue = Promise.resolve() // one program at a time: they share the engine
 
-  // The engine is ready once the Go side has set its functions on the page.
-  const ready = new Promise(function (resolve) {
-    (function check() {
-      if (typeof goRun === 'function' && typeof goAddFile === 'function') resolve()
-      else setTimeout(check, 50)
-    })()
-  })
+  const ready = engineReady
   // Say so where a developer, or a tool that reads the console, will look.
   ready.then(function () {
-    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { ok, stdout, stderr, exitCode, error, ms }. To stop the program sooner, call  gocoder.stop()  More: ' + new URL('../llms.txt', location.href))
+    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { ok, running, stdout, stderr, exitCode, error, ms }. If running is true, call  await gocoder.wait()  until it ends. To stop the program, call  gocoder.stop()  More: ' + new URL('../llms.txt', location.href))
   })
 
   function describe(stdout, stderr, ms) {
-    const result = { ok: true, stdout: stdout, stderr: stderr, exitCode: 0, error: null, ms: ms }
+    const result = { ok: true, running: false, stdout: stdout, stderr: stderr, exitCode: 0, error: null, ms: ms }
     const fail = function (kind, message, line, exitCode) {
       result.ok = false
       result.exitCode = exitCode
@@ -1515,19 +1567,58 @@ window.gocoder = (function () {
     }
     const response = await runProgram(dir, 'run', options.args || '', timeout)
     if (!Array.isArray(response) || response.length < 2) {
-      return { ok: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
+      return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
     if (options.show) goRunnerCallback(dir, response, timeout)
     return describe(response[0], response[1], Math.round(performance.now() - began))
   }
 
+  // Tools that drive a page give up on a call after a while, often 30 or 45 seconds. So a
+  // call returns before that, and says how to go on.
+  const DEFAULT_WAIT = 25000
+  let latest = null // the run that wait() waits for: { result, began }, result being a promise
+
+  // waitFor resolves to the result of the run, or after wait milliseconds to what it has
+  // printed so far.
+  function waitFor(run, wait) {
+    if (wait === undefined) wait = DEFAULT_WAIT
+    if (typeof wait !== 'number' || !(wait >= 0)) {
+      return Promise.reject(new TypeError('gocoder: wait is in milliseconds, 0 or more'))
+    }
+    if (wait > MAX_TIMEOUT * 2) return run.result // such as Infinity: until it ends
+    let timer
+    const soFar = new Promise(function (resolve) {
+      timer = setTimeout(function () {
+        resolve({
+          ok: null, running: true, stdout: printed('stdout'), stderr: printed('stderr'), exitCode: null, error: null,
+          ms: Math.round(performance.now() - run.began),
+          hint: 'The program is still running. To wait for it, call  await gocoder.wait()  as often as needed. To end it, call  gocoder.stop()',
+        })
+      }, wait)
+    })
+    return Promise.race([run.result, soFar]).finally(function () { clearTimeout(timer) })
+  }
+
+  // printed is what the program that runs now has written. gocoder.go collects it in these files.
+  function printed(name) {
+    const path = '/tmp/run/' + name
+    return easyfs.exists(path) ? easyfs.readTextFile(path) : ''
+  }
+
   return {
     ready: ready,
     run: function (source, options) {
-      const next = queue.then(function () { return runNow(source, options || {}) })
-      queue = next.catch(function () {}) // a failed call must not block the ones after it
-      return next
+      options = options || {}
+      const result = queue.then(function () { return runNow(source, options) })
+      queue = result.catch(function () {}) // a failed call must not block the ones after it
+      latest = { result: result, began: performance.now() }
+      return waitFor(latest, options.wait)
+    },
+    // wait goes on waiting for the last run, for at most ms milliseconds (25000 when not
+    // given), and resolves as run does. After the run has ended it gives the result again.
+    wait: function (ms) {
+      return latest ? waitFor(latest, ms) : Promise.reject(new Error('gocoder.wait: nothing has been run yet'))
     },
     // stop ends the program that runs now, whoever started it, and reports whether there was
     // one. Its run call resolves with error.kind "stopped" and what it printed until then.
@@ -1664,10 +1755,11 @@ debugLog("-------------------")
   });
 
 
-      window.onbeforeunload = function() { 
-
-        return "Save your work... Please confirm to leave the page.";
-      };
+      window.onbeforeunload = function () {
+        if (!fileStore.unsaved()) return
+        fileStore.save()
+        return 'Your last changes are not saved yet.'
+      }
 		 ///document.getElementById("docs").innerHTML='<object style="width:100%;overflow-y:scroll;padding-top:30px;min-width: 801px;height: 1200px;" type="text/html" data="GoSpec.htm" ></object>';
   	      ///document.getElementById("docs").innerHTML='<object style="width:100%;overflow-y:scroll;padding-top:30px;min-width: 801px;height: 1200px;" type="text/html" data="https://ipfs.io/ipfs/QmTU9FqczWQkcxRxbaWEUwsCZSEpWBMFgz3vFxKVKjMU6E?filename=GoSpec.htm" ></object>';
 window.onresize = function() { 

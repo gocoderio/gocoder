@@ -67,6 +67,8 @@ function trimSlashes(filepath){
 //For README.md files- if openRightSide is true, it will open main.go in the editor
 function pathOpen(filepath,focusName,openRightSide){
     debugLog("FUNC pathOpen(",filepath,",",focusName,",",openRightSide,")")
+    fileStore.saveEditor() //or what the user typed would be lost
+    fileStore.changed()
     if (arguments.length<3){
         openRightSide=true
     }
@@ -277,6 +279,7 @@ function toggleEditor(file){
 }
 //should be a file, not just the path
 function openInEditor(filepath){
+    fileStore.saveEditor()
     filepath=trimSlashes(filepath) //always remove leading and trailing slashes
     if (goIsdir(filepath)){
         runReadme(filepath+"/README.md")

@@ -9,6 +9,7 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 - **The Go runner** is [yaegi v2](https://github.com/traefik/yaegi), a Go interpreter, compiled to WebAssembly (`gocoder.wasm`). The page downloads it once and runs your programs locally. It uses Go's own parser and type checker, so programs are checked as the Go compiler checks them, and generics and the newer standard library work.
 - **Packages** you import are downloaded from the Go module proxy ([proxy.golang.org](https://proxy.golang.org)), which allows requests from any web page, and unpacked into `/home/src`. Type a module path in the import box, or open one from the address bar: `gocoder.io/app/#github.com/google/uuid`.
 - **Files** live in memory in the page, in [easyfs.js](https://github.com/gocoderio/easyfs) (`web/app/wasm/easyfs.js`). Go compiled for the browser sends every file operation to it, so programs can use `os.ReadFile`, `os.WriteFile`, `filepath.Walk` and the rest of the standard library as usual, with an unmodified Go.
+- **Saving**: `web/app/wasm/filestore.js` saves the files under `/home` that differ from the built-in examples in the browser's IndexedDB, and puts them back when the page loads. The ↺ button deletes them. They stay in that browser: nothing is sent anywhere.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
 - **The page** is plain HTML and JavaScript with a CodeMirror editor, in `web/app`.
 
@@ -18,12 +19,13 @@ The page has one function for scripts and tools that drive it, such as a browser
 
 ```js
 await gocoder.run('package main\nfunc main() { println("hi") }')
-// { ok: true, stdout: "", stderr: "hi\n", exitCode: 0, error: null, ms: 6 }
+// { ok: true, running: false, stdout: "", stderr: "hi\n", exitCode: 0, error: null, ms: 6 }
 ```
 
 | Field | What it holds |
 |---|---|
 | `ok` | `true` when the program compiled and ended without a panic or a non-zero exit |
+| `running` | `true` when the program has not ended yet; `ok` and `exitCode` are then `null`. See `gocoder.wait` below |
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
@@ -36,7 +38,7 @@ A second argument takes options: `{ args: 'a "b c"' }` gives the program a comma
 - The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
 - A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
 - `gocoder.stop()` stops the program that is running, whoever started it, and returns whether there was one. Its `gocoder.run` call then resolves with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
-- A tool that drives the page may give up on a call sooner than `timeout`. The program goes on running: call `gocoder.stop()` to end it.
+- Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait()` waits for it again, and gives its result once it has ended. `{ wait: 10000 }` and `gocoder.wait(10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
 - [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.
 
 ## Build and run it
@@ -59,6 +61,7 @@ If you cloned without `--recurse-submodules`, fetch the example code with `git s
 | The page, editor or output | `web/app/index.html`, `web/app/js/wasmin/cc.js` | `./scripts/build.sh` |
 | How programs are run | `gocoder.go`, `gocoder_wasm.go` | `./scripts/build.sh`, and test with the command below |
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
+| How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
 | The "Try:" examples of the import box | `IMPORT_EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |
 

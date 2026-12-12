@@ -1,0 +1,233 @@
+// filestore.js keeps the user's files when the page is closed or reloaded.
+//
+// easyfs.js holds all files in memory. This script watches it, and saves what differs
+// from the built-in examples under /home in the browser's IndexedDB. Examples the user has
+// not changed are not saved, so they still come from the site when it is updated.
+//
+// The page calls, in this order:
+//   await fileStore.pause()  before the Go side starts, which unpacks the examples
+//   await fileStore.start()  after that: puts the saved files back, and starts to save
+// and then fileStore.changed() when something else than a file has changed (what is open).
+const fileStore = (function () {
+  const ROOT = '/home'
+  const IGNORE = /\/zz_gocoder_main\.go$/ // gocoder.go adds it to a program's folder while the program loads
+  const DELAY = 300 // how many milliseconds after a change it is saved
+
+  let db = null            // the database, or null when the browser does not give us one
+  let base = null          // path -> contents, for the built-in files
+  let seen = new Map()     // path -> { size, time } of the files as they are saved
+  let stored = new Set()   // the paths in the database
+  let paused = true        // whether changes are ignored
+  let timer = null         // set when a save is due
+  let saving = Promise.resolve()
+  let failure = null       // why the last save failed
+  let openSaved = ''       // the open file, as it is saved
+
+  // Every way in which a Go program, or the Go side of the page, changes a file.
+  for (const name of ['open', 'write', 'writeSync', 'unlink', 'rmdir', 'rename', 'truncate', 'ftruncate']) {
+    const original = fs[name]
+    fs[name] = function (...args) {
+      if (!paused && timer === null) schedule()
+      return original.apply(fs, args)
+    }
+  }
+
+  function schedule() {
+    timer = setTimeout(save, DELAY)
+  }
+
+  // request makes a promise of an IndexedDB request or transaction.
+  function done(request) {
+    return new Promise(function (resolve, reject) {
+      request.onsuccess = request.oncomplete = function () { resolve(request.result) }
+      request.onerror = request.onabort = function () { reject(request.error || new Error('the browser did not save the files')) }
+    })
+  }
+
+  function openDatabase() {
+    const request = indexedDB.open('gocoder', 1)
+    request.onupgradeneeded = function () {
+      request.result.createObjectStore('files') // path -> Uint8Array, or null for a built-in file that was deleted
+      request.result.createObjectStore('state') // 'open' -> what was open
+    }
+    return done(request)
+  }
+
+  // files calls fn(path, stat) for each file under dir.
+  function files(dir, fn) {
+    if (!easyfs.exists(dir)) return
+    for (const name of easyfs.readdir(dir)) {
+      const path = dir + '/' + name
+      const stat = easyfs.stat(path)
+      if (stat.isDirectory) files(path, fn)
+      else if (!IGNORE.test(path)) fn(path, stat)
+    }
+  }
+
+  function sameBytes(a, b) {
+    if (!a || !b || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+    return true
+  }
+
+  // save writes what has changed since the last save. Saves run one at a time.
+  function save() {
+    clearTimeout(timer)
+    timer = null
+    saving = saving.then(saveNow)
+    return saving
+  }
+
+  async function saveNow() {
+    if (paused) return
+    saveEditor()
+    const now = new Map(), put = new Map(), remove = new Set()
+    files(ROOT, function (path, stat) {
+      const is = { size: stat.size, time: stat.modified.getTime() }, was = seen.get(path)
+      now.set(path, is)
+      if (was && was.size === is.size && was.time === is.time) return
+      const data = easyfs.readFile(path)
+      if (!sameBytes(data, base.get(path))) put.set(path, data)
+      else if (stored.has(path)) remove.add(path) // it is as it was built in
+    })
+    for (const path of seen.keys()) {
+      if (now.has(path)) continue
+      if (base.has(path)) put.set(path, null)
+      else if (stored.has(path)) remove.add(path)
+    }
+    const open = JSON.stringify(whatIsOpen())
+    if (put.size + remove.size > 0 || open !== openSaved) {
+      try {
+        if (!db) throw new Error('this browser does not let the page save files')
+        const transaction = db.transaction(['files', 'state'], 'readwrite')
+        const finished = done(transaction)
+        const store = transaction.objectStore('files')
+        put.forEach(function (data, path) { store.put(data, path) })
+        remove.forEach(function (path) { store.delete(path) })
+        transaction.objectStore('state').put(open, 'open')
+        await finished
+      } catch (err) {
+        // seen stays as it was, so the next save tries again.
+        if (put.size + remove.size > 0) {
+          failure = err
+          console.error('GoCoder could not save the files:', err)
+        }
+        showState()
+        return
+      }
+      put.forEach(function (data, path) { stored.add(path) })
+      remove.forEach(function (path) { stored.delete(path) })
+      openSaved = open
+    }
+    failure = null
+    seen = now
+    showState()
+  }
+
+  function showState() {
+    const element = document.querySelector('#saveState')
+    element.textContent = failure ? 'Not saved' : stored.size > 0 ? 'Saved' : ''
+    element.title = failure ? 'Your files will be lost when the page closes: ' + failure.message
+      : 'Your files are saved in this browser, on this computer'
+    element.classList.toggle('failed', failure !== null)
+  }
+
+  // The editor. What the user types goes to its file before a save, or before another file opens.
+  let typed = false
+  function saveEditor() {
+    if (!typed) return
+    typed = false
+    const path = document.querySelector('#fileName').title
+    if (path !== '') goAddFile(path, editor.getValue())
+  }
+
+  function whatIsOpen() {
+    return {
+      path: document.querySelector('#fileName').title,
+      lesson: document.querySelector('#readme').style.display === 'block',
+    }
+  }
+
+  return {
+    pause: async function () {
+      if (base !== null) await save() // the Go side starts again, after a crash
+      paused = true
+    },
+
+    // start resolves to what was open when the page was last used: { path, lesson }, or null.
+    start: async function () {
+      if (base === null) {
+        base = new Map()
+        files(ROOT, function (path) { base.set(path, easyfs.readFile(path)) })
+      }
+      let open = null
+      try {
+        db = db || await openDatabase()
+        const transaction = db.transaction(['files', 'state'])
+        const files = transaction.objectStore('files')
+        const [paths, contents, state] = await Promise.all([
+          done(files.getAllKeys()), done(files.getAll()), done(transaction.objectStore('state').get('open'))])
+        paths.forEach(function (path, i) {
+          try {
+            if (contents[i] !== null) easyfs.writeFile(path, contents[i])
+            else if (easyfs.exists(path)) easyfs.remove(path)
+          } catch (err) {
+            console.error('GoCoder could not put back ' + path + ':', err)
+          }
+        })
+        stored = new Set(paths)
+        if (state) {
+          openSaved = state
+          open = JSON.parse(state)
+          if (!open.path || !easyfs.exists('/' + open.path)) open = null
+        }
+      } catch (err) {
+        db = null // go on without saving; showState says so after the first change
+        console.error('GoCoder could not read the saved files:', err)
+      }
+      seen = new Map()
+      files(ROOT, function (path, stat) { seen.set(path, { size: stat.size, time: stat.modified.getTime() }) })
+      paused = false
+      showState()
+      return open
+    },
+
+    changed: function () {
+      if (!paused && timer === null) schedule()
+    },
+
+    // typed tells that the user changed the text in the editor.
+    typed: function () {
+      typed = true
+      this.changed()
+    },
+
+    // saveEditor puts what the user typed in its file, before the editor shows another one.
+    saveEditor: saveEditor,
+
+    save: save,
+
+    // unsaved reports whether closing the page now would lose something.
+    unsaved: function () { return typed || failure !== null },
+
+    // reset deletes all that is saved, and loads the page again.
+    reset: async function () {
+      paused = true
+      typed = false
+      failure = null
+      await saving
+      if (db) {
+        const transaction = db.transaction(['files', 'state'], 'readwrite')
+        transaction.objectStore('files').clear()
+        transaction.objectStore('state').clear()
+        await done(transaction)
+      }
+      location.reload()
+    },
+  }
+})()
+
+// A page that is hidden may be closed without another chance to save.
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden') fileStore.save()
+})

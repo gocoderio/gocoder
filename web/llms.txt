@@ -15,23 +15,33 @@ Options, all optional:
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
 - show: true also opens the source in the editor and shows the output on the page.
 - args: a command line for the program, as one string.
+- wait: how many milliseconds to wait for the program before returning. 25000 when not given. This does not stop the program; timeout does.
 
-It resolves to { ok, stdout, stderr, exitCode, error, ms }:
+It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
 
 - ok: true when the program compiled and ended without a panic or a non-zero exit.
+- running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit or internal. line is the line of the source, or null. A timeout also has a hint.
+
+## gocoder.wait()
+
+gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, run this, again if running is still true:
+
+    JSON.stringify(await gocoder.wait())
+
+It waits for the last program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(10000). It also gives the result of a program that has already ended, for example when your tool lost the first answer.
 
 ## gocoder.stop()
 
 Stops the program that is running and returns whether there was one. Its gocoder.run call then resolves with error.kind "stopped".
 
-If your tool gives up waiting for gocoder.run, the program is still running and later calls wait for it. Call gocoder.stop() to end it, or keep timeout below your tool's own limit.
+Programs run one at a time, so stop a program you no longer need before you run another.
 
 ## Good to know
 
 - The standard library works. Import another module first, with the import box at the top of the page.
-- Files are kept in memory and are gone when the page is reloaded.
+- Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
 - To click a button on the page, find it by its name, such as "Run" or "Stop".
 
 ## More
