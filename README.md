@@ -29,14 +29,14 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit` or `internal`. `line` is the source line, or `null` when it is not known. A `timeout` also has a `hint`, which says how to give the program longer |
-| `ms` | How long the program took, without the packages it had to download |
+| `ms` | How long it took to compile and run the program, without downloading packages |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5.
 
 - `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
 - Calls run one at a time, in the order they were made.
 - The source is saved as `/home/src/gocoder-run/main.go`, which each call overwrites.
-- A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. What it printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
+- A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. Downloading packages and compiling do not count; compiling has a limit of 30 seconds of its own. What the program printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
 - `gocoder.stop()` stops the program that is running, whoever started it, and returns whether there was one. Its `gocoder.run` call then resolves with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
 - Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait()` waits for it again, and gives its result once it has ended. `{ wait: 10000 }` and `gocoder.wait(10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
 - [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.

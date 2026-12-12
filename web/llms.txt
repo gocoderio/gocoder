@@ -40,7 +40,7 @@ Programs run one at a time, so stop a program you no longer need before you run 
 
 ## Good to know
 
-- The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading does not count toward timeout. You get the latest version. Modules that need C code do not work.
+- The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version. Modules that need C code do not work.
 - Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
 - To click a button on the page, find it by its name, such as "Run" or "Stop".
 

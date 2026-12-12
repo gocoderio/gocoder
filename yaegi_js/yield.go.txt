@@ -11,6 +11,16 @@ import "runtime"
 // uses it to let the page handle events (gocoder_wasm.go).
 var OnYield func()
 
+// OnInit, when set, is called when a program has been compiled and its init code is about
+// to run: the first of it that can take any time. GoCoder starts the program's clock then.
+var OnInit func()
+
+func callOnInit() {
+	if OnInit != nil {
+		OnInit()
+	}
+}
+
 // yield lets the other goroutines and the timers run. The step count calls it each
 // time it takes a new chunk of steps, at most maxChunk steps after the last one.
 func yield() {

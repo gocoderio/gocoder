@@ -8,7 +8,8 @@
 #   - getg_other.go, getg_wasm.s: a fast way to tell goroutines apart. yaegi's own
 #     way on wasm is so slow that sort.Slice of 10,000 numbers takes 11 seconds.
 #   - yield.go: lets timers and the page run while a program computes, so that it can be
-#     stopped. Two lines of yaegi's vm/budget.go are changed to call it.
+#     stopped. Two lines of yaegi's vm/budget.go are changed to call it. It also tells when
+#     a program's own code starts, for which a line is added to vm/plugin.go.
 # Nothing else is changed.
 #
 # scripts/build.sh runs this. Run it yourself before "go test" in a new clone.
@@ -30,9 +31,10 @@ add_files() { # $1 is "cmp -s" to check the copy, or "cp" to make it
     $1 yaegi_js/yield.go.txt .yaegi/vm/yield.go
 }
 
-# Whether vm/budget.go in the copy calls yield.go in both places.
+# Whether vm/budget.go and vm/plugin.go in the copy call yield.go in all three places.
 calls_yield() {
-  grep -q '^	yield()$' .yaegi/vm/budget.go && grep -q '^	cx.limit = yieldLimit(lim, cx.steps)$' .yaegi/vm/budget.go
+  grep -q '^	yield()$' .yaegi/vm/budget.go && grep -q '^	cx.limit = yieldLimit(lim, cx.steps)$' .yaegi/vm/budget.go &&
+    grep -q '^		callOnInit()$' .yaegi/vm/plugin.go
 }
 
 if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s" && calls_yield; then
@@ -56,8 +58,9 @@ cp -R "$SRC"/. .yaegi/
 chmod -R u+w .yaegi
 add_files cp
 perl -pi -e 's/^(func \(cx \*ctx\) refill\(\) \{)$/$1\n\tyield()/; s/^\tcx\.limit = lim$/\tcx.limit = yieldLimit(lim, cx.steps)/' .yaegi/vm/budget.go
+perl -pi -e 's/^(\t\tm\.runInits\(ctx, inits\))$/\t\tcallOnInit()\n$1/' .yaegi/vm/plugin.go
 calls_yield || {
-  echo "Could not find where to call yield in vm/budget.go of yaegi $YAEGI_VERSION" >&2
+  echo "Could not find where to call yield.go in vm/budget.go and vm/plugin.go of yaegi $YAEGI_VERSION" >&2
   exit 1
 }
 echo "$YAEGI_VERSION" > .yaegi/.version

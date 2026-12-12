@@ -113,6 +113,10 @@ func GoCoderStack() string { return gocoderStack }
 // asks for another time.
 const runTimeout = 5 * time.Second
 
+// loadTimeout is how long a program may take to compile, or the time it may run if that is
+// longer. It ends when the program's own code starts.
+const loadTimeout = 30 * time.Second
+
 // errStopped is why a program ended that stopRun stopped.
 var errStopped = errors.New("stopped")
 
@@ -141,6 +145,7 @@ func setStop(f func()) {
 
 // gorun runs the Go program in the folder pathName (like home/src/github.com/udhos/xrun),
 // for at most timeout, and returns what it wrote to standard output and standard error.
+// The time does not include downloading packages and compiling.
 // Programs run one at a time: a call waits for the ones before it.
 func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration) (myStdout, myStderr string) {
 	printCaller()
@@ -217,15 +222,32 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 	defer func() { os.Args = hostArgs }()
 
-	ctx, cancel := context.WithTimeout(stopCtx, timeout)
+	programCtx, cancel := context.WithCancel(stopCtx) // ends the program, also while it loads
 	defer cancel()
+	loadCtx, stopLoad := context.WithCancel(programCtx)
+	defer stopLoad()
+	var (
+		limitMu sync.Mutex
+		limit   = max(timeout, loadTimeout) // what loadTimer is set to
+		began   time.Time                   // when the program's own code started
+	)
+	loadTimer := time.AfterFunc(limit, stopLoad)
+	defer loadTimer.Stop()
+	vm.OnInit = func() { // its package variables and init functions, which run while it loads
+		limitMu.Lock()
+		defer limitMu.Unlock()
+		if began.IsZero() && loadTimer.Stop() {
+			limit, began = timeout, time.Now()
+			loadTimer.Reset(limit)
+		}
+	}
 	goPanic := make(chan any, 1) // what a goroutine of the program panicked with
 
 	entry := dir + "/" + entryFile
 	if err := os.WriteFile(entry, []byte(entrySource), 0o666); err != nil {
 		return "", err.Error()
 	}
-	program, err := vm.LoadContext(ctx, vm.Options{
+	program, err := vm.LoadContext(loadCtx, vm.Options{
 		// Loading from the top of GOPATH, not from the program's folder, makes yaegi find every
 		// package under home/src by its import path, whether or not a folder has a go.mod.
 		Dir:       goPath + "/src",
@@ -237,7 +259,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 		// The program is the user's own code, not a plugin to be kept in a box: let it
 		// use everything Go has (os.Chdir, the real environment). os.Exit still only ends the program.
 		Unrestricted: true,
-		// Stop the program when ctx ends. In the browser this needs GoCoder's change to
+		// Stop the program when its context ends. In the browser this needs GoCoder's change to
 		// yaegi (yaegi_js/yield.go.txt): without it no timer runs while a program computes.
 		Cancel: true,
 		// A panic in a goroutine the program started ends the whole program, as in Go.
@@ -256,8 +278,9 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	os.Remove(entry)
 	if err != nil {
 		out, errOut := output()
-		// Package variables and init functions run while the program loads.
-		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
+		limitMu.Lock()
+		defer limitMu.Unlock()
+		if text := stoppedText(err, stopCtx.Err() != nil, limit); text != "" {
 			return out, errOut + text
 		}
 		return out, errOut + "Program compile error=[" + loadErrorText(err, pkgPath) + "]"
@@ -266,6 +289,14 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 
 	// Run in another goroutine: a program that is waiting inside Go's own code (a web
 	// server listening, a read from the keyboard) cannot be stopped, only left behind.
+	loadTimer.Stop()
+	limitMu.Lock()
+	if began.IsZero() {
+		began = time.Now()
+	}
+	ctx, ended := context.WithDeadline(programCtx, began.Add(timeout))
+	limitMu.Unlock()
+	defer ended()
 	done := make(chan any, 1) // nil, or what the program panicked with
 	go func() {
 		defer func() { done <- recover() }()
