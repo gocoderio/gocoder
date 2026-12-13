@@ -129,7 +129,8 @@ yaegi does not support the browser, so GoCoder builds with its own copy of it, i
 | `getg_other.go.txt`, `getg_wasm.s.txt` | A fast way to tell goroutines apart. With yaegi's own, `sort.Slice` of 10,000 numbers took 11 seconds in the browser; with this it takes a tenth of a second |
 | `yield.go.txt` | Lets timers and the page run while a program computes, so that it can be stopped. `scripts/yaegi.sh` also changes two lines of yaegi's `vm/budget.go` to call it |
 | `module.go.txt` | Finds the packages of a module whose folder has another name than the module. `scripts/yaegi.sh` changes one line of yaegi's `vm/gopath.go` to call it |
-| `testing.go.txt` | What running tests needs: it loads `_test.go` files, gives the messages of a test the right line numbers, and keeps a test that panics from stopping GoCoder. `scripts/yaegi.sh` adds the calls to it |
+| `testing.go.txt` | What running tests needs: it loads `_test.go` files, and keeps a test that panics from stopping GoCoder. `scripts/yaegi.sh` adds the calls to it |
+| `testlog.go.txt` | Gives the messages of a test the line numbers of the program. This is the fix offered to yaegi in [issue 1788](https://github.com/traefik/yaegi/issues/1788); remove it when a yaegi release has it |
 
 GoCoder is also built with a copy of Go, in `./.goroot`, that has three lines changed: two in the `reflect` package, without which programs that use large packages can crash Go in the browser, and one in `syscall`, which makes printing about five times as fast. `scripts/goroot.sh` makes it and explains why.
 

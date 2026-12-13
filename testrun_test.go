@@ -34,6 +34,35 @@ func runTests(t *testing.T, files map[string]string, dir string, timeout time.Du
 	return strings.ReplaceAll(strings.ReplaceAll(times.ReplaceAllString(out, "TIME"), " TIME", ""), "\tTIME", "\n"), errs
 }
 
+const helperTests = `package x
+
+import "testing"
+
+func run(t *testing.T, name string) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		t.Helper()
+		t.Log("in", name)
+	})
+}
+
+func clean(t *testing.T) { t.Helper(); t.Cleanup(func() { t.Helper(); t.Log("cleaned up") }) }
+
+// The lines below are the ones that go test prints.
+func TestRun(t *testing.T) {
+	run(t, "a")
+}
+
+func TestCleanup(t *testing.T) {
+	clean(t)
+}
+
+func TestOutput(t *testing.T) {
+	t.Output().Write([]byte("no end of line"))
+	t.Log("next")
+}
+`
+
 const addSource = "package main\n\nimport \"fmt\"\n\nfunc add(a, b int) int { return a + b }\n\nfunc main() { fmt.Println(add(1, 2)) }\n"
 
 func TestRunTests(t *testing.T) {
@@ -100,6 +129,14 @@ func TestParallel(t *testing.T) { t.Parallel() }
 				"=== RUN   TestParallel\n=== PAUSE TestParallel\n=== CONT  TestParallel\n--- PASS: TestParallel\n" +
 				"FAIL\nFAIL\ttestruns\n",
 			errs: "exit status 1\n",
+		},
+		{
+			name:  "helpers through subtests, cleanup and output",
+			files: map[string]string{"x_test.go": helperTests},
+			out: "=== RUN   TestRun\n=== RUN   TestRun/a\n    x_test.go:17: in a\n--- PASS: TestRun\n    --- PASS: TestRun/a\n" +
+				"=== RUN   TestCleanup\n    x_test.go:21: cleaned up\n--- PASS: TestCleanup\n" +
+				"=== RUN   TestOutput\n    no end of line\n    x_test.go:26: next\n--- PASS: TestOutput\n" +
+				"PASS\nok  \ttestruns\n",
 		},
 		{
 			name: "panic",

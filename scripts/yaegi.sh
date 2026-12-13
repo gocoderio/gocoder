@@ -10,8 +10,11 @@
 #   - yield.go: lets timers and the page run while a program computes, so that it can be
 #     stopped. Two lines of yaegi's vm/budget.go are changed to call it. It also tells when
 #     a program's own code starts, for which a line is added to vm/plugin.go.
-#   - testing.go: what running tests needs: loading _test.go files, the line numbers in their
-#     messages, and panics. vm/srcload.go, vm/exit.go and vm/callers.go are changed to call it.
+#   - testing.go: what running tests needs: loading _test.go files, and panics.
+#     vm/srcload.go, vm/exit.go and vm/callers.go are changed to call it.
+#   - testlog.go: the line numbers in the messages of tests. It is the fix offered to yaegi in
+#     https://github.com/traefik/yaegi/issues/1788, with its changes to vm/exit.go,
+#     vm/callers.go and vm/compile.go. Remove it when a yaegi release has it.
 #   - module.go: finds the packages of a module in a folder with another name than the module.
 #     vm/gopath.go is changed to call it.
 # Nothing else is changed.
@@ -34,6 +37,7 @@ add_files() { # $1 is "cmp -s" to check the copy, or "cp" to make it
     $1 yaegi_js/getg_wasm.s.txt .yaegi/vm/getg_wasm.s &&
     $1 yaegi_js/yield.go.txt .yaegi/vm/yield.go &&
     $1 yaegi_js/testing.go.txt .yaegi/vm/gocoder_testing.go &&
+    $1 yaegi_js/testlog.go.txt .yaegi/vm/testlog.go &&
     $1 yaegi_js/module.go.txt .yaegi/vm/gocoder_module.go
 }
 
@@ -49,11 +53,18 @@ calls_testing() {
     grep -q '^	cx.noteTestPanic(val)$' .yaegi/vm/callers.go
 }
 
+# Whether the copy calls testlog.go in all four places.
+calls_testlog() {
+  grep -q '^	if fn, ok := testMethods()\[methodKey{t, name}\]; ok {$' .yaegi/vm/exit.go &&
+    grep -q '"runtime/debug" || i.Path() == "testing" {$' .yaegi/vm/callers.go &&
+    grep -q '^	testLogs \*sync.Map$' .yaegi/vm/compile.go && grep -q '^		testLogs: new(sync.Map),$' .yaegi/vm/compile.go
+}
+
 calls_module() {
   grep -q '^	return ownPackage(l.goPathSrc, path, filepath.ToSlash(rel)), nil$' .yaegi/vm/gopath.go
 }
 
-if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s" && calls_yield && calls_testing && calls_module; then
+if [ -f .yaegi/.version ] && [ "$(cat .yaegi/.version)" = "$YAEGI_VERSION" ] && add_files "cmp -s" && calls_yield && calls_testing && calls_testlog && calls_module; then
   exit 0 # already made
 fi
 
@@ -80,6 +91,9 @@ calls_yield || {
   exit 1
 }
 perl -pi -e 's/\bl\.ctx\.ImportDir\(dir, 0\)/importTested(&l.ctx, dir)/; s/:= ctx\.ImportDir\(dir, 0\)/:= importTested(&ctx, dir)/' .yaegi/vm/srcload.go
+perl -pi -e 's/^(func \(m \*Machine\) lookupMethod\(.*\{)$/$1\n\tif fn, ok := testMethods()[methodKey{t, name}]; ok {\n\t\treturn &methodFunc{t: t, fn: fn, replaced: true}\n\t}/' .yaegi/vm/exit.go
+perl -pi -e 's/(i\.Path\(\) == "runtime\/debug") \{$/$1 || i.Path() == "testing" {/' .yaegi/vm/callers.go
+perl -pi -e 's/^(\tclosureFuncs \*sync\.Map .*)$/$1\n\ttestLogs *sync.Map/; s/^(\t\tclosureFuncs: new\(sync\.Map\),)$/$1\n\t\ttestLogs: new(sync.Map),/' .yaegi/vm/compile.go
 perl -pi -e 's/^(func \(m \*Machine\) lookupMethod\(.*\{)$/$1\n\tif fn, ok := testMethod(t, name); ok {\n\t\treturn &methodFunc{t: t, fn: fn, replaced: true}\n\t}/' .yaegi/vm/exit.go
 perl -pi -e 's/^(func \(cx \*ctx\) notePanic\(val any\) \{)$/$1\n\tcx.noteTestPanic(val)/' .yaegi/vm/callers.go
 perl -0pi -e 's/(func \(l \*srcLoader\) goPathResolve\(.*?\n\t\}\n)\treturn path, nil\n\}/$1\treturn ownPackage(l.goPathSrc, path, filepath.ToSlash(rel)), nil\n}/s' .yaegi/vm/gopath.go
@@ -89,6 +103,10 @@ calls_module || {
 }
 calls_testing || {
   echo "Could not find where to call testing.go in vm/srcload.go, vm/exit.go and vm/callers.go of yaegi $YAEGI_VERSION" >&2
+  exit 1
+}
+calls_testlog || {
+  echo "Could not find where to call testlog.go in vm/exit.go, vm/callers.go and vm/compile.go of yaegi $YAEGI_VERSION" >&2
   exit 1
 }
 echo "$YAEGI_VERSION" > .yaegi/.version

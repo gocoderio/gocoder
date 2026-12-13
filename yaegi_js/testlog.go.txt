@@ -1,0 +1,271 @@
+package vm
+
+// The line that a test logs (testing.T.Log, Error, Fatal, Skip...).
+//
+// These methods write the file and line of the call before the text. The
+// native package testing looks for them on the stack of the goroutine,
+// where it sees the Go frames of the VM: each line started with
+// "value.go:586:". The VM replaces the methods for the calls of interpreted
+// code (lookupMethod). The replacement finds the line on the interpreted
+// stack (callers.go) and writes to the Output of the test, which adds no
+// line.
+//
+// Package testing leaves out the frames of the functions that called
+// Helper, with what it keeps in the test: the names of these functions, the
+// stack of the call of Run for a subtest, and the stack of the call of
+// Cleanup while the cleanup function runs. The native test cannot keep
+// interpreted frames, so a testLog keeps them next to it, and Helper, Run
+// and Cleanup are replaced too. testLog.caller follows
+// (*testing.common).frameSkip.
+//
+// Differences with Go: an error log of Go 1.27 has no error markers with
+// -test.v=test2json (Output cannot write them). When a benchmark or the
+// function of Fuzz calls Helper itself, its log has the line in this function;
+// Go prints a line of its own library (benchmark.go:219, value.go:586).
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"weak"
+)
+
+// maxTestStack is how many frames package testing looks at (maxStackLen).
+const maxTestStack = 50
+
+// A testLog is what the VM keeps about a testing.T, B or F that
+// interpreted code uses.
+type testLog struct {
+	mu      sync.Mutex
+	helpers map[string]bool // names of the functions that called Helper
+	partial bool            // the program wrote a line without its end to Output
+	cleanup []uintptr       // stack of the call of Cleanup whose function runs now
+	// The call of Run that made the test: its stack and its test.
+	creator []uintptr
+	parent  *testLog
+}
+
+// testLogOf returns the testLog of the test t, a pointer to a testing.T, B
+// or F, or to the testing.common at its start. The key is a weak pointer,
+// as in closureFuncs: the entry goes when the test is freed.
+func (m *Machine) testLogOf(t reflect.Value) *testLog {
+	p := (*byte)(t.UnsafePointer())
+	k := weak.Make(p)
+	if l, ok := m.testLogs.Load(k); ok {
+		return l.(*testLog)
+	}
+	logs := m.testLogs
+	l, loaded := logs.LoadOrStore(k, &testLog{})
+	if !loaded {
+		runtime.AddCleanup(p, func(k weak.Pointer[byte]) { logs.Delete(k) }, k)
+	}
+	return l.(*testLog)
+}
+
+// caller returns the frame whose line the test logs, for a call of m with
+// the stack pcs: the first one that is not in a helper.
+func (l *testLog) caller(m *Machine, pcs []uintptr) runtime.Frame {
+	var first, last runtime.Frame
+	inCleanup := true // pcs can be the stack of a cleanup function
+	for {
+		l.mu.Lock()
+		for _, f := range m.frames(pcs) {
+			if f.Function == "runtime.gopanic" {
+				continue
+			}
+			if first.PC == 0 {
+				first = f
+			}
+			if !l.helpers[f.Function] {
+				l.mu.Unlock()
+				return f
+			}
+			last = f
+		}
+		cleanup := l.cleanup
+		l.mu.Unlock()
+		switch {
+		case inCleanup && cleanup != nil:
+			pcs, inCleanup = cleanup, false
+		case l.parent != nil:
+			pcs, l, inCleanup = l.creator, l.parent, false
+		case last.PC != 0:
+			return last
+		default:
+			return first
+		}
+	}
+}
+
+// testSite returns the prefix of a log: "file.go:12: ".
+func testSite(f runtime.Frame) string {
+	file, line := f.File, max(f.Line, 1)
+	if file == "" {
+		file = "???"
+	} else if full := flag.Lookup("test.fullpath"); full == nil || full.Value.String() != "true" {
+		file = filepath.Base(file)
+	}
+	return fmt.Sprintf("%s:%d: ", file, line)
+}
+
+// testOutput is the Output of a test for interpreted code. It notes a line
+// without its end: a log ends it first.
+type testOutput struct {
+	io.Writer
+	l *testLog
+}
+
+func (o testOutput) Write(p []byte) (int, error) {
+	o.l.mu.Lock()
+	defer o.l.mu.Unlock()
+	if len(p) > 0 {
+		o.l.partial = p[len(p)-1] != '\n'
+	}
+	return o.Writer.Write(p)
+}
+
+// outputOf returns the Output of t, or nil when it cannot be used: the test
+// and its parents are done, or t is an F inside its fuzz target.
+func outputOf(t testTB) (w io.Writer) {
+	defer func() { recover() }()
+	return t.Output()
+}
+
+// testTB is the part of testing.TB that the replacements use. The type
+// testing.common has no exported name, and is the receiver of the promoted
+// methods of B and F.
+type testTB interface {
+	Output() io.Writer
+	Fail()
+	FailNow()
+	SkipNow()
+}
+
+// testLogEnds are the methods that write a log, with what they do next.
+var testLogEnds = map[string]func(testTB){
+	"Log":    func(testTB) {},
+	"Logf":   func(testTB) {},
+	"Error":  testTB.Fail,
+	"Errorf": testTB.Fail,
+	"Fatal":  testTB.FailNow,
+	"Fatalf": testTB.FailNow,
+	"Skip":   testTB.SkipNow,
+	"Skipf":  testTB.SkipNow,
+}
+
+// testMethods are the replacements of the methods of package testing that
+// use the stack of their caller. A call without interpreted code on its
+// goroutine gets the native method.
+var testMethods = sync.OnceValue(func() map[methodKey]reflect.Value {
+	methods := map[methodKey]reflect.Value{}
+	replace := func(t reflect.Type, name string, fn func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool)) {
+		meth, ok := t.MethodByName(name)
+		if !ok {
+			return // Run of F and of testing.common
+		}
+		native := meth.Func
+		methods[methodKey{t, name}] = reflect.MakeFunc(native.Type(), func(in []reflect.Value) []reflect.Value {
+			if gs := lookupG(getg()); gs != nil && gs.cur != nil && !in[0].IsNil() {
+				if out, ok := fn(gs.cur, gs.cur.m.testLogOf(in[0]), in); ok {
+					return out
+				}
+			}
+			return callRV(native, in, native.Type().IsVariadic())
+		})
+	}
+	for _, t := range []reflect.Type{reflect.TypeFor[*testing.T](), reflect.TypeFor[*testing.B](), reflect.TypeFor[*testing.F](), testingCommon} {
+		for name, end := range testLogEnds {
+			replace(t, name, func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+				tb := in[0].Interface().(testTB)
+				w := outputOf(tb)
+				if w == nil {
+					return nil, false // the native method panics with its own message
+				}
+				var s string
+				if strings.HasSuffix(name, "f") {
+					s = fmt.Sprintf(in[1].String(), in[2].Interface().([]any)...)
+				} else {
+					s = fmt.Sprintln(in[1].Interface().([]any)...)
+				}
+				s = strings.ReplaceAll(strings.TrimSuffix(s, "\n"), "\n", "\n    ") + "\n"
+				s = testSite(l.caller(cx.m, cx.stackPCs(0, maxTestStack))) + s
+				l.mu.Lock()
+				if l.partial {
+					s, l.partial = "\n"+s, false
+				}
+				io.WriteString(w, s)
+				l.mu.Unlock()
+				end(tb)
+				return nil, true
+			})
+		}
+		replace(t, "Helper", func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+			for _, f := range cx.m.frames(cx.stackPCs(0, 1)) {
+				l.mu.Lock()
+				if l.helpers == nil {
+					l.helpers = map[string]bool{}
+				}
+				l.helpers[f.Function] = true
+				l.mu.Unlock()
+			}
+			return nil, true
+		})
+		replace(t, "Output", func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+			w := outputOf(in[0].Interface().(testTB))
+			if w == nil {
+				return nil, false
+			}
+			return []reflect.Value{reflect.ValueOf(testOutput{w, l}).Convert(reflect.TypeFor[io.Writer]())}, true
+		})
+		replace(t, "Cleanup", func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+			f, pcs := in[1].Interface().(func()), cx.stackPCs(0, maxTestStack)
+			in[0].Interface().(interface{ Cleanup(func()) }).Cleanup(func() {
+				l.setCleanup(pcs)
+				defer l.setCleanup(nil)
+				f()
+			})
+			return nil, true
+		})
+	}
+	replace(reflect.TypeFor[*testing.T](), "Run", func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+		f, start := in[2].Interface().(func(*testing.T)), l.subtest(cx)
+		ok := in[0].Interface().(*testing.T).Run(in[1].String(), func(t *testing.T) {
+			start(reflect.ValueOf(t))
+			f(t)
+		})
+		return []reflect.Value{reflect.ValueOf(ok)}, true
+	})
+	replace(reflect.TypeFor[*testing.B](), "Run", func(cx *ctx, l *testLog, in []reflect.Value) ([]reflect.Value, bool) {
+		f, start := in[2].Interface().(func(*testing.B)), l.subtest(cx)
+		ok := in[0].Interface().(*testing.B).Run(in[1].String(), func(b *testing.B) {
+			start(reflect.ValueOf(b))
+			f(b)
+		})
+		return []reflect.Value{reflect.ValueOf(ok)}, true
+	})
+	return methods
+})
+
+func (l *testLog) setCleanup(pcs []uintptr) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cleanup = pcs
+}
+
+// subtest returns the function that links a new test to the call of Run
+// that cx makes on the test of l.
+func (l *testLog) subtest(cx *ctx) func(t reflect.Value) {
+	m, pcs := cx.m, cx.stackPCs(0, maxTestStack)
+	return func(t reflect.Value) {
+		sub := m.testLogOf(t)
+		sub.mu.Lock()
+		defer sub.mu.Unlock()
+		sub.parent, sub.creator = l, pcs
+	}
+}

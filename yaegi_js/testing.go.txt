@@ -1,9 +1,7 @@
 package vm
 
 import (
-	"fmt"
 	"go/build"
-	"io"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,9 +11,8 @@ import (
 
 // GoCoder adds this file to its copy of yaegi, and the calls to it in srcload.go, exit.go and
 // callers.go (scripts/yaegi.sh). yaegi runs programs and plugins, so it never loads _test.go
-// files. It can run tests all the same, with Go's own testing package, but that package
-// cannot see the lines of interpreted code, and a panic in a test ends the whole process,
-// which is GoCoder itself.
+// files. It can run tests all the same, with Go's own testing package, but a panic in a test
+// ends the whole process, which is GoCoder itself. The line numbers are in testlog.go.
 
 // Testing, when set, is the run of go test that GoCoder does now (testrun.go there).
 var Testing *TestRun
@@ -28,9 +25,8 @@ type TestRun struct {
 	// OnPanic is called with a panic that a test did not recover, and where it happened.
 	OnPanic func(t testing.TB, value any, stack string)
 
-	mu      sync.Mutex
-	helpers map[string]bool       // functions that called t.Helper
-	panics  map[uintptr]testPanic // the last panic of each goroutine
+	mu     sync.Mutex
+	panics map[uintptr]testPanic // the last panic of each goroutine
 }
 
 type testPanic struct {
@@ -121,110 +117,20 @@ func GuardTest[T testing.TB](t *TestRun, f func(T)) func(T) {
 	}
 }
 
-// testMethod returns what replaces the method of a *testing.T, B or F while tests run: the ones
-// that write the line they were called from, and Run.
+// testMethod returns what replaces Run of a *testing.T or B while tests run: a panic in a
+// subtest goes to OnPanic too. The rest is what testlog.go does.
 func testMethod(t reflect.Type, name string) (reflect.Value, bool) {
-	if Testing == nil || t != reflect.TypeFor[*testing.T]() && t != reflect.TypeFor[*testing.B]() &&
-		t != reflect.TypeFor[*testing.F]() && t != testingCommon {
+	run, ok := testMethods()[methodKey{t, name}]
+	if Testing == nil || name != "Run" || !ok {
 		return reflect.Value{}, false
 	}
-	var after func(testLog) // what the method does after it has written its text
-	switch name {
-	case "Log", "Logf", "Helper":
-		after = func(testLog) {}
-	case "Error", "Errorf":
-		after = testLog.Fail
-	case "Fatal", "Fatalf":
-		after = testLog.FailNow
-	case "Skip", "Skipf":
-		after = testLog.SkipNow
-	case "Run":
-		switch t {
-		case reflect.TypeFor[*testing.T]():
-			return reflect.ValueOf(func(t *testing.T, name string, f func(*testing.T)) bool {
-				return t.Run(name, GuardTest(Testing, f))
-			}), true
-		case reflect.TypeFor[*testing.B]():
-			return reflect.ValueOf(func(b *testing.B, name string, f func(*testing.B)) bool {
-				return b.Run(name, GuardTest(Testing, f))
-			}), true
+	return reflect.MakeFunc(run.Type(), func(in []reflect.Value) []reflect.Value {
+		switch f := in[2].Interface().(type) {
+		case func(*testing.T):
+			in[2] = reflect.ValueOf(GuardTest(Testing, f))
+		case func(*testing.B):
+			in[2] = reflect.ValueOf(GuardTest(Testing, f))
 		}
-		return reflect.Value{}, false
-	default:
-		return reflect.Value{}, false
-	}
-	method, ok := t.MethodByName(name)
-	if !ok {
-		return reflect.Value{}, false
-	}
-	return reflect.MakeFunc(method.Func.Type(), func(in []reflect.Value) []reflect.Value {
-		run := Testing
-		if name == "Helper" {
-			run.noteHelper()
-			return nil
-		}
-		var text string
-		if strings.HasSuffix(name, "f") {
-			text = fmt.Sprintf(in[1].String(), in[2].Interface().([]any)...)
-		} else {
-			text = fmt.Sprintln(in[1].Interface().([]any)...)
-		}
-		text = strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n    ")
-		log := in[0].Interface().(testLog)
-		io.WriteString(log.Output(), run.callSite()+text+"\n")
-		after(log)
-		return nil
+		return run.Call(in)
 	}), true
-}
-
-type testLog interface {
-	Output() io.Writer // writes to the log of the test, without adding a line number
-	Fail()
-	FailNow()
-	SkipNow()
-}
-
-// callSite is the line of the program that runs now, like "main_test.go:12: ". As in Go, it is
-// not a line of a function that called t.Helper.
-func (t *TestRun) callSite() string {
-	frames := testFrames()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, f := range frames {
-		if !t.helpers[f.function] {
-			return f.position
-		}
-	}
-	if len(frames) > 0 {
-		return frames[0].position
-	}
-	return "???:1: "
-}
-
-func (t *TestRun) noteHelper() {
-	if frames := testFrames(); len(frames) > 0 {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if t.helpers == nil {
-			t.helpers = map[string]bool{}
-		}
-		t.helpers[frames[0].function] = true
-	}
-}
-
-type testFrame struct{ function, position string }
-
-// testFrames are the functions of the program that run now on this goroutine, the last one first.
-func testFrames() []testFrame {
-	gs := lookupG(getg())
-	if gs == nil || gs.cur == nil {
-		return nil
-	}
-	var frames []testFrame
-	for _, f := range gs.cur.m.frames(gs.cur.stackPCs(0, 50)) {
-		if !strings.HasPrefix(f.Function, "runtime.") {
-			frames = append(frames, testFrame{f.Function, fmt.Sprintf("%s:%d: ", filepath.Base(f.File), f.Line)})
-		}
-	}
-	return frames
 }
