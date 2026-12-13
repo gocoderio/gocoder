@@ -15,6 +15,7 @@
     return {
       type: 'object',
       properties: {
+        project: text('Name of a project, such as word-count: 1 to 64 of a-z, 0-9, - and _. The files are written into it, and it is kept. It is made when it is not there. With a project and no files, what is saved in it runs. Without a project, the files are gone after the next call.'),
         files: { type: 'object', additionalProperties: { type: 'string' }, description: files },
         args: text('Command line for the program, or flags of go test such as -run TestAdd.'),
         stdin: text('What the program reads from os.Stdin.'),
@@ -23,9 +24,9 @@
         show: { type: 'boolean', description: 'true also opens the source in the editor and shows the output, for the user to see.' },
         replace: { type: 'boolean', description: 'true first stops the program that is running. Otherwise this one waits for it.' },
       },
-      required: ['files'],
     }
   }
+  const project = text('Name of the project, as list_go_projects gives it.')
   const LONG = ' If running is true in the result, the program goes on: call wait_for_go with its id.'
   const prints = { untrustedContentHint: true } // a program can print what it fetched from anywhere
   const reads = { untrustedContentHint: true, readOnlyHint: true }
@@ -57,15 +58,50 @@
     },
     {
       name: 'read_go_file', title: 'Read a file a program made', annotations: reads,
-      description: 'Returns a file that a program made: its text, or its type and base64 when it is not text.',
-      inputSchema: { type: 'object', properties: { name: text('The name, as in files of the result.') }, required: ['name'] },
-      execute: function (input) { return gocoder.file(input.name) },
+      description: 'Returns a file that a program made: its type, and its text, or base64 when it is not text. A file of more than 10000000 bytes has tooLarge instead.',
+      inputSchema: {
+        type: 'object',
+        properties: { name: text('The path, as in files of the result.'), project: text('The project it is in. The last program when not given.') },
+        required: ['name'],
+      },
+      execute: function (input) { return gocoder.file(input.name, { project: input.project }) },
     },
     {
       name: 'link_to_go', title: 'Make a link to a Go program', annotations: reads,
       description: 'Returns a web address, to give to a person, that opens a program that has ended with what it printed. Whoever has the address can read the source, the arguments and the input.',
       inputSchema: { type: 'object', properties: { id: id } },
       execute: async function (input) { return { link: await gocoder.link(input.id) } },
+    },
+    {
+      name: 'list_go_projects', title: 'List saved Go projects', annotations: reads,
+      description: 'Returns the projects that were saved with run_go or test_go, each with its name, its files and when it was last changed. They are kept until they are deleted, also when the page is reloaded.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: async function () {
+        const projects = await gocoder.projects.list()
+        return Array.isArray(projects) ? { ok: true, projects: projects } : projects
+      },
+    },
+    {
+      name: 'read_go_project', title: 'Read a saved Go project', annotations: reads,
+      description: 'Returns the files of a project by their paths: the text of each, or its type and base64 when it is not text. A file of more than 1000000 bytes has only its type and bytes: use read_go_file.',
+      inputSchema: { type: 'object', properties: { project: project }, required: ['project'] },
+      execute: async function (input) {
+        const files = await gocoder.projects.files(input.project)
+        return files.ok === false ? files : { ok: true, project: input.project, files: files }
+      },
+    },
+    {
+      name: 'delete_go_project', title: 'Delete a saved Go project', // it changes something, so it has no readOnlyHint
+      description: 'Deletes a project with all its files, or only the files in paths. This cannot be undone.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          paths: { type: 'array', items: { type: 'string' }, description: 'Files to delete, such as ["old.go"]. When not given, the whole project is deleted.' },
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.projects.remove(input.project, input.paths) },
     },
   ]
 

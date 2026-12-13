@@ -28,6 +28,10 @@ func rooted(name string) string {
 // through Go's os package.
 var dfs fileSystem
 
+// ownWrite is set in gocoder_wasm.go. It is called before GoCoder itself writes a file, and what
+// it returns after that: limitWrites is not for those.
+var ownWrite = func() func() { return func() {} }
+
 // Open makes fileSystem an fs.FS.
 func (fileSystem) Open(name string) (fs.File, error)          { return os.Open(rooted(name)) }
 func (fileSystem) ReadFile(name string) ([]byte, error)       { return os.ReadFile(rooted(name)) }
@@ -36,6 +40,7 @@ func (fileSystem) Stat(name string) (fs.FileInfo, error)      { return os.Stat(r
 
 // WriteFile writes a file, creating its folders first if needed.
 func (fileSystem) WriteFile(name string, data []byte, perm fs.FileMode) error {
+	defer ownWrite()()
 	name = rooted(name)
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
@@ -45,5 +50,6 @@ func (fileSystem) WriteFile(name string, data []byte, perm fs.FileMode) error {
 
 // Mkdir creates a folder and any missing parents.
 func (fileSystem) Mkdir(name string, perm fs.FileMode) error {
+	defer ownWrite()()
 	return os.MkdirAll(rooted(name), perm)
 }

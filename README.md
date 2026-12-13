@@ -41,7 +41,8 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit`, `test` or `internal`. `line` is the source line, or `null` when it is not known, and `file` is the file it is in. A `compile` error also has `errors`, a list of `{ file, line, column, message }`. A `timeout` also has a `hint`, which says how to give the program longer |
 | `queued` | Only there when the program has not started yet: how many programs it waits for |
 | `hint` | What to do next, when there is something: how to wait for the program, or how to use the proxy after a browser refused a fetch |
-| `files` | The files that the program made or changed, as a list of `{ name, size }`. See `gocoder.file` below |
+| `files` | The files that the program made or changed in its folder or in `/tmp`, as a list of `{ path, bytes, type }`, and the older `name` and `size` with the same values. See `gocoder.file` below |
+| `project`, `saved` | Only there for a project: its name, and whether the browser has saved its files |
 | `ms` | How long it took to compile and run the program, without downloading packages |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5. `{ stdin: '42\n' }` is what the program reads from `os.Stdin`; on the page, that is Input under Options.
@@ -51,14 +52,38 @@ A second argument takes options: `{ args: 'a "b c"' }` gives the program a comma
 - `gocoder.format(source)` formats a file as `gofmt` does. `gocoder.version` changes when the page does, `gocoder.info()` gives the Go version and the limits, and `gocoder.help()` gives `llms.txt`.
 - `gocoder.test(source, tests, options)` runs the tests in `tests`, the text of a `_test.go` file, as `go test -v` does. Its result also has `tests`, a list of `{ name, result, ms }` with `pass`, `fail` or `skip` as the result. When tests fail, `error.kind` is `test`. `{ args: '-run TestAdd' }` passes flags of `go test`.
 - Calls run one at a time, in the order they were made. A call that waits for its turn says so with `queued`. With `{ replace: true }` it does not wait: the program that runs is stopped, and the ones that wait are dropped.
-- The files are saved in `/home/src/gocoder-run`, the source as `main.go` and tests as `main_test.go`. Each call removes the Go files of the one before.
+- Without a project, the files are in `/home/src/gocoder-run`, the source as `main.go` and tests as `main_test.go`. Each call removes the Go files of the one before. See [Projects](#projects) to keep them.
 - A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. Downloading packages and compiling do not count; compiling has a limit of 30 seconds of its own. What the program printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
 - `gocoder.stop()` stops the program that is running, whoever started it, and the ones that wait for their turn, and returns whether there were any. Their `gocoder.run` calls then resolve with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
 - Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait(id)` waits for it again, and gives its result once it has ended, also when other programs were run after it. `gocoder.wait(id, 0)` tells at once how it is doing. Without an `id` it is about the last program. `{ wait: 10000 }` and `gocoder.wait(id, 10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
-- `await gocoder.file('out.png')` gives a file that a program made: `{ name, size, text }`, or `{ name, size, type, base64 }` when it is not text. `{ files: true }` puts the contents in the result of `gocoder.run` itself, for files of at most 1 MB.
+- `await gocoder.file('out.png')` gives a file that the last program made: `{ path, bytes, type, text }`, or `base64` instead of `text` when it is not text. `{ files: true }` puts the contents in the result of `gocoder.run` itself. A file that is too large has `tooLarge: true` instead of its contents: the limit is 10 MB for `gocoder.file` and 1 MB for each file in a result.
 - `await gocoder.link(id)` gives a web address that opens the program in GoCoder with what it printed (`web/app/js/share.js`). It holds the files, the arguments, the input and the last 4000 characters of `stdout` and of `stderr`, in the part after `#`, which a browser does not send to the server. Opening it does not run the program.
-- In a browser with [WebMCP](https://webmachinelearning.github.io/webmcp/), the page offers the same as tools, for AI agents that cannot run JavaScript in a page: `run_go`, `test_go`, `wait_for_go`, `stop_go`, `read_go_file` and `link_to_go` (`web/app/js/webmcp.js`). Chrome has it behind `chrome://flags/#enable-webmcp-testing`. For visitors without the flag, the site needs a token of [Google's origin trial](https://developer.chrome.com/blog/ai-webmcp-origin-trial).
+- In a browser with [WebMCP](https://webmachinelearning.github.io/webmcp/), the page offers the same as tools, for AI agents that cannot run JavaScript in a page: `run_go`, `test_go`, `wait_for_go`, `stop_go`, `read_go_file`, `link_to_go`, `list_go_projects`, `read_go_project` and `delete_go_project` (`web/app/js/webmcp.js`). Chrome has it behind `chrome://flags/#enable-webmcp-testing`. For visitors without the flag, the site needs a token of [Google's origin trial](https://developer.chrome.com/blog/ai-webmcp-origin-trial).
 - [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.
+
+### Projects
+
+A script can keep programs, and come back to them after the page is reloaded (`web/app/js/projects.js`). Each project is a folder, `/home/src/projects/<name>`:
+
+```js
+await gocoder.run({ 'main.go': source }, { project: 'word-count' })  // saves the files in it, and runs
+await gocoder.run({ project: 'word-count' })                          // runs what is saved
+await gocoder.projects.list()                                         // [{ name, files, modified }]
+await gocoder.projects.files('word-count')                            // { 'main.go': '…' }
+await gocoder.projects.write('word-count', { 'util.go': util })       // adds or replaces these files only
+await gocoder.projects.remove('word-count', ['util.go'])              // without the list: the whole project
+```
+
+`gocoder.projects.create(name, files)` makes one without running it. A mistake, such as a wrong name, is in the result as `{ ok: false, error: { kind, message }, hint }`, and is not thrown. [`llms.txt`](web/llms.txt) has the kinds.
+
+What a script runs stays out of the user's own files:
+
+- `gocoder.projects` only changes folders that it has made itself, which `fileStore` remembers. A folder in `/home/src/projects` that the user has made is left alone.
+- A program that a script runs can write only in its own folder, which is `gocoder-run` or that of its project, and in `/tmp`. Elsewhere it gets "Permission denied" (`web/app/wasm/fileguard.js`). What the user runs with the Run button has no such limit. It prevents accidents, not attacks: a program that uses `syscall/js` can do what the page can.
+- Modules that a program imports are still downloaded into `/home/src`, as for the Run button. One that the user has changed is not replaced by another version (`modules.go`).
+- The file list marks these folders with **AI**.
+
+To check all this in a browser, paste [`scripts/check-projects.js`](scripts/check-projects.js) in the console of the page.
 
 ## Build and run it
 
@@ -83,6 +108,7 @@ To only use GoCoder on your own computer, there is no need to build it: `go run 
 | How programs are run | `gocoder.go`, `gocoder_wasm.go` | `./scripts/build.sh`, and test with the command below |
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
+| What scripts can call | `window.gocoder` in `web/app/index.html`, `web/app/js/projects.js` | `./scripts/build.sh`, and `scripts/check-projects.js` in the browser |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
 | The Examples menu | `EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |
 

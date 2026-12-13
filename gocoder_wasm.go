@@ -107,6 +107,19 @@ func setup() {
 			time.Sleep(30 * time.Millisecond) // the page cannot draw while Go compiles: let it do so now
 		}
 	}
+	// See web/app/wasm/fileguard.js.
+	limited := false
+	limitWrites = func(own string) {
+		limited = own != ""
+		js.Global().Call("goLimitWrites", own)
+	}
+	ownWrite = func() func() {
+		if !limited {
+			return func() {}
+		}
+		js.Global().Call("goOwnWrite", true)
+		return func() { js.Global().Call("goOwnWrite", false) }
+	}
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
 	js.Global().Set("goFormat", js.FuncOf(goFormat))
@@ -383,10 +396,11 @@ func goFormat(this js.Value, args []js.Value) any {
 	return []any{string(formatted), "", []any{}}
 }
 
-// goRunWrapper makes goRun(folder, button, args, timeoutMs, stdin). The last two may be left out.
+// goRunWrapper makes goRun(folder, button, args, timeoutMs, stdin, own). The last three may be left
+// out. own is the folder that the program may write in, or "" for anywhere: see gorunInput.
 func goRunWrapper() js.Func {
 	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		if len(args) < 3 || len(args) > 5 {
+		if len(args) < 3 || len(args) > 6 {
 			return "Invalid no of arguments passed"
 		}
 		fileName := args[0].String()
@@ -400,6 +414,10 @@ func goRunWrapper() js.Func {
 		if len(args) > 4 && args[4].Type() == js.TypeString {
 			input = args[4].String()
 		}
+		own := ""
+		if len(args) > 5 && args[5].Type() == js.TypeString {
+			own = args[5].String()
+		}
 
 		handler := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
 			resolve := args[0] // the promise's resolve function
@@ -412,7 +430,7 @@ func goRunWrapper() js.Func {
 				dotGraphLast := "}"
 				userArgs := argParser(argString)
 
-				myStdout, myStderr := gorunInput(fileName, buttonName, userArgs, timeout, input)
+				myStdout, myStderr := gorunInput(fileName, buttonName, userArgs, timeout, input, own)
 				debugf("myStdout=%v\nmyStderr=%v\n", myStdout, myStderr)
 				resolve.Invoke([]interface{}{myStdout, myStderr, "pretty", dotGraph, dotGraphLast})
 			}()

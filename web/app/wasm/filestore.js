@@ -22,6 +22,8 @@ const fileStore = (function () {
   let saving = Promise.resolve()
   let failure = null       // why the last save failed
   let openSaved = ''       // the open file, as it is saved
+  const apiFolders = new Set() // the folders that js/projects.js has made
+  const apiStored = new Set()  // those in the database
 
   // Every way in which a Go program, or the Go side of the page, changes a file.
   for (const name of ['open', 'write', 'writeSync', 'unlink', 'rmdir', 'rename', 'truncate', 'ftruncate']) {
@@ -48,7 +50,9 @@ const fileStore = (function () {
     const request = indexedDB.open('gocoder', 1)
     request.onupgradeneeded = function () {
       request.result.createObjectStore('files') // path -> Uint8Array, or null for a built-in file that was deleted
-      request.result.createObjectStore('state') // 'open' -> what was open
+      // 'open' -> what was open, 'time:' + path -> when that file was changed, 'api:' + path -> true for
+      // a folder of js/projects.js
+      request.result.createObjectStore('state')
     }
     return done(request)
   }
@@ -95,20 +99,33 @@ const fileStore = (function () {
       if (base.has(path)) put.set(path, null)
       else if (stored.has(path)) remove.add(path)
     }
+    for (const path of apiFolders) if (!easyfs.exists(path)) apiFolders.delete(path)
+    const add = [...apiFolders].filter(function (path) { return !apiStored.has(path) })
+    const drop = [...apiStored].filter(function (path) { return !apiFolders.has(path) })
+    const changes = put.size + remove.size + add.length + drop.length
     const open = JSON.stringify(whatIsOpen())
-    if (put.size + remove.size > 0 || open !== openSaved) {
+    if (changes > 0 || open !== openSaved) {
       try {
         if (!db) throw new Error('this browser does not let the page save files')
         const transaction = db.transaction(['files', 'state'], 'readwrite')
         const finished = done(transaction)
         const store = transaction.objectStore('files')
-        put.forEach(function (data, path) { store.put(data, path) })
-        remove.forEach(function (path) { store.delete(path) })
-        transaction.objectStore('state').put(open, 'open')
+        const state = transaction.objectStore('state')
+        put.forEach(function (data, path) {
+          store.put(data, path)
+          if (data !== null) state.put(now.get(path).time, 'time:' + path)
+        })
+        remove.forEach(function (path) {
+          store.delete(path)
+          state.delete('time:' + path)
+        })
+        add.forEach(function (path) { state.put(true, 'api:' + path) })
+        drop.forEach(function (path) { state.delete('api:' + path) })
+        state.put(open, 'open')
         await finished
       } catch (err) {
         // seen stays as it was, so the next save tries again.
-        if (put.size + remove.size > 0) {
+        if (changes > 0) {
           failure = err
           console.error('GoCoder could not save the files:', err)
         }
@@ -117,6 +134,8 @@ const fileStore = (function () {
       }
       put.forEach(function (data, path) { stored.add(path) })
       remove.forEach(function (path) { stored.delete(path) })
+      add.forEach(function (path) { apiStored.add(path) })
+      drop.forEach(function (path) { apiStored.delete(path) })
       openSaved = open
     }
     failure = null
@@ -164,18 +183,34 @@ const fileStore = (function () {
       try {
         db = db || await openDatabase()
         const transaction = db.transaction(['files', 'state'])
-        const files = transaction.objectStore('files')
-        const [paths, contents, state] = await Promise.all([
-          done(files.getAllKeys()), done(files.getAll()), done(transaction.objectStore('state').get('open'))])
+        const files = transaction.objectStore('files'), states = transaction.objectStore('state')
+        const [paths, contents, keys, values] = await Promise.all([
+          done(files.getAllKeys()), done(files.getAll()), done(states.getAllKeys()), done(states.getAll())])
+        const saved = new Map(keys.map(function (key, i) { return [key, values[i]] }))
+        const state = saved.get('open')
         paths.forEach(function (path, i) {
           try {
-            if (contents[i] !== null) easyfs.writeFile(path, contents[i])
-            else if (easyfs.exists(path)) easyfs.remove(path)
+            if (contents[i] !== null) {
+              easyfs.writeFile(path, contents[i])
+              const time = saved.get('time:' + path) // not there for a file that an earlier version saved
+              if (time) fs.utimes(path, time / 1000, time / 1000, function () {})
+            } else if (easyfs.exists(path)) easyfs.remove(path)
           } catch (err) {
             console.error('GoCoder could not put back ' + path + ':', err)
           }
         })
         stored = new Set(paths)
+        for (const key of keys) {
+          if (!key.startsWith('api:')) continue
+          const path = key.slice('api:'.length)
+          try {
+            easyfs.mkdir(path) // it can be empty
+            apiFolders.add(path)
+            apiStored.add(path)
+          } catch (err) {
+            console.error('GoCoder could not put back ' + path + ':', err)
+          }
+        }
         if (state) {
           openSaved = state
           open = JSON.parse(state)
@@ -206,6 +241,17 @@ const fileStore = (function () {
     saveEditor: saveEditor,
 
     save: save,
+
+    // problem returns why the last save failed, or ''.
+    problem: function () { return failure ? failure.message : '' },
+
+    // addApiFolder notes that js/projects.js has made the folder path, and isApiFolder tells whether
+    // it did. It is forgotten when the folder is deleted.
+    addApiFolder: function (path) {
+      apiFolders.add(path)
+      this.changed()
+    },
+    isApiFolder: function (path) { return apiFolders.has(path) && easyfs.exists(path) },
 
     // builtIn returns the text of a built-in file before any change, or null for another file.
     builtIn: function (path) {

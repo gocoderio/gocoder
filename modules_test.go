@@ -239,3 +239,69 @@ func TestModulePaths(t *testing.T) {
 		}
 	}
 }
+
+// A program that a script runs must not replace a module that the user has changed.
+func TestKeepChangedModule(t *testing.T) {
+	modules := map[string]map[string]string{
+		"example.com/b@v1.1.0":       {"b.go": version("b", "1.1.0")},
+		"example.com/b@v1.2.0":       {"b.go": version("b", "1.2.0")},
+		"example.com/b/inner@v0.1.0": {"i.go": "package inner\n"},
+	}
+	fakeProxy(t, nil, modules)
+	run := func(v, own string) string {
+		t.Helper()
+		writeFiles(t, map[string]string{
+			"fetchtest/prog/go.mod":  "module fetchtest/prog\n\nrequire example.com/b " + v + "\n",
+			"fetchtest/prog/main.go": "package main\n\nimport \"example.com/b\"\n\nfunc main() { print(b.Version) }\n",
+		})
+		_, errs := gorunInput("home/src/fetchtest/prog", "run", nil, runTimeout, "", own)
+		return errs
+	}
+	const own = "home/src/fetchtest"
+	if got := run("v1.1.0", own); got != "1.1.0" {
+		t.Fatalf("first version: %q", got)
+	}
+	// Another module in its folder is not a change.
+	noteModule("example.com/b/inner", "v0.1.0")
+	writeFiles(t, map[string]string{"example.com/b/inner/i.go": "package inner\n"})
+	if got := run("v1.2.0", own); got != "1.2.0" {
+		t.Errorf("a module without changes: %q", got)
+	}
+	for name, files := range map[string]map[string]string{
+		"changed": {"example.com/b/b.go": "package b\n\nconst Version = \"mine\"\n"},
+		"added":   {"example.com/b/b.go": version("b", "1.2.0"), "example.com/b/notes.txt": "mine"},
+	} {
+		writeFiles(t, files)
+		if got := run("v1.1.0", own); !strings.Contains(got, "which the user has changed. Use example.com/b v1.2.0 in go.mod") {
+			t.Errorf("%s: %q", name, got)
+		}
+		for file, want := range files {
+			if data, _ := dfs.ReadFile("home/src/" + file); string(data) != want {
+				t.Errorf("%s: %s is now %q", name, file, data)
+			}
+		}
+	}
+	if got := run("v1.1.0", ""); got != "1.1.0" {
+		t.Errorf("the user's own run: %q", got)
+	}
+}
+
+// While a program that a script runs is loaded and runs, and only then, its writes are limited.
+func TestLimitWrites(t *testing.T) {
+	var calls []string
+	old := limitWrites
+	limitWrites = func(own string) { calls = append(calls, own) }
+	defer func() { limitWrites = old }()
+	defer os.RemoveAll("home/src/fetchtest")
+	writeFiles(t, map[string]string{"fetchtest/prog/main.go": "package main\n\nfunc main() { panic(1) }\n"})
+	gorun("home/src/fetchtest/prog", "run", nil, runTimeout)
+	if len(calls) != 0 {
+		t.Errorf("the user's own run: %q", calls)
+	}
+	gorunInput("home/src/fetchtest/prog", "run", nil, runTimeout, "", "home/src/fetchtest")
+	writeFiles(t, map[string]string{"fetchtest/prog/main.go": "package main\n\nfunc main() { x }\n"})
+	gorunInput("home/src/fetchtest/prog", "run", nil, runTimeout, "", "home/src/fetchtest")
+	if want := []string{"home/src/fetchtest", "", "home/src/fetchtest", ""}; !reflect.DeepEqual(calls, want) {
+		t.Errorf("got %q, want %q", calls, want)
+	}
+}

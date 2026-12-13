@@ -55,6 +55,7 @@ type fetcher struct {
 	fixed map[string]string // module -> version, from the program's go.mod
 	wants map[string]string // module -> the highest version that any go.mod asks for
 	have  map[string]string // module -> version, from modulesFile
+	keep  bool              // whether a module with the user's changes must not be replaced by another version
 }
 
 // importedPkg is a package that has to be in home/src.
@@ -67,9 +68,10 @@ type importedPkg struct {
 
 // fetchImports downloads what the program in the folder dir needs. The error is about a line
 // of the program, like a compile error, or the error of ctx. packages is how many there are in
-// home/src that the program uses. With tests, it is also for the test files in dir.
-func fetchImports(ctx context.Context, dir string, tests bool) (packages int, err error) {
-	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile()}
+// home/src that the program uses. With tests, it is also for the test files in dir. With keep, it
+// is an error to need another version of a module that the user has changed.
+func fetchImports(ctx context.Context, dir string, tests, keep bool) (packages int, err error) {
+	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile(), keep: keep}
 	f.own = ownModule(dir)
 	if mod, _ := nearestGoMod(dir); mod != nil {
 		for _, r := range mod.Require {
@@ -213,6 +215,15 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 	}
 	modDir := srcDir + "/" + mod
 	if f.have[mod] != "" && f.have[mod] != version {
+		if f.keep {
+			changed, err := f.changedFile(modDir)
+			if err != nil {
+				return err
+			}
+			if changed != "" {
+				return fmt.Errorf("version %s would replace %s, which the user has changed. Use %s %s in go.mod", version, changed, mod, f.have[mod])
+			}
+		}
 		os.RemoveAll(rooted(modDir)) // a file that only the other version has would not compile
 	}
 	for _, file := range archive.File {
@@ -232,6 +243,38 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 	f.have[mod] = version
 	noteModule(mod, version)
 	return nil
+}
+
+// changedFile returns the first file in the folder of a downloaded module that is not as it was
+// downloaded, or "" if there is none.
+func (f *fetcher) changedFile(modDir string) (string, error) {
+	archives := map[string]*zip.Reader{} // of this module, and of those in folders of it
+	changed := ""
+	err := fs.WalkDir(dfs, modDir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		mod := pathpkg.Dir(strings.TrimPrefix(name, srcDir+"/"))
+		for f.have[mod] == "" { // it ends at the module of modDir
+			mod = pathpkg.Dir(mod)
+		}
+		if archives[mod] == nil {
+			if archives[mod], err = f.archive(mod, f.have[mod]); err != nil {
+				return err
+			}
+		}
+		now, err := dfs.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		original, err := fileInArchive(archives[mod], mod+"@"+f.have[mod]+strings.TrimPrefix(name, srcDir+"/"+mod))
+		if err == nil && bytes.Equal(original, now) {
+			return nil
+		}
+		changed = name
+		return fs.SkipAll
+	})
+	return changed, err
 }
 
 // archive downloads a version of a module.
@@ -288,13 +331,17 @@ func originalFile(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	inArchive := mod + "@" + versions[mod] + strings.TrimPrefix(name, mod)
+	return fileInArchive(archive, mod+"@"+versions[mod]+strings.TrimPrefix(name, mod))
+}
+
+// fileInArchive returns a file of a module. The error is errNoModule for one that the user has added.
+func fileInArchive(archive *zip.Reader, name string) ([]byte, error) {
 	for _, file := range archive.File {
-		if file.Name == inArchive {
+		if file.Name == name {
 			return readZipFile(file)
 		}
 	}
-	return nil, errNoModule // a file that the user has added
+	return nil, errNoModule
 }
 
 // get reads a file of the module proxy.

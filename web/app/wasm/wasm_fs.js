@@ -447,6 +447,18 @@ function makeFileNavigation(path,focusName){
     focusList()
 }
 
+//isApiFolder reports whether the files of a folder come from window.gocoder: see js/projects.js.
+function isApiFolder(path) {
+    return path === SCRATCH || fileStore.isApiFolder('/' + path)
+}
+function apiBadge() {
+    const badge = document.createElement('span')
+    badge.className = 'apiBadge'
+    badge.textContent = 'AI'
+    badge.title = 'Made by an AI assistant or a script, through window.gocoder'
+    return badge
+}
+
 //listFiles fills the list at the left with what is in the folder path: the folders, then the files.
 //The names are added as text, because a name can have any character in it. focusName is the one to focus on.
 function listFiles(path, focusName) {
@@ -455,6 +467,7 @@ function listFiles(path, focusName) {
     const here = document.getElementById('folderName')
     here.textContent = folderTitle(path)
     here.title = '/' + path
+    if (path.split('/').some(function (name, i, all) { return isApiFolder(all.slice(0, i + 1).join('/')) })) here.append(apiBadge())
     document.getElementById('backButton').disabled = path === '' || path === 'home'
     const entries = Object.keys(goLs(path)).filter(function (name) { return name !== '/' }).map(function (name) {
         return { name: name, key: name.toLowerCase(), folder: goIsdir(path + '/' + name) }
@@ -472,6 +485,10 @@ function listFiles(path, focusName) {
         if (entry.folder) {
             row.dataset.folder = ''
             row.setAttribute('aria-label', 'folder ' + entry.name)
+        }
+        if (entry.folder && isApiFolder(row.dataset.path)) {
+            row.append(apiBadge())
+            row.setAttribute('aria-label', 'folder ' + entry.name + ', made by an AI assistant or a script')
         }
         row.onclick = function () { pathOpen(path + '/' + entry.name, '', false) }
         return row

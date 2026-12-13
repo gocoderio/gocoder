@@ -168,11 +168,17 @@ func proxyPrefix(proxy string) string {
 // The time does not include downloading packages and compiling.
 // Programs run one at a time: a call waits for the ones before it.
 func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration) (myStdout, myStderr string) {
-	return gorunInput(pathName, buttonName, userArgs, timeout, "")
+	return gorunInput(pathName, buttonName, userArgs, timeout, "", "")
 }
 
-// gorunInput is gorun for a program that reads input from its standard input.
-func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Duration, input string) (myStdout, myStderr string) {
+// limitWrites is set in gocoder_wasm.go: until it is called with "", a program can write only in
+// the folder own, such as home/src/gocoder-run, and in /tmp.
+var limitWrites = func(own string) {}
+
+// gorunInput is gorun for a program that reads input from its standard input. own is for a program
+// that a script runs, not the user: the folder that limitWrites is called with. The modules that
+// the user has changed are then left as they are too. With "" the program can write anywhere.
+func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Duration, input, own string) (myStdout, myStderr string) {
 	printCaller()
 	runMu.Lock()
 	defer runMu.Unlock()
@@ -220,7 +226,7 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		}
 		pkgPath, sources = tests.loadPath(), tests.sources()
 	}
-	packages, err := fetchImports(stopCtx, dir, isTest) // before the clock of timeout starts
+	packages, err := fetchImports(stopCtx, dir, isTest, own != "") // before the clock of timeout starts
 	if err != nil {
 		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
 			return "", text
@@ -329,6 +335,10 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		if err := dfs.WriteFile(name, []byte(source), 0o666); err != nil {
 			return "", err.Error()
 		}
+	}
+	if own != "" {
+		limitWrites(own) // from here, as its init functions run while it loads
+		defer limitWrites("")
 	}
 	showPreparing(packages)
 	defer showPreparing(0)

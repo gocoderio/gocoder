@@ -359,7 +359,7 @@ func TestModuleInOtherFolder(t *testing.T) {
 		"otherfolder/internal/calc/calc.go":          "package calc\n\nfunc Double(n int) int { return 2 * n }\n",
 		"otherfolder/internal/calc/external_test.go": "package calc_test\n\nimport (\n\t\"testing\"\n\t\"example.com/app/internal/calc\"\n)\n\nfunc TestDouble(t *testing.T) { t.Log(calc.Double(4)) }\n",
 	})
-	out, errs := gorunInput("home/src/otherfolder", "run", nil, runTimeout, "21\n")
+	out, errs := gorunInput("home/src/otherfolder", "run", nil, runTimeout, "21\n", "")
 	if out != "42 <nil>\nhelped\n" || errs != "" {
 		t.Errorf("with input it prints %q, %q", out, errs)
 	}

@@ -1,0 +1,277 @@
+// The projects of scripts and AI assistants: gocoder.projects in index.html, which web/llms.txt
+// describes. Each is a folder in /home/src/projects that is kept until it is deleted.
+//
+// These functions only ever change a folder that they have made themselves. fileStore remembers
+// which those are, so a folder that the user has put there is left alone.
+
+const SCRATCH = 'home/src/gocoder-run' // what gocoder.run uses without a project: it has the files of the last call
+const PROJECTS = 'home/src/projects'
+const MAX_CONTENTS = 1000000 // bytes of a file that is in a result with others
+const MAX_FILE = 10000000    // bytes of a file that gocoder.file gives
+
+// An ApiError says what is wrong with a call, and what to do about it.
+class ApiError extends Error {
+  constructor(kind, message, hint) {
+    super(message)
+    this.kind = kind
+    this.hint = hint
+  }
+}
+
+// failure describes an error as the result of a call. A TypeError is about what the caller gave.
+function failure(err) {
+  const kind = err instanceof ApiError ? err.kind : err instanceof TypeError ? 'input' : 'internal'
+  const result = { ok: false, error: { kind: kind, message: err.message } }
+  if (err.hint) result.hint = err.hint
+  return result
+}
+
+function projectFolder(name) {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
+    throw new ApiError('input', JSON.stringify(name) + ' is not a name for a project',
+      'Use 1 to 64 of the characters a-z, 0-9, - and _, starting with a letter or a digit, such as "word-count".')
+  }
+  return PROJECTS + '/' + name
+}
+
+// ownProject returns the folder of a project that is there.
+function ownProject(name) {
+  const dir = projectFolder(name)
+  if (!easyfs.exists('/' + dir)) {
+    throw new ApiError('missing', 'there is no project "' + name + '"',
+      'gocoder.projects.list() gives the projects there are. gocoder.projects.create("' + name + '", files) makes this one.')
+  }
+  if (!fileStore.isApiFolder('/' + dir)) {
+    throw new ApiError('protected', '/' + dir + ' was not made by these functions: it is the user\'s own, and is left as it is', 'Choose another name.')
+  }
+  return dir
+}
+
+function makeProject(name) {
+  const dir = projectFolder(name)
+  easyfs.mkdir('/' + dir)
+  fileStore.addApiFolder('/' + dir)
+  return dir
+}
+
+// projectFiles returns the names of the files of a project.
+function projectFiles(dir) {
+  return filesIn('/' + dir).map(function (path) { return path.slice(dir.length + 2) })
+    .filter(function (name) { return !/(^|\/)zz_gocoder_/.test(name) }) // GoCoder's own, while a program loads
+}
+
+// checkFits throws when a file would have to be where a folder is, or the other way around.
+function checkFits(dir, names) {
+  const isFolder = function (path) { return easyfs.stat(path).isDirectory }
+  for (const name of names) {
+    const path = '/' + dir + '/' + name
+    if (easyfs.exists(path) && isFolder(path)) throw new TypeError('"' + name + '" is a folder')
+    for (let folder = getPath(name); folder !== ''; folder = getPath(folder)) {
+      const at = '/' + dir + '/' + folder
+      if (names.includes(folder) || easyfs.exists(at) && !isFolder(at)) {
+        throw new TypeError('"' + folder + '" is a file, so "' + name + '" cannot be in it')
+      }
+    }
+  }
+}
+
+// writeProject puts files in a project. All that a script writes there goes through here.
+function writeProject(dir, files) {
+  const names = Object.keys(files)
+  if (getPath(dir) !== PROJECTS || !fileStore.isApiFolder('/' + dir)) throw new Error('/' + dir + ' is not a project')
+  names.forEach(function (name) { checkPath('gocoder', name) })
+  checkFits(dir, names)
+  fileStore.saveEditor() // now, or it would write over these later
+  names.forEach(function (name) { easyfs.writeFile('/' + dir + '/' + name, files[name]) })
+  showWritten(dir, names)
+  fileStore.changed()
+}
+
+// showWritten shows on the page that files in the folder dir have been written: the editor must not
+// keep the old text of one, or it would put it back. The user can undo that there.
+function showWritten(dir, names) {
+  const open = trimSlashes(document.querySelector('#fileName').title)
+  if (names.some(function (name) { return dir + '/' + name === open })) {
+    const text = easyfs.readTextFile('/' + open)
+    if (sameLines(text) !== editor.getValue()) editor.setValue(text)
+  }
+  showProjectList()
+}
+
+// showProjectList lists the open folder again if it can have changed.
+function showProjectList() {
+  const open = trimSlashes(currentPath)
+  if (open !== 'home/src' && open !== PROJECTS && !open.startsWith(PROJECTS + '/') || !easyfs.exists('/' + open)) return
+  const at = document.activeElement && document.activeElement.closest('#fileDirs button')
+  const path = at && at.dataset.path
+  listFiles(open, '')
+  if (!path) return
+  const row = Array.from(document.querySelectorAll('#fileDirs button')).find(function (row) { return row.dataset.path === path })
+  if (row) row.focus()
+}
+
+// closeRemoved closes on the page what has been deleted.
+function closeRemoved() {
+  const gone = function (path) { return path !== '' && !easyfs.exists('/' + trimSlashes(path)) }
+  const name = document.querySelector('#fileName')
+  if (gone(name.title)) {
+    name.title = ''
+    name.textContent = ''
+    document.querySelector('#openFile').textContent = ''
+    editor.setValue('')
+  }
+  let folder = trimSlashes(currentPath)
+  if (!gone(folder)) {
+    showProjectList()
+    return
+  }
+  while (gone(folder)) folder = getPath(folder)
+  pathOpen(folder)
+}
+
+// savedTo adds to a result whether the browser has saved the files.
+async function savedTo(result) {
+  await fileStore.save()
+  const why = fileStore.problem()
+  result.saved = why === ''
+  if (!result.saved) {
+    result.hint = [result.hint, 'The browser did not save the files: ' + why + '. They can be used until the page is reloaded or closed. ' +
+      'If the storage is full (see storage in gocoder.info()), gocoder.projects.remove makes room.'].filter(Boolean).join(' ')
+  }
+  return result
+}
+
+// projectsApi makes gocoder.projects. isBusy(dir) tells whether a program of the project runs or waits.
+function projectsApi(isBusy) {
+  // api makes a function that waits for the files and gives an error as a result.
+  const api = function (fn) {
+    return async function (...args) {
+      await engineFirstReady
+      try {
+        return await fn(...args)
+      } catch (err) {
+        return failure(err)
+      }
+    }
+  }
+  const notBusy = function (name, dir) {
+    if (isBusy(dir)) {
+      throw new ApiError('busy', 'a program of the project "' + name + '" is running or waits for its turn',
+        'Wait for it with gocoder.wait(), or end it with gocoder.stop().')
+    }
+  }
+  const done = function (name, dir, files) {
+    return savedTo({ ok: true, error: null, project: name, path: '/' + dir, files: files })
+  }
+  return {
+    create: api(function (name, files) {
+      const dir = projectFolder(name)
+      if (files !== undefined) files = filesOf('gocoder.projects.create', files)
+      if (easyfs.exists('/' + dir)) {
+        ownProject(name) // or it says whose it is
+        throw new ApiError('exists', 'there is a project "' + name + '" already',
+          'gocoder.projects.files("' + name + '") gives what is in it, and gocoder.projects.write("' + name + '", files) changes it.')
+      }
+      checkFits(dir, Object.keys(files || {}))
+      makeProject(name)
+      writeProject(dir, files || {})
+      return done(name, dir, projectFiles(dir))
+    }),
+
+    list: api(function () {
+      if (!easyfs.exists('/' + PROJECTS)) return []
+      return easyfs.readdir('/' + PROJECTS).filter(function (name) { return fileStore.isApiFolder('/' + PROJECTS + '/' + name) }).map(function (name) {
+        const dir = PROJECTS + '/' + name
+        const files = projectFiles(dir)
+        const times = files.map(function (file) { return easyfs.stat('/' + dir + '/' + file).modified.getTime() })
+        return { name: name, files: files, modified: new Date(times.length > 0 ? Math.max(...times) : easyfs.stat('/' + dir).modified).toISOString() }
+      })
+    }),
+
+    files: api(function (name) {
+      const dir = ownProject(name)
+      fileStore.saveEditor() // the user may be changing one
+      const files = {}
+      projectFiles(dir).forEach(function (file) {
+        const is = fileOf('/' + dir + '/' + file, dir, MAX_CONTENTS)
+        files[file] = is.text !== undefined ? is.text
+          : is.base64 !== undefined ? { type: is.type, base64: is.base64 } : { type: is.type, bytes: is.bytes, tooLarge: true }
+      })
+      return files
+    }),
+
+    write: api(function (name, files) {
+      const dir = ownProject(name)
+      files = filesOf('gocoder.projects.write', files)
+      notBusy(name, dir)
+      writeProject(dir, files)
+      return done(name, dir, Object.keys(files))
+    }),
+
+    remove: api(function (name, paths) {
+      const dir = ownProject(name)
+      const there = projectFiles(dir)
+      const all = paths === undefined
+      if (all) paths = there
+      if (typeof paths === 'string') paths = [paths]
+      if (!Array.isArray(paths) || !all && paths.length === 0) {
+        throw new ApiError('input', 'the second argument is a list of files to delete, such as ["old.go"]', 'Without it, the whole project is deleted.')
+      }
+      const missing = paths.filter(function (path) { return !there.includes(path) })
+      if (missing.length > 0) {
+        throw new ApiError('missing', 'there is no file ' + missing.map(function (path) { return JSON.stringify(path) }).join(', ') + ' in the project "' + name + '", so nothing was deleted',
+          'gocoder.projects.list() gives the files of each project.')
+      }
+      notBusy(name, dir)
+      fileStore.saveEditor() // now, or it would make the file again
+      if (all) {
+        easyfs.remove('/' + dir)
+      } else {
+        new Set(paths).forEach(function (path) {
+          easyfs.remove('/' + dir + '/' + path)
+          for (let folder = getPath(path); folder !== '' && easyfs.readdir('/' + dir + '/' + folder).length === 0; folder = getPath(folder)) {
+            easyfs.remove('/' + dir + '/' + folder)
+          }
+        })
+      }
+      fileStore.changed()
+      closeRemoved()
+      return done(name, dir, paths)
+    }),
+  }
+}
+
+// filesOf returns the files of a call by their names: files is an object of those, or the text of
+// main.go. It throws a TypeError that says what is wrong.
+function filesOf(name, files) {
+  if (typeof files === 'string') return { 'main.go': files }
+  if (files === null || typeof files !== 'object' || Array.isArray(files)) {
+    throw new TypeError(name + ': give the source of a program, or an object of files such as { "main.go": source, "util.go": source }')
+  }
+  const names = Object.keys(files)
+  if (names.length === 0) throw new TypeError(name + ': there are no files')
+  for (const file of names) {
+    if (typeof files[file] !== 'string') throw new TypeError(name + ': the text of ' + file + ' is not a string')
+    checkPath(name, file)
+  }
+  return Object.assign({}, files)
+}
+
+function checkPath(name, path) {
+  if (!isFilePath(path)) {
+    throw new TypeError(name + ': "' + path + '" is not a name like main.go or calc/calc.go')
+  }
+}
+
+// fileOf describes the file at path. The name is as in the files of a call when it is in the folder
+// dir, or else the whole path. With max it also has what is in the file, if that is at most so
+// many bytes: text, or else base64.
+function fileOf(path, dir, max) {
+  const name = path.startsWith('/' + dir + '/') ? path.slice(dir.length + 2) : path
+  const size = easyfs.stat(path).size
+  const text = isText(path)
+  const file = { name: name, size: size, path: name, bytes: size, type: mediaType(path) || (text ? 'text/plain' : 'application/octet-stream') }
+  if (max === undefined) return file
+  if (size > max) return Object.assign(file, { tooLarge: true })
+  return Object.assign(file, text ? { text: easyfs.readTextFile(path) } : { base64: base64(easyfs.readFile(path)) })
+}

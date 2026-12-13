@@ -11,6 +11,7 @@
   To stop it sooner, call gocoder.stop(). Programs run one at a time; { replace: true } stops the others first.
   To run tests, as in a _test.go file: gocoder.test(source, tests).
   For several files, pass { 'main.go': source, 'util.go': source } as the source.
+  To keep a program, and come back to it later: gocoder.run(files, { project: 'word-count' }) and gocoder.projects.
   For a web address that shows the program with its output: gocoder.link(id).
   All of it: gocoder.help(). What has changed since last time: gocoder.version.
   More: https://gocoder.io/llms.txt and https://github.com/gocoderio/gocoder#run-go-from-a-script
@@ -27,6 +28,7 @@
   <script charset="utf-8" src="js/wasmin/jquery-linedtextarea.js"></script>
   <script charset="utf-8" src="wasm/easyfs.js"></script> <!-- the file system Go uses in the browser -->
   <script charset="utf-8" src="wasm/filestore.js"></script> <!-- saves those files in the browser -->
+  <script charset="utf-8" src="wasm/fileguard.js"></script> <!-- keeps programs that a script runs out of the user's files -->
   <script charset="utf-8" src="wasm/wasm_exec.js"></script>
   <script charset="utf-8" src="js/wasmin/cc.js"></script>
   <script charset="utf-8" src="wasm/wasm_fs.js"></script>
@@ -243,6 +245,7 @@
     .leftColumn { display: block; width: 100%; padding: 4px 6px 4px 20px; border: none; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
     .leftColumn[data-folder] { padding-left: 6px; }
     .leftColumn[data-folder]::before { content: '▸'; display: inline-block; width: 14px; color: #777; }
+    .apiBadge { margin-left: 6px; padding: 0 4px; border-radius: 3px; background-color: #2a6fc9; color: #fff; font-size: 10px; font-weight: 600; vertical-align: 1px; }
     .leftColumn:hover { background-color: #e2e2e2; }
     .leftColumn[aria-current] { background-color: #d3d3d3; font-weight: 600; }
     b .topRow {
@@ -947,6 +950,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/restore.js"></script>
 <script charset="utf-8" src="js/options.js"></script>
 <script charset="utf-8" src="js/share.js"></script>
+<script charset="utf-8" src="js/projects.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1157,6 +1161,7 @@ const engineFirstReady = new Promise(function (resolve) { engineStarted = resolv
 async function startEngine() {
   await fileStore.pause()
   process.chdir('/') // where Go expects to start; a program may have left it
+  goLimitWrites('') // a program that a script ran may have been the last
   const go = go2 = new Go()
   let ended, up = false, down = false
   engineEnd = new Promise(function (resolve) { ended = resolve })
@@ -1704,8 +1709,9 @@ function followOutput(change) {
 const ENGINE_STOPPED = 'GoCoder itself stopped while running this program, and has started again: '
 
 // runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
-// live is whether to show what it prints while it runs. input is what it reads from os.Stdin.
-async function runProgram(dir, buttonName, args, timeout, live, input) {
+// live is whether to show what it prints while it runs. input is what it reads from os.Stdin. own is
+// for a program that a script runs: the folder that it may write in. See wasm/fileguard.js.
+async function runProgram(dir, buttonName, args, timeout, live, input, own) {
   const button = document.querySelector('#runButton')
   const output = document.querySelector('#output')
   const status = document.querySelector('#status')
@@ -1745,7 +1751,7 @@ async function runProgram(dir, buttonName, args, timeout, live, input) {
     })
     let result
     try {
-      result = goRun(dir, buttonName, args, timeout, input || '')
+      result = goRun(dir, buttonName, args, timeout, input || '', own || '')
     } catch (err) {
       if (!engine.exited) throw err // otherwise it is from the crash
     }
@@ -1841,11 +1847,11 @@ var currentFile='/home' //default until it gets set by the user
 // holds, and the other functions. Keep it up to date with what is here.
 const GOCODER_VERSION = 'not built' // scripts/build.sh fills it in
 window.gocoder = (function () {
-  const dir = 'home/src/gocoder-run' // its source files are those of the last call
   let queue = Promise.resolve() // one program at a time: they share the engine
-  // The calls that have not ended, in order. Each is { id, result, began, started, dropped, program }:
-  // result is a promise, began is when it was called and then when it started, started whether it has,
-  // dropped why it will not start, if it was stopped while it waited, and program what link() needs.
+  // The calls that have not ended, in order. Each is { id, result, began, started, dropped, program,
+  // dir, project }: result is a promise, began is when it was called and then when it started, started
+  // whether it has, dropped why it will not start, if it was stopped while it waited, program what
+  // link() needs, dir the folder of its files, and project the name of its project, if it has one.
   let calls = []
   // The last calls by their ids, also those that have ended. An id of before the page was loaded
   // again must not be that of another program, so part of it is random.
@@ -1861,13 +1867,14 @@ window.gocoder = (function () {
   })
 
   // compileErrors makes a list of the lines of a compile error. A line that starts with a space
-  // belongs to the one above it.
-  function compileErrors(text) {
+  // belongs to the one above it. dir is the folder of the call's files.
+  function compileErrors(text, dir) {
+    const own = dir.slice('home/src/'.length) + '/'
     const errors = []
     for (const line of text.split('\n')) {
       const m = /^home\/src\/([^\s:]+\.go):(\d+):(\d+): (.*)$/.exec(line)
       if (m) {
-        errors.push({ file: m[1].replace(/^gocoder-run\//, ''), line: Number(m[2]), column: Number(m[3]), message: m[4] })
+        errors.push({ file: m[1].startsWith(own) ? m[1].slice(own.length) : m[1], line: Number(m[2]), column: Number(m[3]), message: m[4] })
       } else if (errors.length > 0) {
         errors[errors.length - 1].message += '\n' + line
       }
@@ -1875,7 +1882,7 @@ window.gocoder = (function () {
     return errors
   }
 
-  function describe(stdout, stderr, ms, isTest) {
+  function describe(stdout, stderr, ms, isTest, dir) {
     const result = { ok: true, running: false, stdout: stdout, stderr: stderr, exitCode: 0, error: null, ms: ms }
     const fail = function (kind, message, where, exitCode) {
       result.ok = false
@@ -1885,7 +1892,7 @@ window.gocoder = (function () {
     }
     // at finds the first place in the files of the call that a text names.
     const at = function (text) {
-      const m = /home\/src\/gocoder-run\/([^\s:]+\.go):(\d+)(?::(\d+))?/.exec(text)
+      const m = new RegExp(dir + '/([^\\s:]+\\.go):(\\d+)(?::(\\d+))?').exec(text)
       return m && { file: m[1], line: Number(m[2]), column: m[3] ? Number(m[3]) : null }
     }
     if (isTest) {
@@ -1896,7 +1903,7 @@ window.gocoder = (function () {
     let m
     if ((m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr))) {
       fail('compile', m[1], at(m[1]), 1)
-      result.error.errors = compileErrors(m[1])
+      result.error.errors = compileErrors(m[1], dir)
     } else if ((m = /Program runtime error=\[([\s\S]*)\]$/.exec(stderr)) && m[1].startsWith(ENGINE_STOPPED)) {
       fail('internal', m[1], null, 2)
     } else if (m) {
@@ -1914,35 +1921,18 @@ window.gocoder = (function () {
         result.error.message = 'failed: ' + failed.map(function (test) { return test.name }).join(', ')
       }
     }
-    const hint = fetchHint(stdout + stderr)
+    const refused = fileGuard.refused()
+    const hint = [fetchHint(stdout + stderr), refused !== '' && /permission denied/i.test(stdout + stderr) ?
+      'The program could not write ' + refused + '. A program that a script runs can write only in its own folder, /' + dir + ', and in /tmp.' : ''].filter(Boolean).join('\n')
     if (hint !== '') result.hint = hint
     return result
   }
 
-  // filesOf returns the files of a call by their names: files is an object of those, or the text of
-  // main.go. It throws a TypeError that says what is wrong.
-  function filesOf(name, files) {
-    if (typeof files === 'string') return { 'main.go': files }
-    if (files === null || typeof files !== 'object' || Array.isArray(files)) {
-      throw new TypeError(name + ': the first argument is the source of a program, or an object of files such as { "main.go": source, "util.go": source }')
-    }
-    const names = Object.keys(files)
-    if (names.length === 0) throw new TypeError(name + ': there are no files')
-    for (const file of names) {
-      if (typeof files[file] !== 'string') throw new TypeError(name + ': the text of ' + file + ' is not a string')
-      checkPath(name, file)
-    }
-    return Object.assign({}, files)
-  }
-
-  function checkPath(name, path) {
-    if (!isFilePath(path)) {
-      throw new TypeError(name + ': "' + path + '" is not a name like main.go or calc/calc.go')
-    }
-  }
-
-  // writeFiles puts the files of a call in dir, and removes the Go files of the call before it.
+  // writeFiles puts the files of a call without a project in its folder, and removes the Go files of
+  // the call before it.
   function writeFiles(files) {
+    const dir = SCRATCH
+    fileStore.saveEditor() // now, or it could write over one of these later
     const removeOld = function (folder) {
       for (const name of easyfs.readdir(folder)) {
         const path = folder + '/' + name
@@ -1953,26 +1943,32 @@ window.gocoder = (function () {
     }
     if (easyfs.exists('/' + dir)) removeOld('/' + dir)
     for (const name of Object.keys(files)) goAddFile(dir + '/' + name, files[name])
+    showWritten(dir, Object.keys(files))
   }
 
-  // fileOf returns the file at path as { name, size }, and with contents also what is in it: text,
-  // or else type and base64. The name is as in the files of a call, or the whole path elsewhere.
-  function fileOf(path, contents) {
-    const inDir = path.startsWith('/' + dir + '/')
-    const file = { name: inDir ? path.slice(dir.length + 2) : path, size: easyfs.stat(path).size }
-    if (!contents) return file
-    if (isText(path)) return Object.assign(file, { text: easyfs.readTextFile(path) })
-    return Object.assign(file, { type: mediaType(path) || 'application/octet-stream', base64: base64(easyfs.readFile(path)) })
+  // prepareProject puts the files of a call in its project, which is made when it is not there.
+  // Without files, the call is for what is in it.
+  function prepareProject(name, files) {
+    const dir = projectFolder(name)
+    if (files === null || easyfs.exists('/' + dir)) ownProject(name)
+    if (files === null) return
+    checkFits(dir, Object.keys(files))
+    if (!easyfs.exists('/' + dir)) makeProject(name)
+    writeProject(dir, files)
   }
 
-  // madeFiles returns the files that the program which has just ended wrote.
-  const MAX_CONTENTS = 1000000 // bytes of a file that a result holds
-  function madeFiles(contents) {
-    const open = '/' + trimSlashes(document.querySelector('#fileName').title)
+  // notRun is the result of a call that could not start because of err.
+  function notRun(err, project) {
+    const result = Object.assign({ running: false, stdout: '', stderr: '', exitCode: null, ms: 0, project: project, files: [] }, failure(err))
+    result.error.line = null
+    return result
+  }
+
+  // madeFiles returns the files that the program which has just ended wrote, in its folder or in /tmp.
+  function madeFiles(dir, contents) {
     return filesSince(programBegan).filter(function (path) {
-      // not the output itself, nor what the user types on the page meanwhile
-      return !path.startsWith('/tmp/run/') && (path !== open || path.startsWith('/' + dir + '/'))
-    }).map(function (path) { return fileOf(path, contents && easyfs.stat(path).size <= MAX_CONTENTS) })
+      return path.startsWith('/' + dir + '/') || path.startsWith('/tmp/') && !path.startsWith('/tmp/run/') // that is its output
+    }).map(function (path) { return fileOf(path, dir, contents ? MAX_CONTENTS : undefined) })
   }
 
   // runNow runs a call when it is its turn. button is "run" or "test".
@@ -1985,48 +1981,78 @@ window.gocoder = (function () {
         error: { kind: 'stopped', message: call.dropped, line: null } }
     }
     const timeout = options.timeout === undefined ? DEFAULT_TIMEOUT : options.timeout
+    const dir = call.dir
     const folder = options.folder ? dir + '/' + options.folder : dir
     call.started = true
     call.began = performance.now()
-    writeFiles(files)
+    if (call.project === undefined) {
+      writeFiles(files)
+    } else {
+      try {
+        prepareProject(call.project, files)
+      } catch (err) {
+        return notRun(err, call.project)
+      }
+      const program = programFiles(folder) // what link() needs, as it is now
+      call.program = program && Object.assign(program, { args: options.args || '', stdin: options.stdin || '' })
+    }
     if (options.show) {
-      openFirstFile(dir, folder, Object.keys(files))
+      openFirstFile(dir, folder, files ? Object.keys(files) : projectFiles(dir))
       document.querySelector('#output').innerHTML = ''
       document.querySelector('#status').innerHTML = ''
       start = Math.round(call.began) // what the page measures the run time from
     }
     const now = Date.now()
     while (Date.now() === now); // at most a millisecond, so that files written until here are older than those of the program
-    const response = await runProgram(folder, button, options.args || '', timeout, Boolean(options.show), options.stdin)
+    const response = await runProgram(folder, button, options.args || '', timeout, Boolean(options.show), options.stdin, dir)
     if (!Array.isArray(response) || response.length < 2) {
       return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - call.began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
-    const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test')
-    result.files = madeFiles(options.files)
+    const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test', dir)
+    result.files = madeFiles(dir, options.files)
     if (options.show) goRunnerCallback(folder, response, timeout, button)
-    return result
+    if (call.project === undefined) return result
+    showProjectList()
+    return savedTo(result)
   }
 
-  // add puts a call in the queue, and returns what it resolves to.
+  // add puts a call in the queue, and returns what it resolves to. A mistake in a call with a project
+  // is in its result. Without one the promise is rejected, as it was before there were projects.
   function add(name, files, button, options) {
     options = options || {}
+    // The files can also be in an object with the options, as in run({ project: 'demo', files: files }).
+    if (files && typeof files === 'object' && ('project' in files || 'files' in files) && !Object.keys(files).some(function (file) { return file.endsWith('.go') })) {
+      const both = files
+      files = typeof both.files === 'boolean' ? undefined : both.files
+      options = Object.assign({}, options, both, { files: typeof both.files === 'boolean' ? both.files : options.files })
+    }
+    const project = options.project
+    const reject = function (err) {
+      return project === undefined ? Promise.reject(err) : engineFirstReady.then(function () { return notRun(err, project) })
+    }
     const timeout = options.timeout
     try {
-      files = filesOf(name, files)
+      if (project !== undefined) {
+        projectFolder(project)
+        if (options.wait !== undefined && !(options.wait >= 0)) throw new TypeError(name + ': wait is in milliseconds, 0 or more')
+      }
+      const saved = project !== undefined && (files === undefined || files === null || typeof files === 'object' && Object.keys(files).length === 0)
+      files = saved ? null : filesOf(name, files)
       if (options.folder) checkPath(name, options.folder)
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new TypeError(name + ': stdin is a string')
     } catch (err) {
-      return Promise.reject(err)
+      return reject(err)
     }
     if (timeout !== undefined && !(typeof timeout === 'number' && timeout >= 1 && timeout <= MAX_TIMEOUT)) {
-      return Promise.reject(new TypeError(name + ': timeout is in milliseconds, from 1 to ' + MAX_TIMEOUT))
+      return reject(new TypeError(name + ': timeout is in milliseconds, from 1 to ' + MAX_TIMEOUT))
     }
     if (options.replace) stopAll('stopped before it started: a later call with { replace: true } took its place')
     const call = { id: 'run-' + session + '-' + ++lastId, began: performance.now(), started: false, dropped: '',
-      program: { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
+      dir: project === undefined ? SCRATCH : projectFolder(project), project: project,
+      program: project !== undefined ? null : { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
     call.result = queue.then(function () { return runNow(call, files, button, options) }).then(function (result) {
-      return Object.assign({ id: call.id }, result, { files: result.files || [] })
+      return Object.assign({ id: call.id }, project === undefined ? {} : { project: project }, result, { files: result.files || [] })
     }).finally(function () {
       calls = calls.filter(function (other) { return other !== call })
     })
@@ -2098,6 +2124,7 @@ window.gocoder = (function () {
   // notEnded describes a call whose program still runs, or waits for its turn.
   function notEnded(call) {
     const result = { id: call.id, ok: null, running: true, stdout: '', stderr: '', exitCode: null, error: null, ms: Math.round(performance.now() - call.began) }
+    if (call.project !== undefined) result.project = call.project
     const goOn = ' To wait for it, call  await gocoder.wait("' + call.id + '")  as often as needed.'
     if (call.started) {
       result.stdout = printed('stdout')
@@ -2139,6 +2166,10 @@ window.gocoder = (function () {
       return message === '' ? { ok: true, source: formatted, errors: [] }
         : { ok: false, source: source, errors: errors.length > 0 ? errors : [{ line: null, column: null, message: message }] }
     },
+    // projects are folders of programs that are kept: create, list, files, write, remove. See js/projects.js.
+    projects: projectsApi(function (dir) {
+      return calls.some(function (call) { return call.dir === dir && !call.dropped })
+    }),
     // version changes when anything on the page or in llms.txt does.
     version: GOCODER_VERSION,
     help: async function () {
@@ -2148,6 +2179,11 @@ window.gocoder = (function () {
     },
     info: async function () {
       await ready
+      let storage = null
+      try {
+        const { usage, quota } = await navigator.storage.estimate()
+        storage = { used: usage, quota: quota }
+      } catch (err) {} // the browser does not tell
       return {
         version: GOCODER_VERSION, go: goInfo.go, os: goInfo.os, arch: goInfo.arch,
         interpreter: 'yaegi: programs are interpreted, so they compute more slowly than compiled Go',
@@ -2157,6 +2193,7 @@ window.gocoder = (function () {
         proxy: PROXY !== '',
         random: "crypto/rand uses the browser's secure random numbers (crypto.getRandomValues)",
         defaultTimeout: DEFAULT_TIMEOUT, maxTimeout: MAX_TIMEOUT, defaultWait: DEFAULT_WAIT,
+        projectsRoot: '/' + PROJECTS, scratch: '/' + SCRATCH, storage: storage,
       }
     },
     // wait goes on waiting for the program with the id, for at most ms milliseconds (25000 when
@@ -2166,20 +2203,31 @@ window.gocoder = (function () {
       if (typeof id === 'number') return waitFor(callOf('gocoder.wait'), id)
       return waitFor(callOf('gocoder.wait', id), ms)
     },
-    // file resolves to what is in a file that a program made: { name, size, text }, or
-    // { name, size, type, base64 } when it is not text.
-    file: async function (name) {
-      if (typeof name !== 'string') throw new TypeError('gocoder.file: the argument is the name of a file, as in the files of a result')
+    // file resolves to what is in a file that a program made: { path, bytes, type, text }, or base64
+    // instead of text. The name is in the folder of the last program, or in that of { project }.
+    file: async function (name, options) {
+      const project = options && options.project
       await ready
-      const path = name.startsWith('/') ? name : '/' + dir + '/' + name
-      if (!easyfs.exists(path) || easyfs.stat(path).isDirectory) throw new Error('gocoder.file: there is no file ' + path)
-      return fileOf(path, true)
+      try {
+        if (typeof name !== 'string') throw new TypeError('gocoder.file: the argument is the name of a file, as in the files of a result')
+        const dir = project !== undefined ? ownProject(project) : latest ? latest.dir : SCRATCH
+        if (project !== undefined) checkPath('gocoder.file', name)
+        const path = name.startsWith('/') ? name : '/' + dir + '/' + name
+        if (!easyfs.exists(path) || easyfs.stat(path).isDirectory) throw new ApiError('missing', 'gocoder.file: there is no file ' + path)
+        const file = fileOf(path, dir, MAX_FILE)
+        if (file.tooLarge) file.hint = 'It has more than ' + MAX_FILE + ' bytes, the most that this returns. A program can read a part of it.'
+        return file
+      } catch (err) {
+        if (project === undefined) throw err
+        return failure(err)
+      }
     },
     // link resolves to an address that opens the program, with what it printed. See js/share.js.
     link: async function (id) {
       const call = callOf('gocoder.link', id)
       const result = await waitFor(call, 0)
       if (result.running) throw new Error('gocoder.link: the program has not ended yet')
+      if (!call.program) throw new Error('gocoder.link: there was no Go program to run')
       return programLink(Object.assign({ stdout: result.stdout, stderr: result.stderr }, call.program))
     },
     // stop ends the program that runs now, whoever started it, and the ones that wait for their

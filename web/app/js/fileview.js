@@ -110,19 +110,23 @@ function closeFileView() {
 // The list at the left also follows the file in the editor, whose path is this title.
 new MutationObserver(markOpenFile).observe(document.querySelector('#fileName'), { attributeFilter: ['title'] })
 
-// filesSince returns the paths of the files that were written at or after time.
-function filesSince(time) {
+// filesIn returns the paths of all files in a folder, '' being the top one.
+function filesIn(folder) {
   const found = []
   const look = function (folder) {
     for (const name of easyfs.readdir(folder || '/')) {
       const path = folder + '/' + name
-      const stat = easyfs.stat(path)
-      if (stat.isDirectory) look(path)
-      else if (stat.modified.getTime() >= time) found.push(path)
+      if (easyfs.stat(path).isDirectory) look(path)
+      else found.push(path)
     }
   }
-  look('')
+  look(folder)
   return found.sort()
+}
+
+// filesSince returns the paths of the files that were written at or after time.
+function filesSince(time) {
+  return filesIn('').filter(function (path) { return easyfs.stat(path).modified.getTime() >= time })
 }
 
 const MAX_MADE = 6 // how many files are shown below the output

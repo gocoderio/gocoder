@@ -6,6 +6,24 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 
     JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
 
+## Where your programs go
+
+- Scratch space, /home/src/gocoder-run: where gocoder.run and gocoder.test put the files when you name no project. Each call removes the Go files of the call before it, so use it for what you do not need again.
+- Projects, /home/src/projects/<name>: for programs you want to come back to. Pass { project: "word-count" } to gocoder.run. A project is kept until it is deleted, also when the page is reloaded.
+- /tmp: for files a program needs only for a while. It is in memory, and empty after a reload.
+- Everything else under /home is the person's, or GoCoder's own: their programs, the tour (/home/src/github.com/gocoderio/tour), programs opened from links (/home/src/shared), examples, and downloaded modules. Your programs can read these files but not write them: that fails with "Permission denied".
+
+A way to work:
+
+1. Compare gocoder.version with the one you know. If it differs, read gocoder.help() again.
+2. await gocoder.projects.list() shows what there is from earlier.
+3. await gocoder.run({ "main.go": source }, { project: "word-count" }) saves the program and runs it.
+4. await gocoder.test({ "main_test.go": tests }, { project: "word-count" }) adds tests and runs them.
+5. If running is true in a result, call await gocoder.wait(id) until it is not.
+6. await gocoder.link(id) gives an address that shows the person the program and what it printed.
+
+How much fits depends on the browser and the disk: storage in gocoder.info() says how many bytes are used, and how many there can be. When it is full, nothing more is saved, for you or for the person. The files can still be used until the page is reloaded or closed. The page then says "Not saved", and the result of a call with a project has saved: false and a hint. Delete projects you no longer need to make room. The files are only in this browser, on this computer, and the person can delete them there at any time.
+
 ## gocoder.run(source, options)
 
 Runs a Go program and resolves when it ends. It waits for the page to finish loading. source is one file, with package main and func main, or an object of files by their names:
@@ -19,8 +37,9 @@ go.mod is only needed for packages in folders, and to choose versions of the mod
 
 Options, all optional:
 
+- project: the name of a project to run in. See gocoder.projects below.
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
-- show: true also opens the source in the editor and shows the output on the page.
+- show: true also opens the source in the editor and shows the output on the page. What the person was typing in another file is saved in that file first.
 - args: a command line for the program, as one string.
 - stdin: what the program reads from os.Stdin, as one string. Without it, reading gives io.EOF.
 - folder: which folder of the files to run or test, such as "cmd/app". The top one when not given.
@@ -35,8 +54,9 @@ It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms, files }:
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - queued: only there when the program has not started yet: how many programs it waits for.
-- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message }, of at most 10 for each package.
-- files: the files that the program made or changed, as a list of { name, size }, once it has ended. Use gocoder.file(name) to get one. With the option files: true each also has its contents: text, or type and base64 when it is not text. A file of more than 1000000 bytes then has only its name and size.
+- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal, or for a project one of the kinds below. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message }, of at most 10 for each package.
+- files: the files that the program made or changed in its folder or in /tmp, as a list of { path, bytes, type }, once it has ended. path is as in the files you gave, such as out.txt or data/out.csv, and a whole path for a file in /tmp. type is such as text/plain or image/png. Use gocoder.file(path) to get one. With the option files: true each also has its contents: text, or base64 when it is not text. A file of more than 1000000 bytes then has tooLarge: true instead. name and size are the same as path and bytes, for callers from before those.
+- project, saved: only there for a project: its name, and whether the browser has saved its files.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch.
 
 ## gocoder.test(source, tests, options)
@@ -49,6 +69,35 @@ Runs tests, as go test -v does. source is the program or package, and tests is t
 
 The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
 
+## gocoder.projects
+
+A project is a folder of files with a name of 1 to 64 of the characters a-z, 0-9, - and _, such as word-count. The first character is a letter or a digit.
+
+    await gocoder.run({ 'main.go': source }, { project: 'word-count' })   // makes it when it is not there
+    await gocoder.run({ project: 'word-count' })                           // runs what is saved in it
+    await gocoder.test({ project: 'word-count' })                          // runs its tests
+
+With files, gocoder.run and gocoder.test first write those files into the project, and leave its other files as they are. The files can also go in with the options: gocoder.run({ project: 'word-count', files: { 'main.go': source } }). folder chooses a package in the project. Running never deletes a file of a project, unless the program does that itself.
+
+- gocoder.projects.create(name, files): makes a project. files can be left out. It is an error when there is one with that name.
+- gocoder.projects.list(): a list of { name, files, modified }. files are the paths, and modified is when a file was last changed, such as "2026-12-13T09:30:00.000Z".
+- gocoder.projects.files(name): an object of the files by their paths. Each is its text, or { type, base64 } when it is not text. A file of more than 1000000 bytes is { type, bytes, tooLarge: true }: use gocoder.file(path, { project: name }).
+- gocoder.projects.write(name, files): adds these files to a project, or replaces them, and leaves the others.
+- gocoder.projects.remove(name, paths): deletes the files in the list paths. Without paths it deletes the whole project. This cannot be undone.
+
+All of them are asynchronous. create, write and remove resolve to { ok, error, project, path, files, saved }, where files are the paths they wrote or deleted, or for create all there are.
+
+A mistake in one of these calls, or in a run with a project, is not thrown. The result is then { ok: false, error: { kind, message } }, often with a hint. Check for ok === false, also in the answers of list and files, which have no ok when all went well. kind is:
+
+- input: something you gave is not right, such as the name.
+- missing: there is no such project or file.
+- exists: create found a project with that name.
+- protected: there is a folder with that name that the person made. Choose another name.
+- busy: a program of the project is running, so its files cannot be changed now.
+- internal: something is wrong in GoCoder.
+
+The person sees projects in the file list, marked AI, and can open, change and run them. So read a file again before you replace it.
+
 ## gocoder.wait(id, ms)
 
 gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, pass the id of that answer, again if running is still true:
@@ -59,20 +108,24 @@ It waits for that program for up to 25 seconds, or for the milliseconds you give
 
 Without an id, gocoder.wait() and gocoder.wait(ms) are about the last program you ran.
 
-## gocoder.file(name)
+## gocoder.file(path, options)
 
-Resolves to a file that a program made: { name, size, text }, or { name, size, type, base64 } when it is not text. type is such as image/png. name is as in files of the result:
+Resolves to a file that a program made: { path, bytes, type, text }, or { path, bytes, type, base64 } when it is not text. path is as in files of the result, so it is in the folder of the last program you ran:
 
     const result = await gocoder.run('package main\nimport "os"\nfunc main() { os.WriteFile("data.csv", []byte("a,b\\n1,2\\n"), 0o644) }')
-    JSON.stringify(await gocoder.file(result.files[0].name))
+    JSON.stringify(await gocoder.file(result.files[0].path))
 
-It gives the file as it is now: a later program can have changed it. Look at size first, as your tool may cut a long answer. To see a picture, run the program with { show: true }: a button under the output shows it.
+For a file of a project, whichever program was the last: gocoder.file('out.txt', { project: 'word-count' }).
+
+It gives the file as it is now: a later program can have changed it. A file of more than 10000000 bytes is not returned: it has tooLarge: true. Look at bytes first, as your tool may cut a long answer. To see a picture, run the program with { show: true }: a button under the output shows it.
 
 ## gocoder.link(id)
 
 Resolves to a web address that opens the program in GoCoder and shows what it printed, to give to a person. Without an id it is for the last program. The program must have ended.
 
 The link holds the files, args, stdin, and the last 4000 characters of stdout and of stderr. They are in the part after #, which a browser does not send to a server, but whoever has the link can read them: leave out passwords and keys. Opening a link does not run the program. A long program makes a long link, which some apps cut, so give the whole of it.
+
+For a project, the link holds the Go files that were run, those of the project's packages that they import, go.mod, and the text files next to them that the source names.
 
 ## gocoder.stop()
 
@@ -86,22 +139,21 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file and link_to_go. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, link_to_go, list_go_projects, read_go_project and delete_go_project. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
 - gocoder.version is a string that changes when the page or this text changes. If it is the one you know, nothing has.
-- await gocoder.info() resolves to the Go version, the system (js/wasm), the limits, and what works of the network and random numbers.
+- await gocoder.info() resolves to the Go version, the system (js/wasm), the limits, what works of the network and random numbers, where files go (scratch and projectsRoot), and storage: { used, quota } in bytes, or null when the browser does not tell.
 - await gocoder.help() resolves to this text.
 
 ## Good to know
 
 - The output is never cut off here. If it is in your answer, your tool did that.
-- The files are in /home/src/gocoder-run. A call removes the Go files of the call before it, and leaves other files, such as those that a program made.
-
-- The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version. Modules that need C code do not work.
+- In the scratch space, a call removes the Go files of the call before it, and leaves other files, such as those that a program made.
+- The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version, or the one in go.mod. They are kept in /home/src, each at its own path. One that the person has changed is not replaced by another version: you then get a compile error that says so. Modules that need C code do not work.
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies.
-- Programs can use syscall/js to run JavaScript in the browser and to work with the page. It is the GoCoder page itself, so run JavaScript that you do not trust in a sandboxed iframe.
+- Programs can use syscall/js to run JavaScript in the browser and to work with the page. It is the GoCoder page itself, with the person's files, and nothing limits what such code writes, so run JavaScript that you do not trust in a sandboxed iframe.
 - A program runs in its own folder, as with go run. A relative path such as out.png is next to its main.go.
 - crypto/rand works: it uses the browser's secure random numbers.
 - Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
