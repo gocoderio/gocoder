@@ -62,7 +62,7 @@ const rounds = (function () {
     '#roundsDrawer .rdState { float: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555 }',
     '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #fffbeb;',
     '  border-bottom: 1px solid #f2d48a; font: 13px system-ui, sans-serif }',
-    '.rvBar textarea { font: 12px ui-monospace, Menlo, monospace; width: 100%; box-sizing: border-box; min-height: 10em; max-height: 40vh; resize: vertical; padding: 4px }',
+    '.rvBar textarea { font: 13px/1.4 system-ui, sans-serif; width: 100%; box-sizing: border-box; min-height: 4em; max-height: 40vh; resize: vertical; padding: 4px 6px }',
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
@@ -182,6 +182,20 @@ const rounds = (function () {
     if (Object.keys(change).length) update(round.id, change)
   }
 
+  // unwrap joins the lines of each paragraph of a commit message that were broken to fit a width: not
+  // the first line, and not lists, indented lines or blank ones.
+  function unwrap(message) {
+    const lines = String(message).split('\n')
+    const out = []
+    lines.forEach(function (line, i) {
+      const previous = out[out.length - 1]
+      const joins = i > 1 && previous !== undefined && previous !== '' && line !== '' && !/^\s|^[-*\d]/.test(line) && !/^\s/.test(previous)
+      if (joins) out[out.length - 1] = previous + ' ' + line
+      else out.push(line)
+    })
+    return out.join('\n')
+  }
+
   // The review: the diff, with the person's three answers under its head.
   async function showReview(round) {
     const self = !round.project
@@ -196,8 +210,17 @@ const rounds = (function () {
     bar.setAttribute('aria-label', 'Your answer to this round')
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
     const text = element('textarea')
-    text.value = round.message || round.goal
-    text.rows = Math.min(14, text.value.split('\n').length + 1) // the whole message, up to 14 lines
+    // The message's paragraphs as single lines, so that they wrap to the width of the box, which
+    // grows with the text, also when the window changes its width.
+    text.value = unwrap(round.message || round.goal)
+    text.wrap = 'soft'
+    const fit = function () {
+      text.style.height = 'auto'
+      text.style.height = Math.min(text.scrollHeight + 4, window.innerHeight * 0.4) + 'px'
+    }
+    text.addEventListener('input', fit)
+    window.addEventListener('resize', fit)
+    setTimeout(fit, 0)
     text.setAttribute('aria-label', 'Commit message, or what to change')
     bar.appendChild(text)
     const buttons = element('div', undefined, 'rvButtons')
