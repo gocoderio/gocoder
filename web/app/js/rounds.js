@@ -66,8 +66,9 @@ const rounds = (function () {
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
-    '.rvBar button[aria-busy] { white-space: nowrap }',
-    '.rvBar .rvSpin { display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; margin-right: 6px; vertical-align: -0.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rvSpin .8s linear infinite }',
+    '.rvBar button[aria-busy] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap }',
+    // A faint ring with a quarter of it solid, which turns.
+    '.rvBar .rvSpin { flex: none; min-height: 0; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid rgba(127, 127, 127, .35); border-top-color: currentColor; border-radius: 50%; animation: rvSpin .7s linear infinite }',
     '@keyframes rvSpin { to { transform: rotate(360deg) } }',
     '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
   ].join('\n')
@@ -251,7 +252,7 @@ const rounds = (function () {
     button.style.height = button.offsetHeight + 'px'
     button.style.minWidth = button.offsetWidth + 'px'
     button.textContent = ''
-    button.appendChild(element('span', undefined, 'rvSpin'))
+    button.appendChild(element('i', undefined, 'rvSpin')) // not a span: the diff view makes each span a line
     button.appendChild(document.createTextNode(label))
     button.setAttribute('aria-busy', 'true')
     return function () {

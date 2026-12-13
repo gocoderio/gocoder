@@ -205,6 +205,25 @@ const projectBar = (function () {
     }
   }
 
+  // newer tells whether head, what GitHub has, has commits that mine does not. Right after a commit
+  // from here GitHub can still answer with the commit before it, which is not newer. Without an
+  // answer it says false: the bar then offers nothing.
+  const compared = new Map() // mine...head -> true or false
+  async function newer(repo, mine, head) {
+    const key = repo + ' ' + mine + '...' + head
+    if (compared.has(key)) return compared.get(key)
+    try {
+      const response = await fetch('https://api.github.com/repos/' + repo + '/compare/' + mine + '...' + head, { cache: 'no-store' })
+      if (!response.ok) return false
+      const status = (await response.json()).status
+      const result = status === 'ahead' || status === 'diverged'
+      compared.set(key, result)
+      return result
+    } catch (err) {
+      return false
+    }
+  }
+
   const chip = function (text, kind, title) {
     const span = document.createElement('span')
     span.className = 'pbChip' + (kind ? ' ' + kind : '')
@@ -269,7 +288,7 @@ const projectBar = (function () {
       }
       // Get latest only when there is something to get. Without an answer from GitHub, nothing is shown:
       // scripts can still call gocoder.self.sync() or gocoder.repo.sync(name).
-      if (head && mine && head !== mine) {
+      if (head && mine && head !== mine && await newer(repo, mine, head)) {
         parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
         parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
       }
