@@ -23,11 +23,29 @@
         timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000.' },
         show: { type: 'boolean', description: 'true also opens the source in the editor and shows the output, for the user to see.' },
         saveOnlyIfOk: { type: 'boolean', description: 'For a project: true puts back the files it had when the program does not compile, or fails.' },
+        edits: edits,
+        output: { type: ['integer', 'string'], description: 'How many characters of stdout and of stderr to return: 8000 when not given, or "all". When there was more, truncated says so, and read_go_output gives the rest.' },
         replace: { type: 'boolean', description: 'true first stops the program that is running. Otherwise this one waits for it.' },
       },
     }
   }
   const project = text('Name of the project, as list_go_projects gives it.')
+  // edits change parts of files of a project, instead of giving them whole.
+  const edits = {
+    type: 'array',
+    description: 'For a project: changes to make to its files before it runs, all or none. Each is { file, old, new } (new in place of old, which must be in the file exactly once; all: true for each place), or { file, lines: [first, last], new }. file is main.go when not given. Copy old exactly, with its tabs.',
+    items: {
+      type: 'object',
+      properties: {
+        file: text('The file to change, such as main.go.'),
+        old: text('The text to replace, exactly as it is in the file.'),
+        new: text('The text to put in its place. "" removes it.'),
+        all: { type: 'boolean', description: 'true replaces each place where old is.' },
+        lines: { type: ['integer', 'array'], items: { type: 'integer' }, description: 'Instead of old: a line, or [first, last], to replace with new.' },
+      },
+      required: ['new'],
+    },
+  }
   const LONG = ' If running is true in the result, the program goes on: call wait_for_go with its id.'
   const prints = { untrustedContentHint: true } // a program can print what it fetched from anywhere
   const reads = { untrustedContentHint: true, readOnlyHint: true }
@@ -90,6 +108,34 @@
         const files = await gocoder.projects.files(input.project)
         return files.ok === false ? files : { ok: true, project: input.project, files: files }
       },
+    },
+    {
+      name: 'edit_go_project', title: 'Change part of a Go project', // it changes files, so it has no readOnlyHint
+      description: 'Changes parts of the files of a project, without giving them whole, and does not run it. To change and run in one call, give edits to run_go or test_go. If one edit cannot be made (old is not there, or more than once), none is, and the error says where.',
+      inputSchema: { type: 'object', properties: { project: project, edits: edits }, required: ['project', 'edits'] },
+      execute: function (input) { return gocoder.projects.edit(input.project, input.edits) },
+    },
+    {
+      name: 'read_go_output', title: 'Read what a Go program printed', annotations: reads,
+      description: 'Returns part of what a program printed, also what its result left out: the lines that match grep, with context lines around them, or the characters from to to.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: id,
+          stream: text('stdout or stderr. stdout when not given.'),
+          grep: text('A regular expression, such as (error|panic). Each line that matches is returned with its line number.'),
+          context: { type: 'integer', description: 'With grep: how many lines around each match. 0 when not given.' },
+          from: { type: 'integer', description: 'The first character, from 0.' },
+          to: { type: 'integer', description: 'The character after the last.' },
+        },
+      },
+      execute: function (input) { return gocoder.output(input.id, input) },
+    },
+    {
+      name: 'go_status', title: 'What GoCoder is doing', annotations: { readOnlyHint: true },
+      description: 'In one call: the version, the programs that run or wait, the saved projects with how their last run ended and whether their files changed since, and the storage used.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: function () { return gocoder.status() },
     },
     {
       name: 'delete_go_project', title: 'Delete a saved Go project', // it changes something, so it has no readOnlyHint
