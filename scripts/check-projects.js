@@ -155,6 +155,22 @@ await (async function () {
   const failing = await gocoder.test('package calc\n\nfunc Add(a, b int) int { return a - b }\n', 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tif got := Add(2, 3); got != 5 {\n\t\tt.Errorf("Add(2, 3) = %d, want 5", got)\n\t}\n}\n')
   step('13. a test that failed has what it logged', failing.tests[0].result === 'fail' && /Add\(2, 3\) = -1, want 5/.test(failing.tests[0].output), failing.tests)
 
+  // 14: status, in one call.
+  await gocoder.projects.create('demo', { 'main.go': 'package main\n\nfunc main() {}\n' })
+  await gocoder.run({ project: 'demo' })
+  const st1 = await gocoder.status()
+  const mine = st1.projects.find(function (p) { return p.name === 'demo' })
+  step('14. status has the version, the site and the projects', st1.version === gocoder.version && st1.site === location.origin && mine && mine.files === 1 && mine.lastRun === 'ok' && mine.changed === false && st1.running.length === 0 && st1.queued === 0, st1)
+  await wait(20)
+  await gocoder.projects.edit('demo', [{ old: 'func main() {}', new: 'func main() { println() }' }])
+  step('14. and whether a project changed after its last run', (await gocoder.status()).projects.find(function (p) { return p.name === 'demo' }).changed === true)
+  const slow = await gocoder.run('package main\n\nimport "time"\n\nfunc main() { time.Sleep(3 * time.Second) }\n', { timeout: 10000, wait: 500 })
+  const st2 = await gocoder.status()
+  step('14. and what runs', slow.running && st2.running.length === 1 && st2.running[0].id === slow.id && st2.running[0].ms >= 0, st2.running)
+  gocoder.stop()
+  await gocoder.wait(slow.id, 5000)
+  await gocoder.projects.remove('demo')
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')
