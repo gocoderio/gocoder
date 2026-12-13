@@ -142,6 +142,19 @@ await (async function () {
   step('12. edits is for a project', e7 instanceof TypeError && /project/.test(e7.message), e7)
   await gocoder.projects.remove('demo')
 
+  // 13: a long output, and why a test failed.
+  const lines = 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfor i := 0; i < 5000; i++ {\n\t\tfmt.Println("line", i)\n\t}\n\tfmt.Println("the answer is 42")\n}\n'
+  const loud = await gocoder.run(lines, { timeout: 30000 })
+  step('13. a long output is cut, and keeps its start and end', loud.ok && loud.stdout.length < 8300 && loud.truncated.stdout > 40000 && loud.stdout.startsWith('line 0\n') && loud.stdout.endsWith('the answer is 42\n') && /gocoder\.output/.test(loud.hint), [loud.stdout.length, loud.truncated])
+  const found = await gocoder.output(loud.id, { grep: 'line 2500$', context: 1 })
+  step('13. gocoder.output finds lines', found.found === 1 && found.lines.map(function (l) { return l.text }).join() === 'line 2499,line 2500,line 2501' && found.lines[1].line === 2501, found)
+  const part = await gocoder.output(loud.id, { from: 0, to: 7 })
+  step('13. and gives a part', part.text === 'line 0\n' && part.length === loud.truncated.stdout, part)
+  const whole = await gocoder.run(lines, { timeout: 30000, output: 'all' })
+  step('13. output: "all" gives all of it', whole.truncated === undefined && whole.stdout.split('\n').length === 5002, whole.stdout.length)
+  const failing = await gocoder.test('package calc\n\nfunc Add(a, b int) int { return a - b }\n', 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tif got := Add(2, 3); got != 5 {\n\t\tt.Errorf("Add(2, 3) = %d, want 5", got)\n\t}\n}\n')
+  step('13. a test that failed has what it logged', failing.tests[0].result === 'fail' && /Add\(2, 3\) = -1, want 5/.test(failing.tests[0].output), failing.tests)
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')
