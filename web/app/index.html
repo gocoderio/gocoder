@@ -1880,6 +1880,14 @@ window.gocoder = (function () {
         errors[errors.length - 1].message += '\n' + line
       }
     }
+    // source is the line that each error is about, so that a script can fix it without reading the file.
+    for (const err of errors) {
+      const path = '/home/src/' + (err.file.includes('/') && !easyfs.exists('/' + dir + '/' + err.file) ? err.file : dir.slice('home/src/'.length) + '/' + err.file)
+      try {
+        const source = easyfs.readTextFile(path).split('\n')[err.line - 1]
+        if (source !== undefined) err.source = source.length > 300 ? source.slice(0, 300) + '…' : source
+      } catch (e) {} // a file that is not there any more
+    }
     return errors
   }
 
@@ -1956,16 +1964,24 @@ window.gocoder = (function () {
 
   // prepareProject puts the files of a call in its project, which is made when it is not there.
   // Without files, the call is for what is in it.
-  // It returns the function of keepFiles when keep is true.
-  function prepareProject(name, files, keep) {
+  // edits, of the option edits, change files of the project, or of the call, before it runs.
+  // It returns { putBack, files, edited }: putBack is the function of keepFiles when keep is true.
+  function prepareProject(name, files, keep, edits) {
     const dir = projectFolder(name)
     if (files === null || easyfs.exists('/' + dir)) ownProject(name)
-    if (files === null) return null
+    let edited = null
+    if (edits !== undefined) {
+      fileStore.saveEditor() // the user may be changing one
+      const made = applyEdits(dir, edits, files)
+      files = Object.assign({}, files || {}, made.files)
+      edited = made.edited
+    }
+    if (files === null) return { putBack: null, files: null, edited: null }
     checkFits(dir, Object.keys(files))
     const putBack = keep ? keepFiles(dir, files) : null
     if (!easyfs.exists('/' + dir)) makeProject(name)
     writeProject(dir, files)
-    return putBack
+    return { putBack: putBack, files: files, edited: edited }
   }
 
   // notRun is the result of a call that could not start because of err.
@@ -1994,6 +2010,7 @@ window.gocoder = (function () {
     const timeout = options.timeout === undefined ? DEFAULT_TIMEOUT : options.timeout
     const dir = call.dir
     let putBack = null // for saveOnlyIfOk
+    let edited = null // what the option edits changed
     const folder = options.folder ? dir + '/' + options.folder : dir
     call.started = true
     call.began = performance.now()
@@ -2001,7 +2018,10 @@ window.gocoder = (function () {
       writeFiles(files)
     } else {
       try {
-        putBack = prepareProject(call.project, files, options.saveOnlyIfOk)
+        const prepared = prepareProject(call.project, files, options.saveOnlyIfOk, options.edits)
+        putBack = prepared.putBack
+        edited = prepared.edited
+        if (prepared.files !== null) files = prepared.files
       } catch (err) {
         return notRun(err, call.project)
       }
@@ -2024,6 +2044,7 @@ window.gocoder = (function () {
     }
     const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test', dir)
     result.files = madeFiles(dir, options.files)
+    if (edited !== null) result.edited = edited
     if (options.show) goRunnerCallback(folder, response, timeout, button)
     if (call.project === undefined) return result
     const addHint = function (text) { result.hint = [result.hint, text].filter(Boolean).join('\n') }
@@ -2066,6 +2087,8 @@ window.gocoder = (function () {
       files = saved ? null : filesOf(name, files)
       if (options.folder) checkPath(name, options.folder)
       if (options.saveOnlyIfOk && project === undefined) throw new TypeError(name + ': saveOnlyIfOk is for a project')
+      if (options.edits !== undefined && project === undefined) throw new TypeError(name + ': edits is for a project, such as { project: "word-count", edits: [...] }')
+      if (options.edits !== undefined && !(Array.isArray(options.edits) && options.edits.length > 0)) throw new TypeError(name + ': edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new TypeError(name + ': stdin is a string')
     } catch (err) {
       return reject(err)
