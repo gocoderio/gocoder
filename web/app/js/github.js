@@ -413,7 +413,7 @@ async function diffSelf(options) {
 }
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
-// one commit. test.gocoder.io shows the branch test a few minutes later.
+// one commit. test.gocoder.io has it when a person runs scripts/deploy-test.sh.
 async function commitSelf(options) {
   options = options || {}
   notInPreview()
@@ -436,5 +436,5 @@ async function commitSelf(options) {
   deletes.forEach(function (file) { delete now[file] })
   await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(now), { headers: { 'Content-Type': 'application/json' } }))
   return Object.assign({ ok: true, error: null }, made, {
-    hint: 'test.gocoder.io has this commit when Cloudflare has built it, in a few minutes: gocoder.version there changes then.' })
+    hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
 }
