@@ -953,6 +953,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/share.js"></script>
 <script charset="utf-8" src="js/projects.js"></script>
 <script charset="utf-8" src="js/self.js"></script>
+<script charset="utf-8" src="js/github.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -2296,8 +2297,11 @@ window.gocoder = (function () {
     projects: projectsApi(function (dir) {
       return calls.some(function (call) { return call.dir === dir && !call.dropped })
     }),
-    // self is GoCoder's own source: open, build, wait. See js/self.js.
-    self: selfApi(),
+    // self is GoCoder's own source: open, build, wait, commit. See js/self.js and js/github.js.
+    self: Object.assign(selfApi(), { commit: apiCall(commitSelf) }),
+    // github is the person's sign-in to GitHub, and repo GitHub repositories as projects. See js/github.js.
+    github: githubApi(),
+    repo: repoApi(),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {
       await ready

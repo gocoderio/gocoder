@@ -1,0 +1,53 @@
+# commit.gocoder.io
+
+GoCoder reads from and commits to GitHub through this page, so that no GitHub token is ever on a GoCoder
+page, where programs that people and agents run could read it (they can run JavaScript there, with
+`syscall/js`). GoCoder shows the page in a hidden frame and asks it, with `postMessage`, to read a
+repository or to make a commit (`web/app/js/github.js`). The page keeps the person's sign-in in its own
+storage, and does the calls to GitHub itself.
+
+- `page.html`: the page. It signs a person in with GitHub, renews the sign-in by itself (a token lasts 8
+  hours, and its refresh token about 6 months, renewed with each use), reads repositories, and makes one
+  commit of many files with GitHub's Git Data API. It decides where a commit may go (`mayCommit`):
+  `gocoderio/gocoder` only on the branch `test`, other repositories only on branches named `gocoder/...`.
+- `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
+  GitHub App's client secret. It keeps nothing and logs nothing.
+
+One Worker and one GitHub App serve everyone. Each person signs in with their own GitHub account, and can
+only commit where they have write access and the app is installed.
+
+## Set it up
+
+1. Make a GitHub App (GitHub: Settings, Developer settings, GitHub Apps, New GitHub App), owned by
+   gocoderio:
+   - Homepage URL: `https://gocoder.io`
+   - Callback URL: `https://commit.gocoder.io/callback`
+   - Expire user authorization tokens: on
+   - Request user authorization (OAuth) during installation: on
+   - Webhook: off
+   - Repository permissions: Contents, Read and write (Metadata, Read-only, comes with it)
+   - Where can this GitHub App be installed: Any account, so that people can use it on their own
+     repositories, or Only on this account
+2. Install the app on `gocoderio/gocoder` (Install App, Only select repositories).
+3. Put the app's Client ID in `GITHUB_CLIENT_ID` in `wrangler.jsonc`, and its address for installing
+   (`https://github.com/apps/<its name>/installations/new`) in `GITHUB_APP_URL`.
+4. Make a client secret in the app's settings, and give it to the Worker, from this folder:
+
+   ```bash
+   npx wrangler@4 secret put GITHUB_CLIENT_SECRET
+   npx wrangler@4 deploy
+   ```
+
+   `custom_domain` in `wrangler.jsonc` makes `commit.gocoder.io` the Worker's address, in the gocoder.io
+   zone on Cloudflare.
+5. Protect `main` on GitHub (Settings, Branches, a rule for `main` that requires a pull request), so that
+   only a person puts a change on gocoder.io.
+
+Then on `https://test.gocoder.io/app/`: `await gocoder.github.signIn()` gives the address to sign in at,
+and `await gocoder.github.status()` says `signedIn: true` after that.
+
+## Try it on your own computer
+
+`PARENTS` lists the GoCoder sites that may use the page. To use it from `./scripts/serve.sh`, add
+`http://localhost:8080` to it in a Worker of your own, with a GitHub App whose callback is that Worker's
+address.
