@@ -2,7 +2,7 @@
 //
 // The project bar is in the bar of the open file. For a project from GitHub, or GoCoder's own, it shows
 // where the project comes from, how many files are changed here, how its last tests or run went, and
-// whether GitHub has something newer. Get latest takes that in and keeps the changes made here, and
+// whether GitHub has something newer. Then Get latest takes that in and keeps the changes made here, and
 // Changes shows them in the place of the editor.
 //
 // Test results: after the tests run, the output starts with which passed, failed and were skipped, and
@@ -267,8 +267,12 @@ const projectBar = (function () {
       } else if (run) {
         parts.push(chip(run.ok ? '✓ last run' : '✗ last run', run.ok ? 'good' : 'bad', 'How the last run or tests here ended'))
       }
-      if (head && mine && head !== mine) parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
-      parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
+      // Get latest only when there is something to get. Without an answer from GitHub, nothing is shown:
+      // scripts can still call gocoder.self.sync() or gocoder.repo.sync(name).
+      if (head && mine && head !== mine) {
+        parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
+        parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
+      }
       if (changed > 0) {
         parts.push(button('Changes', 'Show what is changed here, in the place of the editor', function () {
           if (project.self) diffSelf({ show: true, max: 2000000 })
