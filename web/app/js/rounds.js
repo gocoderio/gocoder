@@ -67,7 +67,7 @@ const rounds = (function () {
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
     '.rvBar button[aria-busy] { white-space: nowrap }',
-    '.rvBar .rvSpin { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 6px; vertical-align: -0.12em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rvSpin .8s linear infinite }',
+    '.rvBar .rvSpin { display: inline-block; box-sizing: border-box; width: 0.85em; height: 0.85em; margin-right: 6px; vertical-align: -0.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rvSpin .8s linear infinite }',
     '@keyframes rvSpin { to { transform: rotate(360deg) } }',
     '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
   ].join('\n')
@@ -247,12 +247,17 @@ const rounds = (function () {
   function busy(button, label) {
     if (!button) return function () {}
     const before = button.textContent
+    // The button keeps its height, and does not get narrower, while it spins.
+    button.style.height = button.offsetHeight + 'px'
+    button.style.minWidth = button.offsetWidth + 'px'
     button.textContent = ''
     button.appendChild(element('span', undefined, 'rvSpin'))
     button.appendChild(document.createTextNode(label))
     button.setAttribute('aria-busy', 'true')
     return function () {
       button.textContent = before
+      button.style.height = ''
+      button.style.minWidth = ''
       button.removeAttribute('aria-busy')
     }
   }
