@@ -224,6 +224,8 @@ async function buildSelf(onProgress, compile) {
     if (!(keep && new URL(request.url).pathname === WASM)) await preview.delete(request)
   }
   if (wasm) await preview.put(WASM, wasm)
+  // What it was built from: the bar of a build with the person's files tells from it whether it is deployed.
+  await preview.put('/preview/source.json', new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } }))
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', md: 'text/plain' }
   for (const [name, text] of Object.entries(files)) {
     const path = name.startsWith('web/') ? name.slice('web/'.length) : name.startsWith('scripts/') ? name.slice('scripts/'.length) : null
@@ -462,9 +464,25 @@ async function restoreSelf() {
   return { ok: true, error: null, at: at, hint: 'The files are put back as they were at ' + at + ', and the page loads again.' }
 }
 
-// A build that is used with the person's files says so, with the ways back.
+// A build that is used with the person's files says so, with the ways back. Once GoCoder is deployed
+// with the same source, the build has nothing of its own: on loading, the page goes to /app/ by
+// itself, and while it is open, the bar says so and offers to go.
 if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
   document.title = 'GoCoder: a build that is not deployed'
+  // differences resolves to the files in which the build differs from the deployed GoCoder, or null
+  // when that cannot be told.
+  const differences = async function () {
+    try {
+      const kept = await (await caches.open('gocoder-preview')).match('/preview/source.json')
+      if (!kept) return null
+      return changedFrom(await siteSource(), await kept.json())
+    } catch (err) {
+      return null
+    }
+  }
+  differences().then(function (files) {
+    if (files && files.length === 0) location.replace('/app/' + location.hash)
+  })
   document.addEventListener('DOMContentLoaded', function () {
     const bar = document.createElement('div')
     bar.id = 'buildBanner'
@@ -472,9 +490,11 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
     bar.style.cssText = 'position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; gap: 12px; align-items: center;' +
       ' padding: 4px 10px; background: #fff4ce; border-top: 1px solid #e0c060; font: 12px system-ui, sans-serif'
     bar.innerHTML = '<span style="flex: 1"></span><a href="/app/">Back to the deployed GoCoder</a> <button type="button">Put back the backup of the files</button>'
+    const text = bar.querySelector('span')
+    const link = bar.querySelector('a')
     const at = localStorage.getItem('gocoder-backup')
-    bar.querySelector('span').textContent = 'This GoCoder is a build that is not deployed, working with your files.' +
-      (at ? ' Their backup is from ' + new Date(at).toLocaleString() + '.' : '')
+    const backup = at ? ' Their backup is from ' + new Date(at).toLocaleString() + '.' : ''
+    text.textContent = 'This GoCoder is a build that is not deployed, working with your files.' + backup
     const button = bar.querySelector('button')
     button.onclick = function () {
       if (button.dataset.sure) {
@@ -486,5 +506,21 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
       }
     }
     document.body.appendChild(bar)
+    const check = async function () {
+      const files = await differences()
+      if (files === null) return
+      if (files.length === 0) {
+        bar.style.background = '#e6f4ea'
+        bar.style.borderTopColor = '#81c995'
+        text.textContent = 'This build is deployed now: the GoCoder at /app/ is the same, with the same files.'
+        link.textContent = 'Go to it'
+        button.hidden = true
+      } else {
+        text.textContent = 'This GoCoder is a build that is not deployed, working with your files. It differs from the deployed one in ' +
+          files.length + (files.length === 1 ? ' file.' : ' files.') + backup
+      }
+    }
+    check()
+    setInterval(check, 60000)
   })
 }

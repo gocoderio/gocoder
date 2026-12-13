@@ -169,6 +169,8 @@ async function tryProxy(proxy) {
 // fetchHint returns what to do when the browser refused a fetch of a program, or YouTube the
 // proxy, or "" when the output does not say that. Go's error for the browser is: Get "https://example.com/": net/http: fetch() failed: …
 function fetchHint(output) {
+  // A request to the person's computer that GoCoder stopped: its error says why, and the page how to allow it.
+  if (/GoCoder did not let/.test(output)) return ''
   if (PROXY === DEFAULT_PROXY && !window.GOCODER_PROXY) {
     const ownComputer = 'run GoCoder on your own computer, where it uses your own internet connection:\n' +
       document.querySelector('#runLocally code').textContent
@@ -200,7 +202,7 @@ function fetchHint(output) {
 function requestHint(requests) {
   const refused = requests.find(function (request) {
     // One that worked in another way, such as through the proxy, needs no advice.
-    return request.error !== null && !request.error.startsWith('AbortError') &&
+    return request.error !== null && !request.error.startsWith('AbortError') && !/GoCoder did not let/.test(request.error) &&
       !requests.some(function (other) { return other.url === request.url && other.status !== null })
   })
   if (refused) return fetchHint('Get "' + (refused.viaProxy ? PROXY : '') + refused.url + '": net/http: fetch() failed')
