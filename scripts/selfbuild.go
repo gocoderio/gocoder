@@ -32,7 +32,8 @@ const out = "site/self/"
 
 // The files of the page that are GoCoder's own, and not a library's.
 var pageFiles = []string{"web/llms.txt", "web/app/index.html", "web/app/css/*.css", "web/app/js/*.js",
-	"web/app/js/wasmin/cc.js", "web/app/js/wasmin/playground.js", "web/app/wasm/*.js", "scripts/check-projects.js"}
+	"web/app/js/wasmin/cc.js", "web/app/js/wasmin/playground.js", "web/app/wasm/*.js", "scripts/check-projects.js",
+	"*_test.go"} // the tests too, which gocoder.self.goTest runs in the browser
 
 var libraries = regexp.MustCompile(`/(confetti\.browser\.min|d3\.v4|dagre-d3|graphlib-dot|jquery\.min|lz-string\.min|mermaid\.min|pako_inflate)\.js$`)
 
