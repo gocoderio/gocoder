@@ -16,7 +16,7 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 6. If running is true in a result, call await gocoder.wait(id) until it is not.
 7. await gocoder.link(id) gives an address that shows the person the program and what it printed.
 
-A result is { id, ok, running, stdout, stderr, exitCode, error, ms, files, network }, and often a hint that says what to do next. The options of run and test are project, edits, saveOnlyIfOk, timeout (5000 ms when not given), args, stdin, folder, files, show, replace and wait.
+A result is { id, ok, running, stdout, stderr, exitCode, error, ms, files, network }, and often a hint that says what to do next. stdout and stderr have at most 8000 characters each: when a program printed more, truncated says how much, and gocoder.output(id) gives the rest. The options of run and test are project, edits, saveOnlyIfOk, timeout (5000 ms when not given), output, args, stdin, folder, files, show, replace and wait.
 
 When JavaScript makes the source, write \\n for a \n in a Go string, or use String.raw. Otherwise the string gets a real line break, and does not compile.
 
@@ -49,6 +49,7 @@ Options, all optional:
 - saveOnlyIfOk: true, for a project, puts back the files it had before this call when ok is false: when the program does not compile, panics, is stopped or fails its tests. A project that this call made is deleted again.
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
 - show: true also opens the source in the editor and shows the output on the page. What the person was typing in another file is saved in that file first.
+- output: how many characters of stdout, and of stderr, the result has: 8000 when not given, or "all". Of more, it has the first quarter and the end, with a line in between that says what is left out and how to get it.
 - args: a command line for the program, as one string.
 - stdin: what the program reads from os.Stdin, as one string. Without it, reading gives io.EOF.
 - folder: which folder of the files to run or test, such as "cmd/app". The top one when not given.
@@ -67,6 +68,7 @@ It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms, files, ne
 - files: the files that the program made or changed in its folder or in /tmp, as a list of { path, bytes, type }, once it has ended. path is as in the files you gave, such as out.txt or data/out.csv, and a whole path for a file in /tmp. type is such as text/plain or image/png. Use gocoder.file(path) to get one. With the option files: true each also has its contents: text, or base64 when it is not text. A file of more than 1000000 bytes then has tooLarge: true instead. name and size are the same as path and bytes, for callers from before those.
 - network: the requests that the program made, the first 100, as a list of { method, url, status, ms, viaProxy, error }. url is without what comes after ?, as that often holds a key, and without the proxy in front of it: viaProxy tells whether that was used. ms is how long the answer took to begin. error is null, or why there was no answer. A browser does not say more than "Failed to fetch" when a site does not allow requests from other pages. While there is no answer yet, status, ms and error are null.
 - project, saved: only there for a project: its name, and whether the browser has saved its files.
+- truncated: only there when stdout or stderr was cut to the option output: { stdout, stderr }, how many characters each had. All of it is kept, for gocoder.output.
 - edited: only there with the option edits: what each edit changed, a list of { file, line, count }. line is where the first change is, and count how many places changed.
 - undone: only there when a run with saveOnlyIfOk failed: true when the former files are back, and false when some were changed while the program ran, by the person or the program. Those are left as they are, and hint names them.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch, or why a string does not compile.
@@ -79,7 +81,7 @@ Runs tests, as go test -v does. source is the program or package, and tests is t
       'package calc\nfunc Add(a, b int) int { return a + b }',
       'package calc\nimport "testing"\nfunc TestAdd(t *testing.T) { if Add(1, 2) != 3 { t.Error("wrong") } }'))
 
-The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
+The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. A test that failed also has output, what it logged: the reason, often with its file and line. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
 
 ## gocoder.projects
 
@@ -146,6 +148,16 @@ The link holds the files, args, stdin, and the last 4000 characters of stdout an
 
 For a project, the link holds the Go files that were run, those of the project's packages that they import, go.mod, and the text files next to them that the source names.
 
+## gocoder.output(id, options)
+
+All that a program printed is kept, also what a result leaves out. gocoder.output gives part of it, for the last 20 programs:
+
+    await gocoder.output(id, { grep: /error|panic/i, context: 2 })   // the lines that match, and 2 around each
+    await gocoder.output(id, { from: 2000, to: 12000 })               // those characters
+    await gocoder.output(id, { stream: 'stderr' })                    // stdout when not given
+
+With grep, it resolves to { id, stream, length, found, lines }, where lines is a list of { line, text }, with the line numbers of what was printed. With from and to, to { id, stream, length, from, to, text }. One answer has at most 100000 characters: more: true says there is more. Without an id it is about the last program.
+
 ## gocoder.stop()
 
 Stops the program that is running, and any that wait for their turn, and returns whether there were any. Their calls then resolve with error.kind "stopped".
@@ -168,7 +180,7 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 
 ## Good to know
 
-- The output is never cut off here. If it is in your answer, your tool did that.
+- What a program prints is cut to 8000 characters of stdout and of stderr in a result, so that a long output does not fill your answer. truncated says when that happened, and gocoder.output gives any part of it.
 - In the scratch space, a call removes the Go files of the call before it, and leaves other files, such as those that a program made.
 - The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version, or the one in go.mod. They are kept in /home/src, each at its own path. One that the person has changed is not replaced by another version: you then get a compile error that says so. Modules that need C code do not work.
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies. Whether a site needs it can change, so there is no list: try without, and look at network and hint in the result.
@@ -189,8 +201,8 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- A result has at most 8000 characters of stdout and of stderr, unless the option output says otherwise. truncated says what was cut, and gocoder.output gives it. A test that failed has output, what it logged.
 - gocoder.projects.edit and the option edits change part of a file, without giving all of it again. A compile error has source, the line it is about.
-
 - Time zones work in time.LoadLocation, without importing time/tzdata.
 - The result has network, the requests that the program made. hint suggests the proxy also when the program does not print why a request failed.
 - The option saveOnlyIfOk keeps a project as it was when a run fails. gocoder.projects.list() has lastRun.
