@@ -169,10 +169,16 @@ async function tryProxy(proxy) {
 // fetchHint returns what to do when the browser refused a fetch of a program, or YouTube the
 // proxy, or "" when the output does not say that. Go's error for the browser is: Get "https://example.com/": net/http: fetch() failed: …
 function fetchHint(output) {
-  // YouTube answers this to some requests from a data center, where GoCoder's proxy is, and not to others.
-  if (/confirm you.re not a bot/i.test(output) && PROXY === DEFAULT_PROXY && !window.GOCODER_PROXY) {
-    return "YouTube refused GoCoder's proxy, which it does at times. Try again later, or run GoCoder on your own computer, where it uses your own internet connection:\n" +
+  if (PROXY === DEFAULT_PROXY && !window.GOCODER_PROXY) {
+    const ownComputer = 'run GoCoder on your own computer, where it uses your own internet connection:\n' +
       document.querySelector('#runLocally code').textContent
+    // YouTube answers this to some requests from a data center, where GoCoder's proxy is, and not to others.
+    if (/confirm you.re not a bot/i.test(output)) {
+      return "YouTube refused GoCoder's proxy, which it does at times. Try again later, or " + ownComputer
+    }
+    if (/\bstatus(?: code)?:? 429\b|\b429 Too Many Requests\b/i.test(output)) {
+      return "Error 429 means too many requests. Everyone who uses GoCoder's proxy shares its addresses, so a site can refuse it because of others. Try again later, or " + ownComputer
+    }
   }
   const failed = /(?:\w+ "([^"\s]+)": )?net\/http: fetch\(\) failed/.exec(output)
   if (!failed) return ''

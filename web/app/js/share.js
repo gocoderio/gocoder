@@ -93,6 +93,7 @@ async function openLink(data) {
   } else {
     names.forEach(function (name) { goAddFile(dir + '/' + name, program.files[name]) })
   }
+  addressFolder = dir
   openFirstFile(dir, folder, names)
   programArgs.set(currentPath, program.args) // as js/options.js does
   programInput.set(currentPath, program.stdin)
@@ -218,7 +219,46 @@ function linkData() {
   return location.hash.startsWith('#run=') ? location.hash.slice('#run='.length) : ''
 }
 
+// The address of the page can also name a module to open: .../app/#github.com/dougwatson/ytd
+const MODULE_ADDRESS = /^([\w.-]+\.[a-z]+\/[\w.~!-]+\/[\w.~!-]+)([\/@][\w.~!@\/+-]*)?$/i
+
 // A link that is opened where GoCoder is open already does not load the page again.
 window.addEventListener('hashchange', function () {
-  if (linkData() !== '') engineFirstReady.then(function () { openLink(linkData()) })
+  engineFirstReady.then(function () {
+    if (linkData() !== '') {
+      openLink(linkData())
+      return
+    }
+    const module = MODULE_ADDRESS.exec(location.hash.slice(1))
+    if (!module) return // such as a heading of a README
+    addressFolder = 'home/src/' + module[1]
+    if (easyfs.exists('/' + addressFolder)) openModule(addressFolder) // it may have the user's changes
+    else importModule(location.hash.slice(1), openModule)
+  })
 })
+
+// openModule shows a module that is there: its README at the left, and its main.go.
+function openModule(folder) {
+  fileStore.saveEditor()
+  document.querySelector('#fileName').title = '' // or that file stays open
+  showNavigation()
+  const readme = folder + '/README.md'
+  pathOpen(easyfs.exists('/' + readme) ? readme : folder)
+  if (document.querySelector('#fileName').title === '' && easyfs.exists('/' + folder + '/main.go')) openInEditor(folder + '/main.go')
+  document.querySelector('#status').innerHTML = ''
+  document.querySelector('#output').textContent = ''
+}
+
+// addressFolder is the folder of what the address of the page names. When the user opens something
+// else, that part of the address goes: it would be wrong in a copy of the address, when the page
+// is loaded again, and the same link would do nothing.
+let addressFolder = (function () {
+  const module = MODULE_ADDRESS.exec(location.hash.slice(1))
+  return module ? 'home/src/' + module[1] : ''
+})()
+new MutationObserver(function () {
+  const open = trimSlashes(document.querySelector('#fileName').title)
+  if (addressFolder === '' || open === '' || open.startsWith(addressFolder + '/')) return
+  addressFolder = ''
+  history.replaceState(history.state, '', location.pathname + location.search)
+}).observe(document.querySelector('#fileName'), { attributeFilter: ['title'] })

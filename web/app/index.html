@@ -1561,7 +1561,8 @@ function importStatus(text) {
 
 // importModule downloads a module such as github.com/google/uuid (or github.com/google/uuid@v1.6.0)
 // and opens it.
-function importModule(input) {
+// open, when given, is called with the folder instead of what importDone does.
+function importModule(input, open) {
   if (importPending) return // one at a time
   if (typeof goGetter !== 'function') {
     importStatus('Still loading, try again in a moment.')
@@ -1580,7 +1581,7 @@ function importModule(input) {
     return
   }
   var url = 'https://proxy.golang.org/' + path + (version && version != 'latest' ? '/@v/' + version + '.zip' : '/@latest')
-  importPending = { module: path, dir: 'home/src/' + path, from: document.querySelector('#fileName').title }
+  importPending = { module: path, dir: 'home/src/' + path, from: document.querySelector('#fileName').title, open: open }
   importStatus('Downloading ' + path + '…')
   document.querySelector('#importButton').disabled = true
   goGetter(url, importPending.dir) // returns at once; Go calls importDone() when the download ends
@@ -1603,6 +1604,10 @@ function importDone() {
   }
   askPackage(false)
   document.querySelector('#importPath').value = ''
+  if (job.open) {
+    job.open(job.dir)
+    return
+  }
   // Forget the file that was open, so it is not saved over when the next one opens.
   document.getElementById('fileName').setAttribute('title', '')
   var files = Object.keys(goLs(job.dir))
