@@ -18,7 +18,7 @@
   "routes": [{ "pattern": "proxy.gocoder.io", "custom_domain": true }],
   "vars": {
     // The pages whose programs may use the proxy, with a space between them.
-    "ALLOWED_ORIGINS": "https://gocoder.io https://www.gocoder.io"
+    "ALLOWED_ORIGINS": "https://gocoder.io https://www.gocoder.io https://test.gocoder.io"
   },
   "ratelimits": [
     {

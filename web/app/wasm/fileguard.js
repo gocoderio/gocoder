@@ -86,5 +86,9 @@ const fileGuard = (function () {
 })()
 
 // Go finds functions of the page by their names.
-function goLimitWrites(folder) { fileGuard.limit(folder) }
+function goLimitWrites(folder) {
+  fileGuard.limit(folder)
+  if (folder === '') requestLog.stop() // network.js
+  else requestLog.start()
+}
 function goOwnWrite(start) { fileGuard.exempt(start) }

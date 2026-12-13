@@ -87,6 +87,50 @@ function writeProject(dir, files) {
   fileStore.changed()
 }
 
+// keepFiles remembers the files of a project that written, the files of a call, will replace. It
+// returns a function that puts them back when the run failed, for the option saveOnlyIfOk. A file that
+// the user or the program has changed meanwhile is left as it is, and returned in a list. made is what the program made: a
+// project that has nothing else, and was not there before, is deleted.
+function keepFiles(dir, written) {
+  const isNew = !easyfs.exists('/' + dir)
+  const names = Object.keys(written)
+  fileStore.saveEditor() // or what the user typed would not be in what is kept
+  const before = new Map(names.map(function (name) {
+    const path = '/' + dir + '/' + name
+    return [name, easyfs.exists(path) ? { data: easyfs.readFile(path), time: easyfs.stat(path).modified.getTime() / 1000 } : null]
+  }))
+  return function (made) {
+    const changed = []
+    fileStore.saveEditor()
+    before.forEach(function (was, name) {
+      const path = '/' + dir + '/' + name
+      if (!easyfs.exists(path) || easyfs.readTextFile(path) !== written[name]) {
+        changed.push(name)
+        return
+      }
+      if (was === null) {
+        removeFile(dir, name)
+      } else {
+        easyfs.writeFile(path, was.data)
+        fs.utimes(path, was.time, was.time, function () {})
+      }
+    })
+    if (isNew && projectFiles(dir).every(function (name) { return made.includes(name) })) easyfs.remove('/' + dir)
+    else showWritten(dir, names.filter(function (name) { return before.get(name) !== null }))
+    fileStore.changed()
+    closeRemoved()
+    return changed
+  }
+}
+
+// removeFile deletes a file of a project, and the folders that are empty without it.
+function removeFile(dir, name) {
+  easyfs.remove('/' + dir + '/' + name)
+  for (let folder = getPath(name); folder !== '' && easyfs.readdir('/' + dir + '/' + folder).length === 0; folder = getPath(folder)) {
+    easyfs.remove('/' + dir + '/' + folder)
+  }
+}
+
 // showWritten shows on the page that files in the folder dir have been written: the editor must not
 // keep the old text of one, or it would put it back. The user can undo that there.
 function showWritten(dir, names) {
@@ -184,7 +228,8 @@ function projectsApi(isBusy) {
         const dir = PROJECTS + '/' + name
         const files = projectFiles(dir)
         const times = files.map(function (file) { return easyfs.stat('/' + dir + '/' + file).modified.getTime() })
-        return { name: name, files: files, modified: new Date(times.length > 0 ? Math.max(...times) : easyfs.stat('/' + dir).modified).toISOString() }
+        return { name: name, files: files, modified: new Date(times.length > 0 ? Math.max(...times) : easyfs.stat('/' + dir).modified).toISOString(),
+          lastRun: fileStore.lastRun('/' + dir) }
       })
     }),
 
@@ -227,12 +272,7 @@ function projectsApi(isBusy) {
       if (all) {
         easyfs.remove('/' + dir)
       } else {
-        new Set(paths).forEach(function (path) {
-          easyfs.remove('/' + dir + '/' + path)
-          for (let folder = getPath(path); folder !== '' && easyfs.readdir('/' + dir + '/' + folder).length === 0; folder = getPath(folder)) {
-            easyfs.remove('/' + dir + '/' + folder)
-          }
-        })
+        new Set(paths).forEach(function (path) { removeFile(dir, path) })
       }
       fileStore.changed()
       closeRemoved()

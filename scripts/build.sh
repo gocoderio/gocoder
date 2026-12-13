@@ -33,6 +33,7 @@ GOTOOLCHAIN=local GOROOT="$PWD/.goroot" GOOS=js GOARCH=wasm "$("$GO" env GOROOT)
 
 # ./site is ./web plus the compiled binary.
 rm -rf site && cp -R web site
+cp scripts/check-projects.js site/ # to check a deployed build: see the script
 # wasm_exec.js must come from the same Go that compiled the binary.
 GOROOT_DIR=$("$GO" env GOROOT)
 cp "$GOROOT_DIR/lib/wasm/wasm_exec.js" site/app/wasm/ 2>/dev/null || cp "$GOROOT_DIR/misc/wasm/wasm_exec.js" site/app/wasm/

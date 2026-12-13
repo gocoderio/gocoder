@@ -194,6 +194,19 @@ function fetchHint(output) {
   return 'Many sites do not allow requests from a web page. Put the proxy in front of the address:\n' + proxyExample(address) +
     '\nIf the program does that already, test the proxy under Options, next to Run.'
 }
+
+// requestHint is fetchHint for a program that does not print what went wrong. requests is as in
+// wasm/network.js.
+function requestHint(requests) {
+  const refused = requests.find(function (request) {
+    // One that worked in another way, such as through the proxy, needs no advice.
+    return request.error !== null && !request.error.startsWith('AbortError') &&
+      !requests.some(function (other) { return other.url === request.url && other.status !== null })
+  })
+  if (refused) return fetchHint('Get "' + (refused.viaProxy ? PROXY : '') + refused.url + '": net/http: fetch() failed')
+  return requests.some(function (request) { return request.viaProxy && request.status === 429 }) ? fetchHint('status 429') : ''
+}
+
 function proxyExample(address) {
   return 'http.Get(os.Getenv("PROXY") + "' + address + '")'
 }

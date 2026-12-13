@@ -1,7 +1,11 @@
-// Checks gocoder.projects and what keeps scripts out of the user's files. Paste all of it in the
-// browser console on https://gocoder.io/app/, or on your own build. It prints PASS or FAIL for each
-// step. It makes a project "demo" and a folder /home/src/gocoder-check, deletes both at the end, and
-// opens again what was open.
+// Checks gocoder.projects, what keeps scripts out of the user's files, and what helps a script when
+// something goes wrong. scripts/build.sh puts it on the site, so that it can check any build. In the
+// browser console on https://test.gocoder.io/app/, https://gocoder.io/app/ or your own build:
+//
+//   await import('/check-projects.js?' + Date.now())
+//
+// It prints PASS or FAIL for each step. It makes a project "demo" and a folder
+// /home/src/gocoder-check, deletes both at the end, and opens again what was open.
 await (async function () {
   const OLD_VERSION = '2026-12-13-16bb8c7a27' // the last one without projects
   const PERSON = '/home/src/gocoder-check/main.go' // stands for a file of the user
@@ -80,8 +84,45 @@ await (async function () {
   step('8. help() says where programs go', help.includes('## Where your programs go'))
   step('8. the version has changed', gocoder.version !== OLD_VERSION, gocoder.version)
 
+  // 9: a run that fails.
+  const broken = 'package main\n\nfunc main() {\n\tprintln("a\n")\n}\n'
+  const only = await gocoder.run({ 'main.go': broken }, { project: 'demo', saveOnlyIfOk: true })
+  step('9. saveOnlyIfOk does not leave a new project that does not compile', only.ok === false && only.undone === true && !easyfs.exists('/home/src/projects/demo'), only)
+  step('9. the hint is about the line break', /String\.raw/.test(only.hint) && /write \\\\n there/.test(only.hint), only.hint)
+  await gocoder.run({ 'main.go': main, 'keep.txt': 'kept' }, { project: 'demo' })
+  const good = (await gocoder.projects.list()).find(function (p) { return p.name === 'demo' })
+  await gocoder.run({ 'main.go': broken, 'sub/new.go': 'package sub\n' }, { project: 'demo', saveOnlyIfOk: true })
+  const same = (await gocoder.projects.list()).find(function (p) { return p.name === 'demo' })
+  step('9. nor change one that is there', JSON.stringify(same) === JSON.stringify(good) && good.lastRun.ok === true && (await gocoder.projects.files('demo'))['main.go'] === main, [good, same])
+  const bad = await gocoder.run({ 'main.go': broken }, { project: 'demo' })
+  const failedRun = (await gocoder.projects.list()).find(function (p) { return p.name === 'demo' })
+  step('9. without it the files are saved, and lastRun says that they do not compile', bad.undone === undefined && /saveOnlyIfOk/.test(bad.hint) && failedRun.lastRun.ok === false && failedRun.lastRun.kind === 'compile', [bad, failedRun])
+  await gocoder.projects.remove('demo')
+
+  // 10: time zones and requests. The program says nothing about what failed.
+  const zone = await gocoder.run('package main\n\nimport (\n\t"fmt"\n\t"time"\n)\n\nfunc main() {\n\tl, err := time.LoadLocation("America/Chicago")\n\tfmt.Println(err, time.Date(2026, 12, 13, 14, 45, 0, 0, time.UTC).In(l).Format("Mon Jan 2, 3:04 PM MST"))\n}\n')
+  step('10. time zones work', zone.stdout === '<nil> Sun Dec 13, 8:45 AM CST\n', zone)
+  const asks = function (...addresses) {
+    return gocoder.run('package main\n\nimport (\n\t"net/http"\n\t"os"\n)\n\nfunc main() {\n\tfor _, a := range os.Args[1:] {\n\t\tif r, err := http.Get(os.ExpandEnv(a)); err == nil {\n\t\t\tr.Body.Close()\n\t\t}\n\t}\n}\n', { args: addresses.join(' '), timeout: 20000 })
+  }
+  const asked = await asks(location.origin + '/llms.txt?key=secret', 'https://example.com/')
+  const [own, other] = asked.network
+  step('10. network lists the requests, without the query', asked.ok && asked.network.length === 2 && own.url === location.origin + '/llms.txt' && own.status === 200 && own.ms >= 0 && own.error === null &&
+    other.status === null && /Failed to fetch|Load failed|NetworkError/.test(other.error) && !JSON.stringify(asked.network).includes('secret'), asked)
+  step('10. the hint is about the proxy', /proxy/i.test(asked.hint), asked.hint)
+  const proxied = await asks('https://example.com/', '${PROXY}https://example.com/')
+  step('10. a request through the proxy says so, and then there is no hint', proxied.network.length === 2 && proxied.network[1].viaProxy && proxied.network[1].url === 'https://example.com/' && proxied.network[1].status === 200 && proxied.hint === undefined, proxied)
+  step('10. the next program starts a new list', (await gocoder.run('package main\n\nfunc main() {}\n')).network.length === 0)
+
+  // 11: what has changed.
+  const quick = await gocoder.help('quick')
+  step("11. help('quick') is short", quick.includes('## In short') && quick.length < help.length / 4, quick.length)
+  const news = await gocoder.help({ since: '2026-12-13-c3884749cb' })
+  step('11. help({ since }) gives the changes from that day on', news.includes('### 2026-12-13') && !news.includes('### 2026-12-12'), news)
+  step('11. and that nothing has changed since this version', (await gocoder.help({ since: gocoder.version })).startsWith('Nothing has changed'))
+
   // As it was.
-  if (easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
+  if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')
   easyfs.remove('/home/src/gocoder-check')
   fileStore.changed()

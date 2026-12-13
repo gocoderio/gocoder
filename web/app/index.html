@@ -28,6 +28,7 @@
   <script charset="utf-8" src="js/wasmin/jquery-linedtextarea.js"></script>
   <script charset="utf-8" src="wasm/easyfs.js"></script> <!-- the file system Go uses in the browser -->
   <script charset="utf-8" src="wasm/filestore.js"></script> <!-- saves those files in the browser -->
+  <script charset="utf-8" src="wasm/network.js"></script> <!-- notes the requests of programs that a script runs -->
   <script charset="utf-8" src="wasm/fileguard.js"></script> <!-- keeps programs that a script runs out of the user's files -->
   <script charset="utf-8" src="wasm/wasm_exec.js"></script>
   <script charset="utf-8" src="js/wasmin/cc.js"></script>
@@ -1882,6 +1883,12 @@ window.gocoder = (function () {
     return errors
   }
 
+  // lineBreakHint explains a compile error that a script causes when it loses a backslash, or returns ''.
+  function lineBreakHint(errors) {
+    return !errors.some(function (err) { return /^(string|rune) literal not terminated/.test(err.message) }) ? ''
+      : 'A string in the Go source has a line break in it, or no closing quote. If JavaScript made the source, its \\n became a real line break: write \\\\n there, or put the source in String.raw`...`.'
+  }
+
   function describe(stdout, stderr, ms, isTest, dir) {
     const result = { ok: true, running: false, stdout: stdout, stderr: stderr, exitCode: 0, error: null, ms: ms }
     const fail = function (kind, message, where, exitCode) {
@@ -1922,7 +1929,8 @@ window.gocoder = (function () {
       }
     }
     const refused = fileGuard.refused()
-    const hint = [fetchHint(stdout + stderr), refused !== '' && /permission denied/i.test(stdout + stderr) ?
+    result.network = requestLog.list()
+    const hint = [fetchHint(stdout + stderr) || requestHint(result.network), lineBreakHint(result.error && result.error.errors || []), refused !== '' && /permission denied/i.test(stdout + stderr) ?
       'The program could not write ' + refused + '. A program that a script runs can write only in its own folder, /' + dir + ', and in /tmp.' : ''].filter(Boolean).join('\n')
     if (hint !== '') result.hint = hint
     return result
@@ -1948,13 +1956,16 @@ window.gocoder = (function () {
 
   // prepareProject puts the files of a call in its project, which is made when it is not there.
   // Without files, the call is for what is in it.
-  function prepareProject(name, files) {
+  // It returns the function of keepFiles when keep is true.
+  function prepareProject(name, files, keep) {
     const dir = projectFolder(name)
     if (files === null || easyfs.exists('/' + dir)) ownProject(name)
-    if (files === null) return
+    if (files === null) return null
     checkFits(dir, Object.keys(files))
+    const putBack = keep ? keepFiles(dir, files) : null
     if (!easyfs.exists('/' + dir)) makeProject(name)
     writeProject(dir, files)
+    return putBack
   }
 
   // notRun is the result of a call that could not start because of err.
@@ -1982,6 +1993,7 @@ window.gocoder = (function () {
     }
     const timeout = options.timeout === undefined ? DEFAULT_TIMEOUT : options.timeout
     const dir = call.dir
+    let putBack = null // for saveOnlyIfOk
     const folder = options.folder ? dir + '/' + options.folder : dir
     call.started = true
     call.began = performance.now()
@@ -1989,7 +2001,7 @@ window.gocoder = (function () {
       writeFiles(files)
     } else {
       try {
-        prepareProject(call.project, files)
+        putBack = prepareProject(call.project, files, options.saveOnlyIfOk)
       } catch (err) {
         return notRun(err, call.project)
       }
@@ -2006,6 +2018,7 @@ window.gocoder = (function () {
     while (Date.now() === now); // at most a millisecond, so that files written until here are older than those of the program
     const response = await runProgram(folder, button, options.args || '', timeout, Boolean(options.show), options.stdin, dir)
     if (!Array.isArray(response) || response.length < 2) {
+      if (putBack) putBack([])
       return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - call.began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
@@ -2013,6 +2026,18 @@ window.gocoder = (function () {
     result.files = madeFiles(dir, options.files)
     if (options.show) goRunnerCallback(folder, response, timeout, button)
     if (call.project === undefined) return result
+    const addHint = function (text) { result.hint = [result.hint, text].filter(Boolean).join('\n') }
+    const changed = putBack && !result.ok ? putBack(result.files.map(function (file) { return file.path })) : null
+    if (changed !== null) {
+      result.undone = changed.length === 0
+      addHint('The run failed, so saveOnlyIfOk put back the files that the project "' + call.project + '" had before' +
+        (changed.length === 0 ? '.' : ', except for what was changed while the program ran: ' + changed.join(', ') + '.'))
+    } else {
+      fileStore.noteRun('/' + dir, { ok: result.ok, kind: result.error && result.error.kind, time: new Date().toISOString() })
+      if (files !== null && result.error && result.error.kind === 'compile') {
+        addHint('The project "' + call.project + '" now has these files, which do not compile. With { saveOnlyIfOk: true } it keeps the ones it had when a run fails.')
+      }
+    }
     showProjectList()
     return savedTo(result)
   }
@@ -2040,6 +2065,7 @@ window.gocoder = (function () {
       const saved = project !== undefined && (files === undefined || files === null || typeof files === 'object' && Object.keys(files).length === 0)
       files = saved ? null : filesOf(name, files)
       if (options.folder) checkPath(name, options.folder)
+      if (options.saveOnlyIfOk && project === undefined) throw new TypeError(name + ': saveOnlyIfOk is for a project')
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new TypeError(name + ': stdin is a string')
     } catch (err) {
       return reject(err)
@@ -2052,7 +2078,7 @@ window.gocoder = (function () {
       dir: project === undefined ? SCRATCH : projectFolder(project), project: project,
       program: project !== undefined ? null : { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
     call.result = queue.then(function () { return runNow(call, files, button, options) }).then(function (result) {
-      return Object.assign({ id: call.id }, project === undefined ? {} : { project: project }, result, { files: result.files || [] })
+      return Object.assign({ id: call.id }, project === undefined ? {} : { project: project }, result, { files: result.files || [], network: result.network || [] })
     }).finally(function () {
       calls = calls.filter(function (other) { return other !== call })
     })
@@ -2129,6 +2155,7 @@ window.gocoder = (function () {
     if (call.started) {
       result.stdout = printed('stdout')
       result.stderr = printed('stderr')
+      result.network = requestLog.list()
       result.hint = (progress || 'The program is still running.') + goOn + ' To end it, call  gocoder.stop()'
       return result
     }
@@ -2164,7 +2191,8 @@ window.gocoder = (function () {
       await ready
       const [formatted, message, errors] = goFormat(source)
       return message === '' ? { ok: true, source: formatted, errors: [] }
-        : { ok: false, source: source, errors: errors.length > 0 ? errors : [{ line: null, column: null, message: message }] }
+        : Object.assign({ ok: false, source: source, errors: errors.length > 0 ? errors : [{ line: null, column: null, message: message }] },
+          lineBreakHint(errors) !== '' ? { hint: lineBreakHint(errors) } : {})
     },
     // projects are folders of programs that are kept: create, list, files, write, remove. See js/projects.js.
     projects: projectsApi(function (dir) {
@@ -2172,10 +2200,28 @@ window.gocoder = (function () {
     }),
     // version changes when anything on the page or in llms.txt does.
     version: GOCODER_VERSION,
-    help: async function () {
-      const response = await fetch('../llms.txt')
+    // help resolves to llms.txt, help('quick') to its first part, and help({ since: version }) to what
+    // has changed since that version.
+    help: async function (about) {
+      const since = about && about.since
+      const day = /^\d{4}-\d\d-\d\d/.exec(since)
+      if (about !== undefined && about !== 'quick' && !day) {
+        throw new TypeError("gocoder.help: the argument is 'quick', or { since: version } with a gocoder.version of before, such as " + GOCODER_VERSION)
+      }
+      if (since === GOCODER_VERSION) return 'Nothing has changed: this is version ' + since + '.'
+      const response = await fetch('../llms.txt', { cache: 'no-cache' })
       if (!response.ok) throw new Error('gocoder.help: the server answered ' + response.status)
-      return response.text()
+      const text = await response.text()
+      if (about === undefined) return text
+      const parts = text.split(/^(?=## )/m)
+      if (about === 'quick') return parts[0] + parts[1] + 'All of it: gocoder.help()\n'
+      // Each part of the list starts with its day. The day of the version is in it too: some of that
+      // day's changes can be later.
+      const [, ...days] = parts.find(function (part) { return part.startsWith('## Changes') }).split(/^(?=### )/m)
+      const dayOf = function (part) { return part.slice(4, 14) }
+      return 'GoCoder is now version ' + GOCODER_VERSION + '. ' +
+        (day[0] < dayOf(days[days.length - 1]) ? 'Yours is from before this list: read gocoder.help() too.' : 'These are the changes from ' + day[0] + ' on.') + '\n\n' +
+        (days.filter(function (part) { return dayOf(part) >= day[0] }).join('').trim() || 'None of them matter to scripts.') + '\n'
     },
     info: async function () {
       await ready
@@ -2191,6 +2237,7 @@ window.gocoder = (function () {
         threads: 1,
         network: 'http and https, through the browser. No sockets, so no servers',
         proxy: PROXY !== '',
+        timeZones: 'all of them, with time.LoadLocation',
         random: "crypto/rand uses the browser's secure random numbers (crypto.getRandomValues)",
         defaultTimeout: DEFAULT_TIMEOUT, maxTimeout: MAX_TIMEOUT, defaultWait: DEFAULT_WAIT,
         projectsRoot: '/' + PROJECTS, scratch: '/' + SCRATCH, storage: storage,

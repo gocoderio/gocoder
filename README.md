@@ -40,16 +40,18 @@ await gocoder.run('package main\nfunc main() { println("hi") }')
 | `exitCode` | `0`, or `1` for a compile error, `2` for a panic or a stopped program, or the program's own `os.Exit` code |
 | `error` | `null`, or `{ kind, message, line }`. `kind` is `compile`, `panic`, `timeout`, `stopped`, `exit`, `test` or `internal`. `line` is the source line, or `null` when it is not known, and `file` is the file it is in. A `compile` error also has `errors`, a list of `{ file, line, column, message }`. A `timeout` also has a `hint`, which says how to give the program longer |
 | `queued` | Only there when the program has not started yet: how many programs it waits for |
-| `hint` | What to do next, when there is something: how to wait for the program, or how to use the proxy after a browser refused a fetch |
+| `hint` | What to do next, when there is something: how to wait for the program, how to use the proxy after a browser refused a fetch, or why a string with a line break in it does not compile |
 | `files` | The files that the program made or changed in its folder or in `/tmp`, as a list of `{ path, bytes, type }`, and the older `name` and `size` with the same values. See `gocoder.file` below |
+| `network` | The requests that the program made, as a list of `{ method, url, status, ms, viaProxy, error }`, at most 100. `url` is without its query, which often holds a key. The list stays in the page (`web/app/wasm/network.js`) |
 | `project`, `saved` | Only there for a project: its name, and whether the browser has saved its files |
+| `undone` | Only there when a run with `saveOnlyIfOk` failed: `true` when the former files are back, or `false` when some of them were changed while the program ran, and were left alone |
 | `ms` | How long it took to compile and run the program, without downloading packages |
 
 A second argument takes options: `{ args: 'a "b c"' }` gives the program a command line, and `{ show: true }` also opens the source in the editor and shows the result on the page. Without `show`, the page stays as it was. `{ timeout: 20000 }` lets the program run for 20 seconds instead of 5. `{ stdin: '42\n' }` is what the program reads from `os.Stdin`; on the page, that is Input under Options.
 
 - `gocoder.ready` is a promise that resolves when the engine has loaded. `gocoder.run` waits for it, so there is no need to.
 - For several files, the first argument is an object such as `{ 'go.mod': …, 'main.go': …, 'calc/calc.go': … }`. Packages in folders import each other by the module path in `go.mod`. `{ folder: 'cmd/app' }` runs or tests another folder than the top one.
-- `gocoder.format(source)` formats a file as `gofmt` does. `gocoder.version` changes when the page does, `gocoder.info()` gives the Go version and the limits, and `gocoder.help()` gives `llms.txt`.
+- `gocoder.format(source)` formats a file as `gofmt` does. `gocoder.version` changes when the page does, `gocoder.info()` gives the Go version and the limits, and `gocoder.help()` gives `llms.txt`. `gocoder.help('quick')` gives its first part, and `gocoder.help({ since: version })` the list of changes at its end, from the day of that version on. Add to that list when something changes for scripts.
 - `gocoder.test(source, tests, options)` runs the tests in `tests`, the text of a `_test.go` file, as `go test -v` does. Its result also has `tests`, a list of `{ name, result, ms }` with `pass`, `fail` or `skip` as the result. When tests fail, `error.kind` is `test`. `{ args: '-run TestAdd' }` passes flags of `go test`.
 - Calls run one at a time, in the order they were made. A call that waits for its turn says so with `queued`. With `{ replace: true }` it does not wait: the program that runs is stopped, and the ones that wait are dropped.
 - Without a project, the files are in `/home/src/gocoder-run`, the source as `main.go` and tests as `main_test.go`. Each call removes the Go files of the one before. See [Projects](#projects) to keep them.
@@ -68,11 +70,13 @@ A script can keep programs, and come back to them after the page is reloaded (`w
 ```js
 await gocoder.run({ 'main.go': source }, { project: 'word-count' })  // saves the files in it, and runs
 await gocoder.run({ project: 'word-count' })                          // runs what is saved
-await gocoder.projects.list()                                         // [{ name, files, modified }]
+await gocoder.projects.list()                                         // [{ name, files, modified, lastRun }]
 await gocoder.projects.files('word-count')                            // { 'main.go': '…' }
 await gocoder.projects.write('word-count', { 'util.go': util })       // adds or replaces these files only
 await gocoder.projects.remove('word-count', ['util.go'])              // without the list: the whole project
 ```
+
+The files stay in the project when the program fails, and `lastRun` then says so. With `{ project: 'word-count', saveOnlyIfOk: true }` the former files are put back instead.
 
 `gocoder.projects.create(name, files)` makes one without running it. A mistake, such as a wrong name, is in the result as `{ ok: false, error: { kind, message }, hint }`, and is not thrown. [`llms.txt`](web/llms.txt) has the kinds.
 
@@ -83,7 +87,7 @@ What a script runs stays out of the user's own files:
 - Modules that a program imports are still downloaded into `/home/src`, as for the Run button. One that the user has changed is not replaced by another version (`modules.go`).
 - The file list marks these folders with **AI**.
 
-To check all this in a browser, paste [`scripts/check-projects.js`](scripts/check-projects.js) in the console of the page.
+To check all this, and the rest of what scripts get, in a browser, run `await import('/check-projects.js?' + Date.now())` in the console of the page. It is [`scripts/check-projects.js`](scripts/check-projects.js), which the build puts on the site.
 
 ## Build and run it
 
@@ -153,9 +157,11 @@ The site is static, so it can be hosted anywhere. The scripts deploy it to [Clou
 
 ```bash
 npx wrangler@4 login                                                        # once
-npx wrangler@4 pages project create your-project --production-branch main  # once
+npx wrangler@4 pages project create your-project --production-branch main --force  # once. --force makes it a Pages project, not a Worker
 PAGES_PROJECT=your-project ./scripts/deploy.sh                              # without PAGES_PROJECT it deploys gocoder.io's project
 ```
+
+For gocoder.io itself, a build goes to https://test.gocoder.io/app/ first, with `./scripts/deploy.sh test`. When it is good there, `./scripts/deploy.sh` puts the same build on gocoder.io.
 
 Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 

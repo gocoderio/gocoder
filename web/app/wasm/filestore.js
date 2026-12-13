@@ -22,8 +22,9 @@ const fileStore = (function () {
   let saving = Promise.resolve()
   let failure = null       // why the last save failed
   let openSaved = ''       // the open file, as it is saved
-  const apiFolders = new Set() // the folders that js/projects.js has made
-  const apiStored = new Set()  // those in the database
+  // The folders that js/projects.js has made, each with its last run, or true when there was none.
+  const apiFolders = new Map()
+  const apiStored = new Map() // as they are in the database
 
   // Every way in which a Go program, or the Go side of the page, changes a file.
   for (const name of ['open', 'write', 'writeSync', 'unlink', 'rmdir', 'rename', 'truncate', 'ftruncate']) {
@@ -50,8 +51,8 @@ const fileStore = (function () {
     const request = indexedDB.open('gocoder', 1)
     request.onupgradeneeded = function () {
       request.result.createObjectStore('files') // path -> Uint8Array, or null for a built-in file that was deleted
-      // 'open' -> what was open, 'time:' + path -> when that file was changed, 'api:' + path -> true for
-      // a folder of js/projects.js
+      // 'open' -> what was open, 'time:' + path -> when that file was changed, 'api:' + path -> the
+      // last run in a folder of js/projects.js, or true
       request.result.createObjectStore('state')
     }
     return done(request)
@@ -99,9 +100,9 @@ const fileStore = (function () {
       if (base.has(path)) put.set(path, null)
       else if (stored.has(path)) remove.add(path)
     }
-    for (const path of apiFolders) if (!easyfs.exists(path)) apiFolders.delete(path)
-    const add = [...apiFolders].filter(function (path) { return !apiStored.has(path) })
-    const drop = [...apiStored].filter(function (path) { return !apiFolders.has(path) })
+    for (const path of apiFolders.keys()) if (!easyfs.exists(path)) apiFolders.delete(path)
+    const add = [...apiFolders].filter(function ([path, run]) { return apiStored.get(path) !== run })
+    const drop = [...apiStored.keys()].filter(function (path) { return !apiFolders.has(path) })
     const changes = put.size + remove.size + add.length + drop.length
     const open = JSON.stringify(whatIsOpen())
     if (changes > 0 || open !== openSaved) {
@@ -119,7 +120,7 @@ const fileStore = (function () {
           store.delete(path)
           state.delete('time:' + path)
         })
-        add.forEach(function (path) { state.put(true, 'api:' + path) })
+        add.forEach(function ([path, run]) { state.put(run, 'api:' + path) })
         drop.forEach(function (path) { state.delete('api:' + path) })
         state.put(open, 'open')
         await finished
@@ -134,7 +135,7 @@ const fileStore = (function () {
       }
       put.forEach(function (data, path) { stored.add(path) })
       remove.forEach(function (path) { stored.delete(path) })
-      add.forEach(function (path) { apiStored.add(path) })
+      add.forEach(function ([path, run]) { apiStored.set(path, run) })
       drop.forEach(function (path) { apiStored.delete(path) })
       openSaved = open
     }
@@ -205,8 +206,8 @@ const fileStore = (function () {
           const path = key.slice('api:'.length)
           try {
             easyfs.mkdir(path) // it can be empty
-            apiFolders.add(path)
-            apiStored.add(path)
+            apiFolders.set(path, saved.get(key))
+            apiStored.set(path, saved.get(key))
           } catch (err) {
             console.error('GoCoder could not put back ' + path + ':', err)
           }
@@ -248,10 +249,20 @@ const fileStore = (function () {
     // addApiFolder notes that js/projects.js has made the folder path, and isApiFolder tells whether
     // it did. It is forgotten when the folder is deleted.
     addApiFolder: function (path) {
-      apiFolders.add(path)
+      apiFolders.set(path, true)
       this.changed()
     },
     isApiFolder: function (path) { return apiFolders.has(path) && easyfs.exists(path) },
+
+    // noteRun keeps how the last run in such a folder ended, and lastRun returns that, or null.
+    noteRun: function (path, run) {
+      apiFolders.set(path, run)
+      this.changed()
+    },
+    lastRun: function (path) {
+      const run = apiFolders.get(path)
+      return run === undefined || run === true ? null : run
+    },
 
     // builtIn returns the text of a built-in file before any change, or null for another file.
     builtIn: function (path) {

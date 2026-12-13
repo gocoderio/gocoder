@@ -22,6 +22,7 @@
         folder: text('Folder of the files to run or test, such as cmd/app. The top one when not given.'),
         timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000.' },
         show: { type: 'boolean', description: 'true also opens the source in the editor and shows the output, for the user to see.' },
+        saveOnlyIfOk: { type: 'boolean', description: 'For a project: true puts back the files it had when the program does not compile, or fails.' },
         replace: { type: 'boolean', description: 'true first stops the program that is running. Otherwise this one waits for it.' },
       },
     }
@@ -74,7 +75,7 @@
     },
     {
       name: 'list_go_projects', title: 'List saved Go projects', annotations: reads,
-      description: 'Returns the projects that were saved with run_go or test_go, each with its name, its files and when it was last changed. They are kept until they are deleted, also when the page is reloaded.',
+      description: 'Returns the projects that were saved with run_go or test_go, each with its name, its files, when it was last changed, and how its last run ended. They are kept until they are deleted, also when the page is reloaded.',
       inputSchema: { type: 'object', properties: {} },
       execute: async function () {
         const projects = await gocoder.projects.list()

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall/js"
 	"time"
+	_ "time/tzdata" // a browser has no time zone files for time.LoadLocation
 
 	"github.com/traefik/yaegi/v2/stdtypes"
 	"github.com/traefik/yaegi/v2/vm"

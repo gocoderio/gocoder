@@ -36,7 +36,7 @@ What a program sends through the proxy does pass through Cloudflare on its way, 
 
 ## Rules
 
-- Only for pages on gocoder.io (`ALLOWED_ORIGINS` in `wrangler.jsonc`). This stops other websites. A script can pretend to be a page, which is what the limits are for.
+- Only for pages on gocoder.io and test.gocoder.io (`ALLOWED_ORIGINS` in `wrangler.jsonc`). This stops other websites. A script can pretend to be a page, which is what the limits are for.
 - 120 requests a minute for each IP address (`ratelimits` in `wrangler.jsonc`). Cloudflare counts this separately in each of its locations, and roughly.
 - 100 MB for each response, and only `GET`, `HEAD` and `POST`.
 - Only public websites over https, on the standard port. `BLOCKED_SITES` in `worker.js` is the place for sites that should not be fetched.
