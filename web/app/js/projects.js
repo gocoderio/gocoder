@@ -9,21 +9,91 @@ const PROJECTS = 'home/src/projects'
 const MAX_CONTENTS = 1000000 // bytes of a file that is in a result with others
 const MAX_FILE = 10000000    // bytes of a file that gocoder.file gives
 
-// An ApiError says what is wrong with a call, and what to do about it.
+// An ApiError says what is wrong with a call, and what to do about it. details go in the error.
 class ApiError extends Error {
-  constructor(kind, message, hint) {
+  constructor(kind, message, hint, details) {
     super(message)
     this.kind = kind
     this.hint = hint
+    this.details = details
   }
 }
 
 // failure describes an error as the result of a call. A TypeError is about what the caller gave.
 function failure(err) {
   const kind = err instanceof ApiError ? err.kind : err instanceof TypeError ? 'input' : 'internal'
-  const result = { ok: false, error: { kind: kind, message: err.message } }
+  const result = { ok: false, error: Object.assign({ kind: kind, message: err.message }, err.details) }
   if (err.hint) result.hint = err.hint
   return result
+}
+
+// applyEdits returns the files that edits make of the files of the project in dir, or of those in
+// given, the files of the same call. It writes nothing, and throws when any edit cannot be made, so
+// that either all of them are made or none. Each edit is
+//   { file, old, new }         new in place of old, which must be there exactly once
+//   { file, old, new, all }    with all: true, in place of each time old is there
+//   { file, lines, new }       new in place of the lines [first, last], or of the one line lines
+// file is main.go when it is not given. They are made in order, each on what the ones before left.
+function applyEdits(dir, edits, given) {
+  if (!Array.isArray(edits) || edits.length === 0) {
+    throw new TypeError('edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
+  }
+  const files = {}
+  const edited = []
+  const lineAt = function (text, index) { return text.slice(0, index).split('\n').length }
+  edits.forEach(function (edit, i) {
+    const which = 'edits[' + i + ']'
+    if (edit === null || typeof edit !== 'object' || Array.isArray(edit)) throw new TypeError(which + ' is not an object like { file, old, new }')
+    const file = edit.file === undefined ? 'main.go' : edit.file
+    checkPath(which, file)
+    if (typeof edit.new !== 'string') throw new TypeError(which + ': new is the text to put in, a string. "" removes')
+    if ((edit.old === undefined) === (edit.lines === undefined)) throw new TypeError(which + ': give old, the text to replace, or lines, such as [12, 14]')
+    let text = files[file]
+    if (text === undefined && given && typeof given[file] === 'string') text = given[file]
+    if (text === undefined) {
+      const path = '/' + dir + '/' + file
+      if (!easyfs.exists(path)) {
+        throw new ApiError('missing', which + ': there is no file ' + file + ' in /' + dir, 'To add a file, give it whole in the files of the call, or with gocoder.projects.write.', { edit: i, file: file })
+      }
+      if (!isText(path)) throw new TypeError(which + ': ' + file + ' is not text')
+      text = easyfs.readTextFile(path)
+    }
+    if (edit.old !== undefined) {
+      if (typeof edit.old !== 'string' || edit.old === '') throw new TypeError(which + ': old is the text to replace, a string that is not empty')
+      const lines = []
+      for (let at = text.indexOf(edit.old); at !== -1 && lines.length <= 100; at = text.indexOf(edit.old, at + edit.old.length)) lines.push(lineAt(text, at))
+      if (lines.length === 0) {
+        // The same text with other spaces or tabs is the usual mistake: name the lines where that is.
+        const first = edit.old.split('\n').map(function (line) { return line.trim() }).find(Boolean) || ''
+        const near = first === '' ? [] : text.split('\n').reduce(function (found, line, n) {
+          if (found.length < 10 && line.includes(first)) found.push(n + 1)
+          return found
+        }, [])
+        throw new ApiError('nomatch', which + ': old is not in ' + file + ', so nothing was changed',
+          near.length > 0 ? 'Its first line is in line ' + near.join(', ') + ' of ' + file + ', so spaces, tabs or other lines differ. gofmt indents with tabs. gocoder.projects.files gives the file as it is.'
+            : 'gocoder.projects.files gives the file as it is.', { edit: i, file: file, near: near })
+      }
+      if (lines.length > 1 && !edit.all) {
+        throw new ApiError('ambiguous', which + ': old is ' + lines.length + ' times in ' + file + ', so nothing was changed',
+          'Give more of the text around it, so that it is there once, or pass all: true to change each.', { edit: i, file: file, lines: lines.slice(0, 10) })
+      }
+      text = edit.all ? text.split(edit.old).join(edit.new) : text.replace(edit.old, function () { return edit.new })
+      edited.push({ file: file, line: lines[0], count: lines.length })
+    } else {
+      const span = Array.isArray(edit.lines) ? edit.lines : [edit.lines, edit.lines]
+      const all = text.split('\n')
+      const count = text.endsWith('\n') ? all.length - 1 : all.length
+      const [first, last] = span
+      if (span.length !== 2 || !Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first || last > count) {
+        throw new TypeError(which + ': lines is a line, or [first, last], from 1 to ' + count + ', the lines of ' + file)
+      }
+      all.splice(first - 1, last - first + 1, ...(edit.new === '' ? [] : edit.new.replace(/\n$/, '').split('\n')))
+      text = all.join('\n')
+      edited.push({ file: file, line: first, count: 1 })
+    }
+    files[file] = text
+  })
+  return { files: files, edited: edited }
 }
 
 function projectFolder(name) {
@@ -251,6 +321,15 @@ function projectsApi(isBusy) {
       notBusy(name, dir)
       writeProject(dir, files)
       return done(name, dir, Object.keys(files))
+    }),
+
+    edit: api(async function (name, edits) {
+      const dir = ownProject(name)
+      notBusy(name, dir)
+      fileStore.saveEditor() // the user may be changing one
+      const made = applyEdits(dir, edits)
+      writeProject(dir, made.files)
+      return Object.assign(await done(name, dir, Object.keys(made.files)), { edited: made.edited })
     }),
 
     remove: api(function (name, paths) {
