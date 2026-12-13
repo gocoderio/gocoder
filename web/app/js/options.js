@@ -18,15 +18,19 @@ const FIRST_ARGS = {
 function optionsFolder(folder) {
   const typed = programArgs.get(folder) // can be empty, when the user has cleared it
   document.querySelector('#argString').value = typed !== undefined ? typed : FIRST_ARGS[trimSlashes(folder)] || ''
+  document.querySelector('#stdinText').value = programInput.get(folder) || ''
   showOptionsInUse()
 }
+
+const programInput = new Map() // folder -> the input typed for its program. Not saved either.
 
 // showOptionsInUse shows next to the button what is not as usual, as the panel is closed most of the time.
 function showOptionsInUse() {
   const args = document.querySelector('#argString').value.trim()
   const proxy = PROXY === DEFAULT_PROXY ? '' : PROXY === '' ? 'no proxy' : 'own proxy'
   const inUse = document.querySelector('#optionsInUse')
-  inUse.textContent = [args, proxy].filter(Boolean).join(' · ')
+  const input = document.querySelector('#stdinText').value === '' ? '' : 'input'
+  inUse.textContent = [args, input, proxy].filter(Boolean).join(' · ')
   inUse.title = inUse.textContent
 }
 
@@ -211,6 +215,8 @@ function showHints(stdout, stderr) {
   } else if (/^exit status \d+$/m.test(stderr) && !/^panic: /m.test(stderr) && document.querySelector('#argString').value.trim() === '' &&
       /\bos\.Args\b|\bflag\.(Parse|Args?|NArg)\(/.test(editor.getValue())) {
     showHint('This program reads arguments, and got none.', 'argString')
+  } else if (document.querySelector('#stdinText').value === '' && /\bos\.Stdin\b|\bfmt\.Scan(f|ln)?\(/.test(editor.getValue())) {
+    showHint('This program reads what is typed, and got nothing.', 'stdinText')
   }
 }
 
@@ -220,6 +226,10 @@ function showHints(stdout, stderr) {
   button.onclick = function () { optionsOpen() ? hideOptions() : showOptions() }
   args.oninput = function () {
     programArgs.set(currentPath, args.value)
+    showOptionsInUse()
+  }
+  document.querySelector('#stdinText').oninput = function () {
+    programInput.set(currentPath, this.value)
     showOptionsInUse()
   }
   args.onkeydown = function (event) {

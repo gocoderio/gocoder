@@ -8,6 +8,7 @@ import (
 	"go/build"
 	"go/doc"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"io"
 	"os"
@@ -70,7 +71,7 @@ func findTests(dir string) (*testFiles, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, errors.New(strings.ReplaceAll(err.Error(), rooted(dir), dir))
+		return nil, parseError(err, dir)
 	}
 	if len(pkg.TestGoFiles)+len(pkg.XTestGoFiles) == 0 {
 		return nil, nil
@@ -85,6 +86,19 @@ func findTests(dir string) (*testFiles, error) {
 	return t, err
 }
 
+// parseError is err with each syntax error on a line of its own, and paths as GoCoder shows them.
+func parseError(err error, dir string) error {
+	text := err.Error()
+	if list := (scanner.ErrorList)(nil); errors.As(err, &list) {
+		lines := make([]string, len(list))
+		for i, e := range list {
+			lines[i] = e.Error()
+		}
+		text = strings.Join(lines, "\n")
+	}
+	return errors.New(strings.ReplaceAll(text, rooted(dir), dir))
+}
+
 func listTests(dir string, names []string) (*testList, error) {
 	list := &testList{}
 	fset := token.NewFileSet()
@@ -92,7 +106,7 @@ func listTests(dir string, names []string) (*testList, error) {
 	for _, name := range names {
 		file, err := parser.ParseFile(fset, rooted(dir+"/"+name), nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
-			return nil, errors.New(strings.ReplaceAll(err.Error(), rooted(dir), dir))
+			return nil, parseError(err, dir)
 		}
 		files = append(files, file)
 		for _, decl := range file.Decls {

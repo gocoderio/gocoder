@@ -8,13 +8,22 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 
 ## gocoder.run(source, options)
 
-Runs a Go program and resolves when it ends. It waits for the page to finish loading. source is one file, with package main and func main.
+Runs a Go program and resolves when it ends. It waits for the page to finish loading. source is one file, with package main and func main, or an object of files by their names:
+
+    await gocoder.run({
+      'go.mod': 'module example.com/app\n',
+      'main.go': 'package main\nimport "example.com/app/calc"\nfunc main() { println(calc.Add(1, 2)) }',
+      'calc/calc.go': 'package calc\nfunc Add(a, b int) int { return a + b }' })
+
+go.mod is only needed for packages in folders, and to choose versions of the modules you import.
 
 Options, all optional:
 
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
 - show: true also opens the source in the editor and shows the output on the page.
 - args: a command line for the program, as one string.
+- stdin: what the program reads from os.Stdin, as one string. Without it, reading gives io.EOF.
+- folder: which folder of the files to run or test, such as "cmd/app". The top one when not given.
 - replace: true stops the program that is running, and any that wait, and runs this one at once.
 - wait: how many milliseconds to wait for the program before returning. 25000 when not given. This does not stop the program; timeout does.
 
@@ -24,12 +33,12 @@ It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - queued: only there when the program has not started yet: how many programs it waits for.
-- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal. line is the line of the source, or null. A timeout also has a hint.
+- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message }, of at most 10 for each package.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch.
 
 ## gocoder.test(source, tests, options)
 
-Runs tests, as go test -v does. source is the program or package, and tests is the text of its _test.go file:
+Runs tests, as go test -v does. source is the program or package, and tests is the text of its _test.go file. For several files, call gocoder.test(files, options) with an object of files, as for gocoder.run.
 
     JSON.stringify(await gocoder.test(
       'package calc\nfunc Add(a, b int) int { return a + b }',
@@ -51,7 +60,20 @@ Stops the program that is running, and any that wait for their turn, and returns
 
 Programs run one at a time. A second gocoder.run waits for the first to end, and its result says so with queued. Pass { replace: true } when you no longer need the first one.
 
+## gocoder.format(source)
+
+Writes the source of one Go file as gofmt does, without running it. Resolves to { ok, source, errors }. With a syntax error, ok is false, source is as you gave it, and errors is a list of { line, column, message }.
+
+## gocoder.version, gocoder.info() and gocoder.help()
+
+- gocoder.version is a string that changes when the page or this text changes. If it is the one you know, nothing has.
+- await gocoder.info() resolves to the Go version, the system (js/wasm), the limits, and what works of the network and random numbers.
+- await gocoder.help() resolves to this text.
+
 ## Good to know
+
+- The output is never cut off here. If it is in your answer, your tool did that.
+- The files are in /home/src/gocoder-run. A call removes the Go files of the call before it, and leaves other files, such as those that a program made.
 
 - The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version. Modules that need C code do not work.
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies.

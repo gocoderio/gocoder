@@ -347,3 +347,36 @@ func TestTourAnswers(t *testing.T) {
 		})
 	}
 }
+
+// TestModuleInOtherFolder runs a program of several files, in a module whose path is not its
+// folder, which also reads its input.
+func TestModuleInOtherFolder(t *testing.T) {
+	t.Cleanup(func() { os.RemoveAll("home/src/otherfolder") })
+	writeFiles(t, map[string]string{
+		"otherfolder/go.mod":                         "module example.com/app\n",
+		"otherfolder/main.go":                        "package main\n\nimport (\n\t\"fmt\"\n\t\"example.com/app/internal/calc\"\n)\n\nfunc main() {\n\tvar n int\n\t_, err := fmt.Scan(&n)\n\tfmt.Println(calc.Double(n), err)\n\thelp()\n}\n",
+		"otherfolder/help.go":                        "package main\n\nimport \"fmt\"\n\nfunc help() { fmt.Println(\"helped\") }\n",
+		"otherfolder/internal/calc/calc.go":          "package calc\n\nfunc Double(n int) int { return 2 * n }\n",
+		"otherfolder/internal/calc/external_test.go": "package calc_test\n\nimport (\n\t\"testing\"\n\t\"example.com/app/internal/calc\"\n)\n\nfunc TestDouble(t *testing.T) { t.Log(calc.Double(4)) }\n",
+	})
+	out, errs := gorunInput("home/src/otherfolder", "run", nil, runTimeout, "21\n")
+	if out != "42 <nil>\nhelped\n" || errs != "" {
+		t.Errorf("with input it prints %q, %q", out, errs)
+	}
+	if out, errs = gorun("home/src/otherfolder", "run", nil, runTimeout); out != "0 EOF\nhelped\n" || errs != "" {
+		t.Errorf("without input it prints %q, %q", out, errs)
+	}
+	if out, errs = gorun("home/src/otherfolder/internal/calc", "test", nil, runTimeout); !strings.Contains(out, "external_test.go:8: 8\n") || errs != "" {
+		t.Errorf("the tests of its package print %q, %q", out, errs)
+	}
+}
+
+// TestSyntaxErrors checks that all syntax errors of a file are there.
+func TestSyntaxErrors(t *testing.T) {
+	t.Cleanup(func() { os.RemoveAll("home/src/syntaxerrors") })
+	writeFiles(t, map[string]string{"syntaxerrors/main.go": "package main\n\nfunc main() {\n\tx := 1 +\n\ty :=\n}\n}\nfunc ( {\n"})
+	_, errs := gorun("home/src/syntaxerrors", "run", nil, runTimeout)
+	if want := "Program compile error=[home/src/syntaxerrors/main.go:5:4: expected ';', found ':='\nhome/src/syntaxerrors/main.go:8:10: expected '}', found 'EOF']"; errs != want {
+		t.Errorf("errors are\n%s\nwant\n%s", errs, want)
+	}
+}

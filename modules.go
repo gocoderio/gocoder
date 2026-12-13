@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/traefik/yaegi/v2/vm"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
@@ -50,7 +51,7 @@ var errNoModule = errors.New("not found")
 type fetcher struct {
 	ctx   context.Context
 	dir   string            // the program's folder
-	own   string            // the module the program itself is in, or ""
+	own   *vm.Module        // the module the program itself is in, or nil
 	fixed map[string]string // module -> version, from the program's go.mod
 	wants map[string]string // module -> the highest version that any go.mod asks for
 	have  map[string]string // module -> version, from modulesFile
@@ -69,10 +70,8 @@ type importedPkg struct {
 // home/src that the program uses. With tests, it is also for the test files in dir.
 func fetchImports(ctx context.Context, dir string, tests bool) (packages int, err error) {
 	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile()}
-	if mod := nearestGoMod(dir); mod != nil {
-		if mod.Module != nil {
-			f.own = mod.Module.Mod.Path
-		}
+	f.own = ownModule(dir)
+	if mod, _ := nearestGoMod(dir); mod != nil {
 		for _, r := range mod.Require {
 			f.fixed[r.Mod.Path] = r.Mod.Version
 		}
@@ -100,7 +99,7 @@ func fetchImports(ctx context.Context, dir string, tests bool) (packages int, er
 				continue
 			}
 			seen[pkgDir] = true
-			if mod := nearestGoMod(pkgDir); mod != nil {
+			if mod, _ := nearestGoMod(pkgDir); mod != nil {
 				f.want(mod)
 			}
 			next = append(next, importsOf(pkgDir, pkg, false)...)
@@ -120,11 +119,20 @@ func (f *fetcher) want(mod *modfile.File) {
 }
 
 // fetch returns the folder of a package, after downloading its module when that is needed.
-// The folder is "" for a package that is not downloaded: one of the standard library, or of
-// the program's own module.
+// The folder is "" for a package that is not downloaded: one of the standard library, or one
+// that should be in the program's own module.
 func (f *fetcher) fetch(pkg importedPkg) (string, error) {
 	first, _, _ := strings.Cut(pkg.path, "/")
+	if f.own != nil && within(pkg.path, f.own.Path) && within(pkg.from, srcDir+"/"+f.own.Folder) {
+		pkgDir := srcDir + "/" + f.own.Folder + strings.TrimPrefix(pkg.path, f.own.Path)
+		if hasGoFiles(pkgDir) {
+			return pkgDir, nil
+		}
+	}
 	if !strings.Contains(first, ".") {
+		if pkgDir := srcDir + "/" + pkg.path; hasGoFiles(pkgDir) {
+			return pkgDir, nil // it can import packages that have to be downloaded
+		}
 		return "", nil
 	}
 	// Where yaegi looks: in the vendor folders from the importing one up, then in home/src.
@@ -144,7 +152,7 @@ func (f *fetcher) fetch(pkg importedPkg) (string, error) {
 		}
 		return pkgDir, f.install(mod, version, pkg.path)
 	}
-	if f.own != "" && within(pkg.path, f.own) {
+	if f.own != nil && within(pkg.path, f.own.Path) {
 		return "", nil
 	}
 	for _, mod := range modulePaths(pkg.path, f.wants) {
@@ -400,8 +408,18 @@ func hasGoFiles(dir string) bool {
 	})
 }
 
-// nearestGoMod reads the go.mod of dir, or of the nearest folder above it in home/src.
-func nearestGoMod(dir string) *modfile.File {
+// ownModule returns the module that the folder dir is in, or nil if there is no go.mod.
+func ownModule(dir string) *vm.Module {
+	mod, modDir := nearestGoMod(dir)
+	if mod == nil || mod.Module == nil {
+		return nil
+	}
+	return &vm.Module{Path: mod.Module.Mod.Path, Folder: strings.TrimPrefix(modDir, srcDir+"/")}
+}
+
+// nearestGoMod reads the go.mod of dir, or of the nearest folder above it in home/src, and
+// returns it with its folder.
+func nearestGoMod(dir string) (*modfile.File, string) {
 	for ; dir != srcDir && dir != "." && dir != "/"; dir = pathpkg.Dir(dir) {
 		data, err := dfs.ReadFile(dir + "/go.mod")
 		if err != nil {
@@ -410,11 +428,11 @@ func nearestGoMod(dir string) *modfile.File {
 		mod, err := modfile.ParseLax("go.mod", data, nil)
 		if err != nil {
 			debugln("nearestGoMod", dir, "error:", err.Error())
-			return nil
+			return nil, ""
 		}
-		return mod
+		return mod, dir
 	}
-	return nil
+	return nil, ""
 }
 
 // within reports whether the slash-separated path name is dir, or in it.

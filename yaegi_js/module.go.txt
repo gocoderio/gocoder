@@ -1,0 +1,37 @@
+package vm
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// GoCoder adds this file to its copy of yaegi, and the call to it in gopath.go
+// (scripts/yaegi.sh). yaegi finds a package by its import path under GOPATH/src, but a module
+// can be in a folder with another name, and its packages import each other by the path in go.mod.
+
+// OwnModule, when set, is the module of the program that is loaded.
+var OwnModule *Module
+
+// Module is a module in a folder of GOPATH/src.
+type Module struct {
+	Path   string // from its go.mod
+	Folder string // with slashes, from GOPATH/src
+}
+
+// ownPackage returns the path under GOPATH/src, which is src, of the package that a file in the
+// folder from imports as path, if it is of OwnModule, and otherwise path itself.
+func ownPackage(src, path, from string) string {
+	m := OwnModule
+	if m == nil || from != m.Folder && !strings.HasPrefix(from, m.Folder+"/") {
+		return path
+	}
+	rest, ok := strings.CutPrefix(path, m.Path)
+	if !ok || rest != "" && rest[0] != '/' {
+		return path
+	}
+	if st, err := os.Stat(filepath.Join(src, filepath.FromSlash(m.Folder+rest))); err != nil || !st.IsDir() {
+		return path
+	}
+	return m.Folder + rest
+}

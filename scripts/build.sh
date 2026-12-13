@@ -46,6 +46,12 @@ gzip -9 -n -c gocoder.wasm > site/app/wasm/gocoder.wasm.gz
 VERSION=$(cd site/app && find . -type f ! -name index.html | LC_ALL=C sort | xargs shasum | shasum | cut -c1-10)
 perl -pi -e 's#((?:src|href)="(?!https?:|//)[^"?]+\.(?:js|css))"#$1?v='"$VERSION"'"#g; s#(wasm/gocoder\.wasm\.gz)\x27#$1?v='"$VERSION"'\x27#g' site/app/index.html
 
+# gocoder.version tells scripts whether anything has changed since they last used the page.
+SITE_VERSION=$(cat site/app/index.html site/llms.txt | shasum | cut -c1-10)
+COMMIT_DATE=$(git log -1 --format=%cs 2>/dev/null || true)
+grep -q "^const GOCODER_VERSION = 'not built'" site/app/index.html || { echo "Could not find where to put the version in app/index.html" >&2; exit 1; }
+perl -pi -e 's#^(const GOCODER_VERSION = \x27)not built#${1}'"${COMMIT_DATE:+$COMMIT_DATE-}$SITE_VERSION"'#' site/app/index.html
+
 echo "Built ./site ($(du -sh site | cut -f1))."
 echo "Try it locally:  ./scripts/serve.sh"
 echo "Deploy it:       ./scripts/deploy.sh"

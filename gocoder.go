@@ -9,6 +9,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/ioutil"
 	"net/http"
@@ -166,6 +168,11 @@ func proxyPrefix(proxy string) string {
 // The time does not include downloading packages and compiling.
 // Programs run one at a time: a call waits for the ones before it.
 func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration) (myStdout, myStderr string) {
+	return gorunInput(pathName, buttonName, userArgs, timeout, "")
+}
+
+// gorunInput is gorun for a program that reads input from its standard input.
+func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Duration, input string) (myStdout, myStderr string) {
 	printCaller()
 	runMu.Lock()
 	defer runMu.Unlock()
@@ -223,10 +230,19 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 
 	// Output goes to a file, not a buffer: a program that uses os.Stdout itself needs
 	// a real file, and the browser has no pipes to connect one to a buffer.
-	outName, errName := runDir+"/stdout", runDir+"/stderr"
-	if err := dfs.Mkdir(runDir, 0o755); err != nil {
+	outName, errName, inName := runDir+"/stdout", runDir+"/stderr", runDir+"/stdin"
+	if err := dfs.WriteFile(inName, []byte(input), 0o600); err != nil {
 		return "", err.Error()
 	}
+	defer os.Remove(rooted(inName))
+	stdin, err := os.Open(inName)
+	if err != nil {
+		return "", err.Error()
+	}
+	defer stdin.Close()
+	hostStdin := os.Stdin
+	os.Stdin = stdin // a program gets its own variable, which starts as this one
+	defer func() { os.Stdin = hostStdin }()
 	stdout, err := os.Create(outName)
 	if err != nil {
 		return "", err.Error()
@@ -316,6 +332,7 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 	}
 	showPreparing(packages)
 	defer showPreparing(0)
+	vm.OwnModule = ownModule(dir)
 	program, err := vm.LoadContext(loadCtx, vm.Options{
 		// Loading from the top of GOPATH, not from the program's folder, makes yaegi find every
 		// package under home/src by its import path, whether or not a folder has a go.mod.
@@ -464,7 +481,15 @@ func loadErrorText(err error, pkgPath, dir string) string {
 		return "func main is required"
 	}
 	text = strings.TrimPrefix(text, pkgPath+": ")
-	return regexp.MustCompile(`(?m)^(\s*)\./`).ReplaceAllString(text, "${1}"+goPath+"/src/")
+	text = regexp.MustCompile(`(?m)^(\s*)\./`).ReplaceAllString(text, "${1}"+goPath+"/src/")
+	// yaegi gives the first syntax error of a file and the number of the others. Show them all.
+	if m := regexp.MustCompile(`^([^:\n]+\.go):\d+:\d+: .* \(and \d+ more errors?\)$`).FindStringSubmatch(text); m != nil {
+		name := m[1]
+		if _, err := parser.ParseFile(token.NewFileSet(), rooted(name), nil, parser.SkipObjectResolution); err != nil {
+			return parseError(err, filepath.Dir(name)).Error()
+		}
+	}
+	return text
 }
 
 // stoppedText says why a program was stopped, when err is the error of a stopped program:

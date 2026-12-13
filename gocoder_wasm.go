@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"go/format"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"os"
 	"runtime"
@@ -106,6 +109,8 @@ func setup() {
 	}
 	js.Global().Set("goReadBinary", js.FuncOf(goReadBinary))
 	js.Global().Set("goRun", goRunWrapper())
+	js.Global().Set("goFormat", js.FuncOf(goFormat))
+	js.Global().Set("goInfo", js.ValueOf(map[string]any{"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH}))
 	js.Global().Set("goOriginal", js.FuncOf(goOriginal))
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
 	js.Global().Set("goLs", goLsWrapper())
@@ -362,18 +367,38 @@ func goOriginal(this js.Value, args []js.Value) any {
 	return js.Global().Get("Promise").New(handler)
 }
 
-// goRunWrapper makes goRun(folder, button, args, timeoutMs). timeoutMs may be left out.
+// goFormat(source) returns [source as gofmt writes it, "", []], or ["", error, list of the errors].
+func goFormat(this js.Value, args []js.Value) any {
+	formatted, err := format.Source([]byte(args[0].String()))
+	if list := (scanner.ErrorList)(nil); errors.As(err, &list) {
+		var lines []any
+		for _, e := range list {
+			lines = append(lines, map[string]any{"line": e.Pos.Line, "column": e.Pos.Column, "message": e.Msg})
+		}
+		return []any{"", err.Error(), lines}
+	}
+	if err != nil {
+		return []any{"", err.Error(), []any{}}
+	}
+	return []any{string(formatted), "", []any{}}
+}
+
+// goRunWrapper makes goRun(folder, button, args, timeoutMs, stdin). The last two may be left out.
 func goRunWrapper() js.Func {
 	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
-		if len(args) != 3 && len(args) != 4 {
+		if len(args) < 3 || len(args) > 5 {
 			return "Invalid no of arguments passed"
 		}
 		fileName := args[0].String()
 		buttonName := args[1].String()
 		argString := args[2].String()
 		timeout := runTimeout
-		if len(args) == 4 && args[3].Type() == js.TypeNumber {
+		if len(args) > 3 && args[3].Type() == js.TypeNumber {
 			timeout = time.Duration(args[3].Float() * float64(time.Millisecond))
+		}
+		input := ""
+		if len(args) > 4 && args[4].Type() == js.TypeString {
+			input = args[4].String()
 		}
 
 		handler := js.FuncOf(func(this js.Value, args []js.Value) interface{} {
@@ -387,7 +412,7 @@ func goRunWrapper() js.Func {
 				dotGraphLast := "}"
 				userArgs := argParser(argString)
 
-				myStdout, myStderr := gorun(fileName, buttonName, userArgs, timeout)
+				myStdout, myStderr := gorunInput(fileName, buttonName, userArgs, timeout, input)
 				debugf("myStdout=%v\nmyStderr=%v\n", myStdout, myStderr)
 				resolve.Invoke([]interface{}{myStdout, myStderr, "pretty", dotGraph, dotGraphLast})
 			}()
