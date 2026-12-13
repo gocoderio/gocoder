@@ -202,6 +202,7 @@ const fileStore = (function () {
       if (typeof view.top === 'number') editor.scrollTo(null, view.top)
       const list = document.querySelector('#fileDirs')
       if (list && typeof view.listTop === 'number') list.scrollTop = view.listTop
+      if (typeof restoreLayout === 'function') restoreLayout() // the sliders too: see index.html
     } catch (err) {}
   }
 

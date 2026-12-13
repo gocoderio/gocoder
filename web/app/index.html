@@ -1042,6 +1042,7 @@ function dragElement(element, direction){
         document.onpointermove = onMouseMove;
         document.onpointerup = () => {
             document.onpointermove = document.onpointerup = null;
+            saveLayout()
         }
     }
 
@@ -1065,6 +1066,36 @@ function dragElement(element, direction){
     }
 }
 dragElement( document.getElementById("separator"), "H" );
+
+// saveLayout keeps where the two sliders are, between the files and the editor and between the
+// editor and the output, for when the page loads again: restoreLayout puts them there, in proportion
+// to the window.
+function saveLayout() {
+  try {
+    const top = document.querySelector('#second > div.CodeMirror')
+    localStorage.setItem('gocoder.layout', JSON.stringify({ width: window.innerWidth, height: window.innerHeight, dragged: panelDragged,
+      first: document.getElementById('first').offsetWidth, second: document.getElementById('second').offsetWidth,
+      top: top ? top.offsetHeight : null, output: document.getElementById('output').offsetHeight }))
+  } catch (err) {}
+}
+function restoreLayout() {
+  let layout = null
+  try { layout = JSON.parse(localStorage.getItem('gocoder.layout')) } catch (err) {}
+  if (!layout) return
+  const across = window.innerWidth / layout.width
+  const down = window.innerHeight / layout.height
+  if (layout.dragged) {
+    document.getElementById('first').style.width = Math.round(layout.first * across) + 'px'
+    document.getElementById('second').style.width = Math.round(layout.second * across) + 'px'
+    panelDragged = true
+  }
+  const top = document.querySelector('#second > div.CodeMirror')
+  if (top && layout.top) {
+    top.style.height = Math.round(layout.top * down) + 'px'
+    document.getElementById('output').style.height = Math.round(layout.output * down) + 'px'
+  }
+  if (typeof editor !== 'undefined') editor.refresh()
+}
 </script>
 
   <form>
@@ -2667,6 +2698,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function rightSliderStop() {
     document.removeEventListener('mousemove', rightSliderMove);
     document.removeEventListener('mouseup', rightSliderStop);
+    saveLayout()
   }
 
 
