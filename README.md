@@ -27,11 +27,12 @@ The page has one function for scripts and tools that drive it, such as a browser
 
 ```js
 await gocoder.run('package main\nfunc main() { println("hi") }')
-// { ok: true, running: false, stdout: "", stderr: "hi\n", exitCode: 0, error: null, ms: 6 }
+// { id: "run-k3x9-1", ok: true, running: false, stdout: "", stderr: "hi\n", exitCode: 0, error: null, ms: 6 }
 ```
 
 | Field | What it holds |
 |---|---|
+| `id` | Names this run, for `gocoder.wait` and `gocoder.link` |
 | `ok` | `true` when the program compiled and ended without a panic or a non-zero exit |
 | `running` | `true` when the program has not ended yet; `ok` and `exitCode` are then `null`. See `gocoder.wait` below |
 | `stdout`, `stderr` | What the program printed. `stderr` ends with the error text the Run button shows |
@@ -51,7 +52,8 @@ A second argument takes options: `{ args: 'a "b c"' }` gives the program a comma
 - The files are saved in `/home/src/gocoder-run`, the source as `main.go` and tests as `main_test.go`. Each call removes the Go files of the one before.
 - A program that is still running after `timeout` milliseconds (5000 when not given, at most 600000) is stopped, and `error.kind` is `timeout`. Downloading packages and compiling do not count; compiling has a limit of 30 seconds of its own. What the program printed until then is in `stdout`. The Run button stops a program after 5 seconds, and then offers to run it again with another limit, which it keeps until the page is reloaded.
 - `gocoder.stop()` stops the program that is running, whoever started it, and the ones that wait for their turn, and returns whether there were any. Their `gocoder.run` calls then resolve with `error.kind` `stopped`. On the page, the Run button is a Stop button while a program runs.
-- Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait()` waits for it again, and gives its result once it has ended. `gocoder.wait(0)` tells at once how it is doing. `{ wait: 10000 }` and `gocoder.wait(10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
+- Tools that drive a page give up on a call after a while. So `gocoder.run` returns after 25 seconds even when the program has not ended, with `running: true`, what was printed so far and a `hint`. The program goes on: `await gocoder.wait(id)` waits for it again, and gives its result once it has ended, also when other programs were run after it. `gocoder.wait(id, 0)` tells at once how it is doing. Without an `id` it is about the last program. `{ wait: 10000 }` and `gocoder.wait(id, 10000)` return sooner, and `{ wait: Infinity }` waits until the program ends.
+- `await gocoder.link(id)` gives a web address that opens the program in GoCoder with what it printed (`web/app/js/share.js`). It holds the files, the arguments, the input and the last 4000 characters of `stdout` and of `stderr`, in the part after `#`, which a browser does not send to the server. Opening it does not run the program.
 - [`llms.txt`](https://gocoder.io/llms.txt) (`web/llms.txt`) describes these calls for AI assistants. The page links to it. Keep it up to date with this section.
 
 ## Build and run it

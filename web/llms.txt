@@ -27,8 +27,9 @@ Options, all optional:
 - replace: true stops the program that is running, and any that wait, and runs this one at once.
 - wait: how many milliseconds to wait for the program before returning. 25000 when not given. This does not stop the program; timeout does.
 
-It resolves to { ok, running, stdout, stderr, exitCode, error, ms }:
+It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms }:
 
+- id: names this run, for gocoder.wait and gocoder.link.
 - ok: true when the program compiled and ended without a panic or a non-zero exit.
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
@@ -46,13 +47,21 @@ Runs tests, as go test -v does. source is the program or package, and tests is t
 
 The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
 
-## gocoder.wait()
+## gocoder.wait(id, ms)
 
-gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, run this, again if running is still true:
+gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, pass the id of that answer, again if running is still true:
 
-    JSON.stringify(await gocoder.wait())
+    JSON.stringify(await gocoder.wait('run-k3x9-1'))
 
-It waits for the last program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(10000). It also gives the result of a program that has already ended, for example when your tool lost the first answer. gocoder.wait(0) does not wait: it tells at once how the program is doing.
+It waits for that program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(id, 10000). With 0 it does not wait: it tells at once how the program is doing. It also gives the result of a program that has already ended, for example when your tool lost the first answer. Results of the last 20 programs are kept until the page is reloaded.
+
+Without an id, gocoder.wait() and gocoder.wait(ms) are about the last program you ran.
+
+## gocoder.link(id)
+
+Resolves to a web address that opens the program in GoCoder and shows what it printed, to give to a person. Without an id it is for the last program. The program must have ended.
+
+The link holds the files, args, stdin, and the last 4000 characters of stdout and of stderr. They are in the part after #, which a browser does not send to a server, but whoever has the link can read them: leave out passwords and keys. Opening a link does not run the program. A long program makes a long link, which some apps cut, so give the whole of it.
 
 ## gocoder.stop()
 

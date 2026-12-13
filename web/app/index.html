@@ -4,13 +4,14 @@
 
     JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
 
-  It resolves to { ok, running, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
+  It resolves to { id, ok, running, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
   Pass { show: true } as a second argument to see the program and its output on the page too.
   A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
-  If it returns { running: true }, the program needs more time: call gocoder.wait() until it ends.
+  If it returns { running: true }, the program needs more time: call gocoder.wait(id) with its id until it ends.
   To stop it sooner, call gocoder.stop(). Programs run one at a time; { replace: true } stops the others first.
   To run tests, as in a _test.go file: gocoder.test(source, tests).
   For several files, pass { 'main.go': source, 'util.go': source } as the source.
+  For a web address that shows the program with its output: gocoder.link(id).
   All of it: gocoder.help(). What has changed since last time: gocoder.version.
   More: https://gocoder.io/llms.txt and https://github.com/gocoderio/gocoder#run-go-from-a-script
 -->
@@ -942,6 +943,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/fileview.js"></script>
 <script charset="utf-8" src="js/restore.js"></script>
 <script charset="utf-8" src="js/options.js"></script>
+<script charset="utf-8" src="js/share.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1214,7 +1216,9 @@ async function downloadWASM(url) {
     debugLog("location2: " + location.hash)
     debugLog("location3: " + location.hash.slice(1))
     downloadURL = location.hash.slice(1);
-     if (downloadURL != ''){
+    if (linkData() !== '') {
+      openLink(linkData())
+    } else if (downloadURL != ''){
       if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
         url="https://proxy.golang.org/"+downloadURL+"/@latest" //this proxy allows CORS
       }else{
@@ -1704,15 +1708,21 @@ const GOCODER_VERSION = 'not built' // scripts/build.sh fills it in
 window.gocoder = (function () {
   const dir = 'home/src/gocoder-run' // its source files are those of the last call
   let queue = Promise.resolve() // one program at a time: they share the engine
-  // The calls that have not ended, in order. Each is { result, began, started, dropped }: result is
-  // a promise, began is when it was called and then when it started, started whether it has, and
-  // dropped why it will not start, if it was stopped while it waited.
+  // The calls that have not ended, in order. Each is { id, result, began, started, dropped, program }:
+  // result is a promise, began is when it was called and then when it started, started whether it has,
+  // dropped why it will not start, if it was stopped while it waited, and program what link() needs.
   let calls = []
+  // The last calls by their ids, also those that have ended. An id of before the page was loaded
+  // again must not be that of another program, so part of it is random.
+  const MAX_KNOWN = 20
+  const known = new Map()
+  const session = Math.random().toString(36).slice(2, 6).padEnd(4, '0')
+  let lastId = 0
 
   const ready = engineFirstReady
   // Say so where a developer, or a tool that reads the console, will look.
   ready.then(function () {
-    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { ok, running, stdout, stderr, exitCode, error, ms }. If running is true, call  await gocoder.wait()  until it ends. To stop the program, call  gocoder.stop()  To run tests, call  await gocoder.test(source, tests)  All of it: gocoder.help(), or ' + new URL('../llms.txt', location.href))
+    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms }. If running is true, call  await gocoder.wait(id)  until it ends. To stop the program, call  gocoder.stop()  To run tests, call  await gocoder.test(source, tests)  All of it: gocoder.help(), or ' + new URL('../llms.txt', location.href))
   })
 
   // compileErrors makes a list of the lines of a compile error. A line that starts with a space
@@ -1791,7 +1801,7 @@ window.gocoder = (function () {
   }
 
   function checkPath(name, path) {
-    if (!/^[^/\\\s]+(\/[^/\\\s]+)*$/.test(path) || /(^|\/)\.{1,2}(\/|$)/.test(path)) {
+    if (!isFilePath(path)) {
       throw new TypeError(name + ': "' + path + '" is not a name like main.go or calc/calc.go')
     }
   }
@@ -1825,10 +1835,7 @@ window.gocoder = (function () {
     call.began = performance.now()
     writeFiles(files)
     if (options.show) {
-      showFiles()
-      const inFolder = function (name) { return dir + '/' + name === folder + '/' + name.split('/').pop() }
-      const first = Object.keys(files).find(function (name) { return inFolder(name) && name.endsWith('.go') })
-      pathOpen(easyfs.exists('/' + folder + '/main.go') ? folder + '/main.go' : first ? dir + '/' + first : dir)
+      openFirstFile(dir, folder, Object.keys(files))
       document.querySelector('#output').innerHTML = ''
       document.querySelector('#status').innerHTML = ''
       start = Math.round(call.began) // what the page measures the run time from
@@ -1857,10 +1864,18 @@ window.gocoder = (function () {
       return Promise.reject(new TypeError(name + ': timeout is in milliseconds, from 1 to ' + MAX_TIMEOUT))
     }
     if (options.replace) stopAll('stopped before it started: a later call with { replace: true } took its place')
-    const call = { began: performance.now(), started: false, dropped: '' }
-    call.result = queue.then(function () { return runNow(call, files, button, options) }).finally(function () {
+    const call = { id: 'run-' + session + '-' + ++lastId, began: performance.now(), started: false, dropped: '',
+      program: { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
+    call.result = queue.then(function () { return runNow(call, files, button, options) }).then(function (result) {
+      return Object.assign({ id: call.id }, result)
+    }).finally(function () {
       calls = calls.filter(function (other) { return other !== call })
     })
+    known.set(call.id, call)
+    for (const [id, old] of known) { // the oldest first
+      if (known.size <= MAX_KNOWN) break
+      if (!calls.includes(old) && old !== call) known.delete(id)
+    }
     queue = call.result.catch(function () {}) // a failed call must not block the ones after it
     calls.push(call)
     latest = call
@@ -1879,7 +1894,19 @@ window.gocoder = (function () {
   // Tools that drive a page give up on a call after a while, often 30 or 45 seconds. So a
   // call returns before that, and says how to go on.
   const DEFAULT_WAIT = 25000
-  let latest = null // the call that wait() waits for
+  let latest = null // the call that wait() and link() are about when they get no id
+
+  // callOf returns the call with the id, or the last one when id is undefined.
+  function callOf(name, id) {
+    if (id === undefined) {
+      if (!latest) throw new Error(name + ': nothing has been run yet')
+      return latest
+    }
+    if (!known.has(id)) {
+      throw new Error(name + ': there is no program ' + JSON.stringify(id) + '. The id is in the result of gocoder.run. The last ' + MAX_KNOWN + ' are kept, until the page is loaded again')
+    }
+    return known.get(id)
+  }
 
   // waitFor resolves to the result of the call, or after wait milliseconds to what it has
   // printed so far.
@@ -1898,8 +1925,8 @@ window.gocoder = (function () {
 
   // notEnded describes a call whose program still runs, or waits for its turn.
   function notEnded(call) {
-    const result = { ok: null, running: true, stdout: '', stderr: '', exitCode: null, error: null, ms: Math.round(performance.now() - call.began) }
-    const goOn = ' To wait for it, call  await gocoder.wait()  as often as needed.'
+    const result = { id: call.id, ok: null, running: true, stdout: '', stderr: '', exitCode: null, error: null, ms: Math.round(performance.now() - call.began) }
+    const goOn = ' To wait for it, call  await gocoder.wait("' + call.id + '")  as often as needed.'
     if (call.started) {
       result.stdout = printed('stdout')
       result.stderr = printed('stderr')
@@ -1960,10 +1987,19 @@ window.gocoder = (function () {
         defaultTimeout: DEFAULT_TIMEOUT, maxTimeout: MAX_TIMEOUT, defaultWait: DEFAULT_WAIT,
       }
     },
-    // wait goes on waiting for the last run, for at most ms milliseconds (25000 when not
-    // given), and resolves as run does. After the run has ended it gives the result again.
-    wait: function (ms) {
-      return latest ? waitFor(latest, ms) : Promise.reject(new Error('gocoder.wait: nothing has been run yet'))
+    // wait goes on waiting for the program with the id, for at most ms milliseconds (25000 when
+    // not given), and resolves as run does. After it has ended, wait gives the result again.
+    // wait(ms) and wait() are about the last program.
+    wait: async function (id, ms) {
+      if (typeof id === 'number') return waitFor(callOf('gocoder.wait'), id)
+      return waitFor(callOf('gocoder.wait', id), ms)
+    },
+    // link resolves to an address that opens the program, with what it printed. See js/share.js.
+    link: async function (id) {
+      const call = callOf('gocoder.link', id)
+      const result = await waitFor(call, 0)
+      if (result.running) throw new Error('gocoder.link: the program has not ended yet')
+      return programLink(Object.assign({ stdout: result.stdout, stderr: result.stderr }, call.program))
     },
     // stop ends the program that runs now, whoever started it, and the ones that wait for their
     // turn. It reports whether there were any. Their calls resolve with error.kind "stopped" and
