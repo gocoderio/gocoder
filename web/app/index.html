@@ -1552,6 +1552,16 @@ function printedSoFar() {
   }).join('')
 }
 
+// followOutput calls change, which changes what is in the output box, and keeps the end of it in
+// view. If the user has scrolled up to read something, it stays where it is.
+function followOutput(change) {
+  const output = document.querySelector('#output')
+  const top = output.scrollTop
+  const atEnd = top + output.clientHeight >= output.scrollHeight - 20 // within about a line
+  change(output)
+  output.scrollTop = atEnd ? output.scrollHeight : top
+}
+
 const ENGINE_STOPPED = 'GoCoder itself stopped while running this program, and has started again: '
 
 // runProgram runs the program in the folder dir. Until it ends, the Run button is a Stop button.
@@ -1572,8 +1582,8 @@ async function runProgram(dir, buttonName, args, timeout, live, input) {
     if (!live || !first || progress) return
     const text = printedSoFar()
     if (text === shown) return
-    shown = output.textContent = text
-    output.scrollTop = output.scrollHeight
+    shown = text
+    followOutput(function () { output.textContent = text })
   }, 100)
   running++
   button.value = 'Stop'
@@ -1667,7 +1677,7 @@ function runJavascriptCode() {
     line.style.flexBasis = '100%'
     if (color) line.style.color = color
     line.textContent = text
-    logDiv.append(line)
+    followOutput(function () { logDiv.append(line) })
   }
   const originalLog = console.log;
   console.log = (...args) => writeLine(args.join(" "));
@@ -2003,7 +2013,10 @@ function goRunnerCallback(pathName,arr,timeout,buttonName){
   // Program output is text, not HTML: escape it so Go output like <nil> or a<b shows as written.
   const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
-  document.querySelector('#output').innerHTML = escapeHtml(terminalText(myStdout))+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+  followOutput(function (output) {
+    output.innerHTML = escapeHtml(terminalText(myStdout))+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+  })
+  if (myStderr.startsWith('Program compile error=')) document.querySelector('#output').scrollTop = 0 // the first error matters most
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout, buttonName)
   showHints(myStdout, myStderr)
   offerOriginal(myStderr)
