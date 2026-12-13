@@ -194,7 +194,8 @@ const fileStore = (function () {
   function putBackView(view, tries) {
     tries = tries || 0
     if (document.querySelector('#fileName').title.replace(/^\//, '') !== view.path.replace(/^\//, '')) {
-      if (tries < 40) setTimeout(function () { putBackView(view, tries + 1) }, 100)
+      if (tries < 60) setTimeout(function () { putBackView(view, tries + 1) }, 100)
+      else document.documentElement.classList.remove('restoring')
       return
     }
     try {
@@ -203,6 +204,8 @@ const fileStore = (function () {
       const list = document.querySelector('#fileDirs')
       if (list && typeof view.listTop === 'number') list.scrollTop = view.listTop
       if (typeof restoreLayout === 'function') restoreLayout() // the sliders too: see index.html
+      // The panels are shown again once all is in place: see the head of index.html.
+      requestAnimationFrame(function () { document.documentElement.classList.remove('restoring') })
     } catch (err) {}
   }
 

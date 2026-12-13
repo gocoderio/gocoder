@@ -24,6 +24,18 @@
   <title>GoCoder - Go web assembly development in your web browser</title>
 
   <script type="text/javascript" src="js/pako_inflate.js"></script>
+  <!-- When the page loads again, it opens what was open and puts the sliders back, which takes a
+  moment: until then the panels are not shown, so that they do not jump. See wasm/filestore.js. -->
+  <style>html.restoring #first, html.restoring #second, html.restoring #separator { visibility: hidden }</style>
+  <script>
+    try {
+      const view = JSON.parse(localStorage.getItem('gocoder.view'))
+      if (view && view.path && Date.now() - view.at < 864e5) {
+        document.documentElement.classList.add('restoring')
+        setTimeout(function () { document.documentElement.classList.remove('restoring') }, 8000) // whatever happens
+      }
+    } catch (err) {}
+  </script>
   <script charset="utf-8" src="js/jquery.min.js"></script>
   <script charset="utf-8" src="js/wasmin/jquery-linedtextarea.js"></script>
   <script charset="utf-8" src="wasm/easyfs.js"></script> <!-- the file system Go uses in the browser -->
