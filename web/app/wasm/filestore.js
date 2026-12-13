@@ -167,6 +167,44 @@ const fileStore = (function () {
     if (path !== '') easyfs.writeFile('/' + path.replace(/^\//, ''), editor.getValue()) // not with Go, which may have stopped
   }
 
+  // The view, kept in localStorage when the page goes away, as reloading it does: what is open, and
+  // where the editor and the list of files are in it. The page shows it again when it loads.
+  const VIEW = 'gocoder.view'
+  window.addEventListener('pagehide', function () {
+    try {
+      const view = Object.assign(whatIsOpen(), { at: Date.now() })
+      if (typeof editor !== 'undefined') {
+        view.top = editor.getScrollInfo().top
+        view.cursor = editor.getCursor()
+      }
+      const list = document.querySelector('#fileDirs')
+      if (list) view.listTop = list.scrollTop
+      localStorage.setItem(VIEW, JSON.stringify(view))
+    } catch (err) {}
+  })
+  function lastView() {
+    try {
+      const view = JSON.parse(localStorage.getItem(VIEW))
+      return view && Date.now() - view.at < 864e5 ? view : null // a day: after that, as saved with the files
+    } catch (err) {
+      return null
+    }
+  }
+  // putBackView puts the editor and the list where they were, once the file is open again.
+  function putBackView(view, tries) {
+    tries = tries || 0
+    if (document.querySelector('#fileName').title.replace(/^\//, '') !== view.path.replace(/^\//, '')) {
+      if (tries < 40) setTimeout(function () { putBackView(view, tries + 1) }, 100)
+      return
+    }
+    try {
+      if (view.cursor) editor.setCursor(view.cursor)
+      if (typeof view.top === 'number') editor.scrollTo(null, view.top)
+      const list = document.querySelector('#fileDirs')
+      if (list && typeof view.listTop === 'number') list.scrollTop = view.listTop
+    } catch (err) {}
+  }
+
   function whatIsOpen() {
     return {
       path: document.querySelector('#fileName').title,
@@ -237,6 +275,13 @@ const fileStore = (function () {
           openSaved = state
           open = JSON.parse(state)
           if (!open.path || !easyfs.exists('/' + open.path)) open = null
+        }
+        // What was open when the page went away, also when no file changed after it was opened, and
+        // where the editor was in it.
+        const view = lastView()
+        if (view && view.path && easyfs.exists('/' + view.path)) {
+          open = { path: view.path, lesson: view.lesson }
+          setTimeout(function () { putBackView(view) }, 0)
         }
       } catch (err) {
         db = null // go on without saving; showState says so after the first change
