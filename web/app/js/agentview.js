@@ -5,7 +5,7 @@
 (function () {
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
-  const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.patch', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
+  const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.patch', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit', 'repo.sync', 'self.sync',
     'self.open', 'self.build', 'self.try', 'self.goTest', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn', 'network.ask']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
@@ -117,6 +117,7 @@
         const result = await fn.apply(this, args)
         end(result, !(result && result.ok === false))
         if (typeof rounds !== 'undefined') rounds.note(name, result)
+        if (name === 'test' && typeof projectBar !== 'undefined') projectBar.agentTested(args, result)
         return result
       } catch (err) {
         end({ ok: false, error: { kind: 'error', message: err.message } }, false)

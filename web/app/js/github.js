@@ -369,6 +369,56 @@ function repoApi() {
         { timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 
+    // sync takes into a project from open what is newer on GitHub, on its branch, and keeps the changes
+    // made here: a file that changed both here and on GitHub stays as it is here, and is in conflicts.
+    sync: apiCall(async function (name) {
+      const c = await repoChanges(name)
+      const mine = new Set(c.changed.concat(c.added, c.deleted))
+      const began = performance.now()
+      const got = await github('read', { repo: c.meta.repo, ref: c.meta.ref, have: c.meta.base }, 120000)
+      const fromGitHub = performance.now() - began
+      const timing = function () { return { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }
+      if (got.commit === c.meta.commit) {
+        return { ok: true, error: null, project: name, commit: got.commit, updated: [], conflicts: [], hint: 'Nothing is newer on GitHub.', timing: timing() }
+      }
+      const base = Object.assign({}, c.meta.base)
+      const local = Object.assign({}, c.meta.local || {})
+      const write = {}
+      const remove = []
+      const updated = []
+      const conflicts = []
+      for (const [file, content] of Object.entries(got.files)) {
+        if (!isFilePath(file) || file.startsWith('.gocoder/')) continue
+        if (mine.has(file) && c.now[file] !== got.shas[file]) { conflicts.push(file); continue }
+        write[file] = content.text !== undefined ? content.text : bytesOf(content.base64)
+        base[file] = got.shas[file]
+        delete local[file]
+        updated.push(file)
+      }
+      const skipped = function (file) { return got.skipped.some(function (s) { return s === file || s.startsWith(file + ' ') }) }
+      for (const file of Object.keys(c.meta.base)) {
+        if (got.shas[file] !== undefined || skipped(file)) continue
+        if (mine.has(file)) { conflicts.push(file); continue }
+        remove.push(file)
+        delete base[file]
+        delete local[file]
+        updated.push(file)
+      }
+      for (const file of Object.keys(write)) {
+        const sha = await blobSha(typeof write[file] === 'string' ? new TextEncoder().encode(write[file]) : write[file])
+        if (sha !== base[file]) local[file] = sha
+      }
+      write[REPO_META] = JSON.stringify(Object.assign({}, c.meta, { commit: got.commit, base: base, local: local }), null, 1) + '\n'
+      fileStore.saveEditor()
+      writeProject(c.dir, write)
+      remove.forEach(function (file) { removeFile(c.dir, file) })
+      if (remove.length) closeRemoved()
+      showProjectList()
+      const result = { ok: true, error: null, project: name, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(), timing: timing() }
+      if (conflicts.length) result.hint = 'These files changed here and on GitHub, so they stay as they are here: ' + conflicts.join(', ') + '. A commit of them is refused until they are made again on GitHub\'s version: gocoder.repo.diff shows them.'
+      return savedTo(result)
+    }),
+
     // commit commits what has changed in such a project as one commit, on options.branch.
     commit: apiCall(async function (name, options) {
       options = options || {}
@@ -435,6 +485,56 @@ async function commitSelf(options) {
   const now = Object.assign({}, base, put)
   deletes.forEach(function (file) { delete now[file] })
   await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(now), { headers: { 'Content-Type': 'application/json' } }))
+  try { localStorage.setItem('gocoder.selfCommit', made.commit) } catch (err) {}
   return Object.assign({ ok: true, error: null }, made, {
     hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
+}
+
+// syncSelf takes into the project "gocoder" what is newer on the branch test, and keeps the changes
+// made here: a file that changed both here and on test stays as it is here, and is in conflicts. Then
+// changes are counted from test as it is now. Files that are new on test are not taken in.
+async function syncSelf() {
+  notInPreview()
+  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const began = performance.now()
+  const base = await selfBase()
+  const files = selfFiles()
+  const names = Array.from(new Set(Object.keys(base).concat(Object.keys(files))))
+  const have = {}
+  for (const name of names) if (base[name] !== undefined) have[name] = await blobSha(new TextEncoder().encode(base[name]))
+  const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: names, have: have }, 120000)
+  const fromGitHub = performance.now() - began
+  const write = {}
+  const remove = []
+  const updated = []
+  const conflicts = []
+  for (const [name, content] of Object.entries(got.files)) {
+    if (content.text === undefined) continue
+    const mine = files[name] !== base[name]
+    if (mine && files[name] !== content.text) { conflicts.push(name); continue }
+    if (files[name] !== content.text) { write[name] = content.text; updated.push(name) }
+    base[name] = content.text
+  }
+  for (const name of Object.keys(have)) {
+    if (got.shas[name] !== undefined || got.skipped.some(function (s) { return s === name || s.startsWith(name + ' ') })) continue
+    if (files[name] !== base[name]) { conflicts.push(name); continue }
+    if (files[name] !== undefined) { remove.push(name); updated.push(name) }
+    delete base[name]
+  }
+  if (Object.keys(write).length) {
+    const written = await gocoder.projects.write('gocoder', write)
+    if (!written.ok) throw new ApiError(written.error.kind, written.error.message, written.error.hint)
+  }
+  if (remove.length) {
+    const removed = await gocoder.projects.remove('gocoder', remove)
+    if (!removed.ok) throw new ApiError(removed.error.kind, removed.error.message, removed.error.hint)
+  }
+  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(base), { headers: { 'Content-Type': 'application/json' } }))
+  try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
+  const result = { ok: true, error: null, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(),
+    timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }
+  if (conflicts.length) result.hint = 'These files changed here and on test, so they stay as they are here: ' + conflicts.join(', ') + '. gocoder.self.diff shows them against test as it is now.'
+  else if (updated.length) result.hint = 'gocoder.self.build() makes a preview with them.'
+  else result.hint = 'Nothing is newer on test.'
+  return result
 }

@@ -968,6 +968,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/github.js"></script>
 <script charset="utf-8" src="js/agentview.js"></script>
 <script charset="utf-8" src="js/rounds.js"></script>
+<script charset="utf-8" src="js/projectbar.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -2384,7 +2385,7 @@ window.gocoder = (function () {
       return calls.some(function (call) { return call.dir === dir && !call.dropped })
     }),
     // self is GoCoder's own source: open, build, wait, commit. See js/self.js and js/github.js.
-    self: Object.assign(selfApi(), { goTest: apiCall(goTestSelf), use: apiCall(useSelf), restore: apiCall(restoreSelf), try: apiCall(trySelf), diff: apiCall(diffSelf), commit: apiCall(commitSelf) }),
+    self: Object.assign(selfApi(), { goTest: apiCall(goTestSelf), use: apiCall(useSelf), restore: apiCall(restoreSelf), try: apiCall(trySelf), diff: apiCall(diffSelf), commit: apiCall(commitSelf), sync: apiCall(syncSelf) }),
     // github is the person's sign-in to GitHub, and repo GitHub repositories as projects. See js/github.js.
     github: githubApi(),
     // network is what programs may reach on the person's computer and local network: see wasm/network.js.
@@ -2555,8 +2556,11 @@ function goRunnerCallback(pathName,arr,timeout,buttonName){
   const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   // #output is a flex container: flex-basis 100% puts any error on its own line, after the program's output.
   followOutput(function (output) {
-    output.innerHTML = escapeHtml(terminalText(myStdout))+"<b style='color:black;flex-basis:100%'>"+escapeHtml(myStderr)+"</b>"
+    // In a span, so that the links of linkSources stay in the line, not apart in the flex container.
+    output.innerHTML = "<span style='flex-basis:100%'>"+linkSources(escapeHtml(terminalText(myStdout)), pathName)+"</span><b style='color:black;flex-basis:100%'>"+linkSources(escapeHtml(myStderr), pathName)+"</b>"
   })
+  if (buttonName === 'test') showTests(pathName, myStdout) // which passed and failed, at the top, each a link to its test
+  projectBar.ran(pathName, buttonName, myStdout, myStderr)
   if (myStderr.startsWith('Program compile error=')) document.querySelector('#output').scrollTop = 0 // the first error matters most
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout, buttonName)
   rememberRun(pathName, myStdout, myStderr)
