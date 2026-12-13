@@ -107,15 +107,21 @@ async function repoChanges(name) {
   }
   const meta = JSON.parse(easyfs.readTextFile(metaPath))
   fileStore.saveEditor() // the person may be changing one
+  // All the files, also those that projectFiles leaves out (GoCoder's own zz_gocoder_ names): a file of
+  // the repository with such a name must not look deleted.
   const now = {}
-  for (const file of projectFiles(dir)) {
-    if (!file.startsWith('.gocoder/')) now[file] = await blobSha(easyfs.readFile('/' + dir + '/' + file))
+  for (const path of filesIn('/' + dir)) {
+    const file = path.slice(dir.length + 2)
+    if (file.startsWith('.gocoder/')) continue
+    if (!(file in meta.base) && /(^|\/)zz_gocoder_/.test(file)) continue // GoCoder's own, while a program loads
+    now[file] = await blobSha(easyfs.readFile(path))
   }
+  const local = meta.local || {} // files that are not here byte for byte as GitHub has them, such as with a byte order mark
   const changed = []
   const added = []
   for (const [file, sha] of Object.entries(now)) {
     if (!(file in meta.base)) added.push(file)
-    else if (meta.base[file] !== sha) changed.push(file)
+    else if ((local[file] || meta.base[file]) !== sha) changed.push(file)
   }
   const deleted = Object.keys(meta.base).filter(function (file) { return !(file in now) })
   return { dir: dir, meta: meta, now: now, changed: changed.sort(), added: added.sort(), deleted: deleted.sort() }
@@ -151,7 +157,14 @@ function repoApi() {
         files[file] = content.text !== undefined ? content.text : bytesOf(content.base64)
         base[file] = got.shas[file]
       }
-      files[REPO_META] = JSON.stringify({ repo: got.repo, ref: got.ref, commit: got.commit, base: base }, null, 1) + '\n'
+      // A file can come as text without some of its bytes, such as a byte order mark. Its sha as it is
+      // here is kept too, so that it does not look changed when it is not.
+      const local = {}
+      for (const file of Object.keys(base)) {
+        const sha = await blobSha(typeof files[file] === 'string' ? new TextEncoder().encode(files[file]) : files[file])
+        if (sha !== base[file]) local[file] = sha
+      }
+      files[REPO_META] = JSON.stringify({ repo: got.repo, ref: got.ref, commit: got.commit, base: base, local: local }, null, 1) + '\n'
       if (there) {
         fileStore.saveEditor()
         projectFiles(dir).filter(function (file) { return files[file] === undefined }).forEach(function (file) { removeFile(dir, file) })
@@ -178,16 +191,19 @@ function repoApi() {
       const base = {}
       for (const file of c.changed.concat(c.added)) {
         const path = '/' + c.dir + '/' + file
-        files[file] = isText(path) ? easyfs.readTextFile(path) : { base64: base64(easyfs.readFile(path)) }
+        files[file] = { base64: base64(easyfs.readFile(path)) } // byte for byte
         base[file] = c.meta.base[file] === undefined ? null : c.meta.base[file]
       }
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const branch = options.branch || c.meta.ref
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit })
       // The project now has what is on GitHub: later changes are counted from here.
-      const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base) })
-      for (const file of c.changed.concat(c.added)) meta.base[file] = c.now[file]
-      c.deleted.forEach(function (file) { delete meta.base[file] })
+      const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base), local: Object.assign({}, c.meta.local) })
+      for (const file of c.changed.concat(c.added)) {
+        meta.base[file] = c.now[file]
+        delete meta.local[file]
+      }
+      c.deleted.forEach(function (file) { delete meta.base[file]; delete meta.local[file] })
       writeProject(c.dir, { [REPO_META]: JSON.stringify(meta, null, 1) + '\n' })
       return savedTo(Object.assign({ ok: true, error: null, project: name }, made))
     }),
