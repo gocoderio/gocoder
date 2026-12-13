@@ -1723,6 +1723,7 @@ async function runProgram(dir, buttonName, args, timeout, live, input, own) {
   const before = running > 0 ? '' : status.innerHTML // not the clock of another run
   runBegan = performance.now()
   programBegan = Date.now()
+  localNetwork.running(dir)
   // The time so far. goRunnerCallback shows the exact time when the program ends.
   const first = running === 0 // otherwise this one waits, and the output is of another
   let shown = ''
@@ -1803,6 +1804,7 @@ function runTests() {
 }
 
 async function goRunner(fileName,buttonName) {
+  localNetwork.running(fileName)
   const timeout = runTimeout
   document.querySelector('#output').innerHTML = '' //clear old results
   document.querySelector('#status').innerHTML = ''
@@ -2341,6 +2343,8 @@ window.gocoder = (function () {
     self: Object.assign(selfApi(), { use: apiCall(useSelf), restore: apiCall(restoreSelf), try: apiCall(trySelf), diff: apiCall(diffSelf), commit: apiCall(commitSelf) }),
     // github is the person's sign-in to GitHub, and repo GitHub repositories as projects. See js/github.js.
     github: githubApi(),
+    // network is what programs may reach on the person's computer and local network: see wasm/network.js.
+    network: localNetwork.api(),
     repo: repoApi(),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {

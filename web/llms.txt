@@ -228,6 +228,7 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 - What a program prints is cut to 8000 characters of stdout and of stderr in a result, so that a long output does not fill your answer. truncated says when that happened, and gocoder.output gives any part of it.
 - In the scratch space, a call removes the Go files of the call before it, and leaves other files, such as those that a program made.
 - The standard library works. So do public Go modules: import them in the source, and gocoder.run downloads them before the program runs. Downloading and compiling do not count toward timeout. You get the latest version, or the one in go.mod. They are kept in /home/src, each at its own path. One that the person has changed is not replaced by another version: you then get a compile error that says so. Modules that need C code do not work.
+- A program cannot reach this computer or a local network: localhost, 127.x, 10.x, 172.16-31.x, 192.168.x and .local names. The request fails at once with an error that says so, and the page shows the person a card where they can allow the address, such as localhost:11434 for a model that Ollama serves; Options lists what is allowed. await gocoder.network.ask("localhost:11434", "why you need it") shows them that card, and resolves to { allowed, answer } once they have answered; gocoder.network.allowed() lists what is allowed. A script or an agent cannot allow an address itself, and programs from a shared link never reach these addresses. The server there must also allow GoCoder's site, as OLLAMA_ORIGINS does for Ollama.
 - Programs can fetch over https, but a browser refuses sites that do not allow requests from other pages. For those, put the proxy in front of the address: http.Get(os.Getenv("PROXY") + "https://example.com/"). It passes on GET, HEAD and POST, without cookies. Whether a site needs it can change, so there is no list: try without, and look at network and hint in the result.
 - Programs can use syscall/js to run JavaScript in the browser and to work with the page. It is the GoCoder page itself, with the person's files, and nothing limits what such code writes, so run JavaScript that you do not trust in a sandboxed iframe.
 - A program runs in its own folder, as with go run. A relative path such as out.png is next to its main.go.
@@ -246,6 +247,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- Programs cannot reach the person's computer or local network unless the person allows an address, in a card in the page or in Options. gocoder.network.ask asks them.
 - gocoder.projects.grep and gocoder.projects.read find and read parts of files. An edit whose old differs from the file only in spaces or tabs at the starts of lines is made, in the file's indentation, and edited says loose. gocoder.self.try takes files too.
 - gocoder.self.use makes a build the GoCoder of the browser, with the person's files and a backup of them, before it is deployed.
 - gocoder.self.try changes GoCoder, builds it and checks the preview in one call. A file that GoCoder has as the project does no longer counts as a change.
