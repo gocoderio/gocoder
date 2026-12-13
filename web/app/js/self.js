@@ -27,7 +27,20 @@ async function siteSource() {
 // selfBase returns the source that the project was made from, which changes are relative to.
 async function selfBase() {
   const kept = await (await caches.open('gocoder-self')).match('/self/source.json')
-  return kept ? kept.json() : siteSource()
+  const site = await siteSource()
+  if (!kept) return site
+  const base = await kept.json()
+  // A file that is as GoCoder has it now is no change, also when the project was made from an older
+  // GoCoder: it was committed another way, such as with gocoder.repo.commit.
+  let files = {}
+  try { files = selfFiles() } catch (err) {}
+  for (const name of new Set(Object.keys(site).concat(Object.keys(base)))) {
+    if (files[name] === site[name]) {
+      if (site[name] === undefined) delete base[name]
+      else base[name] = site[name]
+    }
+  }
+  return base
 }
 
 // isSelf tells whether the folder is the project with GoCoder's source, or in it.
@@ -253,6 +266,7 @@ function selfApi() {
     return async function (options) {
       await engineFirstReady
       try {
+        notInPreview()
         return await fn(options)
       } catch (err) {
         return failure(err)
@@ -320,4 +334,97 @@ async function showSelf() {
   } catch (err) {
     output.textContent = err.message + (err.hint ? '. ' + err.hint : '')
   }
+}
+
+// notInPreview stops a call of gocoder.self in the preview: it keeps a copy of the files of its own,
+// which is not the project that is changed and committed.
+function notInPreview() {
+  if (IN_PREVIEW) {
+    throw new ApiError('preview', 'this is the preview of GoCoder, whose files are a copy of their own',
+      'Call gocoder.self in GoCoder itself, at /app/. gocoder.self.try checks the preview from there.')
+  }
+}
+
+// openPreview resolves to a frame of this page with the preview in it, once its gocoder is there.
+function openPreview(ms) {
+  return new Promise(function (resolve, reject) {
+    const frame = document.createElement('iframe')
+    frame.src = '/preview/app/?' + Date.now()
+    frame.title = 'the preview that gocoder.self.try checks'
+    frame.setAttribute('aria-hidden', 'true')
+    frame.tabIndex = -1
+    frame.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 1024px; height: 768px; border: 0'
+    document.body.appendChild(frame)
+    const began = Date.now()
+    const poll = setInterval(function () {
+      let api = null
+      try { api = frame.contentWindow.gocoder } catch (err) {}
+      if (api && String(api.version).startsWith('preview-')) {
+        clearInterval(poll)
+        resolve(frame)
+      } else if (Date.now() - began > ms) {
+        clearInterval(poll)
+        frame.remove()
+        reject(new ApiError('preview', 'the preview did not start in ' + ms / 1000 + ' seconds'))
+      }
+    }, 100)
+  })
+}
+
+// trySelf is one round of changing GoCoder, in one call: options.edits change its source as
+// gocoder.projects.edit does, a build makes the preview, options.check runs in that preview, in a
+// frame of this page, and the result has the diff to review and how long each step took. check is a
+// function, or the text of the body of an async function, that gets the preview's gocoder; what it
+// returns is in check.value, and what it throws makes the round fail.
+async function trySelf(options) {
+  options = options || {}
+  notInPreview()
+  if (options.check !== undefined && typeof options.check !== 'function' && typeof options.check !== 'string') {
+    throw new TypeError('gocoder.self.try: check is a function, such as async function (gocoder) { ... }, or the text of its body')
+  }
+  const began = performance.now()
+  const timing = {}
+  let lap = performance.now()
+  const step = function (name) {
+    timing[name] = Math.round(performance.now() - lap)
+    lap = performance.now()
+  }
+  const result = { ok: false, error: null, timing: timing }
+  const end = function (error) {
+    result.error = error || null
+    result.ok = !error
+    timing.total = Math.round(performance.now() - began)
+    return result
+  }
+  if (options.edits !== undefined) {
+    const edited = await gocoder.projects.edit('gocoder', options.edits)
+    step('edit')
+    if (!edited.ok) return end(edited.error)
+    result.edited = edited.edited
+  }
+  const built = await gocoder.self.build({ wait: options.wait || 300000 })
+  step('build')
+  result.build = { ok: built.ok, compiled: built.compiled, version: built.version, steps: built.steps, error: built.error }
+  if (built.running) return end({ kind: 'timeout', message: 'the build is still going: gocoder.self.wait() waits for it' })
+  if (!built.ok) return end(built.error)
+  if (options.check !== undefined) {
+    const frame = await openPreview(60000)
+    step('preview')
+    try {
+      const source = typeof options.check === 'function' ? options.check.toString() : 'async function (gocoder) {\n' + options.check + '\n}'
+      const value = await frame.contentWindow.eval('(' + source + ')')(frame.contentWindow.gocoder)
+      result.check = { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }
+    } catch (err) {
+      result.check = { ok: false, error: { kind: 'check', message: String(err && err.message || err) } }
+    } finally {
+      frame.remove()
+    }
+    step('check')
+  }
+  const diff = await diffSelf({ show: options.show === true, max: options.max })
+  result.diff = { files: diff.files, truncated: diff.truncated }
+  if (options.diff === true) result.diff.diff = diff.diff
+  if (diff.shown) result.diff.shown = true
+  step('diff')
+  return end(result.check && !result.check.ok ? result.check.error : null)
 }

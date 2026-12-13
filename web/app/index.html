@@ -2338,7 +2338,7 @@ window.gocoder = (function () {
       return calls.some(function (call) { return call.dir === dir && !call.dropped })
     }),
     // self is GoCoder's own source: open, build, wait, commit. See js/self.js and js/github.js.
-    self: Object.assign(selfApi(), { diff: apiCall(diffSelf), commit: apiCall(commitSelf) }),
+    self: Object.assign(selfApi(), { try: apiCall(trySelf), diff: apiCall(diffSelf), commit: apiCall(commitSelf) }),
     // github is the person's sign-in to GitHub, and repo GitHub repositories as projects. See js/github.js.
     github: githubApi(),
     repo: repoApi(),

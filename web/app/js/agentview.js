@@ -6,7 +6,7 @@
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
   const SHOWN = ['run', 'test', 'wait', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
-    'self.open', 'self.build', 'self.diff', 'self.commit', 'github.signIn']
+    'self.open', 'self.build', 'self.try', 'self.diff', 'self.commit', 'github.signIn']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
 
@@ -83,6 +83,8 @@
     if (Array.isArray(result.files) && result.diff !== undefined) {
       parts.push(result.files.map(function (f) { return f.file + (f.added !== undefined ? ' +' + f.added + ' −' + f.removed : '') }).join(', ') || 'no changes')
     }
+    if (result.check) parts.push(result.check.ok ? 'check ok' : 'check failed')
+    if (result.diff && Array.isArray(result.diff.files)) parts.push(result.diff.files.length + ' files changed in all')
     if (result.commit && typeof result.commit === 'string' && result.url) parts.push('commit ' + result.commit.slice(0, 7))
     const timing = result.timing || {}
     const slow = Object.keys(timing).filter(function (k) { return typeof timing[k] === 'number' && k !== 'total' && timing[k] >= 50 })

@@ -400,6 +400,7 @@ function repoApi() {
 // diffSelf shows what has changed in the project "gocoder", line by line, before self.commit.
 async function diffSelf(options) {
   options = diffOptions(options)
+  notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const base = await selfBase()
   const files = selfFiles()
@@ -415,6 +416,7 @@ async function diffSelf(options) {
 // one commit. test.gocoder.io shows the branch test a few minutes later.
 async function commitSelf(options) {
   options = options || {}
+  notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const base = await selfBase()
   const files = selfFiles()
