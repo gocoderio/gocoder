@@ -31,7 +31,8 @@ only commit where they have write access and the app is installed.
 2. Install the app on `gocoderio/gocoder` (Install App, Only select repositories).
 3. Put the app's Client ID in `GITHUB_CLIENT_ID` in `wrangler.jsonc`, and its address for installing
    (`https://github.com/apps/<its name>/installations/new`) in `GITHUB_APP_URL`.
-4. Make a client secret in the app's settings, and give it to the Worker, from this folder:
+4. Make a client secret (the app's settings, Credentials, Client secrets, New secret), and give it to the
+   Worker, from this folder:
 
    ```bash
    npx wrangler@4 secret put GITHUB_CLIENT_SECRET
