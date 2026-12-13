@@ -234,7 +234,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
-- GoCoder reads from and commits to GitHub itself: gocoder.github, gocoder.repo and gocoder.self.commit, with the person's GitHub sign-in, which commit.gocoder.io keeps.
+- GoCoder reads from and commits to GitHub itself: gocoder.github, gocoder.repo and gocoder.self.commit, with the person's GitHub sign-in, which commit.gocoder.io keeps. gocoder.repo.commit commits only the files that were edited, byte for byte.
 - gocoder.self builds GoCoder in the browser: change its source, and see the result at /preview/app/ in seconds.
 - gocoder.status() tells in one call what a script needs to know first. WebMCP has edit_go_project, read_go_output and go_status.
 - A result has at most 8000 characters of stdout and of stderr, unless the option output says otherwise. truncated says what was cut, and gocoder.output gives it. A test that failed has output, what it logged.
