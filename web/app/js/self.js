@@ -2,7 +2,8 @@
 // project "gocoder".
 //
 // The project has GoCoder's own source, which scripts/selfbuild.go puts on the site. A build shows
-// the changed page at /preview/app/, in this browser only: preview/sw.js gives the files from a cache.
+// the changed page at /preview/app/, in this browser only: preview/sw.js gives the files from a cache,
+// or, in a browser that does not run it, preview/app/index.html writes the page from that cache.
 // When the Go files differ from those of the site, they are compiled first, by wasm/gobuild.js.
 // The preview keeps its files in a database of its own (wasm/filestore.js).
 
@@ -131,17 +132,16 @@ function compileSelf(goFiles, onProgress) {
   }).finally(function () { worker.terminate() })
 }
 
-// previewReady resolves when /preview/ is served by preview/sw.js.
+// previewReady resolves when /preview/ can show the build: with preview/sw.js where the browser runs
+// it. Some do not allow service workers, such as a private window or the browser built into an app,
+// even when they have the API. There preview/app/index.html shows the build instead.
 async function previewReady() {
-  if (!navigator.serviceWorker) throw new ApiError('unsupported', 'this browser does not allow the preview here', 'It needs a service worker, which a private window may not have.')
-  // A browser can have the API and still refuse to register: a private window, or the browser built
-  // into an app, may not allow service workers. The build itself has worked by now, so say that.
+  if (!navigator.serviceWorker) return
   let registration
   try {
     registration = await navigator.serviceWorker.register('/preview/sw.js')
   } catch (err) {
-    throw new ApiError('unsupported', 'GoCoder was built, but this browser does not allow the preview here: it refused the service worker (' + err.message + ')',
-      'Open GoCoder in Chrome, Safari or Firefox, in a window that is not private, and build again to see the preview.')
+    return
   }
   const worker = registration.installing || registration.waiting
   if (!worker) return
