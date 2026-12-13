@@ -24,10 +24,11 @@ Options, all optional:
 - args: a command line for the program, as one string.
 - stdin: what the program reads from os.Stdin, as one string. Without it, reading gives io.EOF.
 - folder: which folder of the files to run or test, such as "cmd/app". The top one when not given.
+- files: true also returns what is in the files that the program made. See files below.
 - replace: true stops the program that is running, and any that wait, and runs this one at once.
 - wait: how many milliseconds to wait for the program before returning. 25000 when not given. This does not stop the program; timeout does.
 
-It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms }:
+It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms, files }:
 
 - id: names this run, for gocoder.wait and gocoder.link.
 - ok: true when the program compiled and ended without a panic or a non-zero exit.
@@ -35,6 +36,7 @@ It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms }:
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - queued: only there when the program has not started yet: how many programs it waits for.
 - error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message }, of at most 10 for each package.
+- files: the files that the program made or changed, as a list of { name, size }, once it has ended. Use gocoder.file(name) to get one. With the option files: true each also has its contents: text, or type and base64 when it is not text. A file of more than 1000000 bytes then has only its name and size.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch.
 
 ## gocoder.test(source, tests, options)
@@ -56,6 +58,15 @@ gocoder.run returns after 25 seconds even when the program has not ended, so tha
 It waits for that program for up to 25 seconds, or for the milliseconds you give it: gocoder.wait(id, 10000). With 0 it does not wait: it tells at once how the program is doing. It also gives the result of a program that has already ended, for example when your tool lost the first answer. Results of the last 20 programs are kept until the page is reloaded.
 
 Without an id, gocoder.wait() and gocoder.wait(ms) are about the last program you ran.
+
+## gocoder.file(name)
+
+Resolves to a file that a program made: { name, size, text }, or { name, size, type, base64 } when it is not text. type is such as image/png. name is as in files of the result:
+
+    const result = await gocoder.run('package main\nimport "os"\nfunc main() { os.WriteFile("data.csv", []byte("a,b\\n1,2\\n"), 0o644) }')
+    JSON.stringify(await gocoder.file(result.files[0].name))
+
+It gives the file as it is now: a later program can have changed it. Look at size first, as your tool may cut a long answer. To see a picture, run the program with { show: true }: a button under the output shows it.
 
 ## gocoder.link(id)
 

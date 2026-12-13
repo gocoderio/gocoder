@@ -4,7 +4,7 @@
 
     JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
 
-  It resolves to { id, ok, running, stdout, stderr, exitCode, error: { kind, message, line } or null, ms }.
+  It resolves to { id, ok, running, stdout, stderr, exitCode, error: { kind, message, line } or null, ms, files }.
   Pass { show: true } as a second argument to see the program and its output on the page too.
   A program is stopped after 5 seconds; { timeout: 20000 } gives it 20.
   If it returns { running: true }, the program needs more time: call gocoder.wait(id) with its id until it ends.
@@ -1852,7 +1852,7 @@ window.gocoder = (function () {
   const ready = engineFirstReady
   // Say so where a developer, or a tool that reads the console, will look.
   ready.then(function () {
-    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms }. If running is true, call  await gocoder.wait(id)  until it ends. To stop the program, call  gocoder.stop()  To run tests, call  await gocoder.test(source, tests)  All of it: gocoder.help(), or ' + new URL('../llms.txt', location.href))
+    console.info('GoCoder: to run Go from a script, call  await gocoder.run(source, { timeout: 5000 })  It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms, files }. If running is true, call  await gocoder.wait(id)  until it ends. To stop the program, call  gocoder.stop()  To run tests, call  await gocoder.test(source, tests)  All of it: gocoder.help(), or ' + new URL('../llms.txt', location.href))
   })
 
   // compileErrors makes a list of the lines of a compile error. A line that starts with a space
@@ -1950,6 +1950,26 @@ window.gocoder = (function () {
     for (const name of Object.keys(files)) goAddFile(dir + '/' + name, files[name])
   }
 
+  // fileOf returns the file at path as { name, size }, and with contents also what is in it: text,
+  // or else type and base64. The name is as in the files of a call, or the whole path elsewhere.
+  function fileOf(path, contents) {
+    const inDir = path.startsWith('/' + dir + '/')
+    const file = { name: inDir ? path.slice(dir.length + 2) : path, size: easyfs.stat(path).size }
+    if (!contents) return file
+    if (isText(path)) return Object.assign(file, { text: easyfs.readTextFile(path) })
+    return Object.assign(file, { type: mediaType(path) || 'application/octet-stream', base64: base64(easyfs.readFile(path)) })
+  }
+
+  // madeFiles returns the files that the program which has just ended wrote.
+  const MAX_CONTENTS = 1000000 // bytes of a file that a result holds
+  function madeFiles(contents) {
+    const open = '/' + trimSlashes(document.querySelector('#fileName').title)
+    return filesSince(programBegan).filter(function (path) {
+      // not the output itself, nor what the user types on the page meanwhile
+      return !path.startsWith('/tmp/run/') && (path !== open || path.startsWith('/' + dir + '/'))
+    }).map(function (path) { return fileOf(path, contents && easyfs.stat(path).size <= MAX_CONTENTS) })
+  }
+
   // runNow runs a call when it is its turn. button is "run" or "test".
   async function runNow(call, files, button, options) {
     await ready
@@ -1970,13 +1990,17 @@ window.gocoder = (function () {
       document.querySelector('#status').innerHTML = ''
       start = Math.round(call.began) // what the page measures the run time from
     }
+    const now = Date.now()
+    while (Date.now() === now); // at most a millisecond, so that files written until here are older than those of the program
     const response = await runProgram(folder, button, options.args || '', timeout, Boolean(options.show), options.stdin)
     if (!Array.isArray(response) || response.length < 2) {
       return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - call.began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
+    const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test')
+    result.files = madeFiles(options.files)
     if (options.show) goRunnerCallback(folder, response, timeout, button)
-    return describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test')
+    return result
   }
 
   // add puts a call in the queue, and returns what it resolves to.
@@ -1997,7 +2021,7 @@ window.gocoder = (function () {
     const call = { id: 'run-' + session + '-' + ++lastId, began: performance.now(), started: false, dropped: '',
       program: { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
     call.result = queue.then(function () { return runNow(call, files, button, options) }).then(function (result) {
-      return Object.assign({ id: call.id }, result)
+      return Object.assign({ id: call.id }, result, { files: result.files || [] })
     }).finally(function () {
       calls = calls.filter(function (other) { return other !== call })
     })
@@ -2123,6 +2147,15 @@ window.gocoder = (function () {
     wait: async function (id, ms) {
       if (typeof id === 'number') return waitFor(callOf('gocoder.wait'), id)
       return waitFor(callOf('gocoder.wait', id), ms)
+    },
+    // file resolves to what is in a file that a program made: { name, size, text }, or
+    // { name, size, type, base64 } when it is not text.
+    file: async function (name) {
+      if (typeof name !== 'string') throw new TypeError('gocoder.file: the argument is the name of a file, as in the files of a result')
+      await ready
+      const path = name.startsWith('/') ? name : '/' + dir + '/' + name
+      if (!easyfs.exists(path) || easyfs.stat(path).isDirectory) throw new Error('gocoder.file: there is no file ' + path)
+      return fileOf(path, true)
     },
     // link resolves to an address that opens the program, with what it printed. See js/share.js.
     link: async function (id) {

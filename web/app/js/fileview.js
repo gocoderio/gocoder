@@ -110,15 +110,15 @@ function closeFileView() {
 // The list at the left also follows the file in the editor, whose path is this title.
 new MutationObserver(markOpenFile).observe(document.querySelector('#fileName'), { attributeFilter: ['title'] })
 
-// mediaSince returns the paths of the media files that were written at or after time.
-function mediaSince(time) {
+// filesSince returns the paths of the files that were written at or after time.
+function filesSince(time) {
   const found = []
   const look = function (folder) {
     for (const name of easyfs.readdir(folder || '/')) {
       const path = folder + '/' + name
       const stat = easyfs.stat(path)
       if (stat.isDirectory) look(path)
-      else if (mediaType(path) !== '' && stat.size > 0 && stat.modified.getTime() >= time) found.push(path)
+      else if (stat.modified.getTime() >= time) found.push(path)
     }
   }
   look('')
@@ -133,7 +133,7 @@ let thumbnails = [] // the URLs of the small pictures there
 function showMadeFiles(time) {
   thumbnails.forEach(URL.revokeObjectURL)
   thumbnails = []
-  const made = mediaSince(time)
+  const made = filesSince(time).filter(function (path) { return mediaType(path) !== '' && easyfs.stat(path).size > 0 })
   if (made.length === 0) return
   const output = document.querySelector('#output')
   const row = document.createElement('div')

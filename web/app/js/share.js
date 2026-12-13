@@ -22,6 +22,13 @@ function openFirstFile(dir, folder, files) {
   pathOpen(easyfs.exists('/' + folder + '/main.go') ? folder + '/main.go' : first ? dir + '/' + first : dir)
 }
 
+// base64 returns the bytes as text.
+function base64(bytes) {
+  let binary = ''
+  bytes.forEach(function (byte) { binary += String.fromCharCode(byte) })
+  return btoa(binary)
+}
+
 // programLink makes the link. program is { files, folder, args, stdin, stdout, stderr }.
 async function programLink(program) {
   const cut = function (text) {
@@ -31,9 +38,7 @@ async function programLink(program) {
   const bytes = new TextEncoder().encode(json)
   if (bytes.length > LINK_MAX) throw new Error('gocoder.link: the program is too large for a link')
   const packed = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
-  let binary = ''
-  packed.forEach(function (byte) { binary += String.fromCharCode(byte) })
-  const data = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const data = base64(packed).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   // Nobody else can open an address of this computer.
   const page = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'https://gocoder.io/app/' : location.origin + location.pathname
   return page + '#run=' + data
