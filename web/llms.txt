@@ -83,6 +83,10 @@ Runs tests, as go test -v does. source is the program or package, and tests is t
 
 The options and the result are those of gocoder.run. The result also has tests, a list of { name, result, ms }, where result is pass, fail or skip. A test that failed also has output, what it logged: the reason, often with its file and line. When tests fail, error.kind is test and stdout says why. args takes flags of go test, such as "-run TestAdd", "-bench ." or "-short". Subtests, examples with an Output comment, benchmarks and TestMain work. -race, -cover and -fuzz do not.
 
+A repository's packages are often in folders: gocoder.test({ project: "lru", folder: "simplelru" }) runs the tests of that folder, as go test ./simplelru does.
+
+Some test files use what GoCoder cannot run, and then no test of the folder could load. When the only problems are in test files, gocoder.test runs the other tests without those files, and the result has skipped, a list of { file, why }. The files stay as they are. The option skip: ["json_test.go"] leaves files out from the start, and skip: [] turns this off.
+
 ## gocoder.projects
 
 A project is a folder of files with a name of 1 to 64 of the characters a-z, 0-9, - and _, such as word-count. The first character is a letter or a digit.
@@ -236,6 +240,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.test runs the other tests when some test files cannot load in GoCoder, and skipped says which and why. The option folder runs the tests of a package in a folder of a project.
 - GoCoder reads from and commits to GitHub itself: gocoder.github, gocoder.repo and gocoder.self.commit, with the person's GitHub sign-in, which commit.gocoder.io keeps. gocoder.repo.commit commits only the files that were edited, byte for byte. gocoder.repo.diff and gocoder.self.diff show the changed lines before a commit, and opening a repository again fetches only what changed.
 - gocoder.self builds GoCoder in the browser: change its source, and see the result at /preview/app/ in seconds.
 - gocoder.status() tells in one call what a script needs to know first. WebMCP has edit_go_project, read_go_output and go_status.

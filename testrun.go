@@ -293,14 +293,25 @@ var goTestFlags = map[string]bool{
 	"tags": false, "mod": false, "vet": false, "fullpath": false, "outputdir": false, "artifacts": false,
 }
 
-// testArgs returns the arguments for the tests, from those of go test.
-func testArgs(args []string) ([]string, error) {
+// testArgs returns the arguments for the tests, from those of go test, and the test files to skip,
+// which -gocoder.skip=a_test.go,b_test.go names: GoCoder's own flag.
+func testArgs(args []string) ([]string, []string, error) {
 	out := []string{"-test.v=true"}
+	var skip []string
 	for i, arg := range args {
 		if arg == "-args" || arg == "--args" {
-			return append(out, args[i+1:]...), nil
+			return append(out, args[i+1:]...), skip, nil
 		}
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		if strings.HasPrefix(arg, "-") && name == "gocoder.skip" {
+			for _, file := range strings.Split(value, ",") {
+				if !hasValue || !strings.HasSuffix(file, "_test.go") || strings.ContainsAny(file, "/\\") {
+					return nil, nil, fmt.Errorf("-gocoder.skip is a list of test files of the folder, such as -gocoder.skip=json_test.go,x_test.go")
+				}
+				skip = append(skip, file)
+			}
+			continue
+		}
 		name = strings.TrimPrefix(name, "test.")
 		supported, known := goTestFlags[name]
 		if !strings.HasPrefix(arg, "-") || !known {
@@ -308,7 +319,7 @@ func testArgs(args []string) ([]string, error) {
 			continue
 		}
 		if !supported {
-			return nil, fmt.Errorf("The flag -%s of go test does not work in GoCoder.", name)
+			return nil, nil, fmt.Errorf("The flag -%s of go test does not work in GoCoder.", name)
 		}
 		arg = "-test." + name
 		if hasValue {
@@ -316,7 +327,7 @@ func testArgs(args []string) ([]string, error) {
 		}
 		out = append(out, arg)
 	}
-	return out, nil
+	return out, skip, nil
 }
 
 // testRun is one run of tests.

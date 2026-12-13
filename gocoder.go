@@ -175,6 +175,10 @@ func gorun(pathName, buttonName string, userArgs []string, timeout time.Duration
 // the folder own, such as home/src/gocoder-run, and in /tmp.
 var limitWrites = func(own string) {}
 
+// hideFiles is set in gocoder_wasm.go: until the function that it returns is called, Go does not see
+// those files in their folders. A test run leaves out this way the test files that it is told to skip.
+var hideFiles = func(paths []string) func() { return func() {} }
+
 // gorunInput is gorun for a program that reads input from its standard input. own is for a program
 // that a script runs, not the user: the folder that limitWrites is called with. The modules that
 // the user has changed are then left as they are too. With "" the program can write anywhere.
@@ -213,16 +217,24 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	pkgPath := strings.TrimPrefix(dir, goPath+"/src/") // its import path
 	sources := map[string]string{dir + "/" + entryFile: entrySource}
 	var tests *testFiles
+	unhide := func() {}
+	defer func() { unhide() }()
 	if isTest {
-		var err error
+		args, skip, err := testArgs(userArgs)
+		if err != nil {
+			return "", err.Error() + "\nexit status 2\n"
+		}
+		userArgs = args
+		hide := make([]string, len(skip))
+		for i, name := range skip {
+			hide[i] = dir + "/" + name
+		}
+		unhide = hideFiles(hide)
 		if tests, err = findTests(dir); err != nil {
 			return "", "Program compile error=[" + err.Error() + "]"
 		}
 		if tests == nil {
 			return "?   \t" + pkgPath + "\t[no test files]\n", ""
-		}
-		if userArgs, err = testArgs(userArgs); err != nil {
-			return "", err.Error() + "\nexit status 2\n"
 		}
 		pkgPath, sources = tests.loadPath(), tests.sources()
 	}
@@ -365,6 +377,8 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		IgnoreUnusedExprs: true,
 		IgnoreTestFiles:   true,
 	}, pkgPath)
+	unhide()
+	unhide = func() {}
 	for name := range sources {
 		os.Remove(rooted(name))
 	}

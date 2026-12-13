@@ -2009,6 +2009,23 @@ window.gocoder = (function () {
     }).map(function (path) { return fileOf(path, dir, contents ? MAX_CONTENTS : undefined) })
   }
 
+  // unloadableTests lists the test files of folder that stopped its tests from loading, each with the
+  // first problem in it, when every problem that names a file is in one of them. Otherwise it is empty.
+  function unloadableTests(stderr, folder) {
+    const m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr)
+    if (!m) return []
+    const found = new Map()
+    let other = false
+    for (const line of m[1].split('\n')) {
+      const p = /^\s*\/?(\S+?\.go):\d+(?::\d+)?: (.*)$/.exec(line)
+      if (!p) continue
+      const name = p[1].startsWith(folder + '/') ? p[1].slice(folder.length + 1) : ''
+      if (!/^[^/]+_test\.go$/.test(name)) other = true
+      else if (!found.has(name)) found.set(name, p[2].slice(0, 400))
+    }
+    return other ? [] : Array.from(found, function ([file, why]) { return { file: file, why: why } })
+  }
+
   // runNow runs a call when it is its turn. button is "run" or "test".
   async function runNow(call, files, button, options) {
     await ready
@@ -2047,13 +2064,27 @@ window.gocoder = (function () {
     }
     const now = Date.now()
     while (Date.now() === now); // at most a millisecond, so that files written until here are older than those of the program
-    const response = await runProgram(folder, button, options.args || '', timeout, Boolean(options.show), options.stdin, dir)
+    const skipArg = function (files) { return files.length > 0 ? '-gocoder.skip=' + files.join(',') + ' ' : '' }
+    let skipped = (options.skip || []).map(function (file) { return { file: file, why: 'the option skip' } })
+    let response = await runProgram(folder, button, skipArg(options.skip || []) + (options.args || ''), timeout, Boolean(options.show), options.stdin, dir)
+    // A test file that GoCoder cannot load stops all the tests from running. Run the others without it.
+    if (button === 'test' && options.skip === undefined && Array.isArray(response)) {
+      const cannot = unloadableTests(response[1], folder)
+      if (cannot.length > 0) {
+        skipped = cannot
+        response = await runProgram(folder, button, skipArg(cannot.map(function (s) { return s.file })) + (options.args || ''), timeout, Boolean(options.show), options.stdin, dir)
+      }
+    }
     if (!Array.isArray(response) || response.length < 2) {
       if (putBack) putBack([])
       return { ok: false, running: false, stdout: '', stderr: '', exitCode: 2, ms: Math.round(performance.now() - call.began),
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
     const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test', dir)
+    if (skipped.length > 0) {
+      result.skipped = skipped
+      result.hint = [result.hint, 'These test files did not run: ' + skipped.map(function (s) { return s.file }).join(', ') + '. skipped says why.'].filter(Boolean).join('\n')
+    }
     result.files = madeFiles(dir, options.files)
     if (edited !== null) result.edited = edited
     if (options.show) goRunnerCallback(folder, response, timeout, button)
@@ -2101,6 +2132,9 @@ window.gocoder = (function () {
       if (options.edits !== undefined && project === undefined) throw new TypeError(name + ': edits is for a project, such as { project: "word-count", edits: [...] }')
       if (options.edits !== undefined && !(Array.isArray(options.edits) && options.edits.length > 0)) throw new TypeError(name + ': edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new TypeError(name + ': stdin is a string')
+      if (options.skip !== undefined && (button !== 'test' || !Array.isArray(options.skip) || !options.skip.every(function (file) { return typeof file === 'string' && /^[^/\\,\s]+_test\.go$/.test(file) }))) {
+        throw new TypeError(name + ': skip is for gocoder.test: the test files of the folder to leave out, such as ["json_test.go"], or [] for none')
+      }
       if (options.output !== undefined && options.output !== 'all' && !(Number.isInteger(options.output) && options.output >= 100)) throw new TypeError(name + ': output is how many characters of stdout and of stderr to return, 100 or more, or "all"')
     } catch (err) {
       return reject(err)

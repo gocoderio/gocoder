@@ -114,6 +114,15 @@ func setup() {
 		limited = own != ""
 		js.Global().Call("goLimitWrites", own)
 	}
+	hideFiles = func(paths []string) func() {
+		list := make([]any, len(paths))
+		for i, path := range paths {
+			list[i] = rooted(path)
+		}
+		easyfs := js.Global().Get("easyfs")
+		easyfs.Call("hide", list)
+		return func() { easyfs.Call("hide", []any{}) }
+	}
 	ownWrite = func() func() {
 		if !limited {
 			return func() {}

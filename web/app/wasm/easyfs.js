@@ -20,6 +20,7 @@
 	const nodes = new Map(); // absolute path -> node
 	const fds = new Map();   // file descriptor -> { path, node, pos, flags }
 	let nextIno = 1, nextFd = 3, cwd = "/";
+	let hidden = new Set(); // paths that Go programs do not see in a listing now: easyfs.hide
 	const pending = { 1: "", 2: "" }; // console output not yet ended by a newline
 	const outputDecoders = { 1: new TextDecoder(), 2: new TextDecoder() }; // a character can be split across writes
 
@@ -194,9 +195,9 @@
 		lstat: withCallback(path => statOf(lookup(path)[1])),
 		mkdir: withCallback((path, mode) => { create(path, true, mode); }),
 		readdir: withCallback(path => {
-			const n = lookup(path)[1];
+			const [p, n] = lookup(path);
 			if (!n.dir) throw fsError("ENOTDIR", path);
-			return [...n.children].sort();
+			return [...n.children].filter(c => !hidden.has((p === "/" ? "" : p) + "/" + c)).sort();
 		}),
 		unlink: withCallback(path => {
 			const [p, n] = lookup(path);
@@ -316,6 +317,11 @@
 				if (!n) create(d, true, 0o755);
 				else if (!n.dir) throw fsError("ENOTDIR", d);
 			}
+		},
+		// hide leaves paths out of the listings that Go programs get, until it is called again. The files
+		// stay, and the page still lists them.
+		hide(paths) {
+			hidden = new Set(paths.map(resolve));
 		},
 		// remove deletes a file, or a directory and everything in it.
 		remove(path) {
