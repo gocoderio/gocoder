@@ -114,6 +114,13 @@ func setup() {
 		limited = own != ""
 		js.Global().Call("goLimitWrites", own)
 	}
+	reportTiming = func(steps []string, ms []int64) {
+		timing := map[string]any{}
+		for i, step := range steps {
+			timing[step] = int(ms[i])
+		}
+		js.Global().Set("goLastTiming", timing)
+	}
 	hideFiles = func(paths []string) func() {
 		list := make([]any, len(paths))
 		for i, path := range paths {

@@ -179,6 +179,36 @@ var limitWrites = func(own string) {}
 // those files in their folders. A test run leaves out this way the test files that it is told to skip.
 var hideFiles = func(paths []string) func() { return func() {} }
 
+// reportTiming is set in gocoder_wasm.go: it gives the page how long the parts of a run took.
+var reportTiming = func(steps []string, ms []int64) {}
+
+// runSteps are the parts of a run: finding its files and tests, downloading the modules it imports,
+// loading (compiling) it, and running it.
+var runSteps = []string{"prepare", "download", "load", "run"}
+
+// runTiming measures the parts of a run, in milliseconds.
+type runTiming struct {
+	last  time.Time
+	steps []string
+	ms    []int64
+}
+
+// end ends the part that is going on now.
+func (t *runTiming) end() {
+	now := time.Now()
+	if len(t.steps) < len(runSteps) {
+		t.steps = append(t.steps, runSteps[len(t.steps)])
+		t.ms = append(t.ms, now.Sub(t.last).Milliseconds())
+	}
+	t.last = now
+}
+
+// report ends the part that is going on, which is the last one, and gives them all to the page.
+func (t *runTiming) report() {
+	t.end()
+	reportTiming(t.steps, t.ms)
+}
+
 // gorunInput is gorun for a program that reads input from its standard input. own is for a program
 // that a script runs, not the user: the folder that limitWrites is called with. The modules that
 // the user has changed are then left as they are too. With "" the program can write anywhere.
@@ -186,6 +216,8 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	printCaller()
 	runMu.Lock()
 	defer runMu.Unlock()
+	timing := &runTiming{last: time.Now()}
+	defer timing.report()
 	stopCtx, stopNow := context.WithCancel(context.Background())
 	defer stopNow()
 	setStop(stopNow)
@@ -238,7 +270,9 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		}
 		pkgPath, sources = tests.loadPath(), tests.sources()
 	}
+	timing.end() // prepare
 	packages, err := fetchImports(stopCtx, dir, isTest, own != "") // before the clock of timeout starts
+	timing.end() // download
 	if err != nil {
 		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
 			return "", text
@@ -377,6 +411,7 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		IgnoreUnusedExprs: true,
 		IgnoreTestFiles:   true,
 	}, pkgPath)
+	timing.end() // load
 	unhide()
 	unhide = func() {}
 	for name := range sources {

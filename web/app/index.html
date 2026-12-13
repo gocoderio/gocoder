@@ -954,6 +954,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/projects.js"></script>
 <script charset="utf-8" src="js/self.js"></script>
 <script charset="utf-8" src="js/github.js"></script>
+<script charset="utf-8" src="js/agentview.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1207,7 +1208,7 @@ easyfs.onOutput = (function () {
 })()
 
 async function downloadWASM(url) {
-	resp = await fetch(url);
+	resp = await fetch(url, { cache: 'no-cache' }); // a copy from the browser's cache could be of an older GoCoder
   let wasmBytes = await resp.arrayBuffer();
   // The binary is stored gzipped (static hosts cap file size). Unpack it if the host did not already.
   var head = new Uint8Array(wasmBytes, 0, 2);
@@ -2041,6 +2042,7 @@ window.gocoder = (function () {
     let edited = null // what the option edits changed
     const folder = options.folder ? dir + '/' + options.folder : dir
     call.started = true
+    const queued = performance.now() - call.began // waiting for the calls before it
     call.began = performance.now()
     if (call.project === undefined) {
       writeFiles(files)
@@ -2064,6 +2066,7 @@ window.gocoder = (function () {
     }
     const now = Date.now()
     while (Date.now() === now); // at most a millisecond, so that files written until here are older than those of the program
+    window.goLastTiming = null
     const skipArg = function (files) { return files.length > 0 ? '-gocoder.skip=' + files.join(',') + ' ' : '' }
     let skipped = (options.skip || []).map(function (file) { return { file: file, why: 'the option skip' } })
     let response = await runProgram(folder, button, skipArg(options.skip || []) + (options.args || ''), timeout, Boolean(options.show), options.stdin, dir)
@@ -2081,6 +2084,9 @@ window.gocoder = (function () {
         error: { kind: 'internal', message: 'the engine did not answer: ' + response, line: null } }
     }
     const result = describe(response[0], response[1], Math.round(performance.now() - runBegan), button === 'test', dir)
+    // How long each part took, in milliseconds, to see where the time goes. total is from the call.
+    result.timing = Object.assign({ queued: Math.round(queued) }, window.goLastTiming || {}, { total: Math.round(queued + performance.now() - call.began) })
+    if (skipped.length > 0 && options.skip === undefined) result.timing.retried = true // without the files in skipped
     if (skipped.length > 0) {
       result.skipped = skipped
       result.hint = [result.hint, 'These test files did not run: ' + skipped.map(function (s) { return s.file }).join(', ') + '. skipped says why.'].filter(Boolean).join('\n')

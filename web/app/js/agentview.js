@@ -1,0 +1,172 @@
+// What a script or an AI agent does with window.gocoder, shown in the page as it happens, so the
+// person can follow it: each call with how it ended and how long it took. And a diff in the place of
+// the editor, for the person to review: gocoder.repo.diff and gocoder.self.diff with { show: true }.
+
+(function () {
+  // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
+  // fill the list without telling the person anything.
+  const SHOWN = ['run', 'test', 'wait', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
+    'self.open', 'self.build', 'self.diff', 'self.commit', 'github.signIn']
+  const MAX = 8 // calls in the list
+  const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
+
+  let box = null
+  let hideTimer = null
+
+  const style = document.createElement('style')
+  style.textContent = [
+    '#agentActivity { position: fixed; top: 76px; right: 12px; width: min(380px, 70vw); max-height: 45vh; overflow-y: auto; z-index: 60;',
+    '  background: rgba(255,255,255,.96); border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15);',
+    '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
+    '#agentActivity .aaHead { display: flex; justify-content: space-between; padding: 4px 8px; font-weight: 600; border-bottom: 1px solid #eee }',
+    '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
+    '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
+    '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
+    '#agentActivity .aaName { font-family: ui-monospace, Menlo, monospace }',
+    '#agentActivity .aaMore { color: #666 }',
+    '#agentActivity .aaRun::before { content: "\\25B6  "; color: #1a73e8 }',
+    '#agentActivity .aaOk::before { content: "\\2713  "; color: #188038 }',
+    '#agentActivity .aaFail::before { content: "\\2717  "; color: #c5221f }',
+    '#diffView { position: absolute; inset: 0; z-index: 20; overflow: auto; background: #fff; font: 13px/1.45 ui-monospace, Menlo, monospace }',
+    '#diffView .dvHead { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; padding: 6px 10px; background: #f6f8fa;',
+    '  border-bottom: 1px solid #ddd; font: 13px system-ui, sans-serif }',
+    '#diffView .dvHead b { flex: 1 }',
+    '#diffView pre { margin: 0; padding: 6px 10px; tab-size: 4; white-space: pre-wrap }',
+    '#diffView span { display: block; min-height: 1.45em }',
+    '#diffView .dvAdd { background: #e6ffec } #diffView .dvDel { background: #ffebe9 }',
+    '#diffView .dvHunk { color: #6e40c9; margin-top: 6px } #diffView .dvFile { font-weight: 600; margin-top: 12px }',
+  ].join('\n')
+  document.head.appendChild(style)
+
+  function list() {
+    if (!box) {
+      box = document.createElement('div')
+      box.id = 'agentActivity'
+      box.setAttribute('role', 'log')
+      box.setAttribute('aria-label', 'What a script or AI agent is doing in GoCoder')
+      box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><ol></ol>'
+      box.querySelector('button').onclick = function () { box.hidden = true }
+      document.body.appendChild(box)
+    }
+    box.hidden = false
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(function () { box.hidden = true }, HIDE_AFTER)
+    return box.querySelector('ol')
+  }
+
+  const seconds = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s' }
+
+  // label is the call as a person reads it: its name and what it is about.
+  function label(name, args) {
+    const first = args[0]
+    let about = ''
+    if (typeof first === 'string') about = first
+    else if (first && typeof first === 'object' && typeof first.project === 'string') about = first.project
+    else if (args[1] && typeof args[1] === 'object' && typeof args[1].project === 'string') about = args[1].project
+    const options = args.find(function (a) { return a && typeof a === 'object' && typeof a.args === 'string' })
+    return name + (about ? ' ' + about : '') + (options && options.args ? ' ' + options.args : '')
+  }
+
+  // summary tells how a call ended, in a few words, with the parts of its time that took longest.
+  function summary(result, ms) {
+    if (!result || typeof result !== 'object') return seconds(ms)
+    const parts = []
+    if (result.running) parts.push('still running')
+    else if (result.ok === false && result.error) parts.push(result.error.kind + ': ' + String(result.error.message).split('\n')[0].slice(0, 90))
+    if (Array.isArray(result.tests)) {
+      const failed = result.tests.filter(function (t) { return t.result === 'fail' }).length
+      parts.push((result.tests.length - failed) + ' passed' + (failed ? ', ' + failed + ' failed' : ''))
+    }
+    if (Array.isArray(result.skipped) && result.skipped.length) parts.push('skipped ' + result.skipped.map(function (s) { return s.file }).join(', '))
+    if (typeof result.fetched === 'number') parts.push(result.files + ' files, ' + result.fetched + ' fetched')
+    if (Array.isArray(result.edited)) parts.push('edited ' + result.edited.map(function (e) { return e.file }).filter(Boolean).join(', '))
+    if (Array.isArray(result.files) && result.diff !== undefined) {
+      parts.push(result.files.map(function (f) { return f.file + (f.added !== undefined ? ' +' + f.added + ' −' + f.removed : '') }).join(', ') || 'no changes')
+    }
+    if (result.commit && typeof result.commit === 'string' && result.url) parts.push('commit ' + result.commit.slice(0, 7))
+    const timing = result.timing || {}
+    const slow = Object.keys(timing).filter(function (k) { return typeof timing[k] === 'number' && k !== 'total' && timing[k] >= 50 })
+      .sort(function (a, b) { return timing[b] - timing[a] }).slice(0, 3).map(function (k) { return k + ' ' + seconds(timing[k]) })
+    if (Array.isArray(result.steps)) result.steps.forEach(function (s) { slow.push(s.name + ' ' + seconds(s.ms)) })
+    return parts.concat([seconds(ms) + (slow.length ? ' (' + slow.join(', ') + ')' : '')]).join(' · ')
+  }
+
+  function watchCall(name, fn) {
+    return async function () {
+      const args = Array.from(arguments)
+      const item = document.createElement('li')
+      item.className = 'aaRun'
+      item.innerHTML = '<span class="aaName"></span> <span class="aaMore"></span>'
+      item.querySelector('.aaName').textContent = label(name, args)
+      const ol = list()
+      ol.prepend(item)
+      while (ol.children.length > MAX) ol.lastChild.remove()
+      const began = performance.now()
+      const end = function (result, ok) {
+        item.className = ok ? 'aaOk' : 'aaFail'
+        item.querySelector('.aaMore').textContent = summary(result, Math.round(performance.now() - began))
+        list()
+      }
+      try {
+        const result = await fn.apply(this, args)
+        end(result, !(result && result.ok === false))
+        return result
+      } catch (err) {
+        end({ ok: false, error: { kind: 'error', message: err.message } }, false)
+        throw err
+      }
+    }
+  }
+
+  // watchGocoder makes the calls in SHOWN show themselves.
+  function watchGocoder(api) {
+    for (const name of SHOWN) {
+      const path = name.split('.')
+      const owner = path.length === 1 ? api : api[path[0]]
+      const key = path[path.length - 1]
+      if (owner && typeof owner[key] === 'function') owner[key] = watchCall(name, owner[key])
+    }
+  }
+
+  // showDiff shows a diff of gocoder.repo.diff or gocoder.self.diff in the place of the editor, until
+  // the person goes back to the code. The editor and its files stay as they are under it.
+  window.showDiff = function (title, result) {
+    const editor = document.querySelector('#second > div.CodeMirror')
+    if (!editor) return false
+    let view = document.querySelector('#diffView')
+    if (!view) {
+      view = document.createElement('div')
+      view.id = 'diffView'
+      view.setAttribute('role', 'region')
+      editor.appendChild(view)
+    }
+    const added = result.files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
+    const removed = result.files.reduce(function (n, f) { return n + (f.removed || 0) }, 0)
+    view.setAttribute('aria-label', 'Changes to review: ' + title)
+    view.innerHTML = '<div class="dvHead"><b></b><span></span><button type="button">Back to the code</button></div><pre></pre>'
+    view.querySelector('b').textContent = 'Changes to review: ' + title
+    view.querySelector('.dvHead span').textContent = result.files.length + ' files, +' + added + ' −' + removed + (result.truncated ? ' (cut: ask for fewer files)' : '')
+    if (box) box.hidden = true // it would cover the diff; the next call shows it again
+    const pre = view.querySelector('pre')
+    for (const line of result.diff.split('\n')) {
+      const span = document.createElement('span')
+      span.textContent = line
+      span.className = /^(\+\+\+|---) /.test(line) ? 'dvFile' : line.startsWith('@@') ? 'dvHunk' : line[0] === '+' ? 'dvAdd' : line[0] === '-' ? 'dvDel' : ''
+      pre.appendChild(span)
+    }
+    const close = function () {
+      view.remove()
+      document.removeEventListener('keydown', onKey)
+    }
+    const onKey = function (event) { if (event.key === 'Escape') close() }
+    view.querySelector('button').onclick = close
+    document.addEventListener('keydown', onKey)
+    view.scrollTop = 0
+    return true
+  }
+
+  // window.gocoder is made by a script after this one.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.gocoder) watchGocoder(window.gocoder)
+  })
+})()

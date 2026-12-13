@@ -20,6 +20,7 @@
         args: text('Command line for the program, or flags of go test such as -run TestAdd.'),
         stdin: text('What the program reads from os.Stdin.'),
         folder: text('Folder of the files to run or test, such as cmd/app. The top one when not given.'),
+        skip: { type: 'array', items: { type: 'string' }, description: 'For test_go: test files of the folder to leave out, such as ["json_test.go"]. When not given, test files that GoCoder cannot load are left out by themselves, and skipped in the result says which and why. [] for none.' },
         timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000.' },
         show: { type: 'boolean', description: 'true also opens the source in the editor and shows the output, for the user to see.' },
         saveOnlyIfOk: { type: 'boolean', description: 'For a project: true puts back the files it had when the program does not compile, or fails.' },
@@ -149,6 +150,63 @@
         required: ['project'],
       },
       execute: function (input) { return gocoder.projects.remove(input.project, input.paths) },
+    },
+    {
+      name: 'github_status', title: 'Whether GitHub is signed in', annotations: { readOnlyHint: true },
+      description: 'Returns whether the person has signed in to GitHub for GoCoder, as whom, and signin, the address where they sign in. Only the person can sign in: give them that address. Public repositories open without it.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: function () { return gocoder.github.status() },
+    },
+    {
+      name: 'open_github_repo', title: 'Open a GitHub repository as a project', annotations: { untrustedContentHint: true },
+      description: 'Makes a project with the files of a GitHub repository, to run, test and change with the other tools. Opened again with replace, it fetches only the files that changed, and puts GitHub\'s version in place of changes made here.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          repo: text('The repository, as owner/name, such as gocoderio/gocoder.'),
+          ref: text('A branch, tag or commit. The default branch when not given.'),
+          project: text('The name of the project. The name of the repository when not given.'),
+          replace: { type: 'boolean', description: 'true when the project is there already: its files become those of GitHub.' },
+        },
+        required: ['repo'],
+      },
+      execute: function (input) { return gocoder.repo.open(input.repo, { ref: input.ref, project: input.project, replace: input.replace }) },
+    },
+    {
+      name: 'github_repo_status', title: 'What changed in a GitHub project', annotations: { readOnlyHint: true },
+      description: 'For a project of open_github_repo: the files that were changed, added and deleted since it was opened or last committed.',
+      inputSchema: { type: 'object', properties: { project: project }, required: ['project'] },
+      execute: function (input) { return gocoder.repo.status(input.project) },
+    },
+    {
+      name: 'diff_github_repo', title: 'Show the changes of a GitHub project', annotations: { readOnlyHint: true },
+      description: 'For a project of open_github_repo: the changed lines, as a unified diff, and how many lines each file adds and removes. Show it to the person before commit_github_repo.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          files: { type: 'array', items: { type: 'string' }, description: 'Only these files. All the changed ones when not given.' },
+          context: { type: 'integer', description: 'Lines around each change: 3 when not given.' },
+          max: { type: 'integer', description: 'Characters of diff to return: 20000 when not given. truncated says when there was more.' },
+          show: { type: 'boolean', description: 'true also shows the diff to the person in the place of the editor, for them to review.' },
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.repo.diff(input.project, { files: input.files, context: input.context, max: input.max, show: input.show }) },
+    },
+    {
+      name: 'commit_github_repo', title: 'Commit the changes of a GitHub project', // it changes GitHub, so it has no readOnlyHint
+      description: 'Commits all the changes of a project of open_github_repo to GitHub as one commit. Only after the person has seen diff_github_repo and said yes: committing is their decision. GoCoder commits to its own repository only on the branch test, and to others only on a branch whose name starts with gocoder/, which the person merges. If a changed file has changed on GitHub since, nothing is committed and error.kind is conflict.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          message: text('The commit message: a short first line, then why, if that helps.'),
+          branch: text('The branch, such as gocoder/fix-tests. It is made when it is not there.'),
+        },
+        required: ['project', 'message', 'branch'],
+      },
+      execute: function (input) { return gocoder.repo.commit(input.project, { message: input.message, branch: input.branch }) },
     },
   ]
 

@@ -242,7 +242,8 @@ function diffOptions(options) {
   if (!Number.isInteger(max) || max < 1) throw new TypeError('the option max is a number of characters')
   if (options.files !== undefined && !Array.isArray(options.files)) throw new TypeError('the option files is a list of file names')
   const only = options.files ? new Set(options.files) : null
-  return { context: context, max: max, wanted: function (file) { return !only || only.has(file) } }
+  if (options.show !== undefined && typeof options.show !== 'boolean') throw new TypeError('the option show is true or false')
+  return { context: context, max: max, show: options.show === true, wanted: function (file) { return !only || only.has(file) } }
 }
 
 // diffOf makes the result of a diff: files, with how many lines each adds and removes, and diff, the
@@ -302,7 +303,9 @@ function repoApi() {
           if (easyfs.exists(path) && (await blobSha(easyfs.readFile(path))) === ((old.local || {})[file] || sha)) have[file] = sha
         }
       }
+      const began = performance.now()
       const got = await github('read', { repo: repo, ref: options.ref, have: have })
+      const fromGitHub = performance.now() - began
       const same = new Set(got.same || [])
       const files = {}
       const base = {}
@@ -336,7 +339,8 @@ function repoApi() {
       writeProject(dir, files)
       closeRemoved()
       showProjectList()
-      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped })
+      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped,
+        timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 
     // status tells what has changed in a project from open, since it was opened or last committed.
@@ -350,15 +354,19 @@ function repoApi() {
       options = diffOptions(options)
       const c = await repoChanges(name)
       const want = c.changed.concat(c.deleted).filter(options.wanted)
+      const began = performance.now()
       const got = want.length ? await github('read', { repo: c.meta.repo, ref: c.meta.commit, only: want }, 120000) : { files: {} }
+      const fromGitHub = performance.now() - began
       const before = function (file) {
         if (c.added.includes(file)) return null
         const f = got.files[file]
         return f === undefined ? undefined : f.text !== undefined ? f.text : false
       }
       const after = function (file) { return c.deleted.includes(file) ? null : textOf(easyfs.readFile('/' + c.dir + '/' + file)) }
-      return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit },
-        diffOf(c.changed.concat(c.added, c.deleted).filter(options.wanted).sort(), before, after, options))
+      const made = diffOf(c.changed.concat(c.added, c.deleted).filter(options.wanted).sort(), before, after, options)
+      if (options.show) made.shown = window.showDiff(name, made)
+      return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit }, made,
+        { timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 
     // commit commits what has changed in such a project as one commit, on options.branch.
@@ -374,6 +382,7 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const branch = options.branch || c.meta.ref
+      const began = performance.now()
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit })
       // The project now has what is on GitHub: later changes are counted from here.
       const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base), local: Object.assign({}, c.meta.local) })
@@ -383,7 +392,7 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { delete meta.base[file]; delete meta.local[file] })
       writeProject(c.dir, { [REPO_META]: JSON.stringify(meta, null, 1) + '\n' })
-      return savedTo(Object.assign({ ok: true, error: null, project: name }, made))
+      return savedTo(Object.assign({ ok: true, error: null, project: name }, made, { timing: { github: Math.round(performance.now() - began) } }))
     }),
   }
 }
@@ -395,9 +404,11 @@ async function diffSelf(options) {
   const base = await selfBase()
   const files = selfFiles()
   const names = changedFrom(base, files).filter(options.wanted).sort()
-  return Object.assign({ ok: true, error: null, project: SELF }, diffOf(names,
+  const made = diffOf(names,
     function (file) { return base[file] === undefined ? null : base[file] },
-    function (file) { return files[file] === undefined ? null : files[file] }, options))
+    function (file) { return files[file] === undefined ? null : files[file] }, options)
+  if (options.show) made.shown = window.showDiff('GoCoder', made)
+  return Object.assign({ ok: true, error: null, project: SELF }, made)
 }
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
