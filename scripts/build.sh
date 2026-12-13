@@ -20,7 +20,7 @@ if [ -z "$(ls -A home/src/github.com/gocoderio/tour 2>/dev/null)" ]; then
 fi
 
 # Example sources are embedded in the binary as src.zip (skip .git files, keep .github).
-(cd home && rm -f ../src.zip && zip -D -x '*.git' -r -X -q src.zip src && mv src.zip ..)
+"$GO" run scripts/srczip.go
 
 # GoCoder's copy of the yaegi interpreter, with the standard library types for the browser added.
 GO="$GO" ./scripts/yaegi.sh
