@@ -403,6 +403,12 @@ async function trySelf(options) {
     step('write')
     if (!written.ok) return end(written.error)
   }
+  if (options.patch !== undefined) {
+    const patched = await gocoder.projects.patch('gocoder', options.patch)
+    step('patch')
+    if (!patched.ok) return end(patched.error)
+    result.patched = patched.patched
+  }
   if (options.edits !== undefined) {
     const edited = await gocoder.projects.edit('gocoder', options.edits)
     step('edit')
@@ -428,12 +434,19 @@ async function trySelf(options) {
     }
     step('check')
   }
+  if (options.goTest) {
+    const tested = await goTestSelf({ run: typeof options.goTest === 'string' ? options.goTest : undefined })
+    step('goTest')
+    result.goTest = { ok: tested.ok, passed: (tested.tests || []).filter(function (t) { return t.result === 'pass' }).length,
+      failed: (tested.tests || []).filter(function (t) { return t.result === 'fail' }).map(function (t) { return { name: t.name, output: t.output } }),
+      skipped: tested.skipped, error: tested.error, timing: tested.timing }
+  }
   const diff = await diffSelf({ show: options.show === true, max: options.max })
   result.diff = { files: diff.files, truncated: diff.truncated }
   if (options.diff === true) result.diff.diff = diff.diff
   if (diff.shown) result.diff.shown = true
   step('diff')
-  return end(result.check && !result.check.ok ? result.check.error : null)
+  return end(result.check && !result.check.ok ? result.check.error : result.goTest && !result.goTest.ok ? result.goTest.error : null)
 }
 
 // useSelf makes the preview the GoCoder that this browser uses, with the person's own files, so that
@@ -509,12 +522,13 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
     const check = async function () {
       const files = await differences()
       if (files === null) return
-      if (files.length === 0) {
-        bar.style.background = '#e6f4ea'
-        bar.style.borderTopColor = '#81c995'
+      const deployed = files.length === 0
+      bar.style.background = deployed ? '#e6f4ea' : '#fff4ce'
+      bar.style.borderTopColor = deployed ? '#81c995' : '#e0c060'
+      link.textContent = deployed ? 'Go to it' : 'Back to the deployed GoCoder'
+      button.hidden = deployed
+      if (deployed) {
         text.textContent = 'This build is deployed now: the GoCoder at /app/ is the same, with the same files.'
-        link.textContent = 'Go to it'
-        button.hidden = true
       } else {
         text.textContent = 'This GoCoder is a build that is not deployed, working with your files. It differs from the deployed one in ' +
           files.length + (files.length === 1 ? ' file.' : ' files.') + backup
@@ -522,5 +536,168 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
     }
     check()
     setInterval(check, 60000)
+  })
+}
+
+// goTestSelf runs GoCoder's own Go tests here in the browser, as go test -v does: it compiles GoCoder
+// with its _test.go files and a main of its own for them, and runs that in a worker, apart from the
+// page. A browser cannot start a web server, so tests that use httptest are left out and listed in
+// skipped; requests to this computer or a local network fail, as in the page. The tests come from the
+// project "gocoder", or else from the branch test on GitHub.
+async function goTestSelf(options) {
+  options = options || {}
+  notInPreview()
+  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const began = performance.now()
+  const timing = {}
+  const files = selfFiles()
+  let tests = Object.fromEntries(Object.entries(files).filter(function ([name]) { return /^[^/]+_test\.go$/.test(name) }))
+  let testsFrom = 'project'
+  if (Object.keys(tests).length === 0) {
+    const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test' }, 120000)
+    tests = {}
+    for (const [name, file] of Object.entries(got.files)) if (/^[^/]+_test\.go$/.test(name) && file.text !== undefined) tests[name] = file.text
+    testsFrom = 'github ' + got.commit.slice(0, 7)
+    timing.github = Math.round(performance.now() - began)
+  }
+  // The files of GoCoder for the browser: not those for other systems, such as gocoder_native.go.
+  const header = function (text) { return text.split('\n').slice(0, 5).join('\n') }
+  const goFiles = {}
+  const left = {}
+  for (const [name, text] of Object.entries(goFilesOf(files))) {
+    if (/^\/\/go:build .*(!wasm|!js|ignore)/m.test(header(text))) left[name] = text
+    else goFiles[name] = text
+  }
+  // Go code without its comments and strings, in which a test's own test programs are.
+  const code = function (text) { return text.replace(/\x60[^\x60]*\x60/g, '""').replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '') }
+  const funcs = {} // name -> body, of the functions of the test files
+  const names = [] // the tests, in order
+  for (const text of Object.values(tests)) {
+    const parts = code(text).split(/\n(?=func )/)
+    for (const part of parts) {
+      const m = /^func (\w+)\(/.exec(part)
+      if (!m) continue
+      funcs[m[1]] = part
+      if (/^func Test\w*\(\w+ \*testing\.T\) \{/.test(part) && m[1] !== 'TestMain') names.push(m[1])
+    }
+  }
+  // A test needs a web server when it, or a function of the test files that it calls, uses httptest.
+  const needsServer = new Set(Object.keys(funcs).filter(function (name) { return /\bhttptest\./.test(funcs[name]) }))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [name, body] of Object.entries(funcs)) {
+      if (needsServer.has(name)) continue
+      if (Array.from(needsServer).some(function (other) { return new RegExp('\\b' + other + '\\(').test(body.slice(body.indexOf('{'))) })) {
+        needsServer.add(name)
+        grew = true
+      }
+    }
+  }
+  const run = names.filter(function (name) { return !needsServer.has(name) })
+  const skipped = names.filter(function (name) { return needsServer.has(name) })
+    .map(function (name) { return { test: name, why: 'it starts a web server (httptest), which a browser cannot' } })
+  // Functions that the tests call but that only the files for other systems have, such as
+  // removeFiles: empty here, when they give nothing back.
+  const testCode = Object.values(tests).map(code).join('\n')
+  const defined = new Set(Array.from(Object.values(goFiles).join('\n').matchAll(/^func (\w+)\(/gm), function (m) { return m[1] }).concat(Object.keys(funcs)))
+  const stubs = []
+  for (const m of Object.values(left).join('\n').matchAll(/^func (\w+)\(([^)]*)\) \{/gm)) {
+    if (!defined.has(m[1]) && new RegExp('\\b' + m[1] + '\\(').test(testCode)) stubs.push('func ' + m[1] + '(' + m[2] + ') {}\n')
+  }
+  const main = 'package main\n\nimport (\n\t"os"\n\t"testing"\n)\n\n' + stubs.join('') +
+    '\n// GoCoder runs these tests in the browser: see goTestSelf in web/app/js/self.js.\nfunc init() {\n' +
+    '\tos.Args = []string{"gocoder.test", "-test.v"' + (options.run ? ', "-test.run=' + String(options.run).replace(/["\\]/g, '') + '"' : '') + '}\n' +
+    '\tm := testing.MainStart(testDeps{"gocoder"}, []testing.InternalTest{\n' +
+    run.map(function (name) { return '\t\t{Name: "' + name + '", F: ' + name + '},\n' }).join('') + '\t}, nil, nil, nil)\n' +
+    (funcs.TestMain ? '\tTestMain(m)\n\tos.Exit(0)\n' : '\tos.Exit(m.Run())\n') + '}\n'
+  let lap = performance.now()
+  let made = await compileSelf(Object.assign({}, goFiles, tests, { 'zz_gocoder_selftest.go': main }), function () {})
+  // A function of the files for other systems that the tests only call, such as removeFiles, is
+  // undefined here: an empty one in its place, and once more.
+  const undefinedCalls = made.wasm ? [] : Array.from(new Set(Array.from(made.errors.matchAll(/undefined: (\w+)/g), function (m) { return m[1] })))
+  if (undefinedCalls.length > 0 && undefinedCalls.every(function (name) { return new RegExp('^\\s*' + name + '\\([^\\n]*\\)\\s*$', 'm').test(testCode) })) {
+    const more = undefinedCalls.map(function (name) { return 'func ' + name + '(...any) {}\n' }).join('')
+    made = await compileSelf(Object.assign({}, goFiles, tests, { 'zz_gocoder_selftest.go': main.replace('\n// GoCoder runs these tests', '\n' + more + '\n// GoCoder runs these tests') }), function () {})
+  }
+  timing.compile = Math.round(performance.now() - lap)
+  if (!made.wasm) {
+    return { ok: false, error: { kind: 'compile', message: made.errors.trim(), errors: goErrors(made.errors, Object.assign({}, goFiles, tests)) }, testsFrom: testsFrom, timing: timing }
+  }
+  lap = performance.now()
+  const output = await runTestWorker(made.wasm, Object.assign({}, goFiles, tests), options.timeout || 180000)
+  timing.run = Math.round(performance.now() - lap)
+  timing.total = Math.round(performance.now() - began)
+  const results = Array.from(output.text.matchAll(/^--- (PASS|FAIL|SKIP): (\S+) \((\d+\.\d+)s\)$/gm), function (m) {
+    return { name: m[2], result: m[1].toLowerCase(), ms: Math.round(Number(m[3]) * 1000) }
+  })
+  results.forEach(function (test) {
+    if (test.result !== 'fail') return
+    const start = output.text.indexOf('=== RUN   ' + test.name + '\n')
+    const end = output.text.indexOf('--- FAIL: ' + test.name + ' (', start)
+    if (start !== -1 && end > start) test.output = output.text.slice(start + ('=== RUN   ' + test.name + '\n').length, end).slice(-2000)
+  })
+  const failed = results.filter(function (test) { return test.result === 'fail' }).map(function (test) { return test.name })
+  const ok = output.exit === 0 && failed.length === 0
+  const result = { ok: ok, error: null, tests: results, skipped: skipped, testsFrom: testsFrom, exitCode: output.exit,
+    stdout: output.text.length > 8000 ? output.text.slice(0, 2000) + '\n...\n' + output.text.slice(-6000) : output.text, timing: timing }
+  if (!ok) result.error = output.error ? { kind: 'internal', message: output.error } : { kind: 'test', message: failed.length ? 'failed: ' + failed.join(', ') : 'exit status ' + output.exit }
+  return result
+}
+
+// runTestWorker runs wasm, a Go program for js/wasm, in a worker with GoCoder's file system, and
+// resolves to { text, exit, error } once it ends, or after ms. Its requests go out as the page's do,
+// but not to this computer or a local network. The page's functions that GoCoder's Go code calls are
+// there, doing nothing: a test has no page.
+function runTestWorker(wasm, goFiles, ms) {
+  const calls = new Set()
+  const gets = new Set()
+  for (const text of Object.values(goFiles)) {
+    for (const m of text.matchAll(/js\.Global\(\)\.(Call|Get)\("(\w+)"/g)) (m[1] === 'Call' ? calls : gets).add(m[2])
+  }
+  const origin = location.origin
+  const source = [
+    'const send = function (text) { postMessage({ out: text }) }',
+    'console.log = function () { send(Array.from(arguments).join(" ") + "\\n") }',
+    'console.error = console.warn = console.log',
+    ';' + JSON.stringify(Array.from(calls)) + '.forEach(function (name) { if (!(name in self)) self[name] = function () {} })',
+    // A page that is not there: each of its properties is another such thing, which can be called.
+    'const element = function () { return new Proxy(function () {}, { get: function (target, name) { return name === "hidden" ? true : name === Symbol.toPrimitive ? function () { return "" } : element() }, apply: function () { return element() } }) }',
+    'if (!("document" in self)) self.document = element()',
+    ';' + JSON.stringify(Array.from(gets)) + '.forEach(function (name) { if (!(name in self)) self[name] = "" })',
+    'const addressOf = ' + localNetwork.addressOf.toString(),
+    'const original = self.fetch',
+    'self.fetch = function (input) {',
+    '  const address = typeof input === "string" ? input : input.url',
+    '  if (/^https?:/i.test(address) && addressOf(address) !== "") return Promise.reject(new TypeError("GoCoder did not let the test reach " + addressOf(address) + ", on this computer or a local network"))',
+    '  return original.apply(self, arguments)',
+    '}',
+    'importScripts(' + JSON.stringify(origin + '/app/wasm/wasm_exec.js') + ', ' + JSON.stringify(origin + '/app/wasm/easyfs.js') + ')',
+    'onmessage = async function (event) {',
+    '  try {',
+    '    const go = new Go()',
+    '    go.exit = function (code) { postMessage({ exit: code }) }',
+    '    const made = await WebAssembly.instantiate(event.data, go.importObject)',
+    '    await go.run(made.instance)',
+    '  } catch (err) { postMessage({ error: String(err && err.stack || err) }) }',
+    '}',
+  ].join('\n')
+  return new Promise(function (resolve) {
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+    const worker = new Worker(url)
+    let text = ''
+    const end = function (exit, error) {
+      clearTimeout(timer)
+      worker.terminate()
+      URL.revokeObjectURL(url)
+      resolve({ text: text, exit: exit, error: error || null })
+    }
+    const timer = setTimeout(function () { end(null, 'the tests did not end in ' + ms / 1000 + ' seconds') }, ms)
+    worker.onmessage = function (event) {
+      if (event.data.out) text += event.data.out
+      if (event.data.exit !== undefined) end(event.data.exit)
+      if (event.data.error) end(null, event.data.error)
+    }
+    worker.onerror = function (event) { end(null, 'the worker stopped: ' + event.message) }
+    worker.postMessage(wasm, [wasm.buffer])
   })
 }

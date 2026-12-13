@@ -66,6 +66,100 @@ function reindent(line, indent) {
   return best === null ? line : indent.get(best) + line.slice(best.length)
 }
 
+// parsePatch reads a unified diff, as git diff and diff -u make it, into a list of files:
+// { file, from, to, hunks: [{ oldStart, oldCount, newCount, lines: [{ op, text }] }] }. from is null for
+// a new file, and to for one that is deleted.
+function parsePatch(text) {
+  const files = []
+  let file = null
+  let hunk = null
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n')
+  const name = function (path) {
+    path = path.replace(/\t.*$/, '').trim()
+    return path === '/dev/null' ? null : path.replace(/^[ab]\//, '')
+  }
+  const complete = function () {
+    return hunk.lines.filter(function (l) { return l.op !== '+' }).length >= hunk.oldCount &&
+      hunk.lines.filter(function (l) { return l.op !== '-' }).length >= hunk.newCount
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ') && (!hunk || complete())) {
+      file = { from: name(line.slice(4)), to: name(lines[i + 1].slice(4)), hunks: [] }
+      file.file = file.to || file.from
+      if (!file.file) throw new TypeError('patch: a file is /dev/null on both sides')
+      files.push(file)
+      hunk = null
+      i++
+      continue
+    }
+    const head = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line)
+    if (head) {
+      if (!file) throw new TypeError('patch: a hunk, @@ ... @@, comes before the --- and +++ lines of its file')
+      hunk = { oldStart: Number(head[1]), oldCount: head[2] === undefined ? 1 : Number(head[2]), newCount: head[4] === undefined ? 1 : Number(head[4]), lines: [] }
+      file.hunks.push(hunk)
+      continue
+    }
+    if (!hunk || complete()) continue // git's own lines, such as diff --git and index, and what is after a hunk
+    if (line[0] === ' ' || line[0] === '+' || line[0] === '-') hunk.lines.push({ op: line[0], text: line.slice(1) })
+    else if (line === '') hunk.lines.push({ op: ' ', text: '' }) // an empty line that lost its space on the way
+    else if (line[0] !== '\\') throw new TypeError('patch: line ' + (i + 1) + ' is in a hunk of ' + file.file + ' but does not start with a space, + or -')
+  }
+  return files
+}
+
+// findLines finds want, a list of lines, in lines, as near to index as it can: where it is as it is,
+// or else with other spaces and tabs at the starts and ends of lines. It returns { at, loose, indent },
+// at is -1 when want is not there.
+function findLines(lines, want, index) {
+  if (want.length === 0) return { at: Math.max(0, Math.min(index, lines.length)), loose: false }
+  const fits = function (at, same) {
+    for (let j = 0; j < want.length; j++) if (!same(lines[at + j], want[j])) return false
+    return true
+  }
+  const exact = function (a, b) { return a === b }
+  const trimmed = function (a, b) { return a !== undefined && a.trim() === b.trim() }
+  for (const same of [exact, trimmed]) {
+    for (let d = 0; d <= lines.length; d++) {
+      for (const at of d === 0 ? [index] : [index - d, index + d]) {
+        if (at < 0 || at + want.length > lines.length || !fits(at, same)) continue
+        const result = { at: at, loose: same === trimmed }
+        if (result.loose) {
+          result.indent = new Map()
+          want.forEach(function (line, j) {
+            const own = /^\s*/.exec(line)[0]
+            if (line.trim() !== '' && !result.indent.has(own)) result.indent.set(own, /^\s*/.exec(lines[at + j])[0])
+          })
+        }
+        return result
+      }
+    }
+  }
+  return { at: -1 }
+}
+
+// patchText applies the hunks of one file to its text, and returns the new text, or throws an ApiError
+// that says which hunk does not fit, and what is there instead.
+function patchText(text, file) {
+  const lines = text.split('\n')
+  let offset = 0
+  file.hunks.forEach(function (hunk, h) {
+    const old = hunk.lines.filter(function (l) { return l.op !== '+' }).map(function (l) { return l.text })
+    let put = hunk.lines.filter(function (l) { return l.op !== '-' }).map(function (l) { return l.text })
+    const start = hunk.oldCount === 0 ? hunk.oldStart : hunk.oldStart - 1
+    const found = findLines(lines, old, start + offset)
+    if (found.at === -1) {
+      throw new ApiError('nomatch', 'patch: hunk ' + (h + 1) + ' of ' + file.file + ', at line ' + hunk.oldStart + ', does not fit the file, so nothing was changed',
+        'Its lines are not in the file, not even with other spaces or tabs. gocoder.projects.read gives the file as it is now.',
+        { file: file.file, hunk: h + 1, line: hunk.oldStart, expected: old.slice(0, 8), there: lines.slice(Math.max(0, start + offset), start + offset + 8) })
+    }
+    if (found.loose) put = put.map(function (line) { return reindent(line, found.indent) })
+    lines.splice(found.at, old.length, ...put)
+    offset = found.at - start + put.length - old.length
+  })
+  return lines.join('\n')
+}
+
 function applyEdits(dir, edits, given) {
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new TypeError('edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
@@ -121,7 +215,8 @@ function applyEdits(dir, edits, given) {
       }
       if (lines.length > 1 && !edit.all) {
         throw new ApiError('ambiguous', which + ': old is ' + lines.length + ' times in ' + file + ', so nothing was changed',
-          'Give more of the text around it, so that it is there once, or pass all: true to change each.', { edit: i, file: file, lines: lines.slice(0, 10) })
+          'Give more of the text around it, so that it is there once, or pass all: true to change each.', { edit: i, file: file, lines: lines.slice(0, 10),
+            around: lines.slice(0, 5).map(function (n) { return { line: n, text: text.split('\n').slice(Math.max(0, n - 3), n + 2).join('\n') } }) })
       }
       text = edit.all ? text.split(edit.old).join(edit.new) : text.replace(edit.old, function () { return edit.new })
       edited.push({ file: file, line: lines[0], count: lines.length })
@@ -441,6 +536,46 @@ function projectsApi(isBusy) {
       }
       return { ok: true, error: null, project: name, file: file, first: first, last: last, lines: total,
         text: lines.slice(first - 1, last).map(function (line, i) { return (first + i) + '\t' + line }).join('\n') }
+    }),
+
+    // patch applies a unified diff, as git diff makes it, to the files of a project: all of it or none.
+    // It finds each hunk near its line, also after other changes moved it, and with other spaces or
+    // tabs at the starts of lines. It can add and delete files too.
+    patch: api(async function (name, diff) {
+      const dir = ownProject(name)
+      if (typeof diff !== 'string' || diff.trim() === '') throw new TypeError('gocoder.projects.patch: give a unified diff, as git diff makes it')
+      notBusy(name, dir)
+      fileStore.saveEditor() // the user may be changing one
+      const parsed = parsePatch(diff)
+      if (parsed.length === 0) throw new TypeError('gocoder.projects.patch: there is no file in it: each starts with --- a/name and +++ b/name')
+      const files = {}
+      const removed = []
+      const patched = []
+      for (const file of parsed) {
+        checkPath('gocoder.projects.patch', file.file)
+        const path = '/' + dir + '/' + file.file
+        if (file.from === null) {
+          if (easyfs.exists(path) || files[file.file] !== undefined) {
+            throw new ApiError('exists', 'patch: ' + file.file + ' is there already, and the patch makes it as a new file, so nothing was changed')
+          }
+          files[file.file] = patchText('', file)
+        } else {
+          let text = files[file.file]
+          if (text === undefined) {
+            if (!easyfs.exists(path)) throw new ApiError('missing', 'patch: there is no file ' + file.file + ' in the project "' + name + '", so nothing was changed')
+            if (!isText(path)) throw new TypeError('gocoder.projects.patch: ' + file.file + ' is not text')
+            text = easyfs.readTextFile(path)
+          }
+          const made = patchText(text, file)
+          if (file.to === null) removed.push(file.file)
+          else files[file.file] = made
+        }
+        patched.push({ file: file.file, status: file.from === null ? 'added' : file.to === null ? 'deleted' : 'changed', hunks: file.hunks.length })
+      }
+      writeProject(dir, files)
+      removed.forEach(function (file) { removeFile(dir, file) })
+      if (removed.length > 0) closeRemoved()
+      return Object.assign(await done(name, dir, Object.keys(files).concat(removed)), { patched: patched })
     }),
 
     write: api(function (name, files) {

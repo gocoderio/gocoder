@@ -5,8 +5,8 @@
 (function () {
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
-  const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
-    'self.open', 'self.build', 'self.try', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn', 'network.ask']
+  const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.patch', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
+    'self.open', 'self.build', 'self.try', 'self.goTest', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn', 'network.ask']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
 
@@ -77,13 +77,14 @@
       const failed = result.tests.filter(function (t) { return t.result === 'fail' }).length
       parts.push((result.tests.length - failed) + ' passed' + (failed ? ', ' + failed + ' failed' : ''))
     }
-    if (Array.isArray(result.skipped) && result.skipped.length) parts.push('skipped ' + result.skipped.map(function (s) { return s.file }).join(', '))
+    if (Array.isArray(result.skipped) && result.skipped.length) parts.push('skipped ' + result.skipped.map(function (s) { return s.file || s.test }).join(', '))
     if (typeof result.fetched === 'number') parts.push(result.files + ' files, ' + result.fetched + ' fetched')
     if (Array.isArray(result.edited)) parts.push('edited ' + result.edited.map(function (e) { return e.file }).filter(Boolean).join(', '))
     if (Array.isArray(result.files) && result.diff !== undefined) {
       parts.push(result.files.map(function (f) { return f.file + (f.added !== undefined ? ' +' + f.added + ' −' + f.removed : '') }).join(', ') || 'no changes')
     }
     if (result.check) parts.push(result.check.ok ? 'check ok' : 'check failed')
+    if (result.goTest) parts.push('Go tests: ' + result.goTest.passed + ' passed' + (result.goTest.failed.length ? ', ' + result.goTest.failed.length + ' failed' : ''))
     if (result.diff && Array.isArray(result.diff.files)) parts.push(result.diff.files.length + ' files changed in all')
     if (result.commit && typeof result.commit === 'string' && result.url) parts.push('commit ' + result.commit.slice(0, 7))
     const timing = result.timing || {}

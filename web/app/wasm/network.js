@@ -186,6 +186,7 @@ const localNetwork = (function () {
 
   return {
     refused: refused,
+    addressOf: addressOf,
     // running notes the folder of the program that starts.
     running: function (dir) {
       runDir = String(dir || '')

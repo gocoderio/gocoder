@@ -153,6 +153,12 @@
       execute: function (input) { return gocoder.projects.write(input.project, input.files) },
     },
     {
+      name: 'patch_go_project', title: 'Apply a patch to a Go project', // it changes files, so it has no readOnlyHint
+      description: 'Applies a unified diff, as git diff makes it, to the files of a project: all of it or none. Each hunk is found near its line, also when other changes moved it, and with other spaces or tabs at the starts of lines. It can add and delete files. If a hunk does not fit, the error says which, what it expected and what is there.',
+      inputSchema: { type: 'object', properties: { project: project, patch: text('The unified diff: --- a/file, +++ b/file, then hunks that start with @@.') }, required: ['project', 'patch'] },
+      execute: function (input) { return gocoder.projects.patch(input.project, input.patch) },
+    },
+    {
       name: 'edit_go_project', title: 'Change part of a Go project', // it changes files, so it has no readOnlyHint
       description: 'Changes parts of the files of a project, without giving them whole, and does not run it. To change and run in one call, give edits to run_go or test_go. If one edit cannot be made (old is not there, or more than once), none is, and the error says where.',
       inputSchema: { type: 'object', properties: { project: project, edits: edits }, required: ['project', 'edits'] },
