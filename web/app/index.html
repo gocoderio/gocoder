@@ -442,8 +442,9 @@ ul {
 
 
 
-#optionsButton { flex: none; margin-right: 12px; padding: 0; border: none; background: none; font-size: 12px; color: brown; cursor: pointer; }
-#optionsButton:hover { text-decoration: underline; }
+#optionsButton, #shareButton { flex: none; margin-right: 12px; padding: 0; border: none; background: none; font-size: 12px; color: brown; cursor: pointer; }
+#optionsButton:hover, #shareButton:hover { text-decoration: underline; }
+#shareButton:disabled { color: #999; text-decoration: none; cursor: default; }
 .item2 { min-width: 0; }
 #optionsInUse { display: block; line-height: 22px; font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #optionsPanel {
@@ -499,6 +500,7 @@ ul {
 .madeFiles { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; }
 .madeFiles button { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 10px; font-size: 13px; cursor: pointer; }
 .madeFiles img { max-width: 120px; max-height: 60px; }
+.shared input { display: block; width: 100%; max-width: 600px; box-sizing: border-box; margin: 4px 0; padding: 4px; font-family: monospace; font-size: 12px; }
 .hint { flex-basis: 100%; margin: 6px 0; font-size: 12px; color: #444; overflow-wrap: anywhere; }
 
 /* The folder path and name of the open file, and what can be done with it. */
@@ -851,6 +853,7 @@ function lessonOpen(obj){
           <span id="runKeys"></span>
           <input id="testButton" type="button" name="button" value="Test" title="Run the tests of this folder, as go test -v does (Shift with the keys of Run)" style="display:none" onclick="runTests()" disabled/>
           <button type="button" id="optionsButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionsPanel">Options ▾</button>
+          <button type="button" id="shareButton" title="Copy a link that opens this program with what it printed" onclick="shareProgram()" disabled>Share</button>
           <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
@@ -1212,6 +1215,7 @@ async function downloadWASM(url) {
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
     document.querySelector('#testButton').disabled = false
+    document.querySelector('#shareButton').disabled = false
     debugLog("location1: " + window.location.href)
     debugLog("location2: " + location.hash)
     debugLog("location3: " + location.hash.slice(1))
@@ -2180,6 +2184,7 @@ function goRunnerCallback(pathName,arr,timeout,buttonName){
   })
   if (myStderr.startsWith('Program compile error=')) document.querySelector('#output').scrollTop = 0 // the first error matters most
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout, buttonName)
+  rememberRun(pathName, myStdout, myStderr)
   showHints(myStdout, myStderr)
   offerOriginal(myStderr)
   showMadeFiles(programBegan)

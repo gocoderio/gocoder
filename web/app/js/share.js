@@ -1,4 +1,5 @@
-// Links to a program and what it printed, which gocoder.link() makes: .../app/#run=<data>
+// Links to a program and what it printed: .../app/#run=<data>  The Share button makes them, and
+// gocoder.link() does for scripts.
 //
 // The data is JSON, compressed, in base64 with - and _. A browser does not send the part of an
 // address after # to the server, so whoever has the link has the program, and nobody else.
@@ -98,10 +99,113 @@ async function openLink(data) {
   errors.textContent = program.stderr
   const note = document.createElement('div')
   note.className = 'hint'
-  note.textContent = 'This is a shared program, and the output that came with the link.' +
+  const printed = program.stdout + program.stderr !== ''
+  note.textContent = (printed ? 'This is a shared program, and the output that came with the link.' : 'This is a shared program.') +
     (changed ? ' You have opened it before, and the files here have your changes.' : '') + ' It has not run here: click Run for that.'
   output.append(errors, note)
   output.scrollTop = output.scrollHeight
+}
+
+// programFiles returns what the program in folder needs to run somewhere else, as { folder, files }
+// for programLink: its Go files, those of the packages of its own module that it imports, go.mod,
+// and the text files next to it that its source names.
+function programFiles(folder) {
+  let root = folder // the folder of its module
+  while (root.startsWith('home/src/') && !easyfs.exists('/' + root + '/go.mod')) root = getPath(root)
+  const hasMod = root.startsWith('home/src/')
+  if (!hasMod) root = folder
+  const read = function (path) { return easyfs.readTextFile('/' + path) }
+  const declared = hasMod && /^\s*module\s+"?([^\s"]+)/m.exec(read(root + '/go.mod'))
+  const module = declared ? declared[1] : root.replace(/^home\/src\//, '')
+  const files = {}
+  const folders = [folder]
+  for (const dir of folders) { // it grows
+    if (!easyfs.exists('/' + dir)) continue
+    const names = easyfs.readdir('/' + dir).filter(function (name) { return !easyfs.stat('/' + dir + '/' + name).isDirectory })
+    const inRoot = function (name) { return (dir + '/' + name).slice(root.length + 1) }
+    let source = ''
+    for (const name of names) {
+      if (!name.endsWith('.go')) continue
+      const text = files[inRoot(name)] = read(dir + '/' + name)
+      source += text
+      for (const m of text.matchAll(/"([^"\s]+)"/g)) { // the imports are among these
+        if (m[1] !== module && !m[1].startsWith(module + '/')) continue
+        const imported = root + m[1].slice(module.length)
+        if (!folders.includes(imported)) folders.push(imported)
+      }
+    }
+    for (const name of names) {
+      if (!name.endsWith('.go') && isFilePath(name) && source.includes(name) && isText(dir + '/' + name)) files[inRoot(name)] = read(dir + '/' + name)
+    }
+  }
+  const own = folder.slice(root.length + 1)
+  if (!Object.keys(files).some(function (name) { return name.endsWith('.go') && getPath(name) === own })) return null
+  if (hasMod) files['go.mod'] = read(root + '/go.mod')
+  else if (folders.length > 1) files['go.mod'] = 'module ' + module + '\n' // the folder gets another name
+  return { folder: own, files: files }
+}
+
+// lastRun is what the Run button last ran: { files, stdout, stderr }, with files as JSON.
+let lastRun = null
+
+// rememberRun is called when a program that the page shows has ended.
+function rememberRun(folder, stdout, stderr) {
+  const program = programFiles(trimSlashes(folder))
+  lastRun = program && { files: JSON.stringify(program), stdout: stdout, stderr: stderr }
+}
+
+const LONG_LINK = 8000 // characters: some apps cut or refuse longer ones
+
+// shareProgram is what the Share button does: it copies a link to the open program.
+async function shareProgram() {
+  const output = document.querySelector('#output')
+  output.querySelectorAll('.shared').forEach(function (old) { old.remove() })
+  const box = document.createElement('div')
+  box.className = 'hint shared'
+  const say = function (text) {
+    box.prepend(text)
+    output.append(box)
+    output.scrollTop = output.scrollHeight
+  }
+  fileStore.saveEditor()
+  const program = programFiles(trimSlashes(currentPath))
+  if (program === null) {
+    say('There is no Go program in this folder to share.')
+    return
+  }
+  // What it printed, unless the program has changed since.
+  const ran = running === 0 && lastRun !== null && lastRun.files === JSON.stringify(program)
+  const args = document.querySelector('#argString').value
+  const stdin = document.querySelector('#stdinText').value
+  const making = programLink(Object.assign(program, { args: args, stdin: stdin, stdout: ran ? lastRun.stdout : '', stderr: ran ? lastRun.stderr : '' }))
+  // Safari only lets a page copy while it handles a click, so this cannot wait for the link first.
+  let copied = false
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': making.then(function (link) { return new Blob([link], { type: 'text/plain' }) }) })])
+    copied = true
+  } catch (err) {
+    console.log('GoCoder: could not copy the link:', err)
+  }
+  let link
+  try {
+    link = await making
+  } catch (err) {
+    say('This program is too large for a link.')
+    return
+  }
+  const field = document.createElement('input')
+  field.type = 'text'
+  field.readOnly = true
+  field.value = link
+  field.setAttribute('aria-label', 'Link to this program')
+  field.onfocus = function () { field.select() }
+  box.append(field)
+  const holds = ['the program', args.trim() && 'its arguments', stdin && 'its input', ran && 'what it printed'].filter(Boolean)
+  const list = holds.length === 1 ? holds[0] : holds.slice(0, -1).join(', ') + ' and ' + holds[holds.length - 1]
+  say((copied ? 'Link copied.' : 'Copy this link.') + ' Whoever has it can see ' + list + '.' +
+    (ran ? '' : ' Run the program first to share what it prints too.') +
+    (link.length > LONG_LINK ? ' It is a long link, with ' + link.length + ' characters: some apps cut those.' : ''))
+  if (!copied) field.focus()
 }
 
 // linkData returns the data when the address of the page is such a link, and otherwise ''.
