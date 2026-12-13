@@ -66,6 +66,10 @@ const rounds = (function () {
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
+    '.rvBar button[aria-busy] { white-space: nowrap }',
+    '.rvBar .rvSpin { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 6px; vertical-align: -0.12em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rvSpin .8s linear infinite }',
+    '@keyframes rvSpin { to { transform: rotate(360deg) } }',
+    '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
   ].join('\n')
   document.head.appendChild(css)
 
@@ -227,7 +231,7 @@ const rounds = (function () {
     const add = function (label, answer, main) {
       const b = element('button', label, main ? 'rvMain' : '')
       b.type = 'button'
-      b.onclick = function () { answerReview(round, answer, text.value, bar) }
+      b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
     add('Approve & commit' + (round.branch ? ' to ' + round.branch : ''), 'approved', true)
@@ -239,10 +243,25 @@ const rounds = (function () {
     return { ok: true }
   }
 
-  async function answerReview(round, answer, text, bar) {
+  // busy shows on the button that the person clicked that it works, with a spinner, until done is called.
+  function busy(button, label) {
+    if (!button) return function () {}
+    const before = button.textContent
+    button.textContent = ''
+    button.appendChild(element('span', undefined, 'rvSpin'))
+    button.appendChild(document.createTextNode(label))
+    button.setAttribute('aria-busy', 'true')
+    return function () {
+      button.textContent = before
+      button.removeAttribute('aria-busy')
+    }
+  }
+
+  async function answerReview(round, answer, text, bar, button) {
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
     bar.querySelectorAll('button').forEach(function (b) { b.disabled = true })
+    const done = busy(button, answer === 'approved' ? 'Committing \u2026' : answer === 'discarded' ? 'Putting back \u2026' : 'Sending \u2026')
     let result = { answer: answer }
     if (answer === 'approved') {
       note.textContent = 'Committing ...'
@@ -254,6 +273,7 @@ const rounds = (function () {
           ? 'GoCoder may not commit there: ' + (made.error.hint || made.error.message) + ' You can still discard the round, or ask for changes.'
           : 'The commit did not work: ' + made.error.message + (made.error.hint ? ' ' + made.error.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
+        done()
         return
       }
       result = { answer: 'approved', commit: made.commit, url: made.url, message: text }

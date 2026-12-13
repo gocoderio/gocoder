@@ -190,14 +190,15 @@ const projectBar = (function () {
   }
 
   // newest resolves to the commit that GitHub has on the branch, or null when it cannot tell.
-  async function newest(repo, branch, fresh) {
+  // A commit from here changes mine: then GitHub is asked again, not what it said before the commit.
+  async function newest(repo, branch, fresh, mine) {
     const key = repo + '@' + branch
     const known = heads.get(key)
-    if (!fresh && known && Date.now() - known.at < 60000) return known.sha
+    if (!fresh && known && known.mine === mine && Date.now() - known.at < 60000) return known.sha
     try {
       const response = await fetch('https://api.github.com/repos/' + repo + '/commits/' + encodeURIComponent(branch), { headers: { Accept: 'application/vnd.github.sha' }, cache: 'no-store' })
       const sha = response.ok ? (await response.text()).trim() : null
-      heads.set(key, { sha: sha, at: Date.now() })
+      heads.set(key, { sha: sha, at: Date.now(), mine: mine })
       return sha
     } catch (err) {
       return null
@@ -253,7 +254,7 @@ const projectBar = (function () {
         changed = status.changed.length + status.added.length + status.deleted.length
         mine = project.meta.commit
       }
-      const head = await newest(repo, branch, fresh)
+      const head = await newest(repo, branch, fresh, mine)
       const parts = []
       parts.push(chip(repo + ' · ' + branch, 'pbRepo', project.self ? 'GoCoder itself: its source, from the branch ' + branch : 'Opened from GitHub: ' + repo + ', branch ' + branch))
       parts.push(chip(changed === 0 ? 'no changes' : changed + (changed === 1 ? ' file changed' : ' files changed'), '', 'Changed here, not yet committed'))
