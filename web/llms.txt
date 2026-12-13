@@ -12,10 +12,11 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 2. await gocoder.projects.list() shows what there is from earlier.
 3. await gocoder.run({ "main.go": source }, { project: "word-count" }) saves the program and runs it. Without a project, the next call removes it.
 4. await gocoder.test({ "main_test.go": tests }, { project: "word-count" }) adds tests and runs them.
-5. If running is true in a result, call await gocoder.wait(id) until it is not.
-6. await gocoder.link(id) gives an address that shows the person the program and what it printed.
+5. To fix something, change only that: await gocoder.run({ project: "word-count", edits: [{ file: "main.go", old: "x := 1", new: "x := 2" }] }). A compile error has source, the line it is about, to copy old from.
+6. If running is true in a result, call await gocoder.wait(id) until it is not.
+7. await gocoder.link(id) gives an address that shows the person the program and what it printed.
 
-A result is { id, ok, running, stdout, stderr, exitCode, error, ms, files, network }, and often a hint that says what to do next. The options of run and test are project, saveOnlyIfOk, timeout (5000 ms when not given), args, stdin, folder, files, show, replace and wait.
+A result is { id, ok, running, stdout, stderr, exitCode, error, ms, files, network }, and often a hint that says what to do next. The options of run and test are project, edits, saveOnlyIfOk, timeout (5000 ms when not given), args, stdin, folder, files, show, replace and wait.
 
 When JavaScript makes the source, write \\n for a \n in a Go string, or use String.raw. Otherwise the string gets a real line break, and does not compile.
 
@@ -44,6 +45,7 @@ go.mod is only needed for packages in folders, and to choose versions of the mod
 Options, all optional:
 
 - project: the name of a project to run in. See gocoder.projects below.
+- edits: for a project, changes to its files before it runs, instead of giving them whole. See gocoder.projects.edit below. The result then has edited.
 - saveOnlyIfOk: true, for a project, puts back the files it had before this call when ok is false: when the program does not compile, panics, is stopped or fails its tests. A project that this call made is deleted again.
 - timeout: how many milliseconds the program may run before it is stopped. 5000 when not given, at most 600000.
 - show: true also opens the source in the editor and shows the output on the page. What the person was typing in another file is saved in that file first.
@@ -61,10 +63,11 @@ It resolves to { id, ok, running, stdout, stderr, exitCode, error, ms, files, ne
 - running: true when the program has not ended yet. See gocoder.wait below.
 - stdout, stderr: what it printed, also when it was stopped. println writes to stderr, fmt.Println to stdout.
 - queued: only there when the program has not started yet: how many programs it waits for.
-- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal, or for a project one of the kinds below. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message }, of at most 10 for each package.
+- error: null, or { kind, message, line }. kind is compile, panic, timeout, stopped, exit, test or internal, or for a project one of the kinds below. line is the line of the source, or null, and file is the file it is in. A timeout also has a hint. A compile error also has errors, a list of { file, line, column, message, source }, of at most 10 for each package. source is the text of that line, as it is in the file.
 - files: the files that the program made or changed in its folder or in /tmp, as a list of { path, bytes, type }, once it has ended. path is as in the files you gave, such as out.txt or data/out.csv, and a whole path for a file in /tmp. type is such as text/plain or image/png. Use gocoder.file(path) to get one. With the option files: true each also has its contents: text, or base64 when it is not text. A file of more than 1000000 bytes then has tooLarge: true instead. name and size are the same as path and bytes, for callers from before those.
 - network: the requests that the program made, the first 100, as a list of { method, url, status, ms, viaProxy, error }. url is without what comes after ?, as that often holds a key, and without the proxy in front of it: viaProxy tells whether that was used. ms is how long the answer took to begin. error is null, or why there was no answer. A browser does not say more than "Failed to fetch" when a site does not allow requests from other pages. While there is no answer yet, status, ms and error are null.
 - project, saved: only there for a project: its name, and whether the browser has saved its files.
+- edited: only there with the option edits: what each edit changed, a list of { file, line, count }. line is where the first change is, and count how many places changed.
 - undone: only there when a run with saveOnlyIfOk failed: true when the former files are back, and false when some were changed while the program ran, by the person or the program. Those are left as they are, and hint names them.
 - hint: what to do next, when there is something, such as how to use the proxy after a browser refused a fetch, or why a string does not compile.
 
@@ -92,6 +95,11 @@ With files, gocoder.run and gocoder.test first write those files into the projec
 - gocoder.projects.list(): a list of { name, files, modified, lastRun }. files are the paths, and modified is when a file was last changed, such as "2026-12-13T09:30:00.000Z". lastRun is how the last gocoder.run or gocoder.test of the project ended, { ok, kind, time }, with the kind of the error, or null when there was none. When modified is later than its time, the files have changed since. Runs that saveOnlyIfOk undid, and those of the person, do not count.
 - gocoder.projects.files(name): an object of the files by their paths. Each is its text, or { type, base64 } when it is not text. A file of more than 1000000 bytes is { type, bytes, tooLarge: true }: use gocoder.file(path, { project: name }).
 - gocoder.projects.write(name, files): adds these files to a project, or replaces them, and leaves the others.
+- gocoder.projects.edit(name, edits): changes parts of files, and leaves the rest as it is. edits is a list of
+  { file, old, new }: new in place of old, which must be in the file exactly once. Copy old from the file, with its tabs: gofmt indents with tabs.
+  { file, old, new, all: true }: new in place of each time old is there.
+  { file, lines: [first, last], new }: new in place of those lines, or of the one line lines: 12. new "" removes them.
+  file is main.go when it is left out. The edits are made in order, each on what the ones before left. If one cannot be made, none is: the result is an error, and no file changes. The result also has edited, as for gocoder.run. The option edits of gocoder.run and gocoder.test does the same and then runs, in one call; with saveOnlyIfOk the edits are undone when the run fails.
 - gocoder.projects.remove(name, paths): deletes the files in the list paths. Without paths it deletes the whole project. This cannot be undone.
 
 All of them are asynchronous. create, write and remove resolve to { ok, error, project, path, files, saved }, where files are the paths they wrote or deleted, or for create all there are.
@@ -103,6 +111,8 @@ A mistake in one of these calls, or in a run with a project, is not thrown. The 
 - exists: create found a project with that name.
 - protected: there is a folder with that name that the person made. Choose another name.
 - busy: a program of the project is running, so its files cannot be changed now.
+- nomatch: an edit's old is not in the file. error has edit, its place in the list from 0, file, and near, the lines that have old's first line with other spaces or tabs around it.
+- ambiguous: an edit's old is in the file more than once. error has edit, file and lines, where each is. Give more of the text around it, or all: true.
 - internal: something is wrong in GoCoder.
 
 The person sees projects in the file list, marked AI, and can open, change and run them. So read a file again before you replace it.
@@ -178,6 +188,8 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
+
+- gocoder.projects.edit and the option edits change part of a file, without giving all of it again. A compile error has source, the line it is about.
 
 - Time zones work in time.LoadLocation, without importing time/tzdata.
 - The result has network, the requests that the program made. hint suggests the proxy also when the program does not print why a request failed.
