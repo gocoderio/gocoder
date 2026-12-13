@@ -952,6 +952,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/options.js"></script>
 <script charset="utf-8" src="js/share.js"></script>
 <script charset="utf-8" src="js/projects.js"></script>
+<script charset="utf-8" src="js/self.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1507,6 +1508,7 @@ function openExample(name) {
   Object.keys(EXAMPLES).forEach(function (name) {
     add(EXAMPLES[name].text, EXAMPLES[name].module || EXAMPLES[name].about, function () { openExample(name) })
   })
+  add('Build GoCoder in GoCoder', 'Change this page, and compile it here', showSelf)
 })()
 
 function showExamples() {
@@ -2294,6 +2296,8 @@ window.gocoder = (function () {
     projects: projectsApi(function (dir) {
       return calls.some(function (call) { return call.dir === dir && !call.dropped })
     }),
+    // self is GoCoder's own source: open, build, wait. See js/self.js.
+    self: selfApi(),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {
       await ready
@@ -2415,6 +2419,10 @@ function runner(buttonName) {
   debugLog("runner(",buttonName,")")
   debugLog("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
+  if (buttonName !== 'test' && isSelf(currentPath)) { // GoCoder's own source
+    runSelf()
+    return
+  }
   // Text-only lessons, like the "Congratulations" pages, have no program to run.
   const empty = editor.getValue().trim() === ''
   if (empty && buttonName !== 'test') {

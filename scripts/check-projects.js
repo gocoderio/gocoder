@@ -171,6 +171,49 @@ await (async function () {
   await gocoder.wait(slow.id, 5000)
   await gocoder.projects.remove('demo')
 
+  // 15: GoCoder builds GoCoder. Not when there is such a project already, as it can have changes.
+  if (easyfs.exists('/home/src/projects/gocoder')) {
+    console.log('SKIP  15. there is a project "gocoder"')
+  } else {
+    const self = await gocoder.self.open()
+    step('15. open gives the source of GoCoder', self.ok && self.files.includes('gocoder.go') && self.files.includes('web/app/index.html') && self.changed.length === 0, self)
+    await gocoder.projects.edit('gocoder', [{ file: 'web/app/index.html', old: 'Use from a script or AI</a>', new: 'Use from a check</a>' }])
+    const built = await gocoder.self.build()
+    step('15. build makes a preview, without compiling when no Go file was changed', built.ok && built.compiled === false && built.changed.join() === 'web/app/index.html', built)
+    const frame = document.createElement('iframe')
+    const preview = async function () {
+      frame.src = built.url + '?' + Date.now()
+      if (!frame.isConnected) document.body.appendChild(frame)
+      await new Promise(function (resolve) { frame.onload = resolve })
+      await frame.contentWindow.gocoder.ready
+      return frame.contentWindow
+    }
+    const page = await preview()
+    step('15. the preview is the changed page', page.gocoder.version === built.version && page.document.querySelector('#scriptLink').textContent === 'Use from a check', page.gocoder.version)
+    step('15. with files of its own', (await page.gocoder.projects.list()).length === 0 && (await page.gocoder.run('package main\n\nfunc main() { println(1) }\n')).ok)
+    await gocoder.projects.edit('gocoder', [{ file: 'web/app/js/options.js', old: 'const DEFAULT_PROXY =', new: 'const DEFAULT_PROXY = =' }])
+    const broken = await gocoder.self.build()
+    step('15. a script that does not parse is an error', broken.ok === false && broken.error.kind === 'script' && broken.error.errors[0].file === 'web/app/js/options.js', broken)
+    if (globalThis.CHECK_BUILD) { // it gets 59 MB
+      await gocoder.self.open({ fresh: true })
+      const ended = async function (result) {
+        while (result.running) result = await gocoder.self.wait()
+        return result
+      }
+      const same = await ended(await gocoder.self.build({ compile: true }))
+      step('16. GoCoder compiles GoCoder, and gets the same program', same.ok && same.same === true, same)
+      await gocoder.projects.edit('gocoder', [{ file: 'gocoder_wasm.go', old: '"go": runtime.Version()', new: '"go": runtime.Versions()' }])
+      const wrong = await ended(await gocoder.self.build())
+      step('16. a compile error has the line', wrong.ok === false && wrong.error.kind === 'compile' && /runtime\.Versions\(\)/.test(wrong.error.errors[0].source), wrong)
+      await gocoder.projects.edit('gocoder', [{ file: 'gocoder_wasm.go', old: 'runtime.Versions()', new: 'runtime.Version() + " by GoCoder"' }])
+      const changed = await ended(await gocoder.self.build())
+      step('16. a changed Go file is compiled', changed.ok && changed.compiled === true, changed)
+      step('16. and runs in the preview', / by GoCoder$/.test((await (await preview()).gocoder.info()).go))
+    }
+    frame.remove()
+    await gocoder.projects.remove('gocoder')
+  }
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')

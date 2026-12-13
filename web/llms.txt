@@ -158,6 +158,21 @@ All that a program printed is kept, also what a result leaves out. gocoder.outpu
 
 With grep, it resolves to { id, stream, length, found, lines }, where lines is a list of { line, text }, with the line numbers of what was printed. With from and to, to { id, stream, length, from, to, text }. One answer has at most 100000 characters: more: true says there is more. Without an id it is about the last program.
 
+## gocoder.self: change GoCoder itself
+
+GoCoder can build itself in the browser, so that you can try a change to it in seconds, without a server:
+
+    await gocoder.self.open()                                        // makes the project "gocoder", with GoCoder's source
+    await gocoder.projects.edit("gocoder", [{ file: "web/app/js/options.js", old: "...", new: "..." }])
+    await gocoder.self.build()                                       // then open the url of the result
+
+- gocoder.self.open() resolves to { ok, project, path, files, changed }. The source is that of this site. Its Go files are in the folder itself, the page is web/app/index.html, its scripts are in web/app/js and web/app/wasm, and this text is web/llms.txt. The names are those of the repository. When the project is there already it is left as it is, and changed lists the files that you changed: commit those. gocoder.self.open({ fresh: true }) takes the source of this site again, and drops the changes.
+- gocoder.self.build() resolves to { ok, error, changed, compiled, steps, version, url, ms }. url, /preview/app/, shows the changed GoCoder, in this browser only. Open it in a tab, or reload it after each build. It has the same functions, such as gocoder.run, and gocoder.version is the version of the result. Its files are apart from those of this page, so nothing that you try there changes the person's files.
+- A change to the page, a script or this text takes less than a second. When a Go file was changed, Go's own compiler and linker run in the page first. That takes 5 to 30 seconds and about 1 GB of memory, and the first time it gets 59 MB. If running is true in the result, call await gocoder.self.wait() until it is not there. Both wait for 25 seconds: build({ wait: 5000 }) and wait(5000) say otherwise.
+- When it does not compile, error is { kind: "compile", message, errors }, as for gocoder.run, and the preview is still that of the last good build. A script that does not parse gives the kind "script".
+- gocoder.self.build({ compile: true }) compiles Go files that are not changed too. same then tells whether the program is the same, byte for byte, as that of this site.
+- Not in the browser: the Go tests (go test), other Go packages than those that GoCoder uses already, and changes to yaegi. A build from the repository does those.
+
 ## gocoder.stop()
 
 Stops the program that is running, and any that wait for their turn, and returns whether there were any. Their calls then resolve with error.kind "stopped".
@@ -202,6 +217,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.self builds GoCoder in the browser: change its source, and see the result at /preview/app/ in seconds.
 - gocoder.status() tells in one call what a script needs to know first. WebMCP has edit_go_project, read_go_output and go_status.
 - A result has at most 8000 characters of stdout and of stderr, unless the option output says otherwise. truncated says what was cut, and gocoder.output gives it. A test that failed has output, what it logged.
 - gocoder.projects.edit and the option edits change part of a file, without giving all of it again. A compile error has source, the line it is about.

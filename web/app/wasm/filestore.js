@@ -48,7 +48,7 @@ const fileStore = (function () {
   }
 
   function openDatabase() {
-    const request = indexedDB.open('gocoder', 1)
+    const request = indexedDB.open(location.pathname.startsWith('/preview/') ? 'gocoder-preview' : 'gocoder', 1) // the preview of js/self.js has files of its own
     request.onupgradeneeded = function () {
       request.result.createObjectStore('files') // path -> Uint8Array, or null for a built-in file that was deleted
       // 'open' -> what was open, 'time:' + path -> when that file was changed, 'api:' + path -> the

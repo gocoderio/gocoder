@@ -89,9 +89,22 @@ What a script runs stays out of the user's own files:
 
 To check all this, and the rest of what scripts get, in a browser, run `await import('/check-projects.js?' + Date.now())` in the console of the page. It is [`scripts/check-projects.js`](scripts/check-projects.js), which the build puts on the site.
 
+## Build GoCoder in GoCoder
+
+**Examples → Build GoCoder in GoCoder** opens GoCoder's own source. **Run** compiles it in the browser, with no server, and links to the GoCoder that comes out. Without a change, it says whether that is the same, byte for byte, as the one you are using. From a script, it is `gocoder.self`: see [llms.txt](web/llms.txt).
+
+- `scripts/selfbuild.go` puts in `./site/self` what that needs: Go's compiler and linker, built for the browser, the source, and the packages that GoCoder uses, such as the standard library and yaegi, already compiled. They are 59 MB, which the browser gets the first time.
+- `web/app/wasm/gobuild.js`, a worker, runs the compiler on GoCoder's own Go files, and then the linker, on files in memory.
+- `web/preview/sw.js`, a service worker, shows the result at `/preview/app/`. The files it gives are in the cache of the browser, so nobody else sees them. A preview has its own database for the user's files, so it cannot change those of GoCoder itself.
+- A change to the page needs no compiler, so its preview is there at once.
+
+The packages are not compiled in the browser. Go's compiler for WebAssembly stops with "memory access out of bounds" on two large ones of yaegi, `stdsyms` and `vm`.
+
+To check it, run `CHECK_BUILD = true` and then the check above.
+
 ## Build and run it
 
-You need `git`, `zip`, `python3`, `perl` and [Go](https://go.dev/dl/) 1.21 or newer. GoCoder builds with Go 1.26, which an older Go downloads by itself the first time. To deploy, you also need Node.js for `npx`.
+You need `git`, `python3`, `perl` and [Go](https://go.dev/dl/) 1.21 or newer. GoCoder builds with Go 1.26, which an older Go downloads by itself the first time. To deploy, you also need Node.js for `npx`.
 
 ```bash
 git clone --recurse-submodules https://github.com/gocoderio/gocoder.git
@@ -112,6 +125,7 @@ To only use GoCoder on your own computer, there is no need to build it: `go run 
 | How programs are run | `gocoder.go`, `gocoder_wasm.go` | `./scripts/build.sh`, and test with the command below |
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
+| How GoCoder builds itself | `web/app/js/self.js`, `web/app/wasm/gobuild.js`, `web/preview/sw.js`, `scripts/selfbuild.go` | `./scripts/build.sh` |
 | What scripts can call | `window.gocoder` in `web/app/index.html`, `web/app/js/projects.js` | `./scripts/build.sh`, and `scripts/check-projects.js` in the browser |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
 | The Examples menu | `EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |

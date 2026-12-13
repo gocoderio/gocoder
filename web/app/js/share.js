@@ -40,7 +40,7 @@ async function programLink(program) {
   const packed = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
   const data = base64(packed).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   // Nobody else can open an address of this computer.
-  const page = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'https://gocoder.io/app/' : location.origin + location.pathname
+  const page = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'https://gocoder.io/app/' : location.origin + location.pathname.replace(/^\/preview\//, '/')
   return page + '#run=' + data
 }
 
