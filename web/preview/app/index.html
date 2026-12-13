@@ -51,8 +51,24 @@ the build changed come from the cache; all others from the site, as with preview
     }
     const open = XMLHttpRequest.prototype.open
     XMLHttpRequest.prototype.open = function (method, address, ...rest) { return open.call(this, method, swap(String(address)), ...rest) }
+    // A worker from the cache would have a blob: address, against which its own relative addresses,
+    // such as importScripts('wasm_exec.js'), mean nothing. So it starts with a script that reads them
+    // against its address on the site, and takes changed files from the cache as the page does.
     const Worker = window.Worker
-    window.Worker = function (address, options) { return new Worker(swap(String(address)), options) }
+    window.Worker = function (address, options) {
+      const site = new URL(String(address), document.baseURI)
+      const path = site.pathname.startsWith('/preview/') ? site.pathname.slice('/preview'.length) : site.pathname
+      const own = site.origin === location.origin && changed[path]
+      if (!own || (options && options.type === 'module')) return new Worker(swap(String(address)), options)
+      const start = 'const changed = ' + JSON.stringify(changed) + '\nconst base = ' + JSON.stringify(location.origin + path) + '\n' +
+        'const swap = function (address) { const url = new URL(String(address), base); return changed[url.pathname] || url.href }\n' +
+        'const realImport = self.importScripts\n' +
+        'self.importScripts = function () { return realImport.apply(self, Array.from(arguments, swap)) }\n' +
+        'const realFetch = self.fetch\n' +
+        'self.fetch = function (resource, options) { return realFetch.call(self, typeof resource === "string" || resource instanceof URL ? swap(resource) : resource, options) }\n' +
+        'realImport.call(self, ' + JSON.stringify(own) + ')\n'
+      return new Worker(URL.createObjectURL(new Blob([start], { type: 'text/javascript' })), options)
+    }
     window.Worker.prototype = Worker.prototype
   } + ')(' + JSON.stringify(changed) + ')<\/script>'
   let html = await page.text()
