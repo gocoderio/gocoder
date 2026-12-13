@@ -161,7 +161,7 @@ npx wrangler@4 pages project create your-project --production-branch main --forc
 PAGES_PROJECT=your-project ./scripts/deploy.sh                              # without PAGES_PROJECT it deploys gocoder.io's project
 ```
 
-For gocoder.io itself, a build goes to https://test.gocoder.io/app/ first, with `./scripts/deploy.sh test`. When it is good there, `./scripts/deploy.sh` puts the same build on gocoder.io.
+For gocoder.io itself, a change goes to the branch `test` first. Cloudflare builds each push to it, runs the Go tests, and puts it on https://test.gocoder.io/app/ in about two minutes, or leaves that site as it is when something fails. When the change is good there, it goes to `main`, and `./scripts/build.sh` and `./scripts/deploy.sh` put it on gocoder.io. The Go version for `test` is in the settings of the Cloudflare project (`GO_VERSION`): change it together with `go.mod`.
 
 Cloudflare keeps earlier deployments, so you can roll back from the dashboard.
 

@@ -1,6 +1,6 @@
 /*
   Access-Control-Allow-Origin: *
 
-# The site for trying builds (scripts/deploy.sh test) is not for search engines.
+# The site for trying builds (the branch test) is not for search engines.
 https://test.gocoder.io/*
   X-Robots-Tag: noindex
