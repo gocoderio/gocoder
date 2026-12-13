@@ -127,6 +127,151 @@ async function repoChanges(name) {
   return { dir: dir, meta: meta, now: now, changed: changed.sort(), added: added.sort(), deleted: deleted.sort() }
 }
 
+// lineDiff gives the edit script from a to b, arrays of lines: [{ op: ' ' | '-' | '+', line }], by
+// Myers' algorithm, which finds a shortest one.
+function lineDiff(a, b) {
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  let endA = a.length
+  let endB = b.length
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB-- }
+  const A = a.slice(start, endA)
+  const B = b.slice(start, endB)
+  const n = A.length
+  const m = B.length
+  const max = n + m
+  const v = new Int32Array(2 * max + 2)
+  const trace = []
+  let found = n === 0 && m === 0
+  for (let d = 0; d <= max && !found; d++) {
+    // Files that are mostly different would take too much memory: they show as all removed, all added.
+    if ((d + 1) * v.length > 2e7) {
+      return a.slice(0, start).map(function (line) { return { op: ' ', line: line } })
+        .concat(A.map(function (line) { return { op: '-', line: line } }), B.map(function (line) { return { op: '+', line: line } }),
+          a.slice(endA).map(function (line) { return { op: ' ', line: line } }))
+    }
+    trace.push(v.slice())
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[max + k - 1] < v[max + k + 1]) ? v[max + k + 1] : v[max + k - 1] + 1
+      let y = x - k
+      while (x < n && y < m && A[x] === B[y]) { x++; y++ }
+      v[max + k] = x
+      if (x >= n && y >= m) { found = true; break }
+    }
+  }
+  const middle = []
+  let x = n
+  let y = m
+  for (let d = trace.length - 1; d >= 0 && (x > 0 || y > 0); d--) {
+    const t = trace[d]
+    const k = x - y
+    const prevK = k === -d || (k !== d && t[max + k - 1] < t[max + k + 1]) ? k + 1 : k - 1
+    const prevX = t[max + prevK]
+    const prevY = prevX - prevK
+    while (x > prevX && y > prevY) { middle.push({ op: ' ', line: A[--x] }); y-- }
+    if (d > 0) {
+      if (x === prevX) middle.push({ op: '+', line: B[--y] })
+      else middle.push({ op: '-', line: A[--x] })
+    }
+  }
+  middle.reverse()
+  return a.slice(0, start).map(function (line) { return { op: ' ', line: line } })
+    .concat(middle, a.slice(endA).map(function (line) { return { op: ' ', line: line } }))
+}
+
+// unifiedDiff gives the changes from before to after, texts, as a unified diff of file, with context
+// lines around each change. null for a text means that the file is not there.
+function unifiedDiff(file, before, after, context) {
+  const lines = function (text) {
+    if (text === null || text === '') return []
+    const all = text.split('\n')
+    if (all[all.length - 1] === '') all.pop()
+    return all
+  }
+  const a = lines(before)
+  const b = lines(after)
+  const script = lineDiff(a, b)
+  const out = ['--- ' + (before === null ? '/dev/null' : 'a/' + file), '+++ ' + (after === null ? '/dev/null' : 'b/' + file)]
+  let added = 0
+  let removed = 0
+  const changes = []
+  script.forEach(function (s, i) { if (s.op !== ' ') changes.push(i) })
+  let i = 0
+  while (i < changes.length) {
+    let from = Math.max(0, changes[i] - context)
+    let j = i
+    while (j + 1 < changes.length && changes[j + 1] - changes[j] <= 2 * context + 1) j++
+    const to = Math.min(script.length, changes[j] + context + 1)
+    let lineA = 1
+    let lineB = 1
+    for (let k = 0; k < from; k++) { if (script[k].op !== '+') lineA++; if (script[k].op !== '-') lineB++ }
+    const body = []
+    let countA = 0
+    let countB = 0
+    for (let k = from; k < to; k++) {
+      const s = script[k]
+      body.push(s.op + s.line)
+      if (s.op !== '+') countA++
+      if (s.op !== '-') countB++
+      if (s.op === '+') added++
+      if (s.op === '-') removed++
+    }
+    out.push('@@ -' + (countA ? lineA : lineA - 1) + ',' + countA + ' +' + (countB ? lineB : lineB - 1) + ',' + countB + ' @@')
+    out.push.apply(out, body)
+    i = j + 1
+  }
+  const noNewline = function (text) { return text !== null && text !== '' && !text.endsWith('\n') }
+  if (noNewline(before) !== noNewline(after)) out.push('\\ the last line ' + (noNewline(after) ? 'now has' : 'had') + ' no newline at the end')
+  return { text: out.join('\n') + '\n', added: added, removed: removed }
+}
+
+
+// textOf gives the text of a file, or false when it is not UTF-8 text.
+function textOf(bytes) {
+  if (bytes.subarray(0, 8000).includes(0)) return false
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch (err) { return false }
+}
+
+const DIFF_MAX = 20000 // characters of diff that a result has, unless options.max says otherwise
+
+function diffOptions(options) {
+  options = options || {}
+  const context = options.context === undefined ? 3 : options.context
+  if (!Number.isInteger(context) || context < 0) throw new TypeError('the option context is a number of lines, 0 or more')
+  const max = options.max === undefined ? DIFF_MAX : options.max
+  if (!Number.isInteger(max) || max < 1) throw new TypeError('the option max is a number of characters')
+  if (options.files !== undefined && !Array.isArray(options.files)) throw new TypeError('the option files is a list of file names')
+  const only = options.files ? new Set(options.files) : null
+  return { context: context, max: max, wanted: function (file) { return !only || only.has(file) } }
+}
+
+// diffOf makes the result of a diff: files, with how many lines each adds and removes, and diff, the
+// unified diff of all of them, cut at options.max characters. before and after give a file's text,
+// null where the file is not there, false where it is not text.
+function diffOf(names, before, after, options) {
+  const files = []
+  let diff = ''
+  for (const file of names) {
+    const a = before(file)
+    const b = after(file)
+    const status = a === null ? 'added' : b === null ? 'deleted' : 'changed'
+    if (a === undefined) { files.push({ file: file, status: status, note: 'GitHub did not give this file' }); continue }
+    if (a === false || b === false) {
+      files.push({ file: file, status: status, binary: true })
+      diff += 'Binary file ' + file + ' ' + status + '\n'
+      continue
+    }
+    const d = unifiedDiff(file, a, b, options.context)
+    files.push({ file: file, status: status, added: d.added, removed: d.removed })
+    diff += d.text
+  }
+  const result = { files: files, diff: diff.slice(0, options.max), truncated: diff.length > options.max }
+  if (result.truncated) {
+    result.hint = 'The diff has ' + diff.length + ' characters; this is the first ' + options.max + '. Pass { files: [...] } for some files, or { max: n }.'
+  }
+  return result
+}
+
 // repoApi makes gocoder.repo.
 function repoApi() {
   return {
@@ -145,7 +290,20 @@ function repoApi() {
           throw new ApiError('exists', 'there is a project "' + name + '" already', 'Pass { project: "another-name" }, or { replace: true } to put the files of ' + repo + ' in place of its own.')
         }
       }
-      const got = await github('read', { repo: repo, ref: options.ref })
+      // Opened again: a file that is here as GitHub had it is not fetched again if GitHub still has it so.
+      const have = {}
+      let old = null
+      if (there && easyfs.exists('/' + dir + '/' + REPO_META)) {
+        try { old = JSON.parse(easyfs.readTextFile('/' + dir + '/' + REPO_META)) } catch (err) {}
+      }
+      if (old && old.base && String(old.repo).toLowerCase() === repo.toLowerCase()) {
+        for (const [file, sha] of Object.entries(old.base)) {
+          const path = '/' + dir + '/' + file
+          if (easyfs.exists(path) && (await blobSha(easyfs.readFile(path))) === ((old.local || {})[file] || sha)) have[file] = sha
+        }
+      }
+      const got = await github('read', { repo: repo, ref: options.ref, have: have })
+      const same = new Set(got.same || [])
       const files = {}
       const base = {}
       const skipped = got.skipped.slice()
@@ -160,27 +318,47 @@ function repoApi() {
       // A file can come as text without some of its bytes, such as a byte order mark. Its sha as it is
       // here is kept too, so that it does not look changed when it is not.
       const local = {}
-      for (const file of Object.keys(base)) {
+      for (const file of same) {
+        base[file] = got.shas[file]
+        if (old.local && old.local[file]) local[file] = old.local[file]
+      }
+      for (const file of Object.keys(files)) {
         const sha = await blobSha(typeof files[file] === 'string' ? new TextEncoder().encode(files[file]) : files[file])
         if (sha !== base[file]) local[file] = sha
       }
       files[REPO_META] = JSON.stringify({ repo: got.repo, ref: got.ref, commit: got.commit, base: base, local: local }, null, 1) + '\n'
       if (there) {
         fileStore.saveEditor()
-        projectFiles(dir).filter(function (file) { return files[file] === undefined }).forEach(function (file) { removeFile(dir, file) })
+        projectFiles(dir).filter(function (file) { return files[file] === undefined && !same.has(file) }).forEach(function (file) { removeFile(dir, file) })
       } else {
         makeProject(name)
       }
       writeProject(dir, files)
       closeRemoved()
       showProjectList()
-      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, skipped: skipped })
+      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped })
     }),
 
     // status tells what has changed in a project from open, since it was opened or last committed.
     status: apiCall(async function (name) {
       const c = await repoChanges(name)
       return { ok: true, error: null, project: name, repo: c.meta.repo, ref: c.meta.ref, commit: c.meta.commit, changed: c.changed, added: c.added, deleted: c.deleted }
+    }),
+
+    // diff shows what has changed in such a project, line by line, for a person to review before commit.
+    diff: apiCall(async function (name, options) {
+      options = diffOptions(options)
+      const c = await repoChanges(name)
+      const want = c.changed.concat(c.deleted).filter(options.wanted)
+      const got = want.length ? await github('read', { repo: c.meta.repo, ref: c.meta.commit, only: want }, 120000) : { files: {} }
+      const before = function (file) {
+        if (c.added.includes(file)) return null
+        const f = got.files[file]
+        return f === undefined ? undefined : f.text !== undefined ? f.text : false
+      }
+      const after = function (file) { return c.deleted.includes(file) ? null : textOf(easyfs.readFile('/' + c.dir + '/' + file)) }
+      return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit },
+        diffOf(c.changed.concat(c.added, c.deleted).filter(options.wanted).sort(), before, after, options))
     }),
 
     // commit commits what has changed in such a project as one commit, on options.branch.
@@ -208,6 +386,18 @@ function repoApi() {
       return savedTo(Object.assign({ ok: true, error: null, project: name }, made))
     }),
   }
+}
+
+// diffSelf shows what has changed in the project "gocoder", line by line, before self.commit.
+async function diffSelf(options) {
+  options = diffOptions(options)
+  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const base = await selfBase()
+  const files = selfFiles()
+  const names = changedFrom(base, files).filter(options.wanted).sort()
+  return Object.assign({ ok: true, error: null, project: SELF }, diffOf(names,
+    function (file) { return base[file] === undefined ? null : base[file] },
+    function (file) { return files[file] === undefined ? null : files[file] }, options))
 }
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as

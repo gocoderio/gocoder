@@ -151,15 +151,23 @@ function fileOf(bytes) {
 }
 
 // read gives the files of a repository at ref (its default branch when not given), with the blob sha
-// of each, which commit needs to tell whether a file has changed on GitHub since.
+// of each, which commit needs to tell whether a file has changed on GitHub since. With have, { path:
+// sha }, a file that GitHub has with that same sha is not sent again: same lists those. With only, a
+// list of paths, read gives just those files.
 async function read(args) {
   const repo = repoName(args.repo)
-  const ref = args.ref || (await gh('/repos/' + repo)).default_branch
+  const have = args.have && typeof args.have === 'object' ? args.have : {}
+  const only = Array.isArray(args.only) ? new Set(args.only) : null
+  const meta = await gh('/repos/' + repo)
+  const ref = args.ref || meta.default_branch
   const commit = await gh('/repos/' + repo + '/commits/' + encodeURIComponent(ref))
   const tree = await gh('/repos/' + repo + '/git/trees/' + commit.commit.tree.sha + '?recursive=1')
   const skipped = tree.truncated ? ['(GitHub left out part of this large repository)'] : []
+  const shas = {}
+  const same = []
   let blobs = tree.tree.filter(function (entry) {
     if (entry.type !== 'blob') return false
+    if (only && !only.has(entry.path)) return false
     if (entry.mode === '120000') { skipped.push(entry.path + ' (a symbolic link)'); return false }
     if (entry.size > MAX_FILE) { skipped.push(entry.path + ' (' + entry.size + ' bytes)'); return false }
     return true
@@ -168,23 +176,34 @@ async function read(args) {
     blobs.slice(MAX_FILES).forEach(function (entry) { skipped.push(entry.path + ' (more than ' + MAX_FILES + ' files)') })
     blobs = blobs.slice(0, MAX_FILES)
   }
+  blobs = blobs.filter(function (entry) {
+    if (have[entry.path] !== entry.sha) return true
+    same.push(entry.path)
+    shas[entry.path] = entry.sha
+    return false
+  })
   const signedIn = Boolean(await token())
   const files = {}
-  const shas = {}
-  await inParallel(blobs, 8, async function (entry) {
-    let bytes
-    if (signedIn) {
-      bytes = fromBase64((await gh('/repos/' + repo + '/git/blobs/' + entry.sha)).content)
-    } else {
-      // Without a sign-in the API allows 60 requests an hour, so the files come from raw.githubusercontent.com.
-      const response = await fetch('https://raw.githubusercontent.com/' + repo + '/' + commit.sha + '/' + entry.path.split('/').map(encodeURIComponent).join('/'))
-      if (!response.ok) { skipped.push(entry.path + ' (' + response.status + ')'); return }
-      bytes = new Uint8Array(await response.arrayBuffer())
-    }
+  // A public repository's files come from raw.githubusercontent.com, many at a time: it is quick, and
+  // it does not count against the API's limit of requests an hour. A private one's come from the API.
+  async function viaApi(entry) {
+    return fromBase64((await gh('/repos/' + repo + '/git/blobs/' + entry.sha)).content)
+  }
+  async function viaRaw(entry) {
+    const response = await fetch('https://raw.githubusercontent.com/' + repo + '/' + commit.sha + '/' + entry.path.split('/').map(encodeURIComponent).join('/'))
+    if (response.ok) return new Uint8Array(await response.arrayBuffer())
+    if (signedIn) return viaApi(entry)
+    skipped.push(entry.path + ' (' + response.status + ')')
+    return null
+  }
+  const pub = meta.private === false
+  await inParallel(blobs, pub ? 32 : 16, async function (entry) {
+    const bytes = pub || !signedIn ? await viaRaw(entry) : await viaApi(entry)
+    if (!bytes) return
     files[entry.path] = fileOf(bytes)
     shas[entry.path] = entry.sha
   })
-  return { repo: repo, ref: ref, commit: commit.sha, files: files, shas: shas, skipped: skipped }
+  return { repo: repo, ref: ref, commit: commit.sha, files: files, shas: shas, same: same, skipped: skipped }
 }
 
 // commit makes one commit of all the changes on branch: files is what to write, as text or
