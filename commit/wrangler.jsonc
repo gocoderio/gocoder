@@ -7,8 +7,8 @@
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "vars": {
     // The GitHub App's client ID, and the address where a person installs it on a repository.
-    "GITHUB_CLIENT_ID": "",
-    "GITHUB_APP_URL": "",
+    "GITHUB_CLIENT_ID": "Iv23li0FoHqqN37mcJg9",
+    "GITHUB_APP_URL": "https://github.com/apps/gocoder-io/installations/new",
     // The GoCoder sites that may use this page, separated by spaces.
     "PARENTS": "https://gocoder.io https://test.gocoder.io"
   },
