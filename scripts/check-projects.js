@@ -121,6 +121,27 @@ await (async function () {
   step('11. help({ since }) gives the changes from that day on', news.includes('### 2026-12-13') && !news.includes('### 2026-12-12'), news)
   step('11. and that nothing has changed since this version', (await gocoder.help({ since: gocoder.version })).startsWith('Nothing has changed'))
 
+  // 12: edits, instead of giving whole files again.
+  const prog = 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("one")\n\tfmt.Println("two")\n}\n'
+  await gocoder.projects.create('demo', { 'main.go': prog })
+  const e1 = await gocoder.run({ project: 'demo', edits: [{ file: 'main.go', old: '"one"', new: '"uno"' }] })
+  step('12. an edit changes one place, and the program runs', e1.ok && e1.stdout === 'uno\ntwo\n' && e1.edited.length === 1 && e1.edited[0].line === 6, e1)
+  const uno = prog.replace('"one"', '"uno"')
+  const e2 = await gocoder.projects.edit('demo', [{ old: 'fmt.Println', new: 'fmt.Print' }])
+  step('12. an old that is there twice changes nothing, and says where', e2.ok === false && e2.error.kind === 'ambiguous' && e2.error.lines.join() === '6,7' && (await gocoder.projects.files('demo'))['main.go'] === uno, e2)
+  const e3 = await gocoder.projects.edit('demo', [{ old: '"two"', new: '"dos"' }, { old: 'not in it', new: 'x' }])
+  step('12. edits are made all, or none', e3.ok === false && e3.error.kind === 'nomatch' && e3.error.edit === 1 && (await gocoder.projects.files('demo'))['main.go'] === uno, e3)
+  const e4 = await gocoder.projects.edit('demo', [{ old: '    fmt.Println("two")', new: '' }])
+  step('12. an old with other spaces names the line it is near', e4.ok === false && e4.error.kind === 'nomatch' && e4.error.near.includes(7) && /tabs/.test(e4.hint), e4)
+  const e5 = await gocoder.projects.edit('demo', [{ old: 'fmt.Println', new: 'fmt.Print', all: true }, { lines: 7, new: '\tfmt.Println("two")' }])
+  step('12. all: true, and lines', e5.ok === true && e5.edited.map(function (e) { return e.count }).join() === '2,1' && (await gocoder.projects.files('demo'))['main.go'] === uno.replace('fmt.Println("uno")', 'fmt.Print("uno")'), e5)
+  const kept = (await gocoder.projects.files('demo'))['main.go']
+  const e6 = await gocoder.run({ project: 'demo', saveOnlyIfOk: true, edits: [{ lines: [7, 7], new: '\tfmt.Println(two)' }] })
+  step('12. a compile error has the source line, and saveOnlyIfOk undoes the edits', e6.ok === false && e6.error.errors[0].source === '\tfmt.Println(two)' && e6.undone === true && (await gocoder.projects.files('demo'))['main.go'] === kept, e6)
+  const e7 = await gocoder.run('package main\n\nfunc main() {}\n', { edits: [{ old: 'a', new: 'b' }] }).catch(function (err) { return err })
+  step('12. edits is for a project', e7 instanceof TypeError && /project/.test(e7.message), e7)
+  await gocoder.projects.remove('demo')
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')
