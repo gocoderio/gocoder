@@ -1,0 +1,19 @@
+// commit.gocoder.io: see README.md. Deploy with  npx wrangler@4 deploy  from this folder.
+{
+  "name": "gocoder-commit",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "commit.gocoder.io", "custom_domain": true }],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "vars": {
+    // The GitHub App's client ID, and the address where a person installs it on a repository.
+    "GITHUB_CLIENT_ID": "",
+    "GITHUB_APP_URL": "",
+    // The GoCoder sites that may use this page, separated by spaces.
+    "PARENTS": "https://gocoder.io https://test.gocoder.io"
+  },
+  // The client secret is not here: npx wrangler@4 secret put GITHUB_CLIENT_SECRET
+  // Tokens and codes pass through this Worker, so it keeps no logs.
+  "observability": { "enabled": false },
+  "logpush": false
+}
