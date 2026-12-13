@@ -1,0 +1,353 @@
+// Rounds: the loop of an agent that improves a project, as the person sees and steers it. A round
+// starts with a goal (gocoder.rounds.start), collects what its calls changed and checked, and ends in
+// a review in the page: the diff in the place of the editor, with Approve & commit, Ask for changes
+// and Discard. The person decides there; the agent waits for the answer with gocoder.rounds.answer.
+// While a round runs, a strip says that the agent is working, and Take over stops its calls until the
+// person gives the controls back. The rounds are kept in this browser, the last 30.
+const rounds = (function () {
+  const KEY = 'gocoder.rounds'
+  const MAX = 30
+  const MAX_DIFF = 20000 // characters of a round's diff that are kept
+  let paused = false
+  let strip = null
+  let drawer = null
+  let pending = null // the person's answer to the last review, once they have given it
+  const waiting = [] // the calls of gocoder.rounds.answer that wait for it
+
+  const load = function () {
+    try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
+  }
+  const save = function (list) {
+    try { localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX))) } catch (err) {}
+    showDrawer()
+    showStrip()
+  }
+  const current = function () {
+    const list = load()
+    const last = list[list.length - 1]
+    return last && (last.state === 'working' || last.state === 'review') ? last : null
+  }
+  const update = function (id, change) {
+    const list = load()
+    const round = list.find(function (r) { return r.id === id })
+    if (!round) return null
+    Object.assign(round, change)
+    save(list)
+    return round
+  }
+  const seconds = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s' }
+  const element = function (tag, text, className) {
+    const e = document.createElement(tag)
+    if (text !== undefined) e.textContent = text
+    if (className) e.className = className
+    return e
+  }
+
+  const css = document.createElement('style')
+  css.textContent = [
+    '#roundStrip { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 75; display: flex; gap: 10px; align-items: center;',
+    '  max-width: 92vw; padding: 4px 12px; background: #e8f0fe; border: 1px solid #aecbfa; border-top: none; border-radius: 0 0 8px 8px;',
+    '  font: 13px system-ui, sans-serif; color: #174ea6 }',
+    '#roundStrip.paused { background: #fef7e0; border-color: #f9d977; color: #7a5b00 }',
+    '#roundStrip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
+    '#roundStrip button, #roundsDrawer button, .rvBar button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
+    '#roundsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
+    '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
+    '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
+    '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
+    '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
+    '#roundsDrawer .rdCard.working { border-left-color: #1a73e8 } #roundsDrawer .rdCard.review { border-left-color: #f9ab00 }',
+    '#roundsDrawer .rdCard.committed { border-left-color: #188038 } #roundsDrawer .rdCard.discarded, #roundsDrawer .rdCard.failed { border-left-color: #c5221f }',
+    '#roundsDrawer .rdGoal { font-weight: 600 } #roundsDrawer .rdMeta { color: #555; font-size: 12px }',
+    '#roundsDrawer .rdState { float: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555 }',
+    '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #fffbeb;',
+    '  border-bottom: 1px solid #f2d48a; font: 13px system-ui, sans-serif }',
+    '.rvBar textarea { font: 12px ui-monospace, Menlo, monospace; width: 100%; box-sizing: border-box; min-height: 3.5em; padding: 4px }',
+    '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
+    '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
+    '.rvBar .rvNote { color: #555 }',
+  ].join('\n')
+  document.head.appendChild(css)
+
+  // The strip: who has the controls.
+  function showStrip() {
+    const round = current()
+    if (!round || round.state !== 'working') {
+      if (strip) strip.remove()
+      strip = null
+      return
+    }
+    if (!strip) {
+      strip = element('div')
+      strip.id = 'roundStrip'
+      strip.setAttribute('role', 'status')
+      strip.appendChild(element('span'))
+      const button = element('button')
+      button.type = 'button'
+      button.onclick = function () {
+        paused = !paused
+        showStrip()
+      }
+      strip.appendChild(button)
+      document.body.appendChild(strip)
+    }
+    strip.classList.toggle('paused', paused)
+    strip.querySelector('span').textContent = paused
+      ? 'You have the controls: the agent waits until you give them back.'
+      : 'The agent is working: ' + round.goal
+    strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
+  }
+
+  // The drawer: all the rounds, the last first.
+  function showDrawer() {
+    const button = document.querySelector('#roundsButton')
+    const list = load()
+    if (button) button.textContent = 'Rounds' + (list.length ? ' (' + list.length + ')' : '')
+    if (!drawer || drawer.hidden) return
+    const body = drawer.querySelector('.rdBody')
+    body.textContent = ''
+    if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
+    list.slice().reverse().forEach(function (round) {
+      const card = element('div', undefined, 'rdCard ' + round.state)
+      card.appendChild(element('span', round.state === 'review' ? 'waits for you' : round.state, 'rdState'))
+      card.appendChild(element('div', round.goal, 'rdGoal'))
+      const files = round.files || []
+      const added = files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
+      const removed = files.reduce(function (n, f) { return n + (f.removed || 0) }, 0)
+      const meta = [new Date(round.started).toLocaleString(), (round.project || 'GoCoder')]
+      if (files.length) meta.push(files.length + ' files, +' + added + ' −' + removed)
+      if (round.ended) meta.push(seconds(round.ended - round.started))
+      card.appendChild(element('div', meta.join(' · '), 'rdMeta'))
+      const checks = []
+      if (round.goTest) checks.push('Go tests: ' + round.goTest.passed + ' passed' + (round.goTest.failed ? ', ' + round.goTest.failed + ' failed' : '') + (round.goTest.skipped ? ', ' + round.goTest.skipped + ' skipped' : ''))
+      if (round.tests) checks.push('tests: ' + round.tests.passed + ' passed' + (round.tests.failed ? ', ' + round.tests.failed + ' failed' : ''))
+      if (round.check) checks.push(round.check.ok ? 'check ok' : 'check failed')
+      if (checks.length) card.appendChild(element('div', checks.join(' · '), 'rdMeta'))
+      if (round.feedback) card.appendChild(element('div', 'You asked: ' + round.feedback, 'rdMeta'))
+      const actions = element('div')
+      if (round.diff) {
+        const show = element('button', 'Show the changes')
+        show.type = 'button'
+        show.onclick = function () {
+          window.showDiff(round.goal, { files: round.files || [], diff: round.diff, truncated: round.truncated })
+          drawer.hidden = true
+        }
+        actions.appendChild(show)
+      }
+      if (round.url) {
+        const link = element('a', ' commit ' + String(round.commit).slice(0, 7))
+        link.href = round.url
+        link.target = '_blank'
+        link.rel = 'noopener'
+        actions.appendChild(link)
+      }
+      if (actions.childNodes.length) card.appendChild(actions)
+      body.appendChild(card)
+    })
+  }
+
+  function toggleDrawer() {
+    if (!drawer) {
+      drawer = element('div')
+      drawer.id = 'roundsDrawer'
+      drawer.setAttribute('role', 'region')
+      drawer.setAttribute('aria-label', 'Rounds of the agent')
+      drawer.innerHTML = '<div class="rdHead"><span>Rounds</span><button type="button" aria-label="close">×</button></div><div class="rdBody"></div>'
+      drawer.querySelector('button').onclick = function () { drawer.hidden = true }
+      document.body.appendChild(drawer)
+    } else {
+      drawer.hidden = !drawer.hidden
+    }
+    const activity = document.querySelector('#agentActivity')
+    if (activity && !drawer.hidden) activity.hidden = true
+    showDrawer()
+  }
+
+  // note takes what a call of a round gave: what it changed, and how its checks went.
+  function note(name, result) {
+    const round = current()
+    if (!round || !result || typeof result !== 'object') return
+    const change = {}
+    if (name === 'self.try') {
+      if (result.diff && result.diff.files) change.files = result.diff.files
+      if (result.goTest) change.goTest = { passed: result.goTest.passed, failed: result.goTest.failed.length, skipped: (result.goTest.skipped || []).length }
+      if (result.check) change.check = { ok: result.check.ok }
+    } else if (name === 'self.goTest' && Array.isArray(result.tests)) {
+      change.goTest = { passed: result.tests.filter(function (t) { return t.result === 'pass' }).length, failed: result.tests.filter(function (t) { return t.result === 'fail' }).length, skipped: (result.skipped || []).length }
+    } else if (name === 'test' && Array.isArray(result.tests)) {
+      change.tests = { passed: result.tests.filter(function (t) { return t.result === 'pass' }).length, failed: result.tests.filter(function (t) { return t.result === 'fail' }).length }
+    } else if ((name === 'self.diff' || name === 'repo.diff') && Array.isArray(result.files)) {
+      change.files = result.files
+    }
+    if (Object.keys(change).length) update(round.id, change)
+  }
+
+  // The review: the diff, with the person's three answers under its head.
+  async function showReview(round) {
+    const self = !round.project
+    const diff = self ? await gocoder.self.diff() : await gocoder.repo.diff(round.project)
+    if (!diff.ok) return diff
+    update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF })
+    window.showDiff(round.goal, diff)
+    const view = document.querySelector('#diffView')
+    const bar = element('div', undefined, 'rvBar')
+    bar.setAttribute('role', 'group')
+    bar.setAttribute('aria-label', 'Your answer to this round')
+    bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
+    const text = element('textarea')
+    text.value = round.message || round.goal
+    text.setAttribute('aria-label', 'Commit message, or what to change')
+    bar.appendChild(text)
+    const buttons = element('div', undefined, 'rvButtons')
+    const add = function (label, answer, main) {
+      const b = element('button', label, main ? 'rvMain' : '')
+      b.type = 'button'
+      b.onclick = function () { answerReview(round, answer, text.value, bar) }
+      buttons.appendChild(b)
+    }
+    add('Approve & commit' + (round.branch ? ' to ' + round.branch : ''), 'approved', true)
+    add('Ask for changes', 'changes')
+    add('Discard', 'discarded')
+    bar.appendChild(buttons)
+    view.querySelector('.dvHead').after(bar)
+    document.title = '● Review ready — ' + document.title.replace(/^● Review ready — /, '')
+    return { ok: true }
+  }
+
+  async function answerReview(round, answer, text, bar) {
+    paused = false // the person answers: the calls that this makes must run
+    const note = bar.querySelector('.rvNote')
+    bar.querySelectorAll('button').forEach(function (b) { b.disabled = true })
+    let result = { answer: answer }
+    if (answer === 'approved') {
+      note.textContent = 'Committing ...'
+      const made = round.project
+        ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
+        : await gocoder.self.commit({ message: text })
+      if (!made.ok) {
+        note.textContent = made.error.kind === 'denied' || made.error.kind === 'refused'
+          ? 'GoCoder may not commit there: ' + (made.error.hint || made.error.message) + ' You can still discard the round, or ask for changes.'
+          : 'The commit did not work: ' + made.error.message + (made.error.hint ? ' ' + made.error.hint : '')
+        bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
+        return
+      }
+      result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
+      update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now() })
+    } else if (answer === 'changes') {
+      result = { answer: 'changes', feedback: text }
+      update(round.id, { state: 'working', feedback: text })
+    } else {
+      note.textContent = 'Putting back the files as they were ...'
+      await undo(round)
+      update(round.id, { state: 'discarded', ended: Date.now() })
+    }
+    document.title = document.title.replace(/^● Review ready — /, '')
+    const view = document.querySelector('#diffView')
+    if (view) view.remove()
+    showStrip()
+    waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
+    pending = result
+  }
+
+  // undo puts the files of the round's project back as they were before the round's changes.
+  async function undo(round) {
+    if (round.project) {
+      const files = await gocoder.projects.files(round.project)
+      const meta = JSON.parse(files['.gocoder/repo.json'])
+      return gocoder.repo.open(meta.repo, { ref: meta.commit, project: round.project, replace: true })
+    }
+    const base = await selfBase()
+    const now = selfFiles()
+    const put = {}
+    for (const file of changedFrom(base, now)) if (base[file] !== undefined) put[file] = base[file]
+    if (Object.keys(put).length) await gocoder.projects.write('gocoder', put)
+    const added = changedFrom(base, now).filter(function (file) { return base[file] === undefined })
+    if (added.length) await gocoder.projects.remove('gocoder', added)
+  }
+
+  // The rounds button, next to Examples.
+  document.addEventListener('DOMContentLoaded', function () {
+    const links = document.querySelector('#headLinks')
+    if (links) {
+      const button = element('button', 'Rounds')
+      button.id = 'roundsButton'
+      button.type = 'button'
+      button.title = 'What the agent has done, round by round'
+      button.onclick = toggleDrawer
+      links.appendChild(button)
+    }
+    showDrawer()
+    showStrip()
+  })
+
+  return {
+    note: note,
+    // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
+    gate: function (name) {
+      if (!paused) return null
+      return { ok: false, error: { kind: 'paused', message: 'The person has taken over in the page, so ' + name + ' did not run.',
+        hint: 'Wait until gocoder.rounds.status() says paused: false, then go on.' } }
+    },
+    api: function () {
+      return {
+        start: async function (goal) {
+          if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
+          const open = current()
+          if (open) update(open.id, { state: 'failed', ended: Date.now(), note: 'a new round started' })
+          const round = { id: 'round-' + Date.now().toString(36), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working' }
+          save(load().concat([round]))
+          paused = false
+          pending = null
+          showStrip()
+          return { ok: true, error: null, id: round.id }
+        },
+        // review shows the round's changes to the person with their three answers. For a project
+        // from GitHub, give project and branch; without project it is GoCoder itself, on test.
+        review: async function (options) {
+          options = options || {}
+          const round = current()
+          if (!round) return { ok: false, error: { kind: 'missing', message: 'there is no round', hint: 'gocoder.rounds.start(goal) starts one.' } }
+          if (options.project !== undefined && typeof options.branch !== 'string') {
+            return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.review: for a project from GitHub, give branch too, such as "gocoder/fix-tests"' } }
+          }
+          update(round.id, { state: 'review', project: options.project || null, branch: options.project ? options.branch : 'test',
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '' })
+          pending = null
+          const shown = await showReview(current())
+          if (!shown.ok) return shown
+          return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page. gocoder.rounds.answer({ wait }) waits for it.' }
+        },
+        // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
+        answer: function (options) {
+          const wait = options && options.wait !== undefined ? options.wait : 25000
+          if (pending) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, pending))
+          const round = current()
+          if (!round || round.state !== 'review') return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review waits for an answer' } })
+          return new Promise(function (resolve) {
+            waiting.push(resolve)
+            setTimeout(function () {
+              const i = waiting.indexOf(resolve)
+              if (i !== -1) {
+                waiting.splice(i, 1)
+                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'The person has not answered yet: call gocoder.rounds.answer() again.' })
+              }
+            }, wait)
+          })
+        },
+        end: async function (options) {
+          const round = current()
+          if (!round) return { ok: false, error: { kind: 'missing', message: 'there is no round' } }
+          update(round.id, { state: options && options.state === 'committed' ? 'committed' : 'failed', ended: Date.now(), note: options && options.note || '' })
+          showStrip()
+          return { ok: true, error: null, id: round.id }
+        },
+        status: async function () {
+          return { ok: true, error: null, paused: paused, round: current() }
+        },
+        list: async function () {
+          return { ok: true, error: null, rounds: load().map(function (r) { const copy = Object.assign({}, r); delete copy.diff; return copy }) }
+        },
+      }
+    },
+  }
+})()

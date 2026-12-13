@@ -159,6 +159,24 @@
       execute: function (input) { return gocoder.projects.patch(input.project, input.patch) },
     },
     {
+      name: 'start_round', title: 'Start a round of work',
+      description: 'Starts a round: the person sees in the page that the agent works on goal, and can take over. Each round ends in review_round.',
+      inputSchema: { type: 'object', properties: { goal: text('What this round is to do, in a few words.') }, required: ['goal'] },
+      execute: function (input) { return gocoder.rounds.start(input.goal) },
+    },
+    {
+      name: 'review_round', title: 'Ask the person to review a round',
+      description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Ask for changes and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
+      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.') } },
+      execute: function (input) { return gocoder.rounds.review(input) },
+    },
+    {
+      name: 'round_answer', title: 'The person\'s answer to a review', annotations: { readOnlyHint: true },
+      description: 'Waits up to wait milliseconds (25000) for the person to answer the review: approved (with the commit), changes (with what they want), or discarded (the files are as before the round). answered is false while they have not.',
+      inputSchema: { type: 'object', properties: { wait: { type: 'integer', description: 'Milliseconds to wait: 25000 when not given.' } } },
+      execute: function (input) { return gocoder.rounds.answer(input) },
+    },
+    {
       name: 'edit_go_project', title: 'Change part of a Go project', // it changes files, so it has no readOnlyHint
       description: 'Changes parts of the files of a project, without giving them whole, and does not run it. To change and run in one call, give edits to run_go or test_go. If one edit cannot be made (old is not there, or more than once), none is, and the error says where.',
       inputSchema: { type: 'object', properties: { project: project, edits: edits }, required: ['project', 'edits'] },

@@ -955,6 +955,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/self.js"></script>
 <script charset="utf-8" src="js/github.js"></script>
 <script charset="utf-8" src="js/agentview.js"></script>
+<script charset="utf-8" src="js/rounds.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -2345,6 +2346,8 @@ window.gocoder = (function () {
     github: githubApi(),
     // network is what programs may reach on the person's computer and local network: see wasm/network.js.
     network: localNetwork.api(),
+    // rounds are the loop of an agent as the person sees and steers it: see js/rounds.js.
+    rounds: rounds.api(),
     repo: repoApi(),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {

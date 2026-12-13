@@ -97,6 +97,9 @@
   function watchCall(name, fn) {
     return async function () {
       const args = Array.from(arguments)
+      // While the person has taken over (js/rounds.js), the agent's calls do not run.
+      const paused = typeof rounds === 'undefined' ? null : rounds.gate(name)
+      if (paused) return paused
       const item = document.createElement('li')
       item.className = 'aaRun'
       item.innerHTML = '<span class="aaName"></span> <span class="aaMore"></span>'
@@ -113,6 +116,7 @@
       try {
         const result = await fn.apply(this, args)
         end(result, !(result && result.ok === false))
+        if (typeof rounds !== 'undefined') rounds.note(name, result)
         return result
       } catch (err) {
         end({ ok: false, error: { kind: 'error', message: err.message } }, false)

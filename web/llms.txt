@@ -182,6 +182,20 @@ GoCoder can build itself in the browser, so that you can try a change to it in s
 - await gocoder.self.commit({ message }) commits the changes to GoCoder itself, on the branch test, as one commit: see GoCoder and GitHub below.
 - Not in the browser: the Go tests (go test), other Go packages than those that GoCoder uses already, and changes to yaegi. A build from the repository does those.
 
+## Rounds: working with the person
+
+An agent that changes a project for a person works in rounds, which the person sees and steers in the page:
+
+    await gocoder.rounds.start("Make the tests pass")                      // the page says that the agent works on it
+    // ... edit, run and test, as below ...
+    await gocoder.rounds.review({ project: "name", branch: "gocoder/fix-tests", message: "...", summary: "..." })
+    await gocoder.rounds.answer({ wait: 25000 })                           // the person's answer, once they give it
+
+- start(goal) shows a strip at the top of the page: the agent is working on goal. The person can Take over: then each call of gocoder that changes or runs something resolves to error.kind paused, and gocoder.rounds.status() says paused: true, until they give the controls back. Wait, then go on.
+- review({ project, branch, message, summary }) shows the changes in the place of the editor, with the commit message, and three buttons: Approve & commit, Ask for changes, and Discard. Without project it is GoCoder itself, on the branch test. The tab's title says that a review is ready.
+- answer({ wait }) resolves when the person has answered, or after wait milliseconds with answered: false: then call it again. approved has commit and url: GoCoder committed it. changes has feedback, what the person wants: change that, and review again. discarded: the files are as they were before the round.
+- Do not commit yourself in a round: the person does it with Approve & commit. A round's run, test and goTest results, and its diff, are kept for the person in Rounds, next to Examples. gocoder.rounds.list() gives them, and end({ note }) ends a round without a review.
+
 ## GoCoder and GitHub
 
 GoCoder reads from and commits to GitHub itself, with the person's GitHub account. The sign-in is kept by the page commit.gocoder.io, which GoCoder asks in a hidden frame: no token is ever on this page, where programs can run JavaScript.
@@ -216,7 +230,7 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, patch_go_project, edit_go_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, patch_go_project, start_round, review_round, round_answer, edit_go_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
@@ -249,6 +263,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- Rounds: an agent shows the person what it is working on, and the person reviews each round in the page and commits it with a click, or asks for changes, or discards it. They can take over at any time.
 - gocoder.self.goTest runs GoCoder's own Go tests in the browser, and gocoder.self.try({ goTest: true }) in a round.
 - gocoder.projects.patch applies a unified diff to a project. An edit that is in a file more than once says where, with the lines around each.
 - Programs cannot reach the person's computer or local network unless the person allows an address, in a card in the page or in Options. gocoder.network.ask asks them.
