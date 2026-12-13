@@ -1914,6 +1914,14 @@ window.gocoder = (function () {
       result.tests = Array.from(stdout.matchAll(/^ *--- (PASS|FAIL|SKIP): (\S+) \((\d+\.\d+)s\)$/gm), function (m) {
         return { name: m[2], result: m[1].toLowerCase(), ms: Math.round(Number(m[3]) * 1000) }
       })
+      // A test that failed has output, what it logged: why it failed, without reading all of stdout.
+      result.tests.forEach(function (test) {
+        if (test.result !== 'fail') return
+        const run = '=== RUN   ' + test.name + '\n'
+        const start = stdout.indexOf(run)
+        const end = stdout.indexOf('--- FAIL: ' + test.name + ' (', start)
+        if (start !== -1 && end > start) test.output = stdout.slice(start + run.length, end).slice(-2000)
+      })
     }
     let m
     if ((m = /Program compile error=\[([\s\S]*)\]$/.exec(stderr))) {
@@ -2090,6 +2098,7 @@ window.gocoder = (function () {
       if (options.edits !== undefined && project === undefined) throw new TypeError(name + ': edits is for a project, such as { project: "word-count", edits: [...] }')
       if (options.edits !== undefined && !(Array.isArray(options.edits) && options.edits.length > 0)) throw new TypeError(name + ': edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new TypeError(name + ': stdin is a string')
+      if (options.output !== undefined && options.output !== 'all' && !(Number.isInteger(options.output) && options.output >= 100)) throw new TypeError(name + ': output is how many characters of stdout and of stderr to return, 100 or more, or "all"')
     } catch (err) {
       return reject(err)
     }
@@ -2097,7 +2106,7 @@ window.gocoder = (function () {
       return reject(new TypeError(name + ': timeout is in milliseconds, from 1 to ' + MAX_TIMEOUT))
     }
     if (options.replace) stopAll('stopped before it started: a later call with { replace: true } took its place')
-    const call = { id: 'run-' + session + '-' + ++lastId, began: performance.now(), started: false, dropped: '',
+    const call = { id: 'run-' + session + '-' + ++lastId, began: performance.now(), started: false, dropped: '', output: options.output,
       dir: project === undefined ? SCRATCH : projectFolder(project), project: project,
       program: project !== undefined ? null : { files: files, folder: options.folder || '', args: options.args || '', stdin: options.stdin || '' } }
     call.result = queue.then(function () { return runNow(call, files, button, options) }).then(function (result) {
@@ -2113,7 +2122,7 @@ window.gocoder = (function () {
     queue = call.result.catch(function () {}) // a failed call must not block the ones after it
     calls.push(call)
     latest = call
-    const answer = waitFor(call, options.wait)
+    const answer = waitFor(call, options.wait).then(function (result) { return bounded(result, call) })
     if (!options.signal) return answer
     // signal is for js/webmcp.js: the one who called no longer wants the answer.
     const cancel = function () { stopCall(call) }
@@ -2141,6 +2150,8 @@ window.gocoder = (function () {
   // Tools that drive a page give up on a call after a while, often 30 or 45 seconds. So a
   // call returns before that, and says how to go on.
   const DEFAULT_WAIT = 25000
+  const DEFAULT_OUTPUT = 8000 // characters of stdout, and of stderr, in a result
+  const MAX_OUTPUT = 100000   // characters that gocoder.output gives at once
   let latest = null // the call that wait() and link() are about when they get no id
 
   // callOf returns the call with the id, or the last one when id is undefined.
@@ -2189,6 +2200,68 @@ window.gocoder = (function () {
       : 'The program has not started yet: it waits for ' + (result.queued === 1 ? 'another program' : result.queued + ' other programs') + ' to end.' + goOn +
         ' To run a program at once and stop the others, pass { replace: true } to gocoder.run. gocoder.stop() stops them all, this one too.'
     return result
+  }
+
+  // bounded returns the result with at most call.output (DEFAULT_OUTPUT when not given) characters
+  // of stdout and of stderr: the start and the end, with a line in between that says how to get the
+  // rest. truncated tells how long each one that was cut is. All of it stays for gocoder.output.
+  function bounded(result, call) {
+    const max = call.output === undefined ? DEFAULT_OUTPUT : call.output
+    if (max === 'all' || !result) return result
+    let truncated = null
+    const copy = Object.assign({}, result)
+    for (const stream of ['stdout', 'stderr']) {
+      const text = result[stream]
+      if (typeof text !== 'string' || text.length <= max) continue
+      const head = Math.floor(max / 4)
+      const tail = max - head
+      copy[stream] = text.slice(0, head) + '\n[... ' + (text.length - head - tail) + ' characters left out: await gocoder.output("' + call.id + '", { stream: "' + stream + '", from: ' + head + ', to: ' + (text.length - tail) + ' }) gives them ...]\n' + text.slice(text.length - tail)
+      truncated = Object.assign(truncated || {}, { [stream]: text.length })
+    }
+    if (truncated === null) return result
+    copy.truncated = truncated
+    copy.hint = [result.hint, 'Not all that the program printed is here: see truncated. gocoder.output("' + call.id + '", { grep: /error|panic|fail/i }) finds lines, and { from, to } gives a part.'].filter(Boolean).join('\n')
+    return copy
+  }
+
+  // outputOf answers gocoder.output: { stream, from, to } is a part of what was printed, { grep, context }
+  // the lines that have a match, with context lines around them.
+  function outputOf(call, result, options) {
+    const stream = options.stream === undefined ? 'stdout' : options.stream
+    if (stream !== 'stdout' && stream !== 'stderr') throw new TypeError('gocoder.output: stream is "stdout" or "stderr"')
+    const text = result[stream] || ''
+    const answer = { id: call.id, stream: stream, length: text.length, running: Boolean(result.running) }
+    if (options.grep !== undefined) {
+      const pattern = options.grep instanceof RegExp ? options.grep : new RegExp(String(options.grep))
+      const context = options.context === undefined ? 0 : options.context
+      if (!(Number.isInteger(context) && context >= 0)) throw new TypeError('gocoder.output: context is a number of lines, 0 or more')
+      const lines = text.split('\n')
+      const show = new Set()
+      let found = 0
+      lines.forEach(function (line, n) {
+        if (!pattern.test(line)) return
+        found++
+        for (let k = Math.max(0, n - context); k <= Math.min(lines.length - 1, n + context); k++) show.add(k)
+      })
+      const picked = Array.from(show).sort(function (a, b) { return a - b })
+      answer.found = found
+      answer.lines = []
+      let size = 0
+      for (const n of picked) {
+        if (size > MAX_OUTPUT) { answer.more = true; break }
+        answer.lines.push({ line: n + 1, text: lines[n] })
+        size += lines[n].length
+      }
+      return answer
+    }
+    const from = options.from === undefined ? 0 : options.from
+    const to = options.to === undefined ? Math.min(text.length, from + MAX_OUTPUT) : options.to
+    if (!(Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to >= from)) throw new TypeError('gocoder.output: from and to are places in the text, from 0, with to after from')
+    answer.from = from
+    answer.to = Math.min(to, text.length, from + MAX_OUTPUT)
+    answer.text = text.slice(from, answer.to)
+    if (answer.to < Math.min(to, text.length)) answer.more = true
+    return answer
   }
 
   // printed is what the program that runs now has written. gocoder.go collects it in these files.
@@ -2270,8 +2343,13 @@ window.gocoder = (function () {
     // not given), and resolves as run does. After it has ended, wait gives the result again.
     // wait(ms) and wait() are about the last program.
     wait: async function (id, ms) {
-      if (typeof id === 'number') return waitFor(callOf('gocoder.wait'), id)
-      return waitFor(callOf('gocoder.wait', id), ms)
+      const call = typeof id === 'number' ? callOf('gocoder.wait') : callOf('gocoder.wait', id)
+      return bounded(await waitFor(call, typeof id === 'number' ? id : ms), call)
+    },
+    // output resolves to a part of what a program printed, all of which is kept: see llms.txt.
+    output: async function (id, options) {
+      const call = callOf('gocoder.output', id)
+      return outputOf(call, await waitFor(call, 0), options || {})
     },
     // file resolves to what is in a file that a program made: { path, bytes, type, text }, or base64
     // instead of text. The name is in the folder of the last program, or in that of { project }.
