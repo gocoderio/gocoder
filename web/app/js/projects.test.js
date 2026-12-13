@@ -1,0 +1,54 @@
+// Tests of web/app/js/projects.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
+
+test('fileMatcher takes files, folders and patterns', function (t) {
+  const m = fileMatcher(['web/app/js/*.js', '*_test.go', 'scripts'])
+  t.ok(m('web/app/js/self.js'))
+  t.ok(!m('web/app/js/wasmin/cc.js'), '* stays in a folder')
+  t.ok(m('testrun_test.go'))
+  t.ok(m('sub/dir/x_test.go'), 'a pattern without / is for the name')
+  t.ok(m('scripts/check-projects.js'), 'a folder')
+  t.ok(!m('scriptsx/a.js'))
+  t.ok(fileMatcher(['web/**/*.css'])('web/app/css/a.css'))
+  t.ok(fileMatcher(['web/**/*.css'])('web/a.css'))
+  t.ok(fileMatcher(['a?.go'])('ab.go'))
+  t.ok(!fileMatcher(['a.go'])('a_go'), '. is a dot')
+  t.throws(function () { fileMatcher(['']) }, /files is a list/)
+})
+
+test('outlineOf lists what Go defines', function (t) {
+  const found = outlineOf('x.go', 'package main\n\nconst (\n\tA = 1\n\tB\n)\n\ntype T struct{}\n\nfunc (t *T) M() {}\n\nfunc main() {\n}\n\nvar v = 2\n')
+  t.deepEqual(found.map(function (d) { return d.line + ' ' + d.kind + ' ' + d.name }),
+    ['4 const A', '5 const B', '8 type T', '10 method M', '12 func main', '15 var v'])
+})
+
+test('outlineOf lists what JavaScript defines', function (t) {
+  const found = outlineOf('x.js', [
+    'const X = 1',
+    'async function load(a) {',
+    '  if (a) {',
+    '  }',
+    '}',
+    'const api = {',
+    '  read: api(function (name) {',
+    '  status: async function () {',
+    '  wait(ms) {',
+    '  go: (a) => a,',
+    '  setTimeout(function () {',
+    '}',
+  ].join('\n'))
+  t.deepEqual(found.map(function (d) { return d.line + ' ' + d.kind + ' ' + d.name }),
+    ['1 const X', '2 function load', '6 const api', '7 member read', '8 member status', '9 member wait', '10 member go'])
+})
+
+test('checkOptions refuses what it does not know', function (t) {
+  checkOptions('f', { lines: 1, project: 'p' }, ['lines', 'project'])
+  t.throws(function () { checkOptions('f', { from: 1 }, ['lines', 'around']) }, /no option from\. Its options are lines, around/)
+})
+
+test('a patch made from a diff puts the new text back', function (t) {
+  const before = 'a\nb\nc\nd\ne\nf\ng\n'
+  const after = 'a\nB\nc\nd\ne\nf\ng\nh\n'
+  const parsed = parsePatch(unifiedDiff('f.txt', before, after, 3).text)
+  t.equal(parsed.length, 1)
+  t.equal(patchText(before, parsed[0]), after)
+})

@@ -441,12 +441,106 @@ async function trySelf(options) {
       failed: (tested.tests || []).filter(function (t) { return t.result === 'fail' }).map(function (t) { return { name: t.name, output: t.output } }),
       skipped: tested.skipped, error: tested.error, timing: tested.timing }
   }
+  if (options.jsTest) {
+    const tested = await jsTestSelf({ build: false, run: typeof options.jsTest === 'string' ? options.jsTest : undefined })
+    step('jsTest')
+    result.jsTest = { ok: tested.ok, passed: tested.passed, failed: tested.failed, error: tested.error, timing: tested.timing }
+  }
   const diff = await diffSelf({ show: options.show === true, max: options.max })
   result.diff = { files: diff.files, truncated: diff.truncated }
   if (options.diff === true) result.diff.diff = diff.diff
   if (diff.shown) result.diff.shown = true
   step('diff')
-  return end(result.check && !result.check.ok ? result.check.error : result.goTest && !result.goTest.ok ? result.goTest.error : null)
+  return end(result.check && !result.check.ok ? result.check.error : result.goTest && !result.goTest.ok ? result.goTest.error : result.jsTest && !result.jsTest.ok ? result.jsTest.error : null)
+}
+
+// jsTestSelf runs GoCoder's JavaScript tests: the files web/app/js/*.test.js of the project "gocoder".
+// They run in a preview of a build of the project, in a frame, where they see the page's own functions.
+// Each file calls test(name, function (t) { ... }), which may be async, with t.equal, t.deepEqual, t.ok,
+// t.match and t.throws. options.run, a regular expression, picks the tests by name. options.build
+// false uses the last build, as self.try does after its own.
+async function jsTestSelf(options) {
+  options = options || {}
+  notInPreview()
+  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const began = performance.now()
+  const timing = {}
+  const files = selfFiles()
+  const names = Object.keys(files).filter(function (f) { return /^web\/app\/js\/[^/]+\.test\.js$/.test(f) }).sort()
+  if (names.length === 0) throw new ApiError('missing', 'there are no JavaScript tests', 'They are files web/app/js/name.test.js in the project "gocoder": see jsTestSelf in web/app/js/self.js.')
+  const run = options.run === undefined ? null : new RegExp(options.run)
+  if (options.build !== false) {
+    const built = await waitForSelf(startSelfBuild(false), 300000)
+    if (!built.ok) return built
+    timing.build = Math.round(performance.now() - began)
+  }
+  let lap = performance.now()
+  const frame = await openPreview(60000)
+  timing.preview = Math.round(performance.now() - lap)
+  lap = performance.now()
+  const results = []
+  // where finds the line of file in a stack, as the frame names a test file by its sourceURL.
+  const where = function (err, file) {
+    const m = new RegExp(file.replace(/[.]/g, '\\.') + ':(\\d+)').exec(String(err && err.stack || ''))
+    return m ? Number(m[1]) : null
+  }
+  const failure = function (err, file) {
+    return { message: String(err && err.message || err), file: file, line: where(err, file) }
+  }
+  try {
+    const win = frame.contentWindow
+    const tests = []
+    let file = ''
+    win.test = function (name, fn) { tests.push({ name: String(name), fn: fn, file: file }) }
+    for (file of names) {
+      try {
+        win.eval(files[file] + '\n//# sourceURL=' + file)
+      } catch (err) {
+        results.push({ name: file, file: file, ok: false, ms: 0, error: failure(err, file) })
+      }
+    }
+    delete win.test
+    const show = function (value) {
+      let text
+      try { text = JSON.stringify(value) } catch (err) { text = String(value) }
+      return text === undefined ? String(value) : text.length > 300 ? text.slice(0, 300) + '…' : text
+    }
+    const fail = function (message, fallback) { throw new Error(message ? message + ': ' + fallback : fallback) }
+    const t = {
+      equal: function (got, want, message) { if (got !== want) fail(message, 'got ' + show(got) + ', want ' + show(want)) },
+      deepEqual: function (got, want, message) { if (show(got) !== show(want) || JSON.stringify(got) !== JSON.stringify(want)) fail(message, 'got ' + show(got) + ', want ' + show(want)) },
+      ok: function (value, message) { if (!value) fail(message, 'got ' + show(value) + ', want a true value') },
+      match: function (text, re, message) { if (!re.test(String(text))) fail(message, show(text) + ' does not match ' + re) },
+      throws: function (fn, re, message) {
+        try { fn() } catch (err) {
+          if (re && !re.test(String(err && err.message || err))) fail(message, 'it threw ' + show(String(err && err.message || err)) + ', which does not match ' + re)
+          return
+        }
+        fail(message, 'it did not throw')
+      },
+    }
+    for (const test of tests) {
+      if (run && !run.test(test.name)) continue
+      const start = performance.now()
+      try {
+        await Promise.race([Promise.resolve().then(function () { return test.fn(t) }),
+          new Promise(function (resolve, reject) { setTimeout(function () { reject(new Error('it took more than 10 seconds')) }, 10000) })])
+        results.push({ name: test.name, file: test.file, ok: true, ms: Math.round(performance.now() - start) })
+      } catch (err) {
+        results.push({ name: test.name, file: test.file, ok: false, ms: Math.round(performance.now() - start), error: failure(err, test.file) })
+      }
+    }
+  } finally {
+    frame.remove()
+  }
+  timing.run = Math.round(performance.now() - lap)
+  timing.total = Math.round(performance.now() - began)
+  const failed = results.filter(function (r) { return !r.ok })
+  const result = { ok: failed.length === 0, error: null, passed: results.length - failed.length,
+    failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), files: names, timing: timing }
+  if (failed.length) result.error = { kind: 'test', message: failed.length + ' of ' + results.length + ' JavaScript tests failed: ' + failed.map(function (r) { return r.name }).join(', ') }
+  if (results.length === 0) result.hint = 'No test has a name that matches run.'
+  return result
 }
 
 // useSelf makes the preview the GoCoder that this browser uses, with the person's own files, so that

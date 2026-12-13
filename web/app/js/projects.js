@@ -160,6 +160,84 @@ function patchText(text, file) {
   return lines.join('\n')
 }
 
+// checkOptions refuses an option that call does not know, which would else be left out without a word.
+function checkOptions(call, options, known) {
+  const unknown = Object.keys(options).filter(function (key) { return !known.includes(key) })
+  if (unknown.length) {
+    throw new TypeError(call + ': there is no option ' + unknown.join(', ') + '. Its options are ' + known.filter(function (key) { return !['project', 'pattern', 'file', 'symbol'].includes(key) }).join(', ') + '.')
+  }
+}
+
+// fileMatcher returns whether a file of a project is one of patterns: a file, a folder, or a pattern
+// where * is any part of a name, ** any folders and ? one character. A pattern without a / is for the
+// last part of the path, so *_test.go is every test file.
+function fileMatcher(patterns) {
+  const tests = patterns.map(function (p) {
+    if (typeof p !== 'string' || p === '') throw new TypeError('files is a list of files, folders or patterns such as web/app/js/*.js')
+    if (!/[*?]/.test(p)) {
+      const folder = p.replace(/\/?$/, '/')
+      return function (file) { return file === p || file.startsWith(folder) }
+    }
+    const re = new RegExp('^' + p.split(/(\*\*\/|\*\*|\*|\?)/).map(function (part) {
+      if (part === '**/') return '(?:[^/]+/)*'
+      if (part === '**') return '.*'
+      if (part === '*') return '[^/]*'
+      if (part === '?') return '[^/]'
+      return part.replace(/[.+^$(){}|[\]\\]/g, '\\$&')
+    }).join('') + '$')
+    const base = !p.includes('/')
+    return function (file) { return re.test(base ? file.slice(file.lastIndexOf('/') + 1) : file) }
+  })
+  return function (file) { return tests.some(function (test) { return test(file) }) }
+}
+
+// outlineOf lists what a Go, JavaScript or HTML file defines: [{ line, kind, name, text }]. kind is
+// func, method, type, const or var for Go, and function, const, let, var, class or member for
+// JavaScript, such as gocoder.projects.read in an object.
+function outlineOf(file, text) {
+  const out = []
+  const add = function (i, kind, name, line) { out.push({ line: i + 1, kind: kind, name: name, text: line.trim().replace(/\s*\{$/, '').slice(0, 160) }) }
+  const lines = text.split('\n')
+  if (file.endsWith('.go')) {
+    let block = null // const, var or type, in ( ... )
+    lines.forEach(function (line, i) {
+      let m
+      if (block) {
+        if (/^\)/.test(line)) block = null
+        else if ((m = /^\t(\w+)/.exec(line))) add(i, block, m[1], line)
+      } else if ((m = /^func (\([^)]*\) )?(\w+)/.exec(line))) {
+        add(i, m[1] ? 'method' : 'func', m[2], line)
+      } else if ((m = /^(const|var|type) \($/.exec(line))) {
+        block = m[1]
+      } else if ((m = /^(const|var|type) (\w+)/.exec(line))) {
+        add(i, m[1], m[2], line)
+      }
+    })
+    return out
+  }
+  if (!/\.(js|html)$/.test(file)) return out
+  const keywords = ['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'with']
+  lines.forEach(function (line, i) {
+    let m
+    if ((m = /^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*\(/.exec(line))) add(i, 'function', m[1], line)
+    else if ((m = /^(const|let|var|class) (\w+)/.exec(line))) add(i, m[1], m[2], line)
+    else if ((m = /^\s+(\w+): (?:async )?(?:function\b|\w*[aA]pi\w*\(|\(?[\w, ]*\)? =>)/.exec(line))) add(i, 'member', m[1], line)
+    else if ((m = /^\s+(?:async )?(\w+)\s*\([^()]*\)\s*\{\s*$/.exec(line)) && !keywords.includes(m[1])) add(i, 'member', m[1], line)
+  })
+  return out
+}
+
+// codeFiles is the text files of a project that options.files takes, or all, for grep, outline and where.
+function codeFiles(call, name, dir, files) {
+  const only = files === undefined ? null : fileMatcher([].concat(files))
+  const all = projectFiles(dir).filter(function (file) { return isText('/' + dir + '/' + file) })
+  const chosen = only ? all.filter(only) : all
+  if (only && chosen.length === 0) {
+    throw new ApiError('nomatch', 'no file of the project "' + name + '" is in files ' + JSON.stringify(files), 'files are files, folders or patterns, such as ["web/app/js/*.js", "*_test.go"]: gocoder.projects.list() has the files of each project.')
+  }
+  return chosen
+}
+
 function applyEdits(dir, edits, given) {
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new TypeError('edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
@@ -462,6 +540,7 @@ function projectsApi(isBusy) {
     grep: api(function (name, pattern, options) {
       const dir = ownProject(name)
       options = options || {}
+      checkOptions('gocoder.projects.grep', options, ['files', 'context', 'max', 'project', 'pattern'])
       const isRegExp = Object.prototype.toString.call(pattern) === '[object RegExp]'
       if (typeof pattern !== 'string' && !isRegExp) throw new TypeError('gocoder.projects.grep: pattern is a regular expression, or its text, such as "func \\w+Test"')
       let re
@@ -473,17 +552,12 @@ function projectsApi(isBusy) {
       const context = options.context === undefined ? 0 : options.context
       const max = options.max === undefined ? 100 : options.max
       if (!Number.isInteger(context) || context < 0 || !Number.isInteger(max) || max < 1) throw new TypeError('gocoder.projects.grep: context and max are numbers of lines')
-      const only = options.files === undefined ? null : [].concat(options.files)
-      const wanted = function (file) {
-        return !only || only.some(function (f) { return file === f || file.startsWith(f.replace(/\/?$/, '/')) })
-      }
       fileStore.saveEditor() // the user may be changing one
+      const files = codeFiles('gocoder.projects.grep', name, dir, options.files)
       const matches = []
       let count = 0
-      for (const file of projectFiles(dir)) {
-        const path = '/' + dir + '/' + file
-        if (!wanted(file) || !isText(path)) continue
-        const lines = easyfs.readTextFile(path).split('\n')
+      for (const file of files) {
+        const lines = easyfs.readTextFile('/' + dir + '/' + file).split('\n')
         lines.forEach(function (text, i) {
           if (!re.test(text)) return
           count++
@@ -496,8 +570,61 @@ function projectsApi(isBusy) {
           matches.push(match)
         })
       }
-      const result = { ok: true, error: null, project: name, matches: matches, count: count, truncated: count > matches.length }
+      const result = { ok: true, error: null, project: name, matches: matches, count: count, truncated: count > matches.length, searched: files.length }
       if (result.truncated) result.hint = 'There are ' + count + ' matches: pass { max } for more, or { files } for some files.'
+      return result
+    }),
+
+    // outline lists what each file defines, with its line: functions, types, constants and the like, so
+    // that a long file can be read in the parts that matter. options.files limits it.
+    outline: api(function (name, options) {
+      const dir = ownProject(name)
+      options = typeof options === 'string' || Array.isArray(options) ? { files: options } : options || {}
+      checkOptions('gocoder.projects.outline', options, ['files', 'project'])
+      fileStore.saveEditor()
+      const outline = {}
+      let count = 0
+      for (const file of codeFiles('gocoder.projects.outline', name, dir, options.files)) {
+        const found = outlineOf(file, easyfs.readTextFile('/' + dir + '/' + file))
+        if (found.length === 0) continue
+        outline[file] = found.map(function (d) { return d.line + '\t' + d.text })
+        count += found.length
+      }
+      return { ok: true, error: null, project: name, outline: outline, count: count }
+    }),
+
+    // where finds where a name is defined, such as a function, a type or a constant, and where it is
+    // used: { definitions, uses, count }, with at most options.max (20) uses.
+    where: api(function (name, symbol, options) {
+      const dir = ownProject(name)
+      options = options || {}
+      checkOptions('gocoder.projects.where', options, ['files', 'max', 'project', 'symbol'])
+      if (typeof symbol !== 'string' || !/^[\w$]+$/.test(symbol)) throw new TypeError('gocoder.projects.where: give a name, such as "parsePatch"')
+      const max = options.max === undefined ? 20 : options.max
+      if (!Number.isInteger(max) || max < 0) throw new TypeError('gocoder.projects.where: max is a number of uses')
+      fileStore.saveEditor()
+      const word = new RegExp('(^|[^\\w$])' + symbol.replace(/\$/g, '\\$') + '(?![\\w$])')
+      const definitions = []
+      const uses = []
+      let count = 0
+      for (const file of codeFiles('gocoder.projects.where', name, dir, options.files)) {
+        const text = easyfs.readTextFile('/' + dir + '/' + file)
+        if (!word.test(text)) continue
+        const defined = new Set()
+        outlineOf(file, text).forEach(function (d) {
+          if (d.name !== symbol) return
+          definitions.push({ file: file, line: d.line, kind: d.kind, text: d.text })
+          defined.add(d.line)
+        })
+        text.split('\n').forEach(function (line, i) {
+          if (defined.has(i + 1) || !word.test(line)) return
+          count++
+          if (uses.length < max) uses.push({ file: file, line: i + 1, text: line.trim().slice(0, 200) })
+        })
+      }
+      const result = { ok: true, error: null, project: name, symbol: symbol, definitions: definitions, uses: uses, count: count }
+      if (definitions.length === 0) result.hint = count ? symbol + ' is used, but not defined in a way that outline knows: gocoder.projects.grep finds it.' : 'There is no ' + symbol + ' in the project.'
+      else if (count > uses.length) result.hint = 'It is used ' + count + ' times: pass { max } for more.'
       return result
     }),
 
@@ -507,6 +634,7 @@ function projectsApi(isBusy) {
     read: api(function (name, file, options) {
       const dir = ownProject(name)
       options = options || {}
+      checkOptions('gocoder.projects.read', options, ['lines', 'around', 'context', 'project', 'file'])
       checkPath('gocoder.projects.read', file)
       const path = '/' + dir + '/' + file
       if (!easyfs.exists(path)) {
@@ -534,8 +662,12 @@ function projectsApi(isBusy) {
         first = Math.max(1, at - context)
         last = Math.min(total, at + context)
       }
-      return { ok: true, error: null, project: name, file: file, first: first, last: last, lines: total,
+      const result = { ok: true, error: null, project: name, file: file, first: first, last: last, lines: total,
         text: lines.slice(first - 1, last).map(function (line, i) { return (first + i) + '\t' + line }).join('\n') }
+      if (last < total && options.lines === undefined && options.around === undefined) {
+        result.hint = file + ' has ' + total + ' lines: { lines: [' + (last + 1) + ', ' + total + '] } reads on, and gocoder.projects.outline("' + name + '", "' + file + '") lists what is in it.'
+      }
+      return result
     }),
 
     // patch applies a unified diff, as git diff makes it, to the files of a project: all of it or none.

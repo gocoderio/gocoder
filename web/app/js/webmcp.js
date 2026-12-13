@@ -118,7 +118,7 @@
         properties: {
           project: project,
           pattern: text('A regular expression, such as func \\w+Test.'),
-          files: { type: 'array', items: { type: 'string' }, description: 'Only these files or folders. All when not given.' },
+          files: { type: 'array', items: { type: 'string' }, description: 'Only these files, folders or patterns, such as web/app/js/*.js or *_test.go. All when not given.' },
           context: { type: 'integer', description: 'Lines around each match: 0 when not given.' },
           max: { type: 'integer', description: 'Matches to return: 100 when not given.' },
         },
@@ -128,7 +128,7 @@
     },
     {
       name: 'read_go_lines', title: 'Read lines of a file of a Go project', annotations: reads,
-      description: 'Returns part of a file of a project, each line with its number: lines, or the lines around a line number or a text. The first 200 lines when neither is given.',
+      description: 'Returns part of a file of a project, each line with its number: lines, or the lines around a line number or a text. The first 200 lines when neither is given; outline_go_project says which lines to read.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -141,6 +141,34 @@
         required: ['project', 'file'],
       },
       execute: function (input) { return gocoder.projects.read(input.project, input.file, input) },
+    },
+    {
+      name: 'outline_go_project', title: 'List what the files of a project define', annotations: reads,
+      description: 'Returns, for each file, what it defines with its line number: functions, methods, types, constants and variables of Go, and functions, constants and object members of JavaScript. Use it to find the part of a long file to read.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          files: { type: 'array', items: { type: 'string' }, description: 'Only these files, folders or patterns, such as web/app/js/*.js or *_test.go. All when not given.' },
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.projects.outline(input.project, input) },
+    },
+    {
+      name: 'where_go_project', title: 'Find where a name is defined and used', annotations: reads,
+      description: 'Returns where a function, type, constant or the like is defined, with its line, and the lines where it is used.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          symbol: text('The name, such as parsePatch.'),
+          files: { type: 'array', items: { type: 'string' }, description: 'Only these files, folders or patterns. All when not given.' },
+          max: { type: 'integer', description: 'Uses to return: 20 when not given.' },
+        },
+        required: ['project', 'symbol'],
+      },
+      execute: function (input) { return gocoder.projects.where(input.project, input.symbol, input) },
     },
     {
       name: 'write_go_project', title: 'Write files of a Go project', // it changes files, so it has no readOnlyHint
