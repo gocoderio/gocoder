@@ -8,8 +8,8 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 
 ## In short
 
-1. Compare gocoder.version with the one you know. If it differs, await gocoder.help({ since: "the version you know" }) says what is new. The first time, read gocoder.help().
-2. await gocoder.projects.list() shows what there is from earlier.
+1. await gocoder.status() says, in one call, the version, what runs, and the projects from earlier with how their last run ended. If the version differs from the one you know, await gocoder.help({ since: "the version you know" }) says what is new. The first time, read gocoder.help().
+2. await gocoder.projects.list() gives the files of each project.
 3. await gocoder.run({ "main.go": source }, { project: "word-count" }) saves the program and runs it. Without a project, the next call removes it.
 4. await gocoder.test({ "main_test.go": tests }, { project: "word-count" }) adds tests and runs them.
 5. To fix something, change only that: await gocoder.run({ project: "word-count", edits: [{ file: "main.go", old: "x := 1", new: "x := 2" }] }). A compile error has source, the line it is about, to copy old from.
@@ -170,10 +170,11 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, link_to_go, list_go_projects, read_go_project and delete_go_project. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, edit_go_project and delete_go_project. run_go and test_go take edits and output too. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
+- await gocoder.status() resolves to { version, site, running, queued, person, projects, storage }. running is a list of { id, ms, project } of the programs that run, queued how many wait, and person true when the person runs a program on the page. projects is a list of { name, files, modified, lastRun, changed }: files how many there are, lastRun "ok", the kind of error of the last run, or null when there was none, and changed true when files changed after it. site is the address of this GoCoder: gocoder.io and test.gocoder.io keep their files apart. storage is { used, quota } in bytes, or null.
 - gocoder.version is a string that changes when the page or this text changes. If it is the one you know, nothing has.
 - await gocoder.info() resolves to the Go version, the system (js/wasm), the limits, what works of the network and random numbers, where files go (scratch and projectsRoot), and storage: { used, quota } in bytes, or null when the browser does not tell.
 - await gocoder.help() resolves to this text, gocoder.help('quick') to its first part, and gocoder.help({ since: version }) to what has changed since an earlier gocoder.version: the list at the end, from that day on.
@@ -201,6 +202,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.status() tells in one call what a script needs to know first. WebMCP has edit_go_project, read_go_output and go_status.
 - A result has at most 8000 characters of stdout and of stderr, unless the option output says otherwise. truncated says what was cut, and gocoder.output gives it. A test that failed has output, what it logged.
 - gocoder.projects.edit and the option edits change part of a file, without giving all of it again. A compile error has source, the line it is about.
 - Time zones work in time.LoadLocation, without importing time/tzdata.
