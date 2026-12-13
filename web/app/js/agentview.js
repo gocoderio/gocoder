@@ -5,7 +5,7 @@
 (function () {
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
-  const SHOWN = ['run', 'test', 'wait', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
+  const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
     'self.open', 'self.build', 'self.try', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
@@ -48,7 +48,7 @@
       box.querySelector('button').onclick = function () { box.hidden = true }
       document.body.appendChild(box)
     }
-    box.hidden = false
+    box.hidden = Boolean(document.querySelector('#diffView')) // not over a diff that the person reads
     clearTimeout(hideTimer)
     hideTimer = setTimeout(function () { box.hidden = true }, HIDE_AFTER)
     return box.querySelector('ol')

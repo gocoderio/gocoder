@@ -34,6 +34,38 @@ function failure(err) {
 //   { file, old, new, all }    with all: true, in place of each time old is there
 //   { file, lines, new }       new in place of the lines [first, last], or of the one line lines
 // file is main.go when it is not given. They are made in order, each on what the ones before left.
+// looseMatch finds old in text when it is whole lines that differ from the file's only in the spaces
+// and tabs at their starts and ends, such as spaces where the file has a tab. It returns { count }, how
+// many places match, and for one place also at, its first line from 0, length, its lines, and indent,
+// which maps the indentation of old's lines to that of the file's.
+function looseMatch(text, old) {
+  const want = old.replace(/\n$/, '').split('\n')
+  const keys = want.map(function (line) { return line.trim() })
+  if (keys.every(function (key) { return key === '' })) return { count: 0 }
+  const lines = text.split('\n')
+  const found = []
+  for (let i = 0; i + want.length <= lines.length && found.length < 2; i++) {
+    let same = true
+    for (let j = 0; j < want.length && same; j++) same = lines[i + j].trim() === keys[j]
+    if (same) found.push(i)
+  }
+  if (found.length !== 1) return { count: found.length }
+  const indent = new Map()
+  want.forEach(function (line, j) {
+    const own = /^\s*/.exec(line)[0]
+    if (line.trim() !== '' && !indent.has(own)) indent.set(own, /^\s*/.exec(lines[found[0] + j])[0])
+  })
+  return { count: 1, at: found[0], length: want.length, indent: indent }
+}
+
+// reindent gives line the indentation of the file, by the map of looseMatch.
+function reindent(line, indent) {
+  const own = /^\s*/.exec(line)[0]
+  let best = null
+  for (const key of indent.keys()) if (own.startsWith(key) && (best === null || key.length > best.length)) best = key
+  return best === null ? line : indent.get(best) + line.slice(best.length)
+}
+
 function applyEdits(dir, edits, given) {
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new TypeError('edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
@@ -62,6 +94,20 @@ function applyEdits(dir, edits, given) {
       if (typeof edit.old !== 'string' || edit.old === '') throw new TypeError(which + ': old is the text to replace, a string that is not empty')
       const lines = []
       for (let at = text.indexOf(edit.old); at !== -1 && lines.length <= 100; at = text.indexOf(edit.old, at + edit.old.length)) lines.push(lineAt(text, at))
+      // The same lines with other spaces or tabs at their starts: change them, in the file's indentation.
+      const loose = lines.length === 0 && !edit.all ? looseMatch(text, edit.old) : null
+      if (loose && loose.count === 1) {
+        const all = text.split('\n')
+        const put = edit.new === '' ? [] : edit.new.replace(/\n$/, '').split('\n').map(function (line) { return reindent(line, loose.indent) })
+        all.splice(loose.at, loose.length, ...put)
+        files[file] = all.join('\n')
+        edited.push({ file: file, line: loose.at + 1, count: 1, loose: true })
+        return
+      }
+      if (loose && loose.count > 1) {
+        throw new ApiError('ambiguous', which + ': old is not in ' + file + ' as it is, and with other spaces or tabs it is there more than once, so nothing was changed',
+          'Give more of the text around it, with the spaces and tabs of the file.', { edit: i, file: file })
+      }
       if (lines.length === 0) {
         // The same text with other spaces or tabs is the usual mistake: name the lines where that is.
         const first = edit.old.split('\n').map(function (line) { return line.trim() }).find(Boolean) || ''
@@ -315,10 +361,95 @@ function projectsApi(isBusy) {
       return files
     }),
 
-    write: api(function (name, files) {
+    // grep finds the lines of a project's files that match pattern, a regular expression or its text,
+    // with options.context lines around each: { matches: [{ file, line, text, before, after }], count }.
+    // options.files limits it to some files or folders, and options.max to that many matches (100).
+    grep: api(function (name, pattern, options) {
       const dir = ownProject(name)
+      options = options || {}
+      const isRegExp = Object.prototype.toString.call(pattern) === '[object RegExp]'
+      if (typeof pattern !== 'string' && !isRegExp) throw new TypeError('gocoder.projects.grep: pattern is a regular expression, or its text, such as "func \\w+Test"')
+      let re
+      try {
+        re = isRegExp ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, '')) : new RegExp(pattern)
+      } catch (err) {
+        throw new TypeError('gocoder.projects.grep: ' + err.message)
+      }
+      const context = options.context === undefined ? 0 : options.context
+      const max = options.max === undefined ? 100 : options.max
+      if (!Number.isInteger(context) || context < 0 || !Number.isInteger(max) || max < 1) throw new TypeError('gocoder.projects.grep: context and max are numbers of lines')
+      const only = options.files === undefined ? null : [].concat(options.files)
+      const wanted = function (file) {
+        return !only || only.some(function (f) { return file === f || file.startsWith(f.replace(/\/?$/, '/')) })
+      }
+      fileStore.saveEditor() // the user may be changing one
+      const matches = []
+      let count = 0
+      for (const file of projectFiles(dir)) {
+        const path = '/' + dir + '/' + file
+        if (!wanted(file) || !isText(path)) continue
+        const lines = easyfs.readTextFile(path).split('\n')
+        lines.forEach(function (text, i) {
+          if (!re.test(text)) return
+          count++
+          if (matches.length >= max) return
+          const match = { file: file, line: i + 1, text: text.slice(0, 500) }
+          if (context > 0) {
+            match.before = lines.slice(Math.max(0, i - context), i)
+            match.after = lines.slice(i + 1, i + 1 + context)
+          }
+          matches.push(match)
+        })
+      }
+      const result = { ok: true, error: null, project: name, matches: matches, count: count, truncated: count > matches.length }
+      if (result.truncated) result.hint = 'There are ' + count + ' matches: pass { max } for more, or { files } for some files.'
+      return result
+    }),
+
+    // read gives part of a file of a project, each line with its number: options.lines, a line or
+    // [first, last], or options.around, a line number or a text, with options.context lines (20) on each
+    // side of it. Without them, the first 200 lines.
+    read: api(function (name, file, options) {
+      const dir = ownProject(name)
+      options = options || {}
+      checkPath('gocoder.projects.read', file)
+      const path = '/' + dir + '/' + file
+      if (!easyfs.exists(path)) {
+        throw new ApiError('missing', 'there is no file ' + file + ' in the project "' + name + '"', 'gocoder.projects.grep finds where something is.')
+      }
+      if (!isText(path)) throw new TypeError('gocoder.projects.read: ' + file + ' is not text')
+      fileStore.saveEditor()
+      const lines = easyfs.readTextFile(path).split('\n')
+      const total = lines.length
+      const context = options.context === undefined ? 20 : options.context
+      let first = 1
+      let last = Math.min(total, 200)
+      if (options.lines !== undefined) {
+        const span = Array.isArray(options.lines) ? options.lines : [options.lines, options.lines]
+        if (span.length !== 2 || !Number.isInteger(span[0]) || !Number.isInteger(span[1]) || span[0] < 1 || span[1] < span[0] || span[0] > total) {
+          throw new TypeError('gocoder.projects.read: lines is a line, or [first, last], from 1 to ' + total)
+        }
+        first = span[0]
+        last = Math.min(total, span[1])
+      } else if (options.around !== undefined) {
+        const at = typeof options.around === 'number' ? options.around : lines.findIndex(function (line) { return line.includes(String(options.around)) }) + 1
+        if (!Number.isInteger(at) || at < 1 || at > total) {
+          throw new ApiError('nomatch', typeof options.around === 'number' ? file + ' has ' + total + ' lines' : JSON.stringify(options.around) + ' is not in ' + file, 'gocoder.projects.grep finds where something is.')
+        }
+        first = Math.max(1, at - context)
+        last = Math.min(total, at + context)
+      }
+      return { ok: true, error: null, project: name, file: file, first: first, last: last, lines: total,
+        text: lines.slice(first - 1, last).map(function (line, i) { return (first + i) + '\t' + line }).join('\n') }
+    }),
+
+    write: api(function (name, files) {
+      const dir = projectFolder(name)
+      const there = easyfs.exists('/' + dir)
+      if (there) ownProject(name)
       files = filesOf('gocoder.projects.write', files)
       notBusy(name, dir)
+      if (!there) makeProject(name)
       writeProject(dir, files)
       return done(name, dir, Object.keys(files))
     }),

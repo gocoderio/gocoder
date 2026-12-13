@@ -101,7 +101,9 @@ With files, gocoder.run and gocoder.test first write those files into the projec
 - gocoder.projects.create(name, files): makes a project. files can be left out. It is an error when there is one with that name.
 - gocoder.projects.list(): a list of { name, files, modified, lastRun }. files are the paths, and modified is when a file was last changed, such as "2026-12-13T09:30:00.000Z". lastRun is how the last gocoder.run or gocoder.test of the project ended, { ok, kind, time }, with the kind of the error, or null when there was none. When modified is later than its time, the files have changed since. Runs that saveOnlyIfOk undid, and those of the person, do not count.
 - gocoder.projects.files(name): an object of the files by their paths. Each is its text, or { type, base64 } when it is not text. A file of more than 1000000 bytes is { type, bytes, tooLarge: true }: use gocoder.file(path, { project: name }).
-- gocoder.projects.write(name, files): adds these files to a project, or replaces them, and leaves the others.
+- gocoder.projects.write(name, files): adds these files to a project, or replaces them, and leaves the others. It makes the project when it is not there.
+- gocoder.projects.grep(name, pattern, { files, context, max }): the lines that match pattern, a regular expression or its text, as { matches: [{ file, line, text, before, after }], count, truncated }. files limits it to some files or folders, context gives lines around each match, and max (100) how many.
+- gocoder.projects.read(name, file, { lines, around, context }): part of a file, each line with its number, in text: lines is a line or [first, last], around a line number or a text, with context lines (20) on each side. Without them, the first 200 lines. Read a part instead of all of a long file.
 - gocoder.projects.edit(name, edits): changes parts of files, and leaves the rest as it is. edits is a list of
   { file, old, new }: new in place of old, which must be in the file exactly once. Copy old from the file, with its tabs: gofmt indents with tabs.
   { file, old, new, all: true }: new in place of each time old is there.
@@ -212,7 +214,7 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, edit_go_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, edit_go_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
@@ -244,6 +246,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.projects.grep and gocoder.projects.read find and read parts of files. An edit whose old differs from the file only in spaces or tabs at the starts of lines is made, in the file's indentation, and edited says loose. gocoder.self.try takes files too.
 - gocoder.self.use makes a build the GoCoder of the browser, with the person's files and a backup of them, before it is deployed.
 - gocoder.self.try changes GoCoder, builds it and checks the preview in one call. A file that GoCoder has as the project does no longer counts as a change.
 - The page shows what a script or an agent does with gocoder as it happens, with the time each call took. Results have timing. repo.diff and self.diff with show: true show the diff in the place of the editor. WebMCP has tools for GitHub.

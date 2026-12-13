@@ -396,6 +396,11 @@ async function trySelf(options) {
     timing.total = Math.round(performance.now() - began)
     return result
   }
+  if (options.files !== undefined) {
+    const written = await gocoder.projects.write('gocoder', options.files)
+    step('write')
+    if (!written.ok) return end(written.error)
+  }
   if (options.edits !== undefined) {
     const edited = await gocoder.projects.edit('gocoder', options.edits)
     step('edit')

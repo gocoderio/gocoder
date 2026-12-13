@@ -111,6 +111,48 @@
       },
     },
     {
+      name: 'grep_go_project', title: 'Search a Go project', annotations: reads,
+      description: 'Returns the lines of the files of a project that match a regular expression, each with its file and line number, and context lines around it if asked.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          pattern: text('A regular expression, such as func \\w+Test.'),
+          files: { type: 'array', items: { type: 'string' }, description: 'Only these files or folders. All when not given.' },
+          context: { type: 'integer', description: 'Lines around each match: 0 when not given.' },
+          max: { type: 'integer', description: 'Matches to return: 100 when not given.' },
+        },
+        required: ['project', 'pattern'],
+      },
+      execute: function (input) { return gocoder.projects.grep(input.project, input.pattern, input) },
+    },
+    {
+      name: 'read_go_lines', title: 'Read lines of a file of a Go project', annotations: reads,
+      description: 'Returns part of a file of a project, each line with its number: lines, or the lines around a line number or a text. The first 200 lines when neither is given.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          file: text('The file, such as main.go.'),
+          lines: { type: 'array', items: { type: 'integer' }, description: '[first, last], from 1.' },
+          around: { type: ['integer', 'string'], description: 'A line number, or a text: the lines around it, or around the first line that has it.' },
+          context: { type: 'integer', description: 'With around: lines on each side, 20 when not given.' },
+        },
+        required: ['project', 'file'],
+      },
+      execute: function (input) { return gocoder.projects.read(input.project, input.file, input) },
+    },
+    {
+      name: 'write_go_project', title: 'Write files of a Go project', // it changes files, so it has no readOnlyHint
+      description: 'Adds files to a project, or replaces them whole, and leaves the others. The project is made when it is not there.',
+      inputSchema: {
+        type: 'object',
+        properties: { project: project, files: { type: 'object', additionalProperties: { type: 'string' }, description: 'The text of each file by its path.' } },
+        required: ['project', 'files'],
+      },
+      execute: function (input) { return gocoder.projects.write(input.project, input.files) },
+    },
+    {
       name: 'edit_go_project', title: 'Change part of a Go project', // it changes files, so it has no readOnlyHint
       description: 'Changes parts of the files of a project, without giving them whole, and does not run it. To change and run in one call, give edits to run_go or test_go. If one edit cannot be made (old is not there, or more than once), none is, and the error says where.',
       inputSchema: { type: 'object', properties: { project: project, edits: edits }, required: ['project', 'edits'] },
