@@ -84,6 +84,10 @@ Programs run one at a time. A second gocoder.run waits for the first to end, and
 
 Writes the source of one Go file as gofmt does, without running it. Resolves to { ok, source, errors }. With a syntax error, ok is false, source is as you gave it, and errors is a list of { line, column, message }.
 
+## WebMCP tools
+
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file and link_to_go. They do the same as the functions above.
+
 ## gocoder.version, gocoder.info() and gocoder.help()
 
 - gocoder.version is a string that changes when the page or this text changes. If it is the one you know, nothing has.

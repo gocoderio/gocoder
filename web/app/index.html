@@ -2033,7 +2033,20 @@ window.gocoder = (function () {
     queue = call.result.catch(function () {}) // a failed call must not block the ones after it
     calls.push(call)
     latest = call
-    return waitFor(call, options.wait)
+    const answer = waitFor(call, options.wait)
+    if (!options.signal) return answer
+    // signal is for js/webmcp.js: the one who called no longer wants the answer.
+    const cancel = function () { stopCall(call) }
+    if (options.signal.aborted) cancel()
+    options.signal.addEventListener('abort', cancel)
+    return answer.finally(function () { options.signal.removeEventListener('abort', cancel) })
+  }
+
+  // stopCall stops the program of one call, or drops it when it has not started.
+  function stopCall(call) {
+    if (!calls.includes(call)) return
+    if (call.started) goStop()
+    else if (!call.dropped) call.dropped = 'stopped before it started: the call was cancelled'
   }
 
   // stopAll stops the program that runs now and drops the calls that wait, for the reason why. It
@@ -2258,6 +2271,7 @@ function goRunnerCallback(pathName,arr,timeout,buttonName){
 debugLog("-------------------")
 
 </script>
+<script charset="utf-8" src="js/webmcp.js"></script>
 
 
 		  
