@@ -134,7 +134,15 @@ function compileSelf(goFiles, onProgress) {
 // previewReady resolves when /preview/ is served by preview/sw.js.
 async function previewReady() {
   if (!navigator.serviceWorker) throw new ApiError('unsupported', 'this browser does not allow the preview here', 'It needs a service worker, which a private window may not have.')
-  const registration = await navigator.serviceWorker.register('/preview/sw.js')
+  // A browser can have the API and still refuse to register: a private window, or the browser built
+  // into an app, may not allow service workers. The build itself has worked by now, so say that.
+  let registration
+  try {
+    registration = await navigator.serviceWorker.register('/preview/sw.js')
+  } catch (err) {
+    throw new ApiError('unsupported', 'GoCoder was built, but this browser does not allow the preview here: it refused the service worker (' + err.message + ')',
+      'Open GoCoder in Chrome, Safari or Firefox, in a window that is not private, and build again to see the preview.')
+  }
   const worker = registration.installing || registration.waiting
   if (!worker) return
   await new Promise(function (resolve, reject) {
