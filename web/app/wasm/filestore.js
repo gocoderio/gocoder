@@ -47,8 +47,14 @@ const fileStore = (function () {
     })
   }
 
-  function openDatabase() {
-    const request = indexedDB.open(location.pathname.startsWith('/preview/') ? 'gocoder-preview' : 'gocoder', 1) // the preview of js/self.js has files of its own
+  // The preview of js/self.js has files of its own, unless it is used with the person's: ?files=real
+  // (gocoder.self.use in js/self.js).
+  const USES_REAL_FILES = location.pathname.startsWith('/preview/') && new URLSearchParams(location.search).get('files') === 'real'
+  globalThis.gocoderUsesRealFiles = USES_REAL_FILES
+  const BACKUP = 'gocoder-backup' // the database of the backup that gocoder.self.use makes
+
+  function openDatabase(name) {
+    const request = indexedDB.open(name || (location.pathname.startsWith('/preview/') && !USES_REAL_FILES ? 'gocoder-preview' : 'gocoder'), 1)
     request.onupgradeneeded = function () {
       request.result.createObjectStore('files') // path -> Uint8Array, or null for a built-in file that was deleted
       // 'open' -> what was open, 'time:' + path -> when that file was changed, 'api:' + path -> the
@@ -168,6 +174,21 @@ const fileStore = (function () {
     }
   }
 
+  // copy puts all that the database from has in the database to, in place of what it had.
+  async function copy(from, to) {
+    const read = from.transaction(['files', 'state'])
+    const [paths, contents, keys, values] = await Promise.all([done(read.objectStore('files').getAllKeys()), done(read.objectStore('files').getAll()),
+      done(read.objectStore('state').getAllKeys()), done(read.objectStore('state').getAll())])
+    const write = to.transaction(['files', 'state'], 'readwrite')
+    const files = write.objectStore('files'), states = write.objectStore('state')
+    files.clear()
+    states.clear()
+    paths.forEach(function (path, i) { files.put(contents[i], path) })
+    keys.forEach(function (key, i) { states.put(values[i], key) })
+    await done(write)
+    return paths.length
+  }
+
   return {
     pause: async function () {
       if (base !== null) await save() // the Go side starts again, after a crash
@@ -272,6 +293,25 @@ const fileStore = (function () {
 
     // unsaved reports whether closing the page now would lose something.
     unsaved: function () { return typed || failure !== null },
+
+    // backup copies all that is saved to a database of its own, and resolves to how many files.
+    backup: async function () {
+      await save()
+      if (!db) throw new Error('this browser does not save the files')
+      const other = await openDatabase(BACKUP)
+      try { return await copy(db, other) } finally { other.close() }
+    },
+
+    // restore puts back what backup copied, and loads the page again.
+    restore: async function () {
+      paused = true
+      typed = false
+      failure = null
+      await saving
+      const other = await openDatabase(BACKUP)
+      try { await copy(other, db || await openDatabase()) } finally { other.close() }
+      location.reload()
+    },
 
     // reset deletes all that is saved, and loads the page again.
     reset: async function () {

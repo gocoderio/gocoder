@@ -339,7 +339,7 @@ async function showSelf() {
 // notInPreview stops a call of gocoder.self in the preview: it keeps a copy of the files of its own,
 // which is not the project that is changed and committed.
 function notInPreview() {
-  if (IN_PREVIEW) {
+  if (IN_PREVIEW && !globalThis.gocoderUsesRealFiles) {
     throw new ApiError('preview', 'this is the preview of GoCoder, whose files are a copy of their own',
       'Call gocoder.self in GoCoder itself, at /app/. gocoder.self.try checks the preview from there.')
   }
@@ -427,4 +427,59 @@ async function trySelf(options) {
   if (diff.shown) result.diff.shown = true
   step('diff')
   return end(result.check && !result.check.ok ? result.check.error : null)
+}
+
+// useSelf makes the preview the GoCoder that this browser uses, with the person's own files, so that
+// a change can be used, and worked on further, before it is deployed. A backup of the saved files is
+// made first, which gocoder.self.restore() puts back. /app/ stays the deployed GoCoder.
+async function useSelf(options) {
+  options = options || {}
+  notInPreview()
+  if (!(await (await caches.open('gocoder-preview')).match('/preview/app/index.html'))) {
+    throw new ApiError('missing', 'there is no build to use', 'gocoder.self.build() makes one.')
+  }
+  const files = await fileStore.backup()
+  const at = new Date().toISOString()
+  localStorage.setItem('gocoder-backup', at)
+  const url = '/preview/app/?files=real'
+  if (options.go) setTimeout(function () { location.assign(url) }, 100)
+  return { ok: true, error: null, url: url, backup: { files: files, at: at },
+    hint: (options.go ? 'This tab opens ' + url + ' now.' : 'Open ' + url + ' in this tab, or pass { go: true }.') +
+      ' Use one tab at a time with these files. /app/ is the deployed GoCoder, and gocoder.self.restore() puts back the files as they were at ' + at + '.' }
+}
+
+// restoreSelf puts back the files of the backup that gocoder.self.use made, and loads the page again.
+async function restoreSelf() {
+  notInPreview()
+  const at = localStorage.getItem('gocoder-backup')
+  if (!at) throw new ApiError('missing', 'there is no backup of the files', 'gocoder.self.use() makes one.')
+  setTimeout(function () { fileStore.restore() }, 0)
+  return { ok: true, error: null, at: at, hint: 'The files are put back as they were at ' + at + ', and the page loads again.' }
+}
+
+// A build that is used with the person's files says so, with the ways back.
+if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
+  document.title = 'GoCoder: a build that is not deployed'
+  document.addEventListener('DOMContentLoaded', function () {
+    const bar = document.createElement('div')
+    bar.id = 'buildBanner'
+    bar.setAttribute('role', 'status')
+    bar.style.cssText = 'position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; gap: 12px; align-items: center;' +
+      ' padding: 4px 10px; background: #fff4ce; border-top: 1px solid #e0c060; font: 12px system-ui, sans-serif'
+    bar.innerHTML = '<span style="flex: 1"></span><a href="/app/">Back to the deployed GoCoder</a> <button type="button">Put back the backup of the files</button>'
+    const at = localStorage.getItem('gocoder-backup')
+    bar.querySelector('span').textContent = 'This GoCoder is a build that is not deployed, working with your files.' +
+      (at ? ' Their backup is from ' + new Date(at).toLocaleString() + '.' : '')
+    const button = bar.querySelector('button')
+    button.onclick = function () {
+      if (button.dataset.sure) {
+        button.disabled = true
+        fileStore.restore()
+      } else {
+        button.dataset.sure = 'yes'
+        button.textContent = 'Click again: changes since the backup are lost'
+      }
+    }
+    document.body.appendChild(bar)
+  })
 }

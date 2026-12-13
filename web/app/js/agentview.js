@@ -6,7 +6,7 @@
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
   const SHOWN = ['run', 'test', 'wait', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit',
-    'self.open', 'self.build', 'self.try', 'self.diff', 'self.commit', 'github.signIn']
+    'self.open', 'self.build', 'self.try', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
 
@@ -107,7 +107,7 @@
       const end = function (result, ok) {
         item.className = ok ? 'aaOk' : 'aaFail'
         item.querySelector('.aaMore').textContent = summary(result, Math.round(performance.now() - began))
-        list()
+        if (!document.querySelector('#diffView')) list() // not over a diff that the person reads
       }
       try {
         const result = await fn.apply(this, args)
