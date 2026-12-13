@@ -62,7 +62,7 @@ const rounds = (function () {
     '#roundsDrawer .rdState { float: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555 }',
     '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #fffbeb;',
     '  border-bottom: 1px solid #f2d48a; font: 13px system-ui, sans-serif }',
-    '.rvBar textarea { font: 12px ui-monospace, Menlo, monospace; width: 100%; box-sizing: border-box; min-height: 3.5em; padding: 4px }',
+    '.rvBar textarea { font: 12px ui-monospace, Menlo, monospace; width: 100%; box-sizing: border-box; min-height: 10em; max-height: 40vh; resize: vertical; padding: 4px }',
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
@@ -185,7 +185,8 @@ const rounds = (function () {
   // The review: the diff, with the person's three answers under its head.
   async function showReview(round) {
     const self = !round.project
-    const diff = self ? await gocoder.self.diff() : await gocoder.repo.diff(round.project)
+    // All of the diff for the person to read, not the first 20000 characters that a script gets.
+    const diff = self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 })
     if (!diff.ok) return diff
     update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF })
     window.showDiff(round.goal, diff)
@@ -196,6 +197,7 @@ const rounds = (function () {
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
     const text = element('textarea')
     text.value = round.message || round.goal
+    text.rows = Math.min(14, text.value.split('\n').length + 1) // the whole message, up to 14 lines
     text.setAttribute('aria-label', 'Commit message, or what to change')
     bar.appendChild(text)
     const buttons = element('div', undefined, 'rvButtons')
@@ -278,6 +280,9 @@ const rounds = (function () {
     }
     showDrawer()
     showStrip()
+    // A review that waits for the person is shown again after the page loads again.
+    const round = current()
+    if (round && round.state === 'review') setTimeout(function () { showReview(round) }, 1000)
   })
 
   return {
