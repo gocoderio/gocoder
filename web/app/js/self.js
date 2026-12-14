@@ -756,10 +756,11 @@ async function goTestSelf(options) {
 }
 
 // runTestWorker runs wasm, a Go program for js/wasm, in a worker with GoCoder's file system, and
-// resolves to { text, exit, error } once it ends, or after ms. Its requests go out as the page's do,
+// resolves to { text, exit, error } once it ends, or after ms. more, { files, cwd }, puts files in its
+// file system first, by their paths, and runs it in the folder cwd. Its requests go out as the page's do,
 // but not to this computer or a local network. The page's functions that GoCoder's Go code calls are
 // there, doing nothing: a test has no page.
-function runTestWorker(wasm, goFiles, ms) {
+function runTestWorker(wasm, goFiles, ms, more) {
   const calls = new Set()
   const gets = new Set()
   for (const text of Object.values(goFiles)) {
@@ -787,7 +788,11 @@ function runTestWorker(wasm, goFiles, ms) {
     '  try {',
     '    const go = new Go()',
     '    go.exit = function (code) { postMessage({ exit: code }) }',
-    '    const made = await WebAssembly.instantiate(event.data, go.importObject)',
+    // A program alone, or { wasm, files, cwd }: the files to put in the worker's file system first, and the folder to run in.
+    '    const data = event.data instanceof Uint8Array ? { wasm: event.data } : event.data',
+    '    for (const [path, content] of Object.entries(data.files || {})) easyfs.writeFile(path, content)',
+    '    if (data.cwd) process.chdir(data.cwd)',
+    '    const made = await WebAssembly.instantiate(data.wasm, go.importObject)',
     '    await go.run(made.instance)',
     '  } catch (err) { postMessage({ error: String(err && err.stack || err) }) }',
     '}',
@@ -809,6 +814,6 @@ function runTestWorker(wasm, goFiles, ms) {
       if (event.data.error) end(null, event.data.error)
     }
     worker.onerror = function (event) { end(null, 'the worker stopped: ' + event.message) }
-    worker.postMessage(wasm, [wasm.buffer])
+    worker.postMessage(more ? Object.assign({ wasm: wasm }, more) : wasm, [wasm.buffer])
   })
 }

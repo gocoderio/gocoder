@@ -88,6 +88,8 @@ A repository's packages are often in folders: gocoder.test({ project: "lru", fol
 
 Some test files use what GoCoder cannot run, and then no test of the folder could load. When the only problems are in test files, gocoder.test runs the other tests without those files, and the result has skipped, a list of { file, why }. The files stay as they are. ok is false then, also when the tests that ran passed, with error.kind skipped: correct the files, or leave them out on purpose with the option skip: ["json_test.go"], and ok is about the other tests. skip: [] turns this off. When no test file can load, the result is the compile error.
 
+With compiled: true, gocoder.test({ project: "uuid", compiled: true }) runs the tests as go test does: Go's own compiler compiles the package, its tests and a main for them, here in the browser, in place of yaegi, which interprets them otherwise. It is slower, a few seconds, but it is Go itself, so a test that passes here passes with go test. The result has compiled: true and tests, a list of { name, result, ms }. Without the option, tests that yaegi cannot load (skipped) are run compiled instead, when they can be, and the result says so in hint. For now the package may import only the standard library, and not //go:embed; otherwise error.kind is unsupported. compiled: false keeps to yaegi.
+
 ## gocoder.projects
 
 A project is a folder of files with a name of 1 to 64 of the characters a-z, 0-9, - and _, such as word-count. The first character is a letter or a digit.

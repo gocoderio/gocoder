@@ -21,6 +21,7 @@
         stdin: text('What the program reads from os.Stdin.'),
         folder: text('Folder of the files to run or test, such as cmd/app. The top one when not given.'),
         skip: { type: 'array', items: { type: 'string' }, description: 'For test_go: test files of the folder to leave out, such as ["json_test.go"]. When not given, test files that GoCoder cannot load are left out by themselves, and skipped in the result says which and why. [] for none.' },
+        compiled: { type: 'boolean', description: 'For test_go with a project: true has Go\'s own compiler compile the tests, as go test does, in place of the interpreter: slower, but exactly Go. Only the standard library for now. When not given, tests that the interpreter cannot load are compiled by themselves; false never.' },
         timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000.' },
         show: { type: 'boolean', description: 'true also opens the source in the editor and shows the output, for the user to see.' },
         saveOnlyIfOk: { type: 'boolean', description: 'For a project: true puts back the files it had when the program does not compile, or fails.' },

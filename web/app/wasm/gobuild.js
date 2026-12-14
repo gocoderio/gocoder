@@ -1,7 +1,8 @@
 // A worker that compiles GoCoder: it runs Go's own compiler and linker, which are WebAssembly too,
 // on files in memory. js/self.js starts it, and ends it after each build to free the memory.
 //
-// It is sent { goFiles }, the text of GoCoder's Go files by their names. It answers with
+// It is sent { goFiles }, the text of GoCoder's Go files by their names, or { packages }, for the
+// compiled tests of a project (see buildPackages). It answers with
 // { progress } any number of times, and then { wasm, steps }, { errors, steps } (the text that the
 // compiler or the linker printed), or { failed }.
 
@@ -156,8 +157,9 @@ async function runTool(name, module, args) {
   return { ok: code === 0, step: { name: name, ms: Math.round(performance.now() - began), megabytes: Math.round(instance.exports.mem.buffer.byteLength / (1 << 20)) } }
 }
 
-async function build(goFiles) {
-  const began = performance.now()
+// prepare gets the compiler, the linker and the compiled packages, and puts the packages in the files:
+// { config, modules, zip, packages }, where packages are the lines of an importcfg for them.
+async function prepare() {
   const config = await (await fetch('/self/build.json', { cache: 'no-cache' })).json()
   const all = [config.tools.compile, config.tools.link, config.zip].concat(config.parts)
   const bytes = all.reduce(function (sum, file) { return sum + file.bytes }, 0)
@@ -171,6 +173,12 @@ async function build(goFiles) {
       packages.push('packagefile ' + path + '=/packages/' + path + '.a')
     }
   })
+  return { config: config, modules: modules, zip: zip, packages: packages }
+}
+
+async function build(goFiles) {
+  const began = performance.now()
+  const { config, modules, zip, packages } = await prepare()
   const steps = [{ name: 'get', ms: Math.round(performance.now() - began) }]
 
   // The files and flags are those that the go command gives to the compiler and the linker.
@@ -193,9 +201,45 @@ async function build(goFiles) {
   return { wasm: made.data.slice(0, made.size), steps: steps }
 }
 
+// buildPackages compiles packages, each { path, name, files, lang }, in their order: each can import
+// those before it and the compiled packages of GoCoder, which are most of the standard library. The
+// last is package main, which the linker makes a program of. This is what go test does for a package
+// and its tests. It answers like build, and with package, the one that did not compile.
+async function buildPackages(list) {
+  const began = performance.now()
+  const { config, modules, packages } = await prepare()
+  const steps = [{ name: 'get', ms: Math.round(performance.now() - began) }]
+  const made = []
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i]
+    const dir = '/src/p' + i
+    folders.add(dir)
+    const names = Object.keys(p.files).sort()
+    for (const name of names) put(dir + '/' + name, p.files[name])
+    put('/tmp/importcfg', packages.concat(made).join('\n') + '\n')
+    const out = '/tmp/p' + i + '.a'
+    const path = p.name === 'main' ? 'main' : p.path
+    postMessage({ progress: 'compiling ' + path })
+    const compiled = await runTool('compile', modules.compile, ['-o', out, '-trimpath', dir + '=>' + p.path, '-p', path, '-lang=' + (p.lang || config.lang),
+      '-complete', '-dwarf=false', '-goversion', config.goVersion, '-c=1', '-nolocalimports', '-importcfg', '/tmp/importcfg', '-pack']
+      .concat(names.map(function (name) { return './p' + i + '/' + name }))) // relative: errors name them so
+    compiled.step.name = 'compile ' + path
+    steps.push(compiled.step)
+    if (!compiled.ok) return { errors: printed, steps: steps, package: p.path }
+    made.push('packagefile ' + path + '=' + out)
+  }
+  postMessage({ progress: 'linking' })
+  put('/tmp/linkcfg', packages.concat(made).join('\n') + '\n')
+  const linked = await runTool('link', modules.link, ['-o', '/tmp/out.wasm', '-importcfg', '/tmp/linkcfg', '-buildmode=exe', '-s', '-w', '-buildid=', '/tmp/p' + (list.length - 1) + '.a'])
+  steps.push(linked.step)
+  if (!linked.ok) return { errors: printed, steps: steps }
+  const wasm = files.get('/tmp/out.wasm')
+  return { wasm: wasm.data.slice(0, wasm.size), steps: steps }
+}
+
 onmessage = async function (event) {
   try {
-    const result = await build(event.data.goFiles)
+    const result = event.data.packages ? await buildPackages(event.data.packages) : await build(event.data.goFiles)
     postMessage(result, result.wasm ? [result.wasm.buffer] : [])
   } catch (err) {
     postMessage({ failed: String(err && err.message || err) + (printed ? '\n' + printed : '') })

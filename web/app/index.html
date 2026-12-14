@@ -969,6 +969,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/agentview.js"></script>
 <script charset="utf-8" src="js/rounds.js"></script>
 <script charset="utf-8" src="js/projectbar.js"></script>
+<script charset="utf-8" src="js/gotest.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -2378,7 +2379,8 @@ window.gocoder = (function () {
         if (typeof tests !== 'string') return Promise.reject(new TypeError('gocoder.test: the second argument is the source of the tests, as in a _test.go file'))
         return add('gocoder.test', { 'main.go': files, 'main_test.go': tests }, 'test', options)
       }
-      return add('gocoder.test', files, 'test', tests)
+      // A project's tests can also be compiled by Go, in place of yaegi: see testProject in js/gotest.js.
+      return testProject(function (files, options) { return add('gocoder.test', files, 'test', options) }, files, tests)
     },
     // format resolves to the source as gofmt writes it: { ok, source, errors }.
     format: async function (source) {
