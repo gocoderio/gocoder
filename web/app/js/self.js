@@ -601,6 +601,17 @@ async function jsTestSelf(options) {
     // so that what they keep, such as a round, is not the person's, and goes with the frame.
     const kept = new Map()
     for (let i = 0; i < win.localStorage.length; i++) kept.set(win.localStorage.key(i), win.localStorage.getItem(win.localStorage.key(i)))
+    // The session storage is of the tab, so the frame shares it with this page: the tests get one of their
+    // own, empty, so that what their pages keep (js/webpage.js) is not put with the person's.
+    const session = new Map()
+    Object.defineProperty(win, 'sessionStorage', { configurable: true, value: {
+      getItem: function (key) { return session.has(String(key)) ? session.get(String(key)) : null },
+      setItem: function (key, value) { session.set(String(key), String(value)) },
+      removeItem: function (key) { session.delete(String(key)) },
+      clear: function () { session.clear() },
+      key: function (i) { const keys = Array.from(session.keys()); return i < keys.length ? keys[i] : null },
+      get length() { return session.size },
+    } })
     Object.defineProperty(win, 'localStorage', { configurable: true, value: {
       getItem: function (key) { return kept.has(String(key)) ? kept.get(String(key)) : null },
       setItem: function (key, value) { kept.set(String(key), String(value)) },

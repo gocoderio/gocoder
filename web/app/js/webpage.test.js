@@ -262,6 +262,20 @@ test('a page keeps its localStorage and sessionStorage when it is built again, u
   t.equal((await gocoder.web.show({ project: project })).text.trim(), 'none none 0', 'closing the page forgets it')
 })
 
+test('what a page keeps outlasts a reload of GoCoder, in the session storage of the tab, until the page is closed', async function (t) {
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = localStorage.getItem("n") || "none"\n'))
+  const dir = PROJECTS + '/' + project
+  const stored = function () { return (JSON.parse(sessionStorage.getItem('gocoder.pageStorage') || '{}'))[dir] }
+  await gocoder.web.show({ project: project, check: 'localStorage.setItem("n", "1")\nreturn 1' })
+  await t.until(function () { return stored() !== undefined }, 2000, 'it is put in the session storage soon')
+  t.deepEqual(stored(), { localStorage: [['n', '1']], sessionStorage: [] })
+  t.equal(localStorage.getItem('gocoder.pageStorage'), null, 'not where it would outlast the tab')
+  webPage.storage.load() // as when GoCoder loads again, after a commit of its own is approved
+  t.equal((await gocoder.web.show({ project: project })).text.trim(), '1', 'as a signed-in page stays signed in')
+  gocoder.web.close()
+  t.equal(stored(), undefined, 'closing the page forgets it there too')
+})
+
 test('a request to an address of the page\'s own site, which it does not have, fails and says why', async function (t) {
   const project = await webProject(t, pageWith('fetch("/api/where?key=secret").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text.slice(0, 200) })\n'))
   const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 300))\nlet xhr = "sent"\ntry { new XMLHttpRequest().open("GET", "api/other") } catch (e) { xhr = e.message }\nreturn document.querySelector("#p").textContent + " | " + xhr' })

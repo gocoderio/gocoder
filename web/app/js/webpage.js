@@ -517,8 +517,34 @@ const webPage = (function () {
   let tabs = null // the tabs Code and Page, while a page shows
   let sizer = null
   // What the pages put in their localStorage and sessionStorage, by their folders, while they are open:
-  // only here in memory, as it can hold the sign-in of a page.
+  // it can hold the sign-in of a page. It is kept in memory, and in the session storage of this tab, so
+  // that it outlasts a reload of GoCoder, such as the one after a commit of GoCoder's own is approved, and
+  // goes when the tab is closed. Not in localStorage, which would keep a sign-in for good.
+  const STORED = 'gocoder.pageStorage'
   const keptStorage = new Map()
+  let keepTimer = null
+  function loadKept() {
+    keptStorage.clear()
+    try {
+      const all = JSON.parse(sessionStorage.getItem(STORED)) || {}
+      for (const dir in all) keptStorage.set(dir, { localStorage: new Map(all[dir].localStorage), sessionStorage: new Map(all[dir].sessionStorage) })
+    } catch (err) {} // nothing kept, or the browser does not give the storage
+  }
+  function saveKept() {
+    clearTimeout(keepTimer)
+    keepTimer = null
+    try {
+      const all = {}
+      keptStorage.forEach(function (store, dir) { all[dir] = { localStorage: Array.from(store.localStorage), sessionStorage: Array.from(store.sessionStorage) } })
+      if (keptStorage.size > 0) sessionStorage.setItem(STORED, JSON.stringify(all))
+      else sessionStorage.removeItem(STORED)
+    } catch (err) {} // too much for the browser: it stays in memory
+  }
+  function keepSoon() {
+    if (keepTimer === null) keepTimer = setTimeout(saveKept, 200)
+  }
+  window.addEventListener('pagehide', saveKept)
+  loadKept()
   let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
 
   const style = document.createElement('style')
@@ -563,6 +589,7 @@ const webPage = (function () {
       if (data.store.key === null) store.clear()
       else if (data.store.value === null) store.delete(String(data.store.key))
       else store.set(String(data.store.key), String(data.store.value))
+      keepSoon()
     }
     if (data.leaving && !shown.left) {
       // Its frame would be blank, or show what another site answers: it says what happened instead.
@@ -641,6 +668,7 @@ const webPage = (function () {
   function close() {
     if (!panel) return
     keptStorage.delete(panel.dataset.dir) // a page that is closed starts anew, such as signed out
+    saveKept()
     sizer.disconnect()
     window.removeEventListener('resize', place)
     tabs.remove()
@@ -780,7 +808,8 @@ const webPage = (function () {
     if (Object.keys(projectTexts(dir, /\.(tsx?|mts|cts)$/)).length > 0) await typeCheck.report(dir, line)
   }
 
-  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage }
+  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage,
+    storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 
 // editorMode sets the colors of the editor for the file path. Go has its own from the start. The others
