@@ -234,6 +234,21 @@
       execute: function () { return gocoder.status() },
     },
     {
+      name: 'show_web_page', title: 'Build and show a web page', annotations: prints,
+      description: 'Builds a web page of a project, in TypeScript, React (TSX), JavaScript and CSS, and shows it beside the editor. It starts at index.html, and npm packages in package.json come from esm.sh. Returns the text of the page, compile errors with file and line, errors while it runs, and what the check returned. Types are not checked.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Files to write into the project first, such as {"index.html": "...", "src/main.tsx": "..."}.' },
+          edits: edits,
+          check: text('The body of an async JavaScript function that runs in the page, such as document.querySelector("button").click(); return document.body.innerText'),
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.web.show(input) },
+    },
+    {
       name: 'delete_go_project', title: 'Delete a saved Go project', // it changes something, so it has no readOnlyHint
       description: 'Deletes a project with all its files, or only the files in paths. This cannot be undone.',
       inputSchema: {

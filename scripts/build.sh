@@ -56,6 +56,9 @@ wait
 "$GO" build -o .goroot/selfbuild scripts/selfbuild.go
 go_js .goroot/selfbuild "$GO_COMMAND" "${FLAGS[@]}"
 
+# What compiles pages in TypeScript, which the page also gets only when somebody uses it.
+./scripts/esbuild.sh
+
 # Browsers keep scripts for hours, so a new page could run with old scripts.
 # Stamp each local script, stylesheet and the binary with a hash of this build
 # so a new build always loads its own files.

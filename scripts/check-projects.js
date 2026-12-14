@@ -214,6 +214,19 @@ await (async function () {
     await gocoder.projects.remove('gocoder')
   }
 
+  // 17: a web page in TypeScript, without packages from esm.sh.
+  const web = await gocoder.web.show({ project: 'demo-page', files: {
+    'index.html': '<p id="p"></p><button>Add</button><script type="module" src="/main.ts"></script>',
+    'main.ts': 'import { next } from "./next"\nimport "./page.css"\nlet n: number = 1\nconst p = document.querySelector<HTMLElement>("#p")!\nconst show = () => { p.textContent = "n is " + n }\ndocument.querySelector("button")!.onclick = () => { n = next(n); show() }\nshow()\n',
+    'next.ts': 'export function next(n: number): number { return n + 1 }\n',
+    'page.css': '#p { color: rgb(1, 2, 3) }\n',
+  }, check: function () { document.querySelector('button').click(); return document.body.innerText + getComputedStyle(document.querySelector('#p')).color } })
+  step('17. a page in TypeScript is built and shown', web.ok && web.text.includes('n is 1') && /n is 2[^]*rgb\(1, 2, 3\)/.test(web.check.value), web)
+  const webWrong = await gocoder.web.show({ project: 'demo-page', edits: [{ file: 'main.ts', old: './next', new: './nothere' }] })
+  step('17. an error in it has the file and line', !webWrong.ok && webWrong.error.kind === 'compile' && webWrong.error.errors[0].file === 'main.ts' && webWrong.error.errors[0].line === 1, webWrong)
+  gocoder.web.close()
+  await gocoder.projects.remove('demo-page')
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')

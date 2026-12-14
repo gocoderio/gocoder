@@ -970,6 +970,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/rounds.js"></script>
 <script charset="utf-8" src="js/projectbar.js"></script>
 <script charset="utf-8" src="js/gotest.js"></script>
+<script charset="utf-8" src="js/webpage.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1556,6 +1557,7 @@ function openExample(name) {
   Object.keys(EXAMPLES).forEach(function (name) {
     add(EXAMPLES[name].text, EXAMPLES[name].module || EXAMPLES[name].about, function () { openExample(name) })
   })
+  add('Make a web page with React', 'TypeScript, compiled here by a Go program', function () { openReactExample() })
   add('Build GoCoder in GoCoder', 'Change this page, and compile it here', showSelf)
 })()
 
@@ -2404,6 +2406,8 @@ window.gocoder = (function () {
     // rounds are the loop of an agent as the person sees and steers it: see js/rounds.js.
     rounds: rounds.api(),
     repo: repoApi(),
+    // web builds pages in TypeScript and React and shows them: see js/webpage.js.
+    web: webPage.api(),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {
       await ready
@@ -2539,6 +2543,11 @@ function runner(buttonName) {
   if (running > 0) goStop() // from the keyboard: run this one instead
   if (!empty) saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
+  const page = buttonName !== 'test' && webPage.folderOf(fileName)
+  if (page) { // a web page: js/webpage.js builds it and shows it
+    webPage.run(page)
+    return
+  }
   if (buttonName !== 'test' && fileName.endsWith(".js")){
     runJavascriptCode()
     return

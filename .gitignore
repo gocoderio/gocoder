@@ -10,3 +10,4 @@ site/
 .goroot/
 !yaegi_js/*.gz
 .wrangler/
+.esbuild/

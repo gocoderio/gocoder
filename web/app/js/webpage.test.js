@@ -1,0 +1,104 @@
+// Tests of web/app/js/webpage.js: gocoder.self.jsTest() runs them in a preview of GoCoder. None gets a
+// package from esm.sh.
+
+// page gives the files of a page with main.ts as its script.
+function pageWith(main, more) {
+  return Object.assign({ 'index.html': '<p id="p">hi</p><script type="module" src="/main.ts"></script>', 'main.ts': main }, more)
+}
+
+// webProject makes a project for a test, which goes when it ends.
+async function webProject(t, files) {
+  const name = 'jstest-page'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const made = await gocoder.projects.create(name, files)
+  t.ok(made.ok, 'create')
+  t.after(function () { gocoder.web.close(); return gocoder.projects.remove(name) })
+  return name
+}
+
+test('joinPath stays in the project', function (t) {
+  t.equal(joinPath('src/a', '../b.ts'), 'src/b.ts')
+  t.equal(joinPath('src', '/x.ts'), 'x.ts')
+  t.equal(joinPath('', './x.ts'), 'x.ts')
+  t.equal(joinPath('src', '../../x.ts'), null)
+})
+
+test('findModule finds files without their extension, and index files', function (t) {
+  const files = { 'a.tsx': '', 'lib/index.ts': '', 'c.ts': '' }
+  t.equal(findModule(files, 'a'), 'a.tsx')
+  t.equal(findModule(files, 'lib'), 'lib/index.ts')
+  t.equal(findModule(files, 'c.js'), 'c.ts')
+  t.equal(findModule(files, 'constructor'), null)
+})
+
+test('aliasesOf reads tsconfig.json with comments', function (t) {
+  const got = aliasesOf({ 'tsconfig.json': '{ // a // b\n "compilerOptions": { /* c */ "baseUrl": ".", "paths": { "@/*": ["./src/*"], }, } }' })
+  t.deepEqual(got, [{ start: '@/', folder: 'src' }])
+})
+
+test('packageAddress has the versions, and one React for all', function (t) {
+  const versions = { react: '19.0.0', 'react-dom': '19.0.0', '@a/b': '1.0.0' }
+  t.equal(packageAddress('react', versions), 'https://esm.sh/react@19.0.0')
+  t.equal(packageAddress('react-dom/client', versions), 'https://esm.sh/react-dom@19.0.0/client?deps=react@19.0.0')
+  t.equal(packageAddress('@a/b/c', versions), 'https://esm.sh/@a/b@1.0.0/c?deps=react@19.0.0,react-dom@19.0.0')
+  t.equal(packageAddress('lodash', versions), null)
+  t.equal(packageAddress('toString', versions), null)
+})
+
+test('envOf takes only what starts with VITE_', function (t) {
+  t.deepEqual(envOf({ '.env': 'SECRET=1\nVITE_A = "x y"\n# VITE_B=2\n', '.env.local': 'VITE_A=z\n' }), { VITE_A: 'z' })
+})
+
+test('a compile error has the file, line and column', async function (t) {
+  let error = null
+  try { await buildPage(pageWith('const a = 1\nconst b = = 2\n')) } catch (err) { error = err }
+  t.equal(error && error.kind, 'compile')
+  t.match(error.message, /^main\.ts:2:11: /)
+})
+
+test('a package that package.json does not have is an error', async function (t) {
+  let error = null
+  try { await buildPage(pageWith('import "lodash"\n')) } catch (err) { error = err }
+  t.match(error && error.message, /"lodash" is not in package\.json/)
+})
+
+test('Tailwind in the styles gives a warning', async function (t) {
+  const built = await buildPage(pageWith('import "./a.css"\n', { 'a.css': '@tailwind base;\n' }))
+  t.ok(built.warnings.some(function (w) { return /Tailwind/.test(w.message) }))
+})
+
+test('a page shows, and a check runs in it', async function (t) {
+  const project = await webProject(t, pageWith('const p: HTMLElement = document.querySelector("#p")!\np.textContent = "</script><!-- " + import.meta.env.VITE_X\n', { '.env': 'VITE_X=env\n' }))
+  const got = await gocoder.web.show({ project: project, check: function () { return document.querySelectorAll('p').length } })
+  t.equal(got.error, null)
+  t.equal(got.text.trim(), '</script><!-- env')
+  t.deepEqual(got.check, { ok: true, value: 1 })
+})
+
+test('an error while the page runs has the line in the source', async function (t) {
+  const project = await webProject(t, pageWith('import { boom } from "./boom"\n\nboom()\n', { 'boom.ts': 'interface A { a: number }\n\nexport function boom() {\n  throw new Error("boom")\n}\n' }))
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error && got.error.kind, 'page')
+  t.match(got.error.message, /boom\.ts:4:9/)
+  t.match(got.error.message, /main\.ts:3:1/)
+})
+
+test('the page cannot reach GoCoder, or this computer', async function (t) {
+  const project = await webProject(t, pageWith('export {}\n'))
+  const got = await gocoder.web.show({ project: project, check: async function () {
+    const tries = { parent: function () { return parent.gocoder }, cookie: function () { return document.cookie }, local: function () { return fetch('http://localhost:1/') } }
+    const out = {}
+    for (const name in tries) try { await tries[name](); out[name] = 'reached' } catch (err) { out[name] = err.name }
+    return out
+  } })
+  t.deepEqual(got.check.value, { parent: 'SecurityError', cookie: 'SecurityError', local: 'TypeError' })
+  t.ok(got.errors.some(function (e) { return /only https/.test(e) }), 'it says why')
+})
+
+test('Run shows a page only for the files of one', async function (t) {
+  const name = await webProject(t, pageWith('', { 'src/a.tsx': '', 'main.go': 'package main\n' }))
+  const dir = PROJECTS + '/' + name
+  t.equal(webPage.folderOf('/' + dir + '/src/a.tsx'), dir)
+  t.equal(webPage.folderOf(dir + '/main.go'), '')
+  t.equal(webPage.folderOf('home/src/a.js'), '')
+})

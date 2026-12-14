@@ -6,7 +6,7 @@
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.
   const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.patch', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit', 'repo.sync', 'self.sync',
-    'self.open', 'self.build', 'self.try', 'self.goTest', 'self.jsTest', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'github.signIn', 'network.ask']
+    'self.open', 'self.build', 'self.try', 'self.goTest', 'self.jsTest', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'web.show', 'github.signIn', 'network.ask']
   const MAX = 8 // calls in the list
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
 

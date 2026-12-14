@@ -1,0 +1,664 @@
+// Web pages in TypeScript. A folder with an index.html, and scripts in TypeScript, React (TSX) or
+// JavaScript, is a page: Run builds it and shows it beside the editor, and so does
+// gocoder.web.show({ project }) for scripts and agents. esbuild, which is written in Go and compiled to
+// WebAssembly, makes one script of its files, here in the browser: see scripts/esbuild.sh. npm packages
+// are not installed: the page gets them from esm.sh, in the versions of package.json.
+//
+// The page is in a frame with an origin of its own, so it cannot reach GoCoder, its files, or what
+// GoCoder's site keeps in the browser. Types are not checked: esbuild only leaves them out.
+
+const PACKAGE_SITE = 'https://esm.sh/'
+// What an import of a file gives, by the end of its name. Pictures and fonts are put in the page.
+const WEB_LOADERS = { ts: 'ts', tsx: 'tsx', js: 'jsx', jsx: 'jsx', mjs: 'js', css: 'css', json: 'json', txt: 'text', md: 'text',
+  svg: 'dataurl', png: 'dataurl', jpg: 'dataurl', jpeg: 'dataurl', gif: 'dataurl', webp: 'dataurl', ico: 'dataurl', woff: 'dataurl', woff2: 'dataurl', mp3: 'dataurl' }
+const WEB_SOURCE = /\.(tsx?|jsx?|mjs|css|html)$/ // files in the editor for which Run shows the page
+
+let esbuildReady = null
+
+// loadEsbuild resolves to esbuild, which the page gets only when somebody uses it.
+function loadEsbuild() {
+  if (!esbuildReady) {
+    esbuildReady = (async function () {
+      await new Promise(function (resolve, reject) {
+        const script = document.createElement('script')
+        script.src = '/esbuild/browser.min.js'
+        script.onload = resolve
+        script.onerror = function () { reject(new ApiError('internal', 'could not load esbuild, which compiles TypeScript')) }
+        document.head.appendChild(script)
+      })
+      const response = await fetch('/esbuild/esbuild.wasm.gz')
+      if (!response.ok) throw new ApiError('internal', 'could not load esbuild: HTTP ' + response.status)
+      const bytes = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+      await esbuild.initialize({ wasmModule: await WebAssembly.compile(bytes) })
+      return esbuild
+    })()
+    esbuildReady.catch(function () { esbuildReady = null }) // the next call tries again
+  }
+  return esbuildReady
+}
+
+// joinPath gives the path of to, as written in a file of the folder dir, or null when it is outside
+// the project.
+function joinPath(dir, to) {
+  const parts = to.startsWith('/') || dir === '' ? [] : dir.split('/')
+  for (const part of to.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') parts.push(part)
+    else if (parts.pop() === undefined) return null
+  }
+  return parts.join('/')
+}
+
+// findModule gives the file that an import of path means: with or without its extension, or a folder's index.
+function findModule(files, path) {
+  if (path === null) return null
+  const has = function (name) { return Object.prototype.hasOwnProperty.call(files, name) }
+  const ends = ['', '.tsx', '.ts', '.jsx', '.js', '.mjs', '.json', '/index.tsx', '/index.ts', '/index.jsx', '/index.js']
+  const end = ends.find(function (end) { return has(path + end) })
+  if (end !== undefined) return path + end
+  // TypeScript's way to import x.ts is also x.js.
+  const other = /\.jsx?$/.test(path) ? [path.replace(/\.js(x?)$/, '.ts$1'), path.replace(/\.js$/, '.tsx')].find(has) : undefined
+  return other === undefined ? null : other
+}
+
+// looseJson parses JSON with comments and commas at the ends, as in tsconfig.json.
+function looseJson(text) {
+  const plain = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, function (all, string) { return string || '' })
+  return JSON.parse(plain.replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, function (all, string) { return string || '' }))
+}
+
+// aliasesOf gives the short names for folders, such as @/ for src/, of a project's tsconfig files.
+function aliasesOf(files) {
+  for (const name of ['tsconfig.json', 'tsconfig.app.json']) {
+    if (files[name] === undefined) continue
+    let options
+    try { options = looseJson(files[name]).compilerOptions } catch (err) { throw new ApiError('compile', name + ': ' + err.message) }
+    if (!options || !options.paths) continue
+    return Object.entries(options.paths).filter(function (entry) { return entry[0].endsWith('/*') }).map(function (entry) {
+      return { start: entry[0].slice(0, -1), folder: joinPath(joinPath('', options.baseUrl || '.'), entry[1][0].slice(0, -1)) }
+    })
+  }
+  return []
+}
+
+// packageAddress gives where the page gets an npm package, such as react-dom/client, in the version of
+// package.json. All packages must use the same React, or its hooks fail, so each is asked to use the project's.
+function packageAddress(path, versions) {
+  const m = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(path)
+  const version = m && Object.prototype.hasOwnProperty.call(versions, m[1]) ? versions[m[1]] : undefined
+  if (version === undefined) return null
+  const shared = ['react', 'react-dom'].filter(function (name) { return name !== m[1] && m[1] !== 'react' && versions[name] })
+  return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') +
+    (shared.length > 0 ? '?deps=' + shared.map(function (name) { return name + '@' + encodeURIComponent(versions[name]) }).join(',') : '')
+}
+
+// envOf gives the settings for import.meta.env in the files .env and .env.local: those that start with
+// VITE_, as with Vite, since whoever opens the page can read them.
+function envOf(files) {
+  const env = {}
+  for (const name of ['.env', '.env.local']) {
+    for (const m of (files[name] || '').matchAll(/^[ \t]*(VITE_\w+)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  }
+  return env
+}
+
+// readMap gives a function that finds the place in the project for a line and column (from 1) of a
+// script, with the source map that esbuild made: { file, line, column }, or null when it is not from a file.
+function readMap(text) {
+  const map = JSON.parse(text)
+  const CODES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  let source = 0, line = 0, column = 0
+  const lines = map.mappings.split(';').map(function (part) {
+    let at = 0
+    return part === '' ? [] : part.split(',').map(function (code) {
+      const numbers = []
+      let value = 0, shift = 0
+      for (const c of code) {
+        const bits = CODES.indexOf(c)
+        value += (bits & 31) << shift
+        shift += 5
+        if (bits & 32) continue
+        numbers.push(value & 1 ? -(value >> 1) : value >> 1)
+        value = shift = 0
+      }
+      at += numbers[0]
+      if (numbers.length < 4) return { at: at }
+      source += numbers[1]
+      line += numbers[2]
+      column += numbers[3]
+      return { at: at, source: source, line: line, column: column }
+    })
+  })
+  return function (atLine, atColumn) {
+    const found = (lines[atLine - 1] || []).filter(function (m) { return m.at <= atColumn - 1 }).pop()
+    if (!found || found.source === undefined) return null
+    const file = /project:(.*)$/.exec(map.sources[found.source])
+    return file ? { file: file[1], line: found.line + 1, column: found.column + 1 } : null
+  }
+}
+
+// buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
+// starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
+// names and lines of the files in an error of the page.
+async function buildPage(files, env) {
+  if (files['index.html'] === undefined) {
+    throw new ApiError('missing', 'there is no index.html', 'A page starts there, with a script such as <script type="module" src="/src/main.tsx"></script>.')
+  }
+  const page = new DOMParser().parseFromString(files['index.html'], 'text/html')
+  const entries = []
+  page.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach(function (element) {
+    const address = element.getAttribute('src') || element.getAttribute('href')
+    if (/^(https?:)?\/\//.test(address)) return
+    entries.push('/' + joinPath('', address))
+    element.remove()
+  })
+  let versions = {}
+  if (files['package.json'] !== undefined) {
+    let config
+    try { config = JSON.parse(files['package.json']) } catch (err) { throw new ApiError('compile', 'package.json: ' + err.message) }
+    versions = Object.assign({}, config.devDependencies, config.dependencies)
+  }
+  const aliases = aliasesOf(files)
+  const packages = new Set()
+  const plugin = {
+    name: 'project',
+    setup: function (build) {
+      build.onResolve({ filter: /.*/ }, function (args) {
+        if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
+        const alias = aliases.find(function (a) { return args.path.startsWith(a.start) })
+        const local = alias || /^[./]/.test(args.path)
+        if (!local) {
+          const address = packageAddress(args.path, versions)
+          if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
+          if (args.kind === 'import-rule') return { path: address, external: true } // of a stylesheet
+          packages.add(address)
+          return { path: address, external: true }
+        }
+        const path = alias ? joinPath(alias.folder, args.path.slice(alias.start.length)) : joinPath(getPath(args.importer), args.path)
+        const found = findModule(files, path)
+        if (found === null) return { errors: [{ text: 'there is no file "' + args.path + '"' + (path ? ' (' + path + ')' : '') }] }
+        return { path: found, namespace: 'project' }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'project' }, function (args) {
+        const loader = WEB_LOADERS[args.path.split('.').pop().toLowerCase()]
+        if (!loader) return { errors: [{ text: 'GoCoder cannot put a file such as ' + args.path + ' in a page' }] }
+        return { contents: files[args.path], loader: loader }
+      })
+    },
+  }
+  let made
+  const tool = await loadEsbuild()
+  try {
+    made = await tool.build({
+      stdin: { contents: entries.map(function (path) { return 'import ' + JSON.stringify(path) }).join('\n'), sourcefile: 'index.html', loader: 'js' },
+      bundle: true, write: false, outdir: '/', sourcemap: 'external', format: 'esm', target: 'es2022', jsx: 'automatic', logLevel: 'silent', charset: 'utf8',
+      define: { 'import.meta.env': JSON.stringify(Object.assign({ MODE: 'development', DEV: true, PROD: false, BASE_URL: '/' }, envOf(files), env)), 'process.env.NODE_ENV': '"development"' },
+      plugins: [plugin],
+    })
+  } catch (err) {
+    if (!err.errors) throw err
+    const errors = err.errors.map(problem)
+    throw new ApiError('compile', problemText(errors[0]), undefined, { errors: errors })
+  }
+  const output = function (end) {
+    return made.outputFiles.filter(function (file) { return file.path.endsWith(end) }).map(function (file) { return file.text }).join('\n')
+  }
+  const styles = output('.css')
+  const warnings = made.warnings.map(problem)
+  if (/@(tailwind|apply)\b/.test(styles) || /@import\s+["'][^"']*tailwindcss/.test(styles)) {
+    warnings.push({ file: null, line: null, column: null, message: 'the styles use Tailwind, which GoCoder does not make: the page shows without them' })
+  }
+  const html = pageText(page, output('.js'), styles)
+  const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
+  const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
+  const find = function (text) {
+    // The lines of a stack that are in packages say nothing about the person's files.
+    return text.replace(/\n[^\n]*https:\/\/esm\.sh\/[^\n]*:\d+:\d+\)?(?=\n|$)/g, '').replace(/about:srcdoc:(\d+):(\d+)/g, function (all, line, column) {
+      const at = place(Number(line) - before, Number(column))
+      return at ? at.file + ':' + at.line + ':' + at.column : all
+    })
+  }
+  return { html: html, packages: Array.from(packages), warnings: warnings, find: find }
+}
+
+// problem describes an error or warning of esbuild, as the errors of gocoder.run are.
+function problem(e) {
+  const at = e.location
+  return { file: at ? at.file.replace(/^project:/, '') : null, line: at ? at.line : null, column: at ? at.column + 1 : null, message: e.text }
+}
+function problemText(p) {
+  return (p.file ? p.file + ':' + p.line + ':' + p.column + ': ' : '') + p.message
+}
+
+const PAGE_SCRIPT = '/* the scripts of the page, by GoCoder */'
+
+// pageText puts the script and the styles in the page, and before them what GoCoder needs there.
+function pageText(page, script, styles) {
+  const add = function (parent, tag, set, first) {
+    const element = Object.assign(page.createElement(tag), set)
+    if (first) parent.prepend(element)
+    else parent.append(element)
+  }
+  add(page.head, 'script', { textContent: '(' + inPage + ')()' }, true)
+  // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
+  const policy = page.createElement('meta')
+  policy.httpEquiv = 'Content-Security-Policy'
+  policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; form-action 'none'"
+  page.head.prepend(policy)
+  // In a script or style element, its end tag would end it.
+  if (styles) add(page.head, 'style', { textContent: styles.replace(/<\/style/gi, '<\\/style') })
+  add(page.body, 'script', { type: 'module', textContent: PAGE_SCRIPT + '\n' + script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
+  return '<!DOCTYPE html>\n' + page.documentElement.outerHTML
+}
+
+// inPage runs in the page, before its own scripts: it tells GoCoder of errors and the console, and runs
+// the checks that GoCoder asks for. The page has no storage, as its origin is its own, so it gets one
+// that lasts until it is built again.
+function inPage() {
+  const tell = function (message) { parent.postMessage(Object.assign({ gocoderPage: true }, message), '*') }
+  const show = function (value) {
+    if (value instanceof Error) return value.stack || String(value)
+    if (typeof value === 'string') return value
+    try { return JSON.stringify(value) || String(value) } catch (err) { return String(value) }
+  }
+  ;['log', 'info', 'warn', 'error'].forEach(function (level) {
+    const was = console[level]
+    console[level] = function () {
+      was.apply(console, arguments)
+      tell({ console: { level: level, text: Array.from(arguments, show).join(' ') } })
+    }
+  })
+  addEventListener('error', function (event) {
+    if (event.target && event.target !== window) {
+      const from = event.target.src || event.target.href
+      tell({ error: from ? 'could not load ' + from : 'could not load one of the packages: is its version in package.json right?' })
+      return
+    }
+    tell({ error: event.error ? show(event.error) : event.message })
+  }, true)
+  addEventListener('unhandledrejection', function (event) { tell({ error: show(event.reason) }) })
+  addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + '): only https addresses' }) })
+  for (const name of ['localStorage', 'sessionStorage']) {
+    const kept = new Map()
+    Object.defineProperty(window, name, { configurable: true, value: {
+      getItem: function (key) { return kept.has(String(key)) ? kept.get(String(key)) : null },
+      setItem: function (key, value) { kept.set(String(key), String(value)) },
+      removeItem: function (key) { kept.delete(String(key)) },
+      clear: function () { kept.clear() },
+      key: function (i) { return Array.from(kept.keys())[i] || null },
+      get length() { return kept.size },
+    } })
+  }
+  addEventListener('message', async function (event) {
+    if (event.source !== parent || !event.data || event.data.check === undefined) return
+    const answer = { id: event.data.id }
+    try {
+      const value = await new (async function () {}.constructor)(event.data.check)()
+      answer.value = value === undefined ? null : JSON.parse(JSON.stringify(value))
+    } catch (err) { answer.failed = String(err && err.message || err) }
+    setTimeout(function () { tell({ answer: answer }) }, 50) // after the errors that the check caused, which come a moment later
+  })
+  // The scripts have run by then; React shows its first page shortly after.
+  addEventListener('load', function () { setTimeout(function () { tell({ loaded: true }) }, 100) })
+}
+
+
+const webPage = (function () {
+  let panel = null
+  let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
+
+  const style = document.createElement('style')
+  style.textContent = [
+    '#webPage { flex: 0 0 45%; min-width: 0; height: 100%; display: flex; flex-direction: column; background: #fff; border-left: 1px solid #bbb }',
+    '#webPage .wpHead { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid #ccc; background: #eee; font: 13px system-ui, sans-serif }',
+    '#webPage .wpHead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
+    '#webPage .wpHead button { font: inherit; padding: 1px 8px; border: 1px solid #999; border-radius: 4px; background: #fff; cursor: pointer }',
+    '#webPage iframe { flex: 1; width: 100%; min-height: 0; border: 0 }',
+    'body:has(#webPage) #agentActivity { right: calc(45% + 12px); max-width: 45vw }', // not over its buttons
+    '@media (max-width: 800px) { #webPage { position: fixed; inset: 0; z-index: 80 } }', // no room beside the editor
+  ].join('\n')
+  document.head.appendChild(style)
+
+  addEventListener('message', function (event) {
+    if (!shown || event.source !== shown.frame.contentWindow || !event.data || !event.data.gocoderPage) return
+    const data = event.data
+    if (data.error && shown.errors.length < 50) {
+      const text = shown.find(String(data.error)).slice(0, 2000)
+      shown.errors.push(text)
+      if (shown.onNote) shown.onNote(text, 'error')
+    }
+    if (data.console && shown.console.length < 200) {
+      const line = { level: String(data.console.level), text: shown.find(String(data.console.text)).slice(0, 2000) }
+      shown.console.push(line)
+      if (shown.onNote) shown.onNote(line.text, line.level)
+    }
+    if (data.loaded) shown.loaded()
+    if (data.answer && shown.answers.has(data.answer.id)) shown.answers.get(data.answer.id)(data.answer)
+  })
+
+  function openPanel(dir) {
+    if (!panel) {
+      panel = document.createElement('div')
+      panel.id = 'webPage'
+      panel.setAttribute('role', 'region')
+      panel.setAttribute('aria-label', 'The page of the project')
+      panel.innerHTML = '<div class="wpHead"><b></b><button type="button" class="wpAgain" title="Build the page again">Build again</button>' +
+        '<button type="button" class="wpClose" aria-label="Close the page" title="Close the page">✕</button></div>'
+      panel.querySelector('.wpAgain').onclick = function () { runPage(panel.dataset.dir) }
+      panel.querySelector('.wpClose').onclick = close
+      document.querySelector('.splitter').appendChild(panel)
+      editor.refresh()
+    }
+    panel.dataset.dir = dir
+    panel.querySelector('b').textContent = dir.split('/').pop()
+  }
+
+  function close() {
+    if (!panel) return
+    panel.remove()
+    panel = shown = null
+    editor.refresh()
+  }
+
+  // ask runs the text of a function's body in the page, and resolves to its answer.
+  function ask(page, check, ms) {
+    const id = String(Math.random())
+    return new Promise(function (resolve) {
+      const timer = setTimeout(function () { resolve({ failed: 'the page gave no answer in ' + ms / 1000 + ' s' }) }, ms)
+      page.answers.set(id, function (answer) { clearTimeout(timer); resolve(answer) })
+      page.frame.contentWindow.postMessage({ check: check, id: id }, '*')
+    }).finally(function () { page.answers.delete(id) })
+  }
+
+  function readFiles(dir) {
+    const files = {}
+    projectFiles(dir).forEach(function (name) {
+      const path = '/' + dir + '/' + name
+      const loader = WEB_LOADERS[name.split('.').pop().toLowerCase()]
+      if (loader === 'dataurl') files[name] = easyfs.readFile(path)
+      else if (loader || name === 'index.html' || name.startsWith('.env')) files[name] = easyfs.readTextFile(path)
+    })
+    return files
+  }
+
+  // showFolder builds the page of the folder dir and shows it. onNote(text, level) gets the errors and
+  // the lines of the console as they come.
+  async function showFolder(dir, options, onNote) {
+    const began = performance.now()
+    fileStore.saveEditor()
+    const built = await buildPage(readFiles(dir), options.env) // when it fails, the page of the last good build stays
+    const timing = { build: Math.round(performance.now() - began) }
+    openPanel(dir)
+    const frame = document.createElement('iframe')
+    frame.title = 'The page of ' + dir.split('/').pop()
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
+    const page = shown = { frame: frame, find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
+    const loaded = new Promise(function (resolve) {
+      const timer = setTimeout(function () { resolve(false) }, 30000)
+      page.loaded = function () { clearTimeout(timer); resolve(true) }
+    })
+    frame.srcdoc = built.html
+    const old = panel.querySelector('iframe')
+    if (old) old.remove()
+    panel.appendChild(frame)
+    const result = { ok: false, error: null, packages: built.packages, warnings: built.warnings, errors: page.errors, console: page.console, timing: timing }
+    const inTime = await loaded
+    if (shown !== page) throw new ApiError('stopped', 'the page was closed, or built again, while it loaded')
+    if (!inTime) page.errors.push('the page did not load in 30 s')
+    timing.load = Math.round(performance.now() - began) - timing.build
+    result.text = (await ask(page, 'return document.body.innerText', 5000)).value
+    if (options.check !== undefined) {
+      const body = typeof options.check === 'function' ? 'return (' + options.check + ')()' : options.check
+      const answer = await ask(page, body, options.timeout === undefined ? 10000 : options.timeout)
+      result.check = answer.failed === undefined ? { ok: true, value: answer.value } : { ok: false, error: { kind: 'check', message: answer.failed } }
+    }
+    timing.total = Math.round(performance.now() - began)
+    if (page.errors.length > 0) result.error = { kind: 'page', message: page.errors[0] }
+    else if (result.check && !result.check.ok) result.error = result.check.error
+    result.ok = result.error === null
+    return result
+  }
+
+  // show is gocoder.web.show: it builds the page of a project and shows it. files and edits change the
+  // project first. check is a function, or the text of its body, that runs in the page, such as one
+  // that clicks a button and returns what the page then says.
+  async function show(options) {
+    if (!options || typeof options !== 'object') throw new TypeError('gocoder.web.show: give { project: name }')
+    checkOptions('gocoder.web.show', options, ['project', 'files', 'edits', 'check', 'env', 'timeout'])
+    if (options.check !== undefined && typeof options.check !== 'function' && typeof options.check !== 'string') {
+      throw new TypeError('gocoder.web.show: check is a function, or the text of its body')
+    }
+    if (options.timeout !== undefined && !(options.timeout > 0 && options.timeout <= 600000)) throw new TypeError('gocoder.web.show: timeout is a number of milliseconds, at most 600000')
+    for (const change of ['files', 'edits']) {
+      if (options[change] === undefined) continue
+      const changed = await gocoder.projects[change === 'files' ? 'write' : 'edit'](options.project, options[change])
+      if (!changed.ok) return changed
+    }
+    return showFolder(ownProject(options.project), options)
+  }
+
+  // folderOf gives the folder of the page that the file path belongs to: the nearest one with an
+  // index.html. It is '' when there is none, or when the file is not one of a page, such as a Go file.
+  function folderOf(path) {
+    if (!WEB_SOURCE.test(path)) return ''
+    for (let dir = getPath(trimSlashes(path)); dir.startsWith('home/src/'); dir = getPath(dir)) {
+      if (easyfs.exists('/' + dir + '/index.html')) return dir
+    }
+    return ''
+  }
+
+  // runPage is what Run does for a page: what it and esbuild say goes to the output box.
+  async function runPage(dir) {
+    const output = document.querySelector('#output')
+    const status = document.querySelector('#status')
+    const line = function (text, color) {
+      const div = document.createElement('div')
+      div.style.flexBasis = '100%'
+      if (color) div.style.color = color
+      div.textContent = text
+      div.innerHTML = linkSources(div.innerHTML, dir)
+      followOutput(function () { output.appendChild(div) })
+    }
+    output.textContent = ''
+    status.textContent = esbuildReady ? '' : 'Getting the TypeScript compiler, about 4 MB …'
+    const began = performance.now()
+    try {
+      const result = await showFolder(dir, {}, function (text, level) { line(text, level === 'error' ? '#b00020' : level === 'warn' ? '#8a6100' : '') })
+      result.warnings.forEach(function (w) { line(problemText(w), '#8a6100') })
+      if (output.textContent === '') line('The page is at the right.')
+    } catch (err) {
+      if (err.kind === 'stopped') return // a newer one shows
+      const errors = err.details && err.details.errors
+      if (errors) errors.forEach(function (e) { line(problemText(e), '#b00020') })
+      else line(err.message + (err.hint ? '. ' + err.hint : ''), '#b00020')
+    }
+    status.textContent = ((performance.now() - began) / 1000).toFixed(1) + ' s'
+  }
+
+  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage }
+})()
+
+// editorMode sets the colors of the editor for the file path. Go has its own from the start. The others
+// are got when a file needs them.
+const editorMode = (function () {
+  const script = { files: ['javascript'] }
+  const MODES = {
+    ts: Object.assign({ mode: { name: 'javascript', typescript: true } }, script),
+    tsx: { files: ['xml', 'javascript', 'jsx'], mode: { name: 'jsx', base: { name: 'javascript', typescript: true } } },
+    jsx: { files: ['xml', 'javascript', 'jsx'], mode: 'jsx' },
+    js: Object.assign({ mode: 'javascript' }, script),
+    mjs: Object.assign({ mode: 'javascript' }, script),
+    json: Object.assign({ mode: { name: 'javascript', json: true } }, script),
+    css: { files: ['css'], mode: 'css' },
+    html: { files: ['xml', 'javascript', 'css', 'htmlmixed'], mode: 'htmlmixed' },
+    svg: { files: ['xml'], mode: 'xml' },
+  }
+  const loading = new Map()
+  function load(name) {
+    if (!loading.has(name)) {
+      loading.set(name, new Promise(function (resolve) {
+        const element = document.createElement('script')
+        element.src = 'codemirror/mode/' + name + '/' + name + '.js'
+        element.onload = element.onerror = resolve // without it the text has no colors
+        document.head.appendChild(element)
+      }))
+    }
+    return loading.get(name)
+  }
+  let last = ''
+  return async function (path) {
+    const end = path.split('.').pop()
+    const wanted = Object.prototype.hasOwnProperty.call(MODES, end) ? MODES[end] : null
+    const kind = last = wanted ? end : 'go'
+    if (wanted) for (const name of wanted.files) await load(name) // in order: jsx needs the others
+    if (last !== kind) return // another file was opened meanwhile
+    editor.setOption('mode', wanted ? wanted.mode : { name: 'go', globalVars: true })
+  }
+})()
+
+// The example in the Examples menu.
+const REACT_EXAMPLE = {
+  'index.html': `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>To do</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+`,
+  'package.json': `{
+  "name": "to-do",
+  "private": true,
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
+`,
+  'tsconfig.json': `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true
+  }
+}
+`,
+  'src/main.tsx': `import { createRoot } from 'react-dom/client'
+import App from './App'
+import './style.css'
+
+createRoot(document.getElementById('root')!).render(<App />)
+`,
+  'src/App.tsx': `import { useState, type FormEvent } from 'react'
+
+interface Task {
+  id: number
+  text: string
+  done: boolean
+}
+
+const first: Task[] = [
+  { id: 1, text: 'Open src/App.tsx', done: true },
+  { id: 2, text: 'Change something', done: false },
+  { id: 3, text: 'Click Run', done: false },
+]
+
+export default function App() {
+  const [tasks, setTasks] = useState(first)
+  const [text, setText] = useState('')
+  const left = tasks.filter(task => !task.done).length
+
+  function add(event: FormEvent) {
+    event.preventDefault()
+    if (text.trim() === '') return
+    setTasks([...tasks, { id: Date.now(), text: text.trim(), done: false }])
+    setText('')
+  }
+
+  function toggle(id: number) {
+    setTasks(tasks.map(task => (task.id === id ? { ...task, done: !task.done } : task)))
+  }
+
+  return (
+    <main>
+      <h1>To do</h1>
+      <p>{left === 0 ? 'All done' : left + ' left'}</p>
+      <ul>
+        {tasks.map(task => (
+          <li key={task.id}>
+            <label className={task.done ? 'done' : ''}>
+              <input type="checkbox" checked={task.done} onChange={() => toggle(task.id)} /> {task.text}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add}>
+        <input aria-label="New task" value={text} onChange={event => setText(event.target.value)} />
+        <button>Add</button>
+      </form>
+    </main>
+  )
+}
+`,
+  'src/style.css': `body {
+  margin: 0;
+  background: #f4f6fb;
+  color: #1d2433;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 420px;
+  margin: 32px auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 10%);
+}
+
+h1 {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+.done {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+form {
+  display: flex;
+  gap: 8px;
+}
+
+form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+}
+`,
+}
+
+// openReactExample opens the example, with the changes that the person has made in it.
+function openReactExample() {
+  const dir = 'home/src/examples/react'
+  if (!easyfs.exists('/' + dir + '/index.html')) {
+    Object.keys(REACT_EXAMPLE).forEach(function (name) { easyfs.writeFile('/' + dir + '/' + name, REACT_EXAMPLE[name]) })
+    fileStore.changed()
+  }
+  showFiles()
+  pathOpen(dir + '/src/App.tsx')
+  document.querySelector('#status').textContent = ''
+  document.querySelector('#output').textContent = 'A web page in TypeScript, with React. Click Run.'
+}

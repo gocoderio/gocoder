@@ -16,6 +16,7 @@ Try it at **[gocoder.io](https://gocoder.io)**.
 - **Back to the original**: when a program does not compile and the user has changed the file with the error, GoCoder offers to show the changes and to restore that file (`web/app/js/restore.js`). The original is the built-in file, or the one in the version of the module that was downloaded.
 - **Saving**: `web/app/wasm/filestore.js` saves the files under `/home` that differ from the built-in examples in the browser's IndexedDB, and puts them back when the page loads. The ↺ button deletes them. They stay in that browser: nothing is sent anywhere.
 - **The tour and example code** come from the Git submodules under `home/src` and are built into the binary.
+- **Web pages**: Run on a file of a folder with an `index.html` builds a page in TypeScript, React and CSS and shows it beside the editor (`web/app/js/webpage.js`). [esbuild](https://esbuild.github.io), which is written in Go and compiled to WebAssembly, does that in the browser, which gets it at the first use. npm packages come from [esm.sh](https://esm.sh), in the versions of `package.json`. The page runs in a sandboxed frame that cannot reach GoCoder or your files. Types are not checked, and Tailwind and other Vite plugins are not there. Try **Examples**, **Make a web page with React**.
 - **The page** is plain HTML and JavaScript with a CodeMirror editor, in `web/app`.
 
 ## Run tests
@@ -127,6 +128,7 @@ To only use GoCoder on your own computer, there is no need to build it: `go run 
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
 | How GoCoder builds itself | `web/app/js/self.js`, `web/app/wasm/gobuild.js`, `web/preview/sw.js`, `scripts/selfbuild.go` | `./scripts/build.sh` |
 | GitHub: the sign-in, and where GoCoder may commit | `commit/` | `node --test commit/page.test.mjs`, and deploy it as its README says |
+| Web pages in TypeScript | `web/app/js/webpage.js`; `scripts/esbuild.sh` has the version of esbuild | `./scripts/build.sh` |
 | What scripts can call | `window.gocoder` in `web/app/index.html`, `web/app/js/projects.js` | `./scripts/build.sh`, and `scripts/check-projects.js` in the browser |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
 | The Examples menu | `EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |

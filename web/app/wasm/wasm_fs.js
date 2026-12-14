@@ -333,6 +333,7 @@ function openInEditor(filepath){
     }else{
         debugLog("openInEditor: filepath is a file, not a directory")
         document.querySelector("#openFile").innerHTML = filepath;
+        editorMode(filepath) //the colors for its language
         editor.setValue(goRead(filepath))
         if (window.self == window.top){
             debugLog("openInEditor: we are not in an iframe, so set focus to the editor")

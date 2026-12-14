@@ -170,6 +170,27 @@ All that a program printed is kept, also what a result leaves out. gocoder.outpu
 
 With grep, it resolves to { id, stream, length, found, lines }, where lines is a list of { line, text }, with the line numbers of what was printed. With from and to, to { id, stream, length, from, to, text }. One answer has at most 100000 characters: more: true says there is more. Without an id it is about the last program.
 
+## gocoder.web: pages in TypeScript and React
+
+A project with an index.html is a web page. GoCoder builds it in the browser with esbuild, without npm install or a server, and shows it beside the editor, as Run does for the person:
+
+    await gocoder.web.show({ project: "to-do", files: {
+      "index.html": '<div id="root"></div><script type="module" src="/src/main.tsx"></script>',
+      "package.json": '{ "dependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" } }',
+      "src/main.tsx": source,
+    } })
+    await gocoder.web.show({ project: "to-do", edits: [{ file: "src/main.tsx", old: "...", new: "..." }],
+      check: async () => { document.querySelector("button").click(); await new Promise(r => setTimeout(r, 100)); return document.body.innerText } })
+
+- gocoder.web.show({ project, files, edits, check, env, timeout }) resolves to { ok, error, text, check, packages, warnings, errors, console, timing }. files and edits change the project first, as gocoder.projects.write and edit do. text is what the page shows, errors what went wrong while it ran, and console what it logged, with the file and line in the source.
+- check is an async function, or the text of its body, that runs in the page. What it returns, as JSON, is in check.value. It cannot use variables from outside it. It has 10000 ms, unless timeout says otherwise.
+- error.kind is compile, with errors as for gocoder.run, when the page does not build: the last good one stays. It is page for an error while it ran, and check when the check threw.
+- Types are not checked. A wrong type does not stop the page.
+- Packages come from esm.sh, in the versions of package.json, which must list each one that is imported. Short names for folders, such as @/, come from paths in tsconfig.json. A script can import CSS, JSON, pictures and fonts. import.meta.env has env, and what starts with VITE_ in .env.
+- The page has an origin of its own. It cannot reach GoCoder or the person's network, and can only fetch from https addresses that allow requests from any page. Its localStorage is empty after each build. Pages for other addresses (history.pushState, BrowserRouter) do not work: use MemoryRouter.
+- Not there: Tailwind and other plugins of Vite, npm scripts, vitest, and packages that need Node. warnings says when the styles need Tailwind.
+- gocoder.web.close() closes the page.
+
 ## gocoder.self: change GoCoder itself
 
 GoCoder can build itself in the browser, so that you can try a change to it in seconds, without a server:
@@ -238,7 +259,7 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, patch_go_project, start_round, review_round, round_answer, edit_go_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, patch_go_project, start_round, review_round, round_answer, edit_go_project, show_web_page and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
@@ -271,6 +292,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.web.show builds a web page in TypeScript and React, shows it beside the editor, and runs a check in it. WebMCP has show_web_page.
 - gocoder.test is not ok when a test file does not load: error.kind is compile when none does, and skipped when the others passed. The option skip leaves files out on purpose.
 - The person allows GoCoder once for each repository, before a commit or before it reads a private one: error.kind permission.
 - gocoder.self.sync takes in files that are new on test, and undoing a commit that is not deployed counts as a change.
