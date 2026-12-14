@@ -169,3 +169,18 @@ test('Run shows the errors of the last build only, after a package had to come b
   // esm.sh gives that package with require only now and then: either way Run must not show it.
   t.ok(!/require is not defined/.test(output), output.slice(0, 300))
 })
+
+test('an old-style package gives its names to import * and named imports, as with Vite', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('import * as pdfjsLib from "pdfjs-dist"\nimport { GlobalWorkerOptions } from "pdfjs-dist"\ndocument.querySelector("#p")!.textContent = typeof pdfjsLib.GlobalWorkerOptions + " " + typeof GlobalWorkerOptions\n'),
+    { 'package.json': '{ "dependencies": { "pdfjs-dist": "^3.11.174" } }' }))
+  const got = await gocoder.web.show({ project: project, timeout: 20000 })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.equal(got.text.trim(), 'object object')
+})
+
+test('a page may start a worker, also from a blob: address', async function (t) {
+  const project = await webProject(t, pageWith('const url = URL.createObjectURL(new Blob(["postMessage(42)"], { type: "text/javascript" }))\nconst w = new Worker(url)\nw.onmessage = (e) => { document.querySelector("#p")!.textContent = String(e.data) }\n'))
+  const got = await gocoder.web.show({ project: project, check: async function () { await new Promise(function (r) { setTimeout(r, 500) }); return document.querySelector('#p').textContent } })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: '42' })
+})

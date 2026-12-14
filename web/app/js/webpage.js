@@ -100,12 +100,24 @@ function packageAddress(path, versions, bundled) {
 // when it has none, or package.json cannot be had. esm.sh would give the file for Node, which can need
 // require. The package.json of each version is asked once.
 const packageManifests = new Map() // address of package.json -> promise of it, or null
-async function browserEntry(name, version) {
+function packageManifest(name, version) {
   const address = PACKAGE_SITE + name + '@' + encodeURIComponent(version) + '/package.json'
   if (!packageManifests.has(address)) {
     packageManifests.set(address, fetch(address).then(function (r) { return r.ok ? r.json() : null }).catch(function () { return null }))
   }
-  const manifest = await packageManifests.get(address)
+  return packageManifests.get(address)
+}
+
+// oldStyle tells whether a package is written only for require (CommonJS), such as pdfjs-dist 3: its
+// package.json has no exports, module or type module. esm.sh gives such a package as one default, so
+// that import * as pdfjs, or import { getDocument }, finds nothing, where Vite gives its names.
+async function oldStyle(name, version) {
+  const manifest = await packageManifest(name, version)
+  return Boolean(manifest) && !manifest.exports && !manifest.module && manifest.type !== 'module'
+}
+
+async function browserEntry(name, version) {
+  const manifest = await packageManifest(name, version)
   if (!manifest) return null
   const pick = function (value) {
     if (typeof value === 'string') return value
@@ -195,6 +207,7 @@ async function buildPage(files, env, bundled) {
     name: 'project',
     setup: function (build) {
       build.onResolve({ filter: /.*/ }, async function (args) {
+        if (args.path.startsWith('gocoder-default:')) return { path: args.path.slice('gocoder-default:'.length), namespace: 'package-default' }
         if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
         // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
         // address, here a data: one, and ?inline of a stylesheet its text.
@@ -208,6 +221,11 @@ async function buildPage(files, env, bundled) {
           const bare = /^(?:@[^/]+\/)?[^/@]+$/.test(wanted)
           const entry = address !== null && bare && args.kind !== 'import-rule' ? await browserEntry(wanted, versions[wanted]) : null
           if (entry) address = packageAddress(wanted + '/' + entry, versions, bundled)
+          // An old-style package comes through a module of require, whose names esbuild gives to imports, as Vite.
+          if (address !== null && bare && args.kind !== 'import-rule' && await oldStyle(wanted, versions[wanted])) {
+            packages.add(address)
+            return { path: address, namespace: 'package-require' }
+          }
           if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
           if (args.kind === 'import-rule') return { path: address, external: true } // of a stylesheet
           // A stylesheet of a package that a script imports, such as "katex/dist/katex.min.css": a link to it.
@@ -223,6 +241,12 @@ async function buildPage(files, env, bundled) {
         return { path: found, namespace: 'project' }
       })
       build.onLoad({ filter: /.*/, namespace: 'raw' }, function (args) { return { contents: files[args.path], loader: 'text' } })
+      build.onLoad({ filter: /.*/, namespace: 'package-require' }, function (args) {
+        return { contents: 'module.exports = require(' + JSON.stringify('gocoder-default:' + args.path) + ').default\n', loader: 'js' }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'package-default' }, function (args) {
+        return { contents: 'export { default } from ' + JSON.stringify(args.path) + '\n', loader: 'js' }
+      })
       build.onLoad({ filter: /.*/, namespace: 'package-css' }, function (args) {
         return { contents: 'const link = document.createElement("link")\nlink.rel = "stylesheet"\nlink.href = ' + JSON.stringify(args.path) + '\ndocument.head.append(link)\n', loader: 'js' }
       })
@@ -291,7 +315,7 @@ function pageText(page, script, styles) {
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
-  policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; frame-src https:; form-action 'none'"
+  policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; frame-src https:; worker-src https: blob:; form-action 'none'"
   page.head.prepend(policy)
   // In a script or style element, its end tag would end it.
   if (styles) add(page.head, 'style', { textContent: styles.replace(/<\/style/gi, '<\\/style') })
@@ -336,7 +360,7 @@ function inPage() {
     tell({ error: event.error ? show(event.error) : event.message })
   }, true)
   addEventListener('unhandledrejection', function (event) { tell({ error: show(event.reason) }) })
-  addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + ')' + (/^https:/.test(event.blockedURI) ? '' : ': only https addresses') }) })
+  addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + ')' + (/^(https:|blob)/.test(event.blockedURI) ? '' : ': only https addresses') }) })
   for (const name of ['localStorage', 'sessionStorage']) {
     const kept = new Map()
     Object.defineProperty(window, name, { configurable: true, value: {

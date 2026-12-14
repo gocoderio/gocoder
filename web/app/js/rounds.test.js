@@ -2,7 +2,8 @@
 // of GoCoder, with storage of their own, so that their rounds are not the person's.
 
 // openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
-async function openReview(t, summary) {
+async function openReview(t, summary, hear) {
+  if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
   t.stub(gocoder.self, 'diff', async function () {
     return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n', truncated: false }
   })
@@ -71,6 +72,6 @@ test('approving a commit to GoCoder itself switches the tab to that build', asyn
 test('a review that is ready makes a short sound', async function (t) {
   let chimed = 0
   t.stub(rounds.after, 'chime', function () { chimed++ })
-  await openReview(t)
+  await openReview(t, undefined, true)
   t.equal(chimed, 1)
 })
