@@ -13,6 +13,7 @@ const IN_PREVIEW = location.pathname.startsWith('/preview/')
 
 // The build that runs, or the last one: { done, result, progress, onProgress }.
 let selfBuild = null
+let selfJob = null // the last long call that was given a wait: see selfLater
 
 if (IN_PREVIEW) document.title = 'Preview of GoCoder'
 
@@ -277,6 +278,43 @@ async function waitForSelf(build, ms) {
   return build.result || { ok: false, running: true, step: build.progress, ms: Math.round(performance.now() - build.began), hint: 'It is not ready yet: call gocoder.self.wait() until running is not there.' }
 }
 
+// A long call, such as try, jsTest and goTest, does not have to be waited for in one go, which a page
+// that an agent drives cannot always do: with the option wait it resolves after that many milliseconds
+// with running: true, goes on, and gocoder.self.wait() gives its result, as for a build.
+function startSelfJob(name, promise) {
+  const job = { name: name, began: performance.now(), ended: null, result: null }
+  job.done = Promise.resolve(promise).catch(failure).then(function (result) {
+    job.ended = performance.now()
+    return job.result = result
+  })
+  selfJob = job
+  return job
+}
+
+async function waitForSelfJob(job, ms) {
+  if (ms === undefined) ms = SELF_WAIT
+  if (!(Number.isFinite(ms) && ms >= 0)) throw new TypeError('gocoder.self: wait is a number of milliseconds')
+  await Promise.race([job.done, new Promise(function (resolve) { setTimeout(resolve, ms) })])
+  return job.result || { ok: false, running: true, step: job.name, ms: Math.round(performance.now() - job.began), hint: 'It is not ready yet: call gocoder.self.wait() until running is not there.' }
+}
+
+// selfLater makes fn, a long call, take the option wait. Without it the call is as it was.
+function selfLater(name, fn) {
+  return function (options) {
+    if (!options || options.wait === undefined) return fn(options)
+    if (!(Number.isFinite(options.wait) && options.wait >= 0)) throw new TypeError('gocoder.self.' + name + ': wait is a number of milliseconds')
+    return waitForSelfJob(startSelfJob(name, new Promise(function (resolve) { resolve(fn(options)) })), options.wait)
+  }
+}
+
+// selfWaitsFor tells what gocoder.self.wait() waits for: the last job, whose builds are part of it,
+// unless a build was started after that job ended.
+function selfWaitsFor(job, build) {
+  if (!job) return build || null
+  if (!build || job.ended === null || build.began <= job.ended) return job
+  return build
+}
+
 // selfApi makes gocoder.self.
 function selfApi() {
   const api = function (fn) {
@@ -294,8 +332,9 @@ function selfApi() {
     open: api(function (options) { return openSelf(Boolean(options && options.fresh)) }),
     build: api(function (options) { return waitForSelf(startSelfBuild(Boolean(options && options.compile)), options && options.wait) }),
     wait: api(function (ms) {
-      if (!selfBuild) throw new ApiError('missing', 'there was no build', 'gocoder.self.build() starts one.')
-      return waitForSelf(selfBuild, ms)
+      const last = selfWaitsFor(selfJob, selfBuild)
+      if (!last) throw new ApiError('missing', 'there was no build', 'gocoder.self.build() starts one.')
+      return last === selfBuild ? waitForSelf(selfBuild, ms) : waitForSelfJob(last, ms)
     }),
   }
 }
@@ -430,7 +469,7 @@ async function trySelf(options) {
     if (!edited.ok) return end(edited.error)
     result.edited = edited.edited
   }
-  const built = await gocoder.self.build({ wait: options.wait || 300000 })
+  const built = await gocoder.self.build({ wait: 300000 })
   step('build')
   result.build = { ok: built.ok, compiled: built.compiled, version: built.version, steps: built.steps, error: built.error }
   if (built.running) return end({ kind: 'timeout', message: 'the build is still going: gocoder.self.wait() waits for it' })
@@ -459,7 +498,7 @@ async function trySelf(options) {
   if (options.jsTest) {
     const tested = await jsTestSelf({ build: false, run: typeof options.jsTest === 'string' ? options.jsTest : undefined })
     step('jsTest')
-    result.jsTest = { ok: tested.ok, passed: tested.passed, failed: tested.failed, error: tested.error, timing: tested.timing }
+    result.jsTest = { ok: tested.ok, passed: tested.passed, failed: tested.failed, slowest: tested.slowest, error: tested.error, timing: tested.timing }
   }
   const diff = await diffSelf({ show: options.show === true, max: options.max })
   result.diff = { files: diff.files, truncated: diff.truncated }
@@ -599,10 +638,15 @@ async function jsTestSelf(options) {
   timing.total = Math.round(performance.now() - began)
   const failed = results.filter(function (r) { return !r.ok })
   const result = { ok: failed.length === 0, error: null, passed: results.length - failed.length,
-    failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), files: names, timing: timing }
+    failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), slowest: slowestTests(results, 5), files: names, timing: timing }
   if (failed.length) result.error = { kind: 'test', message: failed.length + ' of ' + results.length + ' JavaScript tests failed: ' + failed.map(function (r) { return r.name }).join(', ') }
   if (results.length === 0) result.hint = 'No test has a name that matches run.'
   return result
+}
+
+// slowestTests gives the n results of tests that took longest, slowest first, as { name, file, ms }.
+function slowestTests(results, n) {
+  return results.slice().sort(function (a, b) { return b.ms - a.ms }).slice(0, n).map(function (r) { return { name: r.name, file: r.file, ms: r.ms } })
 }
 
 // useSelf makes the preview the GoCoder that this browser uses, with the person's own files, so that
