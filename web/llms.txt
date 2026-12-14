@@ -182,7 +182,8 @@ A project with an index.html is a web page. GoCoder builds it in the browser wit
     await gocoder.web.show({ project: "to-do", edits: [{ file: "src/main.tsx", old: "...", new: "..." }],
       check: async () => { document.querySelector("button").click(); await new Promise(r => setTimeout(r, 100)); return document.body.innerText } })
 
-- gocoder.web.show({ project, files, edits, check, env, timeout }) resolves to { ok, error, text, check, packages, warnings, errors, console, timing }. files and edits change the project first, as gocoder.projects.write and edit do. text is what the page shows, errors what went wrong while it ran, and console what it logged, with the file and line in the source.
+- gocoder.web.show({ project, files, edits, check, env, timeout, path }) resolves to { ok, error, text, check, packages, warnings, errors, console, timing }. files and edits change the project first, as gocoder.projects.write and edit do. text is what the page shows, errors what went wrong while it ran, and console what it logged, with the file and line in the source.
+- path is where React Router starts, such as "/dashboard" ("/" when not given). A page here has no address of its own, so createBrowserRouter and BrowserRouter run as React Router's memory routers, with a warning that says so: links in the app work, but code that reads location, or moves the page with it, does not see the route.
 - check is an async function, or the text of its body, that runs in the page. What it returns, as JSON, is in check.value. It cannot use variables from outside it. It has 10000 ms, unless timeout says otherwise.
 - error.kind is compile, with errors as for gocoder.run, when the page does not build: the last good one stays. It is page for an error while it ran, and check when the check threw.
 - A wrong type does not stop the page, and show does not look for them: gocoder.web.check does.

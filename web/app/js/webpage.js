@@ -183,7 +183,9 @@ function readMap(text) {
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page.
-async function buildPage(files, env, bundled) {
+async function buildPage(files, env, bundled, path) {
+  path = path || '/'
+  let router = false // whether the page has React Router, which then runs in memory
   if (files['index.html'] === undefined) {
     throw new ApiError('missing', 'there is no index.html', 'A page starts there, with a script such as <script type="module" src="/src/main.tsx"></script>.')
   }
@@ -208,6 +210,13 @@ async function buildPage(files, env, bundled) {
     setup: function (build) {
       build.onResolve({ filter: /.*/ }, async function (args) {
         if (args.path.startsWith('gocoder-default:')) return { path: args.path.slice('gocoder-default:'.length), namespace: 'package-default' }
+        // React Router comes through routerModule, which imports the package itself with gocoder-real:.
+        const real = args.path.startsWith('gocoder-real:')
+        if (real) args = Object.assign({}, args, { path: args.path.slice('gocoder-real:'.length) })
+        else if (ROUTER_PACKAGES.has(args.path) && args.kind !== 'import-rule') {
+          router = true
+          return { path: args.path, namespace: 'router-memory' }
+        }
         if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
         // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
         // address, here a data: one, and ?inline of a stylesheet its text.
@@ -244,6 +253,7 @@ async function buildPage(files, env, bundled) {
       build.onLoad({ filter: /.*/, namespace: 'package-require' }, function (args) {
         return { contents: 'module.exports = require(' + JSON.stringify('gocoder-default:' + args.path) + ').default\n', loader: 'js' }
       })
+      build.onLoad({ filter: /.*/, namespace: 'router-memory' }, function (args) { return { contents: routerModule(args.path, path), loader: 'js' } })
       build.onLoad({ filter: /.*/, namespace: 'package-default' }, function (args) {
         return { contents: 'export { default } from ' + JSON.stringify(args.path) + '\n', loader: 'js' }
       })
@@ -280,6 +290,9 @@ async function buildPage(files, env, bundled) {
   if (/@(tailwind|apply)\b/.test(styles) || /@import\s+["'][^"']*tailwindcss/.test(styles)) {
     warnings.push({ file: null, line: null, column: null, message: 'the styles use Tailwind, which GoCoder does not make: the page shows without them' })
   }
+  if (router) {
+    warnings.push({ file: null, line: null, column: null, message: 'React Router runs in memory here, from "' + path + '": the page has no address of its own, so code that reads location, or moves the page with it, does not see the route' })
+  }
   const html = pageText(page, output('.js'), styles)
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
@@ -291,6 +304,21 @@ async function buildPage(files, env, bundled) {
     })
   }
   return { html: html, packages: Array.from(packages), warnings: warnings, find: find }
+}
+
+// ROUTER_PACKAGES are those of React Router. Its browser routers need the address of the page, and a
+// page here has none (about:srcdoc), so they are its memory routers instead, from web.show's path.
+const ROUTER_PACKAGES = new Set(['react-router-dom', 'react-router'])
+
+// routerModule is a module that stands for the React Router package name: all of it, but with its
+// memory routers for createBrowserRouter and BrowserRouter, which start at path (in basename, if any).
+function routerModule(name, path) {
+  const real = JSON.stringify('gocoder-real:' + name)
+  return 'import * as real from ' + real + '\nexport * from ' + real + '\n' +
+    'const path = ' + JSON.stringify(path) + '\n' +
+    'function start(basename) { return [basename && basename !== "/" && !path.startsWith(basename) ? basename.replace(/\\/$/, "") + path : path] }\n' +
+    'export function createBrowserRouter(routes, options) { return real.createMemoryRouter(routes, Object.assign({}, options, { initialEntries: start(options && options.basename) })) }\n' +
+    'export function BrowserRouter(props) { return real.MemoryRouter({ basename: props.basename, children: props.children, future: props.future, initialEntries: start(props.basename) }) }\n'
 }
 
 // problem describes an error or warning of esbuild, as the errors of gocoder.run are.
@@ -474,7 +502,7 @@ const webPage = (function () {
     fileStore.saveEditor()
     if (!bundledPackages.has(dir)) bundledPackages.set(dir, new Set())
     const bundled = bundledPackages.get(dir)
-    const built = await buildPage(readFiles(dir), options.env, bundled) // when it fails, the page of the last good build stays
+    const built = await buildPage(readFiles(dir), options.env, bundled, options.path) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
     openPanel(dir)
     const frame = document.createElement('iframe')
@@ -526,7 +554,8 @@ const webPage = (function () {
   // that clicks a button and returns what the page then says.
   async function show(options) {
     if (!options || typeof options !== 'object') throw new TypeError('gocoder.web.show: give { project: name }')
-    checkOptions('gocoder.web.show', options, ['project', 'files', 'edits', 'check', 'env', 'timeout'])
+    checkOptions('gocoder.web.show', options, ['project', 'files', 'edits', 'check', 'env', 'timeout', 'path'])
+    if (options.path !== undefined && !(typeof options.path === 'string' && options.path.startsWith('/'))) throw new TypeError('gocoder.web.show: path is an address in the page, such as "/about"')
     if (options.check !== undefined && typeof options.check !== 'function' && typeof options.check !== 'string') {
       throw new TypeError('gocoder.web.show: check is a function, or the text of its body')
     }

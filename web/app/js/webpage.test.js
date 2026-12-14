@@ -184,3 +184,39 @@ test('a page may start a worker, also from a blob: address', async function (t) 
   t.equal(got.error, null, JSON.stringify(got.error))
   t.deepEqual(got.check, { ok: true, value: '42' })
 })
+
+// A page of React Router: "/" has a link to "/about".
+function routerPage(main) {
+  return Object.assign(pageWith(main), { 'package.json': '{ "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "react-router-dom": "^6.30.0" } }' })
+}
+const DATA_ROUTER = 'import { createElement as h } from "react"\nimport { createRoot } from "react-dom/client"\nimport { createBrowserRouter, RouterProvider, Link } from "react-router-dom"\nconst router = createBrowserRouter([{ path: "/", element: h(Link, { to: "/about", id: "go" }, "home") }, { path: "/about", element: h("b", null, "about") }])\ncreateRoot(document.querySelector("#p")!).render(h(RouterProvider, { router }))\n'
+const OLD_ROUTER = 'import { createElement as h } from "react"\nimport { createRoot } from "react-dom/client"\nimport { BrowserRouter, Routes, Route } from "react-router-dom"\ncreateRoot(document.querySelector("#p")!).render(h(BrowserRouter, null, h(Routes, null, h(Route, { path: "/", element: "home" }), h(Route, { path: "/about", element: "about" }))))\n'
+const TEXT_SOON = 'for (let i = 0; i < 50 && !/home|about/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 100))\n'
+
+test('React Router runs in memory in a page, from "/", and its links move it, with a warning that says so', async function (t) {
+  const project = await webProject(t, routerPage(DATA_ROUTER))
+  const got = await gocoder.web.show({ project: project, timeout: 20000, check: TEXT_SOON + 'const before = document.querySelector("#p").textContent\ndocument.querySelector("#go").click()\nawait new Promise(r => setTimeout(r, 300))\nreturn before + " " + document.querySelector("#p").textContent' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: 'home about' })
+  t.ok(got.warnings.some(function (w) { return /React Router runs in memory here, from "\/"/.test(w.message) }), JSON.stringify(got.warnings))
+})
+
+test('path says where React Router starts', async function (t) {
+  const project = await webProject(t, routerPage(DATA_ROUTER))
+  const got = await gocoder.web.show({ project: project, path: '/about', timeout: 20000, check: TEXT_SOON + 'return document.querySelector("#p").textContent' })
+  t.deepEqual(got.check, { ok: true, value: 'about' }, JSON.stringify(got.error))
+})
+
+test('path says where BrowserRouter starts too', async function (t) {
+  const project = await webProject(t, routerPage(OLD_ROUTER))
+  const old = await gocoder.web.show({ project: project, path: '/about', timeout: 20000, check: TEXT_SOON + 'return document.querySelector("#p").textContent' })
+  t.deepEqual(old.check, { ok: true, value: 'about' }, JSON.stringify(old.error))
+})
+
+test('a page without React Router has no warning of it, and path starts with /', async function (t) {
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "x"\n'))
+  const got = await gocoder.web.show({ project: project })
+  t.ok(!got.warnings.some(function (w) { return /React Router/.test(w.message) }), JSON.stringify(got.warnings))
+  const bad = await gocoder.web.show({ project: project, path: 'about' })
+  t.match(bad.error && bad.error.message, /path is an address in the page, such as "\/about"/)
+})
