@@ -13,10 +13,17 @@ let githubFrame = null
 let githubReady = null
 let githubLast = 0
 const githubWaiting = new Map()
+const githubProgress = new Map() // request id -> function that is told how far it is
 
 window.addEventListener('message', function (event) {
   if (event.origin !== GITHUB_PAGE || !event.data) return
   if (event.data.gocoderGithubReady && githubFrame && event.source === githubFrame.contentWindow) githubFrame.ready()
+  // How far a request is, before its answer: { done, total }.
+  if (event.data.progress && typeof event.data.gocoderGithub === 'number') {
+    const told = githubProgress.get(event.data.gocoderGithub)
+    if (told) told(event.data.progress)
+    return
+  }
   const answer = typeof event.data.gocoderGithub === 'number' && githubWaiting.get(event.data.gocoderGithub)
   if (answer) {
     githubWaiting.delete(event.data.gocoderGithub)
@@ -45,16 +52,76 @@ async function github(op, args, ms) {
   }
   await githubReady
   const id = ++githubLast
+  // Getting files can take minutes: the person sees how far it is.
+  const activity = op === 'read' && args && args.repo ? githubActivity(args.repo, 800) : null
+  if (activity) githubProgress.set(id, activity.progress)
   const reply = await new Promise(function (resolve) {
     githubWaiting.set(id, resolve)
-    githubFrame.contentWindow.postMessage({ gocoderGithub: id, op: op, args: args || {} }, GITHUB_PAGE)
+    // progress asks the commit page to tell how far it is; one that does not know it answers as before.
+    githubFrame.contentWindow.postMessage({ gocoderGithub: id, op: op, args: args || {}, progress: Boolean(activity) }, GITHUB_PAGE)
     setTimeout(function () {
       if (githubWaiting.delete(id)) resolve({ error: { kind: 'timeout', message: GITHUB_PAGE + ' did not answer in ' + (ms || 120000) / 1000 + ' s' } })
     }, ms || 120000)
+  }).finally(function () {
+    githubProgress.delete(id)
+    if (activity) activity.done()
   })
   if (reply.error && reply.error.kind === 'permission') askPermission(reply.error.details)
   if (reply.error) throw new ApiError(reply.error.kind, reply.error.message, reply.error.hint, reply.error.details)
   return reply.result
+}
+
+// githubActivity shows, after a moment (after, in milliseconds), that files of repo come from GitHub,
+// for how long, and how far it is once the commit page says so: { progress({ done, total }), done() }.
+// A private repository's files come one request at a time, which can take minutes.
+function githubActivity(repo, after) {
+  let box = null
+  let told = null
+  const began = Date.now()
+  const render = function () {
+    if (!box) return
+    const seconds = Math.round((Date.now() - began) / 1000)
+    box.querySelector('.ghText').textContent = 'Getting files of ' + repo + ' from GitHub' +
+      (told && told.total ? ': ' + told.done.toLocaleString('en-US') + ' of ' + told.total.toLocaleString('en-US') : '') + (seconds ? ' · ' + seconds + ' s' : '')
+    const bar = box.querySelector('.ghBar')
+    if (told && told.total) {
+      bar.classList.remove('ghWaiting')
+      bar.style.width = (Math.min(1, told.done / told.total) * 100).toFixed(1) + '%'
+    }
+  }
+  const show = setTimeout(function () {
+    box = document.createElement('div')
+    box.id = 'githubActivity'
+    box.setAttribute('role', 'status')
+    box.style.cssText = 'position: fixed; left: 12px; bottom: 64px; z-index: 80; width: min(420px, 90vw); padding: 8px 12px; background: #fff;' +
+      ' border: 1px solid #ddd; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); font: 13px/1.4 system-ui, sans-serif; color: #333'
+    box.innerHTML = '<div class="ghText"></div><div style="height: 4px; margin-top: 6px; background: #eee; border-radius: 2px; overflow: hidden">' +
+      '<div class="ghBar ghWaiting" style="height: 100%; width: 30%; background: #1a73e8; border-radius: 2px"></div></div>'
+    if (!document.querySelector('#githubActivityStyle')) {
+      const style = document.createElement('style')
+      style.id = 'githubActivityStyle'
+      // Until the commit page says how far it is, the bar goes to and fro.
+      style.textContent = '#githubActivity .ghWaiting { animation: ghWaiting 1.4s ease-in-out infinite alternate }' +
+        ' @keyframes ghWaiting { from { margin-left: 0 } to { margin-left: 70% } }' +
+        ' @media (prefers-reduced-motion: reduce) { #githubActivity .ghWaiting { animation: none } }'
+      document.head.appendChild(style)
+    }
+    document.body.appendChild(box)
+    render()
+  }, after)
+  const tick = setInterval(render, 1000)
+  return {
+    progress: function (p) {
+      if (p && typeof p.done === 'number' && typeof p.total === 'number') told = { done: p.done, total: p.total }
+      render()
+    },
+    done: function () {
+      clearTimeout(show)
+      clearInterval(tick)
+      if (box) box.remove()
+      box = null
+    },
+  }
 }
 
 // askPermission shows, in the page, that GoCoder may not use a repository yet, with a button that opens
