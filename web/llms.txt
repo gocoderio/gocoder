@@ -189,7 +189,8 @@ A project with an index.html is a web page. GoCoder builds it in the browser wit
 - A wrong type does not stop the page, and show does not look for them: gocoder.web.check does.
 - Packages come from esm.sh, in the versions of package.json, which must list each one that is imported. A package's entry for browsers is taken when its package.json has one, as Vite does. A package that needs require as esm.sh gives it, such as one written for Node, is got bundled instead, and bundled in the result lists those. When a package cannot load, the error names it, with why. Short names for folders, such as @/, come from paths in tsconfig.json. A script can import CSS, also a package's, such as katex/dist/katex.min.css, JSON, pictures and fonts, and, as with Vite, a file's text with ?raw (import help from "./help.md?raw") and its address with ?url or ?inline. import.meta.env has env, and what starts with VITE_ in .env.
 - The page has an origin of its own. It cannot reach GoCoder or the person's network, and can only fetch from https addresses that allow requests from any page. Its localStorage is empty after each build. Pages for other addresses (history.pushState, BrowserRouter) do not work: use MemoryRouter.
-- Not there: Tailwind and other plugins of Vite, npm scripts, and packages that need Node. warnings says when the styles need Tailwind.
+- Styles for Tailwind 3 (@tailwind, @layer, @apply, and the classes in the page) are built in the page by Tailwind's own script for that, from cdn.tailwindcss.com in the version of package.json, with the settings and plugins of tailwind.config.ts or .js. It reads the classes that the page shows, not content in the settings, so the styles of a class come when the page first uses it.
+- Not there: Tailwind 4, other plugins of Vite and of PostCSS, npm scripts, and packages that need Node. warnings says when the styles need a Tailwind that is not there.
 - gocoder.web.close() closes the page.
 
 Types and tests work for each project in TypeScript, also without an index.html:
@@ -307,6 +308,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.web.show and Run style a page that uses Tailwind 3, with the project's tailwind.config.
 - gocoder.self.try({ project, check }) gives the preview a project of this page before the check, and copies only the files that differ.
 - gocoder.self.try, jsTest and goTest take the option wait: they resolve with running: true, and gocoder.self.wait() gives the result. jsTest has slowest, the tests that took longest.
 - The checks of gocoder.self.try and the tests of jsTest run in a frame that the browser does not slow down: pages in them answer in milliseconds, not seconds.

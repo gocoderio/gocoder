@@ -62,9 +62,41 @@ test('a package that package.json does not have is an error', async function (t)
   t.match(error && error.message, /"lodash" is not in package\.json/)
 })
 
-test('Tailwind in the styles gives a warning', async function (t) {
-  const built = await buildPage(pageWith('import "./a.css"\n', { 'a.css': '@tailwind base;\n' }))
-  t.ok(built.warnings.some(function (w) { return /Tailwind/.test(w.message) }))
+test('tailwindOf tells which Tailwind builds the styles in the page, and with which settings', function (t) {
+  const styles = '@tailwind base;\n.a { @apply font-bold }\n'
+  t.equal(tailwindOf({}, {}, '.a { color: red }'), null)
+  t.deepEqual(tailwindOf({}, {}, styles), { address: 'https://cdn.tailwindcss.com/3.4.17', config: null })
+  t.deepEqual(tailwindOf({ 'tailwind.config.ts': '' }, { tailwindcss: '^3.4.17' }, styles), { address: 'https://cdn.tailwindcss.com/3.4.17', config: 'tailwind.config.ts' })
+  t.deepEqual(tailwindOf({ 'tailwind.config.js': '', 'src/tailwind.config.ts': '' }, { tailwindcss: '~3.3.0' }, '.a { @apply font-bold }'), { address: 'https://cdn.tailwindcss.com/3.3.0', config: 'tailwind.config.js' })
+  t.equal(tailwindOf({}, { tailwindcss: '^4.1.0' }, styles), null, 'only Tailwind 3')
+  t.equal(tailwindOf({}, { tailwindcss: 'latest' }, styles).address, 'https://cdn.tailwindcss.com/3.4.17')
+})
+
+test('a page with Tailwind 3 gets it, its styles for it to build, and its settings', async function (t) {
+  const built = await buildPage(pageWith('import "./a.css"\n', { 'a.css': '@tailwind base;\n.a { @apply font-bold }\n', 'tailwind.config.ts': 'export default { theme: { extend: { colors: { brand: "#010203" } } } }\n',
+    'package.json': '{ "devDependencies": { "tailwindcss": "^3.4.17" } }' }))
+  t.ok(!built.warnings.some(function (w) { return /Tailwind/.test(w.message) }), JSON.stringify(built.warnings))
+  const page = new DOMParser().parseFromString(built.html, 'text/html')
+  t.equal(page.querySelector('script[src^="https://cdn.tailwindcss.com/"]').getAttribute('src'), 'https://cdn.tailwindcss.com/3.4.17')
+  t.match(page.querySelector('style[type="text/tailwindcss"]').textContent, /@tailwind base;[^]*@apply font-bold/)
+  t.equal(page.querySelectorAll('style:not([type])').length, 0, 'not also as plain styles')
+  t.match(built.html, /#010203[^]*tailwind\.config = /)
+})
+
+test('Tailwind 4 in the styles gives a warning', async function (t) {
+  const built = await buildPage(pageWith('import "./a.css"\n', { 'a.css': '@import "tailwindcss";\n', 'package.json': '{ "devDependencies": { "tailwindcss": "^4.1.0" } }' }))
+  t.ok(built.warnings.some(function (w) { return /Tailwind 4/.test(w.message) }), JSON.stringify(built.warnings))
+  t.ok(!/cdn\.tailwindcss\.com/.test(built.html))
+})
+
+test('a page shows with the styles that Tailwind makes of its classes, its settings and @apply', async function (t) {
+  const project = await webProject(t, pageWith('import "./a.css"\ndocument.querySelector("#p")!.className = "text-brand btn"\n', {
+    'a.css': '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n@layer components { .btn { @apply font-bold } }\n',
+    'tailwind.config.ts': 'export default { theme: { extend: { colors: { brand: "#010203" } } } }\n', 'package.json': '{ "devDependencies": { "tailwindcss": "^3.4.17" } }' }))
+  const got = await gocoder.web.show({ project: project, timeout: 20000, check: 'const p = document.querySelector("#p")\nfor (let i = 0; i < 100 && getComputedStyle(p).color !== "rgb(1, 2, 3)"; i++) await new Promise(r => setTimeout(r, 100))\nreturn getComputedStyle(p).color + " " + getComputedStyle(p).fontWeight' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: 'rgb(1, 2, 3) 700' })
+  t.ok(!got.warnings.some(function (w) { return /Tailwind/.test(w.message) }))
 })
 
 test('a page shows, and a check runs in it', async function (t) {

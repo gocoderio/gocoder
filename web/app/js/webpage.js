@@ -145,6 +145,20 @@ function envOf(files) {
   return env
 }
 
+// Tailwind 3 builds the styles of a page in the page itself, with its script for that, as GoCoder has
+// no PostCSS: the script makes the styles of the classes that the page uses, and of what the project's
+// stylesheets say with @tailwind, @layer and @apply, with the settings of tailwind.config. tailwindOf
+// gives { address, config }, the script's address and the file of the settings (or null), or null when
+// the styles are not for Tailwind 3.
+const TAILWIND_SITE = 'https://cdn.tailwindcss.com/'
+function tailwindOf(files, versions, styles) {
+  if (!/@(tailwind|apply)\b/.test(styles)) return null
+  const version = /^[\^~]?(\d+)(?:\.(\d+)\.(\d+))?/.exec(versions.tailwindcss || '')
+  if (version && version[1] !== '3') return null
+  const config = ['tailwind.config.ts', 'tailwind.config.js', 'tailwind.config.mjs'].find(function (name) { return files[name] !== undefined }) || null
+  return { address: TAILWIND_SITE + (version && version[2] !== undefined ? version.slice(1).join('.') : '3.4.17'), config: config }
+}
+
 // readMap gives a function that finds the place in the project for a line and column (from 1) of a
 // script, with the source map that esbuild made: { file, line, column }, or null when it is not from a file.
 function readMap(text) {
@@ -287,13 +301,28 @@ async function buildPage(files, env, bundled, path) {
   }
   const styles = output('.css')
   const warnings = made.warnings.map(problem)
-  if (/@(tailwind|apply)\b/.test(styles) || /@import\s+["'][^"']*tailwindcss/.test(styles)) {
-    warnings.push({ file: null, line: null, column: null, message: 'the styles use Tailwind, which GoCoder does not make: the page shows without them' })
+  const tailwind = tailwindOf(files, versions, styles)
+  if (tailwind && tailwind.config) {
+    // The settings are a script of the page, with the packages that they import, such as plugins.
+    try {
+      const settings = await tool.build({
+        stdin: { contents: 'import config from ' + JSON.stringify('/' + tailwind.config) + '\ntailwind.config = config\n', sourcefile: 'index.html', loader: 'js' },
+        bundle: true, write: false, outdir: '/', format: 'esm', target: 'es2022', logLevel: 'silent', charset: 'utf8', plugins: [plugin],
+      })
+      tailwind.script = settings.outputFiles.filter(function (file) { return file.path.endsWith('.js') }).map(function (file) { return file.text }).join('\n')
+    } catch (err) {
+      if (!err.errors) throw err
+      const first = problem(err.errors[0])
+      warnings.push(Object.assign(first, { message: 'Tailwind builds the styles without the settings of ' + tailwind.config + ': ' + first.message }))
+    }
+  } else if (!tailwind && (/@(tailwind|apply)\b/.test(styles) || /@import\s+["'][^"']*tailwindcss/.test(styles))) {
+    const major = /^[\^~]?(\d+)/.exec(versions.tailwindcss || '')
+    warnings.push({ file: null, line: null, column: null, message: 'the styles use Tailwind' + (major ? ' ' + major[1] : '') + ', which GoCoder does not make, only Tailwind 3: the page shows without them' })
   }
   if (router) {
     warnings.push({ file: null, line: null, column: null, message: 'React Router runs in memory here, from "' + path + '": the page has no address of its own, so code that reads location, or moves the page with it, does not see the route' })
   }
-  const html = pageText(page, output('.js'), styles)
+  const html = pageText(page, output('.js'), styles, tailwind)
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
   const find = function (text) {
@@ -333,7 +362,7 @@ function problemText(p) {
 const PAGE_SCRIPT = '/* the scripts of the page, by GoCoder */'
 
 // pageText puts the script and the styles in the page, and before them what GoCoder needs there.
-function pageText(page, script, styles) {
+function pageText(page, script, styles, tailwind) {
   const add = function (parent, tag, set, first) {
     const element = Object.assign(page.createElement(tag), set)
     if (first) parent.prepend(element)
@@ -346,7 +375,12 @@ function pageText(page, script, styles) {
   policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; frame-src https:; worker-src https: blob:; form-action 'none'"
   page.head.prepend(policy)
   // In a script or style element, its end tag would end it.
-  if (styles) add(page.head, 'style', { textContent: styles.replace(/<\/style/gi, '<\\/style') })
+  // Tailwind's script builds the styles in the page, from a style element of its own type: see tailwindOf.
+  if (tailwind) {
+    add(page.head, 'script', { src: tailwind.address })
+    if (tailwind.script) add(page.head, 'script', { type: 'module', textContent: tailwind.script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
+  }
+  if (styles) add(page.head, 'style', Object.assign({ textContent: styles.replace(/<\/style/gi, '<\\/style') }, tailwind ? { type: 'text/tailwindcss' } : {}))
   add(page.body, 'script', { type: 'module', textContent: PAGE_SCRIPT + '\n' + script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   return '<!DOCTYPE html>\n' + page.documentElement.outerHTML
 }
