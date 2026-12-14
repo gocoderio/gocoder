@@ -56,3 +56,13 @@ test('slowestTests gives the tests that took longest, slowest first', function (
   t.deepEqual(slowestTests(results, 10).map(function (r) { return r.name }), ['b', 'c', 'a', 'd'])
   t.deepEqual(slowestTests([], 5), [])
 })
+
+// The browser gives a frame that is out of the window its timers only once a second, and does not draw it.
+test('the frame of the tests is in the window, where it is not seen and takes no clicks', function (t) {
+  const at = frameElement.getBoundingClientRect()
+  t.deepEqual({ left: at.left, top: at.top }, { left: 0, top: 0 })
+  const style = frameElement.ownerDocument.defaultView.getComputedStyle(frameElement)
+  t.equal(style.opacity, '0')
+  t.equal(style.pointerEvents, 'none')
+  t.equal(frameElement.getAttribute('aria-hidden'), 'true')
+})

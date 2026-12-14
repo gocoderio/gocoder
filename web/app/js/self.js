@@ -409,7 +409,9 @@ function openPreview(ms) {
     frame.title = 'the preview that gocoder.self.try checks'
     frame.setAttribute('aria-hidden', 'true')
     frame.tabIndex = -1
-    frame.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 1024px; height: 768px; border: 0'
+    // In the window, though not seen: the browser gives a frame that is out of it, and the frames in it,
+    // their timers only once a second, and does not draw them, which made checks and tests slow.
+    frame.style.cssText = 'position: fixed; left: 0; top: 0; width: 1024px; height: 768px; border: 0; opacity: 0; pointer-events: none; z-index: -1'
     document.body.appendChild(frame)
     const began = Date.now()
     const poll = setInterval(function () {

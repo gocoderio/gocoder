@@ -109,7 +109,7 @@
       while (ol.children.length > MAX) ol.lastChild.remove()
       const began = performance.now()
       const end = function (result, ok) {
-        item.className = ok ? 'aaOk' : 'aaFail'
+        item.className = result && result.running ? 'aaRun' : ok ? 'aaOk' : 'aaFail' // still running is neither
         item.querySelector('.aaMore').textContent = summary(result, Math.round(performance.now() - began))
         if (!document.querySelector('#diffView')) list() // not over a diff that the person reads
       }

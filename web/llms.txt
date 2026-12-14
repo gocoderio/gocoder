@@ -308,6 +308,7 @@ What is new for scripts, by the day in gocoder.version.
 ### 2026-12-13
 
 - gocoder.self.try, jsTest and goTest take the option wait: they resolve with running: true, and gocoder.self.wait() gives the result. jsTest has slowest, the tests that took longest.
+- The checks of gocoder.self.try and the tests of jsTest run in a frame that the browser does not slow down: pages in them answer in milliseconds, not seconds.
 - gocoder.web.show builds a web page in TypeScript and React, shows it beside the editor, and runs a check in it. gocoder.web.check checks the types of a TypeScript project, and gocoder.web.test runs its Vitest tests. WebMCP has show_web_page, check_types and test_typescript.
 - gocoder.test is not ok when a test file does not load: error.kind is compile when none does, and skipped when the others passed. The option skip leaves files out on purpose.
 - The person allows GoCoder once for each repository, before a commit or before it reads a private one: error.kind permission.

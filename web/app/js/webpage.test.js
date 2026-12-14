@@ -185,6 +185,14 @@ test('a page may start a worker, also from a blob: address', async function (t) 
   t.deepEqual(got.check, { ok: true, value: '42' })
 })
 
+// A frame that is not in the window gets its timers once a second from the browser, and is not drawn.
+test('timers in the page of a test run at their own speed', async function (t) {
+  const project = await webProject(t, pageWith('export {}\n'))
+  const got = await gocoder.web.show({ project: project, check: 'const began = performance.now()\nfor (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 10))\nreturn performance.now() - began' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.ok(got.check.value < 1000, 'five timers of 10 ms took ' + Math.round(got.check.value) + ' ms')
+})
+
 // A page of React Router: "/" has a link to "/about".
 function routerPage(main) {
   return Object.assign(pageWith(main), { 'package.json': '{ "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "react-router-dom": "^6.30.0" } }' })
