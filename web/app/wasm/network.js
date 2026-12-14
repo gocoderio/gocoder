@@ -17,6 +17,7 @@ const localNetwork = (function () {
   const session = new Set() // allowed while this page is open
   let runDir = '' // the folder of the program that runs, or ran last
   let card = null
+  const asks = [] // what gocoder.network.ask waits for: { address, reason, answers }. The card shows the first.
   const shown = new Set() // addresses that the card has been shown for, in this run
 
   function saved() {
@@ -32,12 +33,14 @@ const localNetwork = (function () {
   function addressOf(url) {
     let u
     try { u = new URL(url) } catch (err) { return '' }
-    let host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    const local = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '::1' || host === '0.0.0.0' ||
+    let host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.+$/, '')
+    const v4 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host) // IPv4, written as IPv6
+    if (v4) host = [v4[1], v4[2]].map(function (part) { const n = parseInt(part, 16); return (n >> 8) + '.' + (n & 255) }).join('.')
+    const local = host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '::1' || host === '::' || host === '0.0.0.0' ||
       /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe80:/.test(host)
     if (!local) return ''
-    if (host === '::1' || host === '0.0.0.0' || /^127\./.test(host) || host.endsWith('.localhost')) host = 'localhost'
+    if (host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host) || host.endsWith('.localhost')) host = 'localhost'
     const port = u.port || (u.protocol === 'https:' ? '443' : '80')
     return (host.includes(':') ? '[' + host + ']' : host) + ':' + port
   }
@@ -49,6 +52,25 @@ const localNetwork = (function () {
     return addressOf(text)
   }
 
+  // targetOf is addressOf for what a request to url reaches in the end. GoCoder's own site and the
+  // proxy that the person has chosen can be on this computer (local/main.go), and programs may use them.
+  // What such a proxy is asked to fetch is checked instead. A proxy on the internet cannot reach the
+  // person's network.
+  function targetOf(url) {
+    let u
+    try { u = new URL(url) } catch (err) { return '' }
+    for (const proxy of [PROXY, window.GOCODER_PROXY]) {
+      if (!proxy) continue
+      const start = new URL(proxy, location.href).href
+      if (!u.href.startsWith(start)) continue
+      if (addressOf(start) === '') return ''
+      let wanted = u.href.slice(start.length)
+      if (/^https?%3a/i.test(wanted)) try { wanted = decodeURIComponent(wanted) } catch (err) {}
+      return addressOf(/^https?:/i.test(wanted) ? wanted : 'https://' + wanted)
+    }
+    return u.origin === location.origin ? '' : addressOf(url)
+  }
+
   const fromLink = function () { return /^\/?home\/src\/shared(\/|$)/.test(runDir) }
   const presetName = function (address) {
     const preset = PRESETS.find(function (p) { return p.address === address })
@@ -58,7 +80,7 @@ const localNetwork = (function () {
 
   // refused is the error for a request to url, or null when it may go.
   function refused(url) {
-    const address = addressOf(url)
+    const address = targetOf(url)
     if (address === '' || allowed(address) && !fromLink()) return null
     setTimeout(function () { showCard(address, '') }, 0)
     return new TypeError(fromLink()
@@ -121,8 +143,7 @@ const localNetwork = (function () {
       if (!how || how === 'close') return
       if (how === 'session') session.add(address)
       if (how === 'always') save(saved().concat([address]).filter(function (a, i, all) { return all.indexOf(a) === i }))
-      if (answer) answer(how)
-      answer = null
+      if (answer && answer(how)) return // the card shows the next question
       if (how === 'no') {
         card.remove()
         card = null
@@ -135,6 +156,17 @@ const localNetwork = (function () {
     })
     document.body.appendChild(card)
     card.querySelector('button').focus()
+  }
+
+  // showAsk shows the card for the first of asks. When the person answers, the next one gets its turn.
+  function showAsk() {
+    const ask = asks[0]
+    showCard(ask.address, ask.reason, function (how) {
+      asks.shift()
+      ask.answers.forEach(function (answer) { answer(how) })
+      if (asks.length > 0) showAsk()
+      return asks.length > 0
+    })
   }
 
   // showList puts the allowed addresses in the Options panel, with presets to add.
@@ -187,6 +219,7 @@ const localNetwork = (function () {
   return {
     refused: refused,
     addressOf: addressOf,
+    targetOf: targetOf,
     // running notes the folder of the program that starts.
     running: function (dir) {
       runDir = String(dir || '')
@@ -206,9 +239,11 @@ const localNetwork = (function () {
           }
           if (allowed(wanted)) return Promise.resolve({ ok: true, error: null, address: wanted, allowed: true, answer: 'already' })
           return new Promise(function (resolve) {
-            showCard(wanted, typeof reason === 'string' ? reason.slice(0, 300) : '', function (how) {
-              resolve({ ok: true, error: null, address: wanted, allowed: how !== 'no', answer: how })
-            })
+            const answer = function (how) { resolve({ ok: true, error: null, address: wanted, allowed: how !== 'no', answer: how }) }
+            const same = asks.find(function (a) { return a.address === wanted })
+            if (same) return same.answers.push(answer)
+            asks.push({ address: wanted, reason: typeof reason === 'string' ? reason.slice(0, 300) : '', answers: [answer] })
+            if (asks.length === 1) showAsk()
           })
         },
       }
@@ -227,7 +262,12 @@ const requestLog = (function () {
     const address = input instanceof Request ? input.url : String(input)
     // Not to this computer or a local network, unless the person allows it: localNetwork, above.
     const stopped = /^https?:/i.test(address) ? localNetwork.refused(address) : null
-    const answer = stopped ? Promise.reject(stopped) : original.apply(window, arguments)
+    const answer = stopped ? Promise.reject(stopped) : original.apply(window, arguments).then(function (response) {
+      // The browser follows redirects by itself. The program does not get what one to a local address gave.
+      const refused = response.redirected && /^https?:/i.test(address) ? localNetwork.refused(response.url) : null
+      if (refused) throw refused
+      return response
+    })
     // Go gives whole addresses. The page itself fetches its own files with relative ones.
     if (recording && requests.length < MAX_REQUESTS && /^https?:/i.test(address)) {
       note(address, (options && options.method) || input.method || 'GET', answer)
