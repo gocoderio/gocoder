@@ -131,8 +131,8 @@ await (async function () {
   step('12. an old that is there twice changes nothing, and says where', e2.ok === false && e2.error.kind === 'ambiguous' && e2.error.lines.join() === '6,7' && (await gocoder.projects.files('demo'))['main.go'] === uno, e2)
   const e3 = await gocoder.projects.edit('demo', [{ old: '"two"', new: '"dos"' }, { old: 'not in it', new: 'x' }])
   step('12. edits are made all, or none', e3.ok === false && e3.error.kind === 'nomatch' && e3.error.edit === 1 && (await gocoder.projects.files('demo'))['main.go'] === uno, e3)
-  const e4 = await gocoder.projects.edit('demo', [{ old: '    fmt.Println("two")', new: '' }])
-  step('12. an old with other spaces names the line it is near', e4.ok === false && e4.error.kind === 'nomatch' && e4.error.near.includes(7) && /tabs/.test(e4.hint), e4)
+  const e4 = await gocoder.projects.edit('demo', [{ old: '    fmt.Println("two")', new: '    fmt.Println("two")' }])
+  step('12. an old with other spaces is found, and new gets the indentation of the file', e4.ok === true && e4.edited[0].loose === true && e4.edited[0].line === 7 && (await gocoder.projects.files('demo'))['main.go'] === uno, e4)
   const e5 = await gocoder.projects.edit('demo', [{ old: 'fmt.Println', new: 'fmt.Print', all: true }, { lines: 7, new: '\tfmt.Println("two")' }])
   step('12. all: true, and lines', e5.ok === true && e5.edited.map(function (e) { return e.count }).join() === '2,1' && (await gocoder.projects.files('demo'))['main.go'] === uno.replace('fmt.Println("uno")', 'fmt.Print("uno")'), e5)
   const kept = (await gocoder.projects.files('demo'))['main.go']
