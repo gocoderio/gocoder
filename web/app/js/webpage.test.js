@@ -220,3 +220,59 @@ test('a page without React Router has no warning of it, and path starts with /',
   const bad = await gocoder.web.show({ project: project, path: 'about' })
   t.match(bad.error && bad.error.message, /path is an address in the page, such as "\/about"/)
 })
+
+// codeShown tells whether the editor shows, and pageShown whether the page does, over it. The preview
+// that tests run in is hidden, so seen shows its body for a test, as the person sees it.
+function seen(t) { t.stub(document.body.style, 'visibility', 'visible') }
+function codeShown() { return getComputedStyle(document.querySelector('.CodeMirror')).visibility !== 'hidden' }
+function pageShown() { const p = document.querySelector('#webPage'); return !!p && getComputedStyle(p).display !== 'none' }
+function tab(name) { return Array.from(document.querySelectorAll('#codePageTabs [role="tab"]')).find(function (b) { return b.textContent.startsWith(name) }) }
+
+test('a page shows in the place of the code, under the tabs Code and Page', async function (t) {
+  seen(t)
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\n'))
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.ok(document.querySelector('#codePageTabs'), 'tabs')
+  t.equal(tab('Page').getAttribute('aria-selected'), 'true')
+  t.ok(pageShown(), 'page')
+  t.ok(!codeShown(), 'not the code')
+  const page = document.querySelector('#webPage').getBoundingClientRect()
+  const code = document.querySelector('.CodeMirror').getBoundingClientRect()
+  t.ok(Math.abs(page.left - code.left) < 2 && Math.abs(page.width - code.width) < 2, 'as wide as the code: ' + JSON.stringify([page.left, page.width, code.left, code.width]))
+  t.ok(Math.abs(page.top - code.top) < 2 && Math.abs(page.height - code.height) < 2, 'as high as the code: ' + JSON.stringify([page.top, page.height, code.top, code.height]))
+})
+
+test('Code shows the code again, and Page the same page, as it was', async function (t) {
+  seen(t)
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\n'))
+  await gocoder.web.show({ project: project })
+  const frame = document.querySelector('#webPage iframe')
+  tab('Code').click()
+  t.ok(codeShown(), 'code')
+  t.ok(!pageShown(), 'no page')
+  t.equal(tab('Code').getAttribute('aria-selected'), 'true')
+  tab('Page').click()
+  t.ok(pageShown(), 'page')
+  t.ok(document.querySelector('#webPage iframe') === frame, 'not built again')
+})
+
+test('a file or a link of an error brings the code back, and the close button takes the page away', async function (t) {
+  seen(t)
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\n'))
+  await gocoder.web.show({ project: project })
+  const link = document.createElement('a')
+  link.href = '#'
+  link.onclick = function (e) { e.preventDefault() }
+  document.querySelector('#output').appendChild(link)
+  t.after(function () { link.remove() })
+  link.click()
+  t.ok(codeShown() && !pageShown(), 'a link of an error')
+  tab('Page').click()
+  const file = document.querySelector('#fileDirs button[data-path]:not([data-folder])')
+  if (file) { file.click(); t.ok(codeShown() && !pageShown(), 'a file') }
+  tab('Page').click()
+  document.querySelector('#codePageTabs .wpClose').click()
+  t.ok(!document.querySelector('#codePageTabs') && !document.querySelector('#webPage'), 'gone')
+  t.ok(codeShown(), 'the code')
+})

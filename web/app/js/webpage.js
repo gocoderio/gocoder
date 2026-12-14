@@ -416,17 +416,22 @@ function inPage() {
 
 const webPage = (function () {
   let panel = null
+  let tabs = null // the tabs Code and Page, while a page shows
+  let sizer = null
   let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
 
   const style = document.createElement('style')
   style.textContent = [
-    '#webPage { flex: 0 0 45%; min-width: 0; height: 100%; display: flex; flex-direction: column; background: #fff; border-left: 1px solid #bbb }',
-    '#webPage .wpHead { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid #ccc; background: #eee; font: 13px system-ui, sans-serif }',
-    '#webPage .wpHead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
-    '#webPage .wpHead button { font: inherit; padding: 1px 8px; border: 1px solid #999; border-radius: 4px; background: #fff; cursor: pointer }',
+    // The page shows in the place of the code, under the tabs Code and Page, as there is no room beside it.
+    '#codePageTabs { display: flex; gap: 4px; align-items: flex-end; padding: 3px 6px 0; background: #eee; border-bottom: 1px solid #ccc; font: 13px system-ui, sans-serif }',
+    '#codePageTabs [role="tab"] { font: inherit; padding: 2px 12px; border: 1px solid #bbb; border-bottom: 0; border-radius: 5px 5px 0 0; background: #e2e2e2; cursor: pointer; margin-bottom: -1px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
+    '#codePageTabs [role="tab"][aria-selected="true"] { background: #fff; font-weight: 600 }',
+    '#codePageTabs .wpSpace { flex: 1 }',
+    '#codePageTabs .wpTool { font: inherit; padding: 1px 8px; margin-bottom: 3px; border: 1px solid #999; border-radius: 4px; background: #fff; cursor: pointer }',
+    '#webPage { position: absolute; z-index: 5; display: flex; flex-direction: column; background: #fff }',
     '#webPage iframe { flex: 1; width: 100%; min-height: 0; border: 0 }',
-    'body:has(#webPage) #agentActivity { right: calc(45% + 12px); max-width: 45vw }', // not over its buttons
-    '@media (max-width: 800px) { #webPage { position: fixed; inset: 0; z-index: 80 } }', // no room beside the editor
+    'body.wpPageShown .CodeMirror { visibility: hidden }',
+    'body:not(.wpPageShown) #webPage { display: none }',
   ].join('\n')
   document.head.appendChild(style)
 
@@ -447,27 +452,70 @@ const webPage = (function () {
     if (data.answer && shown.answers.has(data.answer.id)) shown.answers.get(data.answer.id)(data.answer)
   })
 
+  // openPanel shows the page of dir in the place of the code: the tabs Code and Page go above the
+  // editor, and the page over it, as large as it, while the code stays where it is under it.
   function openPanel(dir) {
     if (!panel) {
+      const code = editor.getWrapperElement()
+      const box = code.parentElement
+      tabs = document.createElement('div')
+      tabs.id = 'codePageTabs'
+      tabs.setAttribute('role', 'tablist')
+      tabs.innerHTML = '<button type="button" role="tab" class="wpCode">Code</button><button type="button" role="tab" class="wpPage" title="The page of the project">Page: <b></b></button>' +
+        '<span class="wpSpace"></span><button type="button" class="wpTool wpAgain" title="Build the page again">Build again</button>' +
+        '<button type="button" class="wpTool wpClose" aria-label="Close the page" title="Close the page">✕</button>'
+      tabs.querySelector('.wpCode').onclick = function () { showPage(false) }
+      tabs.querySelector('.wpPage').onclick = function () { showPage(true) }
+      tabs.querySelector('.wpAgain').onclick = function () { runPage(panel.dataset.dir) }
+      tabs.querySelector('.wpClose').onclick = close
       panel = document.createElement('div')
       panel.id = 'webPage'
       panel.setAttribute('role', 'region')
       panel.setAttribute('aria-label', 'The page of the project')
-      panel.innerHTML = '<div class="wpHead"><b></b><button type="button" class="wpAgain" title="Build the page again">Build again</button>' +
-        '<button type="button" class="wpClose" aria-label="Close the page" title="Close the page">✕</button></div>'
-      panel.querySelector('.wpAgain').onclick = function () { runPage(panel.dataset.dir) }
-      panel.querySelector('.wpClose').onclick = close
-      document.querySelector('.splitter').appendChild(panel)
-      editor.refresh()
+      if (getComputedStyle(box).position === 'static') box.style.position = 'relative'
+      box.insertBefore(tabs, code)
+      box.appendChild(panel)
+      sizer = new ResizeObserver(place)
+      sizer.observe(code)
+      window.addEventListener('resize', place)
     }
     panel.dataset.dir = dir
-    panel.querySelector('b').textContent = dir.split('/').pop()
+    tabs.querySelector('b').textContent = dir.split('/').pop()
+    showPage(true)
   }
+
+  // place puts the page where the code is, as large as it.
+  function place() {
+    if (!panel) return
+    const code = editor.getWrapperElement()
+    const box = code.parentElement.getBoundingClientRect()
+    const at = code.getBoundingClientRect()
+    Object.assign(panel.style, { left: at.left - box.left + 'px', top: at.top - box.top + 'px', width: at.width + 'px', height: at.height + 'px' })
+  }
+
+  // showPage shows the page (on) or the code; the page runs on while the code shows.
+  function showPage(on) {
+    if (!panel) return
+    document.body.classList.toggle('wpPageShown', on)
+    tabs.querySelector('.wpCode').setAttribute('aria-selected', String(!on))
+    tabs.querySelector('.wpPage').setAttribute('aria-selected', String(on))
+    if (on) place()
+    else editor.refresh()
+  }
+
+  // A file, or the place of an error in the output, is in the code: it shows again.
+  document.addEventListener('click', function (event) {
+    if (panel && event.target.closest && event.target.closest('#output a, #fileDirs button[data-path]:not([data-folder])')) showPage(false)
+  }, true)
 
   function close() {
     if (!panel) return
+    sizer.disconnect()
+    window.removeEventListener('resize', place)
+    tabs.remove()
     panel.remove()
-    panel = shown = null
+    panel = tabs = shown = null
+    document.body.classList.remove('wpPageShown')
     editor.refresh()
   }
 
