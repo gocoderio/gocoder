@@ -33,7 +33,7 @@ const APP_URL = '{{APP_URL}}' // where a person installs the GitHub App on a rep
 const PARENTS = JSON.parse('{{PARENTS}}') // the GoCoder sites that may ask this page to work for them
 const STORE = 'gocoder-github'
 const MAX_FILE = 1000000 // bytes of a file that read gives; larger ones are left out
-const MAX_FILES = 2000
+const MAX_FILES = 3000 // that read gives. Each file of a private repository is a request, of the 5000 an hour that GitHub allows a person
 
 // mayCommit says where GoCoder may commit. To itself, only on the branch test, which test.gocoder.io
 // shows: main is a person's step. Elsewhere, only on branches of its own, gocoder/..., which a person
@@ -120,8 +120,11 @@ async function token() {
 }
 
 // gh calls GitHub's API. A mistake that a person or a script can do something about is a Failure.
+// GitHub also limits the requests of a minute. When it says so, what reads waits, and asks again.
+let notBefore = 0 // when GitHub takes requests again
 async function gh(path, options) {
   options = options || {}
+  while (Date.now() < notBefore) await new Promise(function (resolve) { setTimeout(resolve, notBefore - Date.now()) })
   const access = await token()
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
   if (access) headers.Authorization = 'Bearer ' + access
@@ -140,6 +143,13 @@ async function gh(path, options) {
   }
   if (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') {
     throw new Failure('limit', 'GitHub\'s limit of requests is used up', access ? 'It is renewed within an hour.' : 'Signed in, the limit is much higher: the person signs in at ' + location.origin + '/signin.')
+  }
+  if (response.status === 429 || (response.status === 403 && (response.headers.get('retry-after') || /rate limit/i.test(message)))) {
+    const seconds = Number(response.headers.get('retry-after')) || 60
+    const waited = options.waited || 0
+    if (options.method || waited >= 2 || seconds > 90) throw new Failure('limit', 'GitHub wants fewer requests in a minute', 'Try again in ' + seconds + ' seconds.')
+    notBefore = Math.max(notBefore, Date.now() + seconds * 1000)
+    return gh(path, Object.assign({}, options, { waited: waited + 1 }))
   }
   if (response.status === 403 || response.status === 404) {
     throw new Failure(access ? 'denied' : 'missing', message + where,

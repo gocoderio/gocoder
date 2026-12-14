@@ -359,7 +359,7 @@ function repoApi() {
         }
       }
       const began = performance.now()
-      const got = await github('read', { repo: repo, ref: options.ref, have: have })
+      const got = await github('read', { repo: repo, ref: options.ref, have: have }, 300000) // GitHub can make a large one wait a minute
       const fromGitHub = performance.now() - began
       const same = new Set(got.same || [])
       const files = {}

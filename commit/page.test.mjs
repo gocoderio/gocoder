@@ -31,7 +31,7 @@ function tab(shared, address, fetch, framed) {
   window.parent = framed ? { postMessage() {} } : window
   const context = vm.createContext({ window, location, document: { getElementById: (id) => (elements[id] ||= element()), createElement: element },
     history: { replaceState() {} }, localStorage: storage(shared.local), sessionStorage: storage(session), navigator: { locks: shared.locks },
-    crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn) => fn() })
+    crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50)) })
   vm.runInContext(script, context)
   return { run: (code) => vm.runInContext(code, context), elements, went, session }
 }
@@ -166,4 +166,49 @@ test('a commit whose answer got lost can be made again', async () => {
   // A file that somebody else changed is a conflict still.
   gh.files['a.txt'] = 'theirs'
   await assert.rejects(t.run(call), (err) => err.kind === 'conflict' && err.details.files.join() === 'a.txt')
+})
+
+// large stands for a private repository with count files. slow(n) says whether GitHub refuses request n.
+const large = function (count, slow) {
+  const seen = { blobs: 0, refused: 0 }
+  const tree = Array.from({ length: count }, (_, i) => ({ path: 'f' + String(i).padStart(5, '0'), type: 'blob', mode: '100644', size: 1, sha: 's' + i }))
+  return { seen, fetch: async (url) => {
+    if (url.includes('/git/blobs/')) {
+      if (slow && slow(seen.blobs + seen.refused)) {
+        seen.refused++
+        return { ...answer(403, { message: 'You have exceeded a secondary rate limit.' }), headers: new Map([['x-ratelimit-remaining', '4000'], ['retry-after', '0.02']]) }
+      }
+      seen.blobs++
+      return answer(200, { content: btoa('x') })
+    }
+    if (url.includes('/git/trees/')) return answer(200, { tree })
+    if (url.includes('/commits/')) return answer(200, { sha: 'head', commit: { tree: { sha: 't' } } })
+    return answer(200, { private: true, default_branch: 'main' })
+  } }
+}
+const reading = function (gh) {
+  const shared = browser()
+  signedIn(shared)
+  const t = tab(shared, '/', gh.fetch, true)
+  t.run('needAllowed = function () {}')
+  return t.run('read({ repo: "o/r" })')
+}
+
+test('read gives 3000 files, and says which it left out', async () => {
+  const gh = large(3002)
+  const got = await reading(gh)
+  assert.equal(Object.keys(got.files).length, 3000)
+  assert.equal(gh.seen.blobs, 3000)
+  assert.deepEqual([...got.skipped], ['f03000 (more than 3000 files)', 'f03001 (more than 3000 files)'])
+})
+
+test('read waits when GitHub wants fewer requests, and then goes on', async () => {
+  const gh = large(200, (n) => n >= 100 && n < 110)
+  const got = await reading(gh)
+  assert.equal(Object.keys(got.files).length, 200)
+  assert.equal(gh.seen.refused, 10)
+})
+
+test('read gives up when GitHub keeps refusing, and says why', async () => {
+  await assert.rejects(reading(large(5, () => true)), (err) => err.kind === 'limit' && /fewer requests/.test(err.message))
 })
