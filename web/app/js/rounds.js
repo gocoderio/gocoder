@@ -266,11 +266,13 @@ const rounds = (function () {
   async function answerReview(round, answer, text, bar, button) {
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
+    // The note keeps its height when its text changes, such as to Committing, so that nothing under it moves.
+    note.style.minHeight = note.offsetHeight + 'px'
     bar.querySelectorAll('button').forEach(function (b) { b.disabled = true })
     const done = busy(button, answer === 'approved' ? 'Committing \u2026' : answer === 'discarded' ? 'Putting back \u2026' : 'Sending \u2026')
     let result = { answer: answer }
     if (answer === 'approved') {
-      // The note stays as it is, so that nothing moves: the button says what goes on.
+      note.textContent = 'Committing \u2026'
       const made = round.project
         ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
         : await gocoder.self.commit({ message: text })
