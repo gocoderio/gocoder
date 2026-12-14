@@ -111,3 +111,17 @@ test("a page imports files as Vite does, with ?raw, ?url and ?inline", async fun
   t.equal(got.error, null, JSON.stringify(got.error))
   t.equal(got.text.trim(), '# Help | data:image/svg+xml | true')
 })
+
+test('a stylesheet of a package becomes a stylesheet of the page', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('import "katex/dist/katex.min.css"\ndocument.querySelector("#p")!.textContent = "ok"\n'), { 'package.json': '{ "dependencies": { "katex": "^0.16.11" } }' }))
+  const got = await gocoder.web.show({ project: project, check: function () { return Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(function (l) { return l.href }).join(' ') } })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.match(got.check.value, /katex.*katex\.min\.css/)
+})
+
+test('a package that cannot load is named, with why', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('import pad from "left-pad"\ndocument.querySelector("#p")!.textContent = pad("x", 3)\n'), { 'package.json': '{ "dependencies": { "left-pad": "^999.0.0" } }' }))
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error && got.error.kind, 'page')
+  t.match(got.error.message, /left-pad/)
+})

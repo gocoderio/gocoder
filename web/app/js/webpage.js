@@ -176,6 +176,8 @@ async function buildPage(files, env) {
           const address = packageAddress(args.path, versions)
           if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
           if (args.kind === 'import-rule') return { path: address, external: true } // of a stylesheet
+          // A stylesheet of a package that a script imports, such as "katex/dist/katex.min.css": a link to it.
+          if (/\.css$/.test(wanted)) return { path: address, namespace: 'package-css' }
           packages.add(address)
           return { path: address, external: true }
         }
@@ -187,6 +189,9 @@ async function buildPage(files, env) {
         return { path: found, namespace: 'project' }
       })
       build.onLoad({ filter: /.*/, namespace: 'raw' }, function (args) { return { contents: files[args.path], loader: 'text' } })
+      build.onLoad({ filter: /.*/, namespace: 'package-css' }, function (args) {
+        return { contents: 'const link = document.createElement("link")\nlink.rel = "stylesheet"\nlink.href = ' + JSON.stringify(args.path) + '\ndocument.head.append(link)\n', loader: 'js' }
+      })
       build.onLoad({ filter: /.*/, namespace: 'asset' }, function (args) { return { contents: files[args.path], loader: 'dataurl' } })
       build.onLoad({ filter: /.*/, namespace: 'project' }, function (args) {
         const loader = WEB_LOADERS[args.path.split('.').pop().toLowerCase()]
@@ -280,7 +285,18 @@ function inPage() {
   addEventListener('error', function (event) {
     if (event.target && event.target !== window) {
       const from = event.target.src || event.target.href
-      tell({ error: from ? 'could not load ' + from : 'could not load one of the packages: is its version in package.json right?' })
+      if (from) return tell({ error: 'could not load ' + from })
+      // The page's script did not load, as one of its packages did not, and the browser does not say which:
+      // each is loaded by itself, which tells which, and why.
+      const addresses = Array.from(new Set((event.target.textContent || '').match(/https:\/\/esm\.sh\/[^"'\s`]+/g) || []))
+      Promise.all(addresses.map(function (address) {
+        return import(address).then(function () { return null }, function (err) {
+          return decodeURIComponent(address.replace('https://esm.sh/', '').split('?')[0]) + ' (' + String(err && err.message || err) + ')'
+        })
+      })).then(function (failed) {
+        failed = failed.filter(Boolean)
+        tell({ error: failed.length ? 'could not load ' + failed.join('; ') : 'could not load one of the packages: is its version in package.json right?' })
+      })
       return
     }
     tell({ error: event.error ? show(event.error) : event.message })
