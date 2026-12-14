@@ -235,7 +235,7 @@
     },
     {
       name: 'show_web_page', title: 'Build and show a web page', annotations: prints,
-      description: 'Builds a web page of a project, in TypeScript, React (TSX), JavaScript and CSS, and shows it beside the editor. It starts at index.html, and npm packages in package.json come from esm.sh. Returns the text of the page, compile errors with file and line, errors while it runs, and what the check returned. Types are not checked.',
+      description: 'Builds a web page of a project, in TypeScript, React (TSX), JavaScript and CSS, and shows it beside the editor. It starts at index.html, and npm packages in package.json come from esm.sh. Returns the text of the page, compile errors with file and line, errors while it runs, and what the check returned. It does not check types: check_types does.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -247,6 +247,37 @@
         required: ['project'],
       },
       execute: function (input) { return gocoder.web.show(input) },
+    },
+    {
+      name: 'check_types', title: 'Check the types of a TypeScript project', annotations: prints,
+      description: 'Checks a TypeScript project as tsc --noEmit does, with its tsconfig.json and the types of its npm packages. Returns the errors with file, line, column and code. The first check gets the packages, and the next ones take a moment.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Files to write into the project first.' },
+          edits: edits,
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.web.check(input) },
+    },
+    {
+      name: 'test_typescript', title: 'Run the tests of a TypeScript project', annotations: prints,
+      description: 'Runs the Vitest tests of a project, files such as src/sum.test.ts, with Vitest\'s own runner. Returns how many passed, and the failures with file, line, message and difference. Tests have no network.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Files to write into the project first.' },
+          edits: edits,
+          only: text('Only the test files with this text in their names, such as src/auth/.'),
+          run: text('Only the tests whose names match this regular expression.'),
+          timeout: { type: 'number', description: 'Milliseconds that each test file may run: 30000 when not given.' },
+        },
+        required: ['project'],
+      },
+      execute: function (input) { return gocoder.web.test(input) },
     },
     {
       name: 'delete_go_project', title: 'Delete a saved Go project', // it changes something, so it has no readOnlyHint

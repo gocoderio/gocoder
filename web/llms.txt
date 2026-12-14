@@ -185,11 +185,24 @@ A project with an index.html is a web page. GoCoder builds it in the browser wit
 - gocoder.web.show({ project, files, edits, check, env, timeout }) resolves to { ok, error, text, check, packages, warnings, errors, console, timing }. files and edits change the project first, as gocoder.projects.write and edit do. text is what the page shows, errors what went wrong while it ran, and console what it logged, with the file and line in the source.
 - check is an async function, or the text of its body, that runs in the page. What it returns, as JSON, is in check.value. It cannot use variables from outside it. It has 10000 ms, unless timeout says otherwise.
 - error.kind is compile, with errors as for gocoder.run, when the page does not build: the last good one stays. It is page for an error while it ran, and check when the check threw.
-- Types are not checked. A wrong type does not stop the page.
+- A wrong type does not stop the page, and show does not look for them: gocoder.web.check does.
 - Packages come from esm.sh, in the versions of package.json, which must list each one that is imported. Short names for folders, such as @/, come from paths in tsconfig.json. A script can import CSS, JSON, pictures and fonts. import.meta.env has env, and what starts with VITE_ in .env.
 - The page has an origin of its own. It cannot reach GoCoder or the person's network, and can only fetch from https addresses that allow requests from any page. Its localStorage is empty after each build. Pages for other addresses (history.pushState, BrowserRouter) do not work: use MemoryRouter.
-- Not there: Tailwind and other plugins of Vite, npm scripts, vitest, and packages that need Node. warnings says when the styles need Tailwind.
+- Not there: Tailwind and other plugins of Vite, npm scripts, and packages that need Node. warnings says when the styles need Tailwind.
 - gocoder.web.close() closes the page.
+
+Types and tests work for each project in TypeScript, also without an index.html:
+
+    await gocoder.web.check({ project: "to-do", edits: [...] })      // { ok, errors: [{ file, line, column, code, message }], checked, typescript, warnings, timing }
+    await gocoder.web.test({ project: "to-do", only: "src/auth/" })  // { ok, passed, failed, skipped, failures: [{ file, line, test, message, diff }], files, console, timing }
+
+- After a change, call both: they find different mistakes. The first call gets the npm packages, which the browser keeps. After an edit, check takes less than a second, also in a large project.
+- check is tsc --noEmit, with the project's tsconfig.json (and the ones that it references) and its version of TypeScript, when that is 5 or 6. Packages need their types, as always: put @types/react and others in devDependencies. error.kind is types.
+- test runs files such as src/sum.test.ts with the runner, expect and vi of Vitest. only is a part of the names of the test files, run a regular expression for the names of the tests, timeout the milliseconds for each file (30000), env more for import.meta.env, and all: true also lists the tests that passed. error.kind is test when one failed, and compile, with errors, when a file does not parse.
+- Each test file runs apart, in a worker, or in a page when it has // @vitest-environment jsdom at its top, or vitest.config.ts has that environment. That page is of the browser itself, not jsdom. Tests have no network and cannot reach GoCoder. They can read the project's files with node:fs.
+- vitest.config.ts and vite.config.ts are not run. Only environment and setupFiles are read from them, and short names for folders from paths in tsconfig.json.
+- vi.mock needs a function that gives the stand-in. Not there: snapshots, coverage, vi.resetModules, the address of a page (location), and most of Node's modules.
+- Packages come from the npm registry, in the versions of package-lock.json, or else those that npm would choose for package.json. Their install scripts do not run.
 
 ## gocoder.self: change GoCoder itself
 
@@ -292,7 +305,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
-- gocoder.web.show builds a web page in TypeScript and React, shows it beside the editor, and runs a check in it. WebMCP has show_web_page.
+- gocoder.web.show builds a web page in TypeScript and React, shows it beside the editor, and runs a check in it. gocoder.web.check checks the types of a TypeScript project, and gocoder.web.test runs its Vitest tests. WebMCP has show_web_page, check_types and test_typescript.
 - gocoder.test is not ok when a test file does not load: error.kind is compile when none does, and skipped when the others passed. The option skip leaves files out on purpose.
 - The person allows GoCoder once for each repository, before a commit or before it reads a private one: error.kind permission.
 - gocoder.self.sync takes in files that are new on test, and undoing a commit that is not deployed counts as a change.

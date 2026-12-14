@@ -227,6 +227,16 @@ await (async function () {
   gocoder.web.close()
   await gocoder.projects.remove('demo-page')
 
+  // 18: types and tests in TypeScript. They get TypeScript and Vitest from the npm registry.
+  const typed = await gocoder.web.check({ project: 'demo-types', files: {
+    'sum.ts': 'export const sum = (a: number, b: number): string => a + b\n',
+    'sum.test.ts': 'import { sum } from "./sum"\ntest("adds", () => {\n  expect(sum(1, 2)).toBe(4)\n})\ntest("is kept apart", async () => {\n  await expect(fetch("https://gocoder.io/")).rejects.toThrow()\n  expect(() => (globalThis as any).parent.gocoder).toThrow()\n})\n',
+  } })
+  step('18. a wrong type has the file and line', !typed.ok && typed.error.kind === 'types' && typed.errors.some(function (e) { return e.file === 'sum.ts' && e.line === 1 && e.code === 'TS2322' }), typed)
+  const tested = await gocoder.web.test({ project: 'demo-types' })
+  step('18. a failed test has the file and line, and tests are kept apart', tested.passed === 1 && tested.failed === 1 && tested.failures[0].file === 'sum.test.ts' && tested.failures[0].line === 3, tested)
+  await gocoder.projects.remove('demo-types')
+
   // As it was.
   if (wasOpen !== '' && easyfs.exists('/' + wasOpen)) pathOpen(wasOpen)
   else pathOpen('home/src')

@@ -5,7 +5,8 @@
 // are not installed: the page gets them from esm.sh, in the versions of package.json.
 //
 // The page is in a frame with an origin of its own, so it cannot reach GoCoder, its files, or what
-// GoCoder's site keeps in the browser. Types are not checked: esbuild only leaves them out.
+// GoCoder's site keeps in the browser. esbuild only leaves the types out. js/tscheck.js checks them,
+// after the page shows.
 
 const PACKAGE_SITE = 'https://esm.sh/'
 // What an import of a file gives, by the end of its name. Pictures and fonts are put in the page.
@@ -429,11 +430,8 @@ const webPage = (function () {
       throw new TypeError('gocoder.web.show: check is a function, or the text of its body')
     }
     if (options.timeout !== undefined && !(options.timeout > 0 && options.timeout <= 600000)) throw new TypeError('gocoder.web.show: timeout is a number of milliseconds, at most 600000')
-    for (const change of ['files', 'edits']) {
-      if (options[change] === undefined) continue
-      const changed = await gocoder.projects[change === 'files' ? 'write' : 'edit'](options.project, options[change])
-      if (!changed.ok) return changed
-    }
+    const changed = await changeProject(options)
+    if (changed) return changed
     return showFolder(ownProject(options.project), options)
   }
 
@@ -451,15 +449,7 @@ const webPage = (function () {
   async function runPage(dir) {
     const output = document.querySelector('#output')
     const status = document.querySelector('#status')
-    const line = function (text, color) {
-      const div = document.createElement('div')
-      div.style.flexBasis = '100%'
-      if (color) div.style.color = color
-      div.textContent = text
-      div.innerHTML = linkSources(div.innerHTML, dir)
-      followOutput(function () { output.appendChild(div) })
-    }
-    output.textContent = ''
+    const line = outputLines(dir)
     status.textContent = esbuildReady ? '' : 'Getting the TypeScript compiler, about 4 MB …'
     const began = performance.now()
     try {
@@ -473,6 +463,7 @@ const webPage = (function () {
       else line(err.message + (err.hint ? '. ' + err.hint : ''), '#b00020')
     }
     status.textContent = ((performance.now() - began) / 1000).toFixed(1) + ' s'
+    if (Object.keys(projectTexts(dir, /\.(tsx?|mts|cts)$/)).length > 0) await typeCheck.report(dir, line)
   }
 
   return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage }
@@ -536,6 +527,12 @@ const REACT_EXAMPLE = {
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
   }
 }
 `,
@@ -606,6 +603,32 @@ export default function App() {
   )
 }
 `,
+  'src/App.test.tsx': `// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { beforeEach, expect, test } from 'vitest'
+import App from './App'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+let page: HTMLElement
+
+beforeEach(async () => {
+  page = document.createElement('div')
+  document.body.replaceChildren(page)
+  await act(async () => createRoot(page).render(<App />))
+})
+
+test('says how many tasks are left', () => {
+  expect(page.querySelector('p')?.textContent).toBe('2 left')
+})
+
+test('a click on a task marks it as done', async () => {
+  const boxes = page.querySelectorAll('input[type=checkbox]')
+  await act(async () => (boxes[1] as HTMLElement).click())
+  expect(page.querySelector('p')?.textContent).toBe('1 left')
+})
+`,
   'src/style.css': `body {
   margin: 0;
   background: #f4f6fb;
@@ -660,5 +683,5 @@ function openReactExample() {
   showFiles()
   pathOpen(dir + '/src/App.tsx')
   document.querySelector('#status').textContent = ''
-  document.querySelector('#output').textContent = 'A web page in TypeScript, with React. Click Run.'
+  document.querySelector('#output').textContent = 'A web page in TypeScript, with React. Click Run to see it, or Test to run its tests.'
 }

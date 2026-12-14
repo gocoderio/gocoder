@@ -494,7 +494,7 @@ function listFiles(path, focusName) {
         row.onclick = function () { pathOpen(path + '/' + entry.name, '', false) }
         return row
     }))
-    const tests = path.startsWith('home/src/') && entries.some(function (entry) { return !entry.folder && entry.name.endsWith('_test.go') })
+    const tests = path.startsWith('home/src/') && entries.some(function (entry) { return !entry.folder && entry.name.endsWith('_test.go') }) || tsTestsIn(path) !== ''
     document.getElementById('testButton').style.display = tests ? '' : 'none'
     const index = function (name) { return entries.findIndex(function (entry) { return entry.name === name }) }
     buttonFocusIndex = index(focusName)
