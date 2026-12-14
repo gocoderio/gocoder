@@ -249,6 +249,30 @@ test('a page that goes to another address, as for a sign-in, is not left blank: 
   t.match(frame.srcdoc, /Show the page again/)
 })
 
+test('a page keeps its localStorage and sessionStorage when it is built again, until it is closed', async function (t) {
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = (localStorage.getItem("n") || "none") + " " + (sessionStorage.getItem("s") || "none") + " " + localStorage.length\n'))
+  const first = await gocoder.web.show({ project: project, check: 'localStorage.setItem("n", "1")\nsessionStorage.setItem("s", "2")\nlocalStorage.setItem("gone", "x")\nlocalStorage.removeItem("gone")\nreturn 1' })
+  t.equal(first.text.trim(), 'none none 0')
+  const second = await gocoder.web.show({ project: project, check: 'sessionStorage.clear()\nreturn localStorage.getItem("gone")' })
+  t.equal(second.error, null, JSON.stringify(second.error))
+  t.equal(second.text.trim(), '1 2 1', 'as a signed-in page stays signed in')
+  t.deepEqual(second.check, { ok: true, value: null })
+  t.equal((await gocoder.web.show({ project: project })).text.trim(), '1 none 1', 'what the page cleared stays cleared')
+  gocoder.web.close()
+  t.equal((await gocoder.web.show({ project: project })).text.trim(), 'none none 0', 'closing the page forgets it')
+})
+
+test('a request to an address of the page\'s own site, which it does not have, fails and says why', async function (t) {
+  const project = await webProject(t, pageWith('fetch("/api/where?key=secret").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text.slice(0, 200) })\n'))
+  const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 300))\nlet xhr = "sent"\ntry { new XMLHttpRequest().open("GET", "api/other") } catch (e) { xhr = e.message }\nreturn document.querySelector("#p").textContent + " | " + xhr' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.match(got.check.value, /^failed: .*\/api\/where.* \| .*api\/other/)
+  const said = got.console.filter(function (line) { return line.level === 'warn' && /\/api\/where/.test(line.text) })
+  t.equal(said.length, 1, JSON.stringify(got.console))
+  t.match(said[0].text, /no site of its own/)
+  t.ok(!/secret/.test(JSON.stringify(got.console)), 'without what is after the ?')
+})
+
 // A page of React Router: "/" has a link to "/about".
 function routerPage(main) {
   return Object.assign(pageWith(main), { 'package.json': '{ "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "react-router-dom": "^6.30.0" } }' })

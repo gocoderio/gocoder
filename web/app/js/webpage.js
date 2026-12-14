@@ -381,7 +381,7 @@ function pageText(page, script, styles, tailwind) {
     if (tailwind.script) add(page.head, 'script', { type: 'module', textContent: tailwind.script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   }
   if (styles) add(page.head, 'style', Object.assign({ textContent: styles.replace(/<\/style/gi, '<\\/style') }, tailwind ? { type: 'text/tailwindcss' } : {}))
-  add(page.body, 'script', { type: 'module', textContent: PAGE_SCRIPT + '\n' + script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
+  add(page.body, 'script', { type: 'module', textContent: PAGE_SCRIPT + ' await gocoderPageReady // its storage: see inPage\n' + script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   return '<!DOCTYPE html>\n' + page.documentElement.outerHTML
 }
 
@@ -443,13 +443,44 @@ function inPage() {
   })
   addEventListener('beforeunload', function () { tell({ leaving: true }) })
   addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + ')' + (/^(https:|blob)/.test(event.blockedURI) ? '' : ': only https addresses') }) })
+  // An address of the page's own site, such as /api/where, has no site to go to: the browser would ask
+  // GoCoder's site for it, and get a page of GoCoder. Such a request fails, and the page says why,
+  // without what is after the ?, which often holds a key.
+  const home = new URL(document.baseURI).origin
+  const ownPath = function (address) {
+    try {
+      const to = new URL(address, document.baseURI)
+      return to.origin === home ? to.pathname : null
+    } catch (err) { return null }
+  }
+  const refuse = function (path) {
+    const text = 'the page asked for ' + path + ', an address of its own site: a page here has no site of its own, so the request fails'
+    tell({ console: { level: 'warn', text: text } })
+    return text
+  }
+  const realFetch = window.fetch
+  window.fetch = function (input) {
+    const path = ownPath(input && input.url !== undefined ? input.url : String(input))
+    return path === null ? realFetch.apply(this, arguments) : Promise.reject(new TypeError(refuse(path)))
+  }
+  const realOpen = XMLHttpRequest.prototype.open
+  XMLHttpRequest.prototype.open = function (method, address) {
+    const path = ownPath(String(address))
+    if (path !== null) throw new TypeError(refuse(path))
+    return realOpen.apply(this, arguments)
+  }
+  // The storage of the page: GoCoder keeps what the page puts in it while the page is open, and gives
+  // it back when the page is built again, so that it shows as it was, such as signed in. The page's
+  // own scripts wait for that: see gocoderPageReady in pageText.
+  const stores = {}
   for (const name of ['localStorage', 'sessionStorage']) {
-    const kept = new Map()
+    const kept = stores[name] = new Map()
+    const note = function (key, value) { tell({ store: { name: name, key: key, value: value } }) }
     Object.defineProperty(window, name, { configurable: true, value: {
       getItem: function (key) { return kept.has(String(key)) ? kept.get(String(key)) : null },
-      setItem: function (key, value) { kept.set(String(key), String(value)) },
-      removeItem: function (key) { kept.delete(String(key)) },
-      clear: function () { kept.clear() },
+      setItem: function (key, value) { kept.set(String(key), String(value)); note(String(key), String(value)) },
+      removeItem: function (key) { kept.delete(String(key)); note(String(key), null) },
+      clear: function () { kept.clear(); note(null, null) },
       key: function (i) { return Array.from(kept.keys())[i] || null },
       get length() { return kept.size },
     } })
@@ -464,7 +495,17 @@ function inPage() {
     setTimeout(function () { tell({ answer: answer }) }, 50) // after the errors that the check caused, which come a moment later
   })
   // The scripts have run by then; React shows its first page shortly after.
-  addEventListener('load', function () { setTimeout(function () { tell({ loaded: true }) }, 100) })
+  window.gocoderPageReady = new Promise(function (resolve) {
+    const timer = setTimeout(resolve, 1000) // without GoCoder's answer the page starts with empty storage
+    addEventListener('message', function (event) {
+      if (event.source !== parent || !event.data || !event.data.stored) return
+      for (const name in stores) for (const pair of event.data.stored[name] || []) stores[name].set(pair[0], pair[1])
+      clearTimeout(timer)
+      resolve()
+    })
+    tell({ hello: true })
+  })
+  addEventListener('load', function () { gocoderPageReady.then(function () { setTimeout(function () { tell({ loaded: true }) }, 100) }) })
 }
 
 
@@ -475,6 +516,9 @@ const webPage = (function () {
   let panel = null
   let tabs = null // the tabs Code and Page, while a page shows
   let sizer = null
+  // What the pages put in their localStorage and sessionStorage, by their folders, while they are open:
+  // only here in memory, as it can hold the sign-in of a page.
+  const keptStorage = new Map()
   let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
 
   const style = document.createElement('style')
@@ -508,6 +552,18 @@ const webPage = (function () {
       if (shown.onNote) shown.onNote(line.text, line.level)
     }
     if (data.loaded) shown.loaded()
+    // The page starts, and gets the storage that GoCoder kept for it: once for each time GoCoder puts
+    // the page in the frame, so that another site, should the frame get there, is not given it.
+    if (data.hello && !shown.greeted && !shown.left) {
+      shown.greeted = true
+      shown.frame.contentWindow.postMessage({ stored: { localStorage: Array.from(shown.store.localStorage), sessionStorage: Array.from(shown.store.sessionStorage) } }, '*')
+    }
+    if (data.store && shown.store[data.store.name] instanceof Map && !shown.left) {
+      const store = shown.store[data.store.name]
+      if (data.store.key === null) store.clear()
+      else if (data.store.value === null) store.delete(String(data.store.key))
+      else store.set(String(data.store.key), String(data.store.value))
+    }
     if (data.leaving && !shown.left) {
       // Its frame would be blank, or show what another site answers: it says what happened instead.
       shown.left = true
@@ -520,6 +576,7 @@ const webPage = (function () {
     }
     if (data.again && shown.left) {
       shown.left = false
+      shown.greeted = false
       shown.frame.srcdoc = shown.html
     }
     if (data.answer && shown.answers.has(data.answer.id)) shown.answers.get(data.answer.id)(data.answer)
@@ -583,6 +640,7 @@ const webPage = (function () {
 
   function close() {
     if (!panel) return
+    keptStorage.delete(panel.dataset.dir) // a page that is closed starts anew, such as signed out
     sizer.disconnect()
     window.removeEventListener('resize', place)
     tabs.remove()
@@ -630,7 +688,8 @@ const webPage = (function () {
     const frame = document.createElement('iframe')
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
-    const page = shown = { frame: frame, html: built.html, left: false, find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
+    if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
+    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
       page.loaded = function () { clearTimeout(timer); resolve(true) }
