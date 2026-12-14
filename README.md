@@ -126,6 +126,7 @@ To only use GoCoder on your own computer, there is no need to build it: `go run 
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
 | How GoCoder builds itself | `web/app/js/self.js`, `web/app/wasm/gobuild.js`, `web/preview/sw.js`, `scripts/selfbuild.go` | `./scripts/build.sh` |
+| GitHub: the sign-in, and where GoCoder may commit | `commit/` | `node --test commit/page.test.mjs`, and deploy it as its README says |
 | What scripts can call | `window.gocoder` in `web/app/index.html`, `web/app/js/projects.js` | `./scripts/build.sh`, and `scripts/check-projects.js` in the browser |
 | The browser file system | `web/app/wasm/easyfs.js`, a copy of [easyfs](https://github.com/gocoderio/easyfs)'s `js/easyfs.js` | `./scripts/build.sh` |
 | The Examples menu | `EXAMPLES` in `web/app/index.html` | `./scripts/build.sh` |

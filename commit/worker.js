@@ -11,7 +11,7 @@ export default {
     if (request.method === 'POST' && (url.pathname === '/api/token' || url.pathname === '/api/refresh')) {
       return swap(request, env, url)
     }
-    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback'].includes(url.pathname)) {
+    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback', '/allow'].includes(url.pathname)) {
       return showPage(env)
     }
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })

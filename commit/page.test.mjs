@@ -1,0 +1,169 @@
+// Tests of page.html, with stand-ins for the browser and for GitHub: node --test commit/page.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, webcrypto } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+
+const script = /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(readFileSync(new URL('page.html', import.meta.url), 'utf8'))[1]
+  .replace('{{CLIENT_ID}}', 'client').replace('{{APP_URL}}', 'https://github.com/apps/x').replace('{{PARENTS}}', '["https://gocoder.io"]')
+
+const sha = function (text) { return createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0' + text).digest('hex') }
+const storage = function (map) {
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) }
+}
+
+// browser is what the tabs of one browser share: the storage, and the locks.
+function browser() {
+  let last = Promise.resolve()
+  return { local: new Map(), locks: { request: (name, fn) => (last = last.catch(() => {}).then(fn)) } }
+}
+// tab opens the page. fetch stands for GitHub and for the Worker.
+function tab(shared, address, fetch, framed) {
+  const elements = {}
+  const element = () => ({ textContent: '', hidden: true, replaceChildren() {}, append() {}, querySelector: () => element() })
+  const url = new URL(address, 'https://commit.gocoder.io')
+  const went = []
+  const session = new Map(Object.entries(shared.session || {}))
+  const location = { origin: url.origin, pathname: url.pathname, search: url.search, replace: (to) => went.push(to) }
+  Object.defineProperty(location, 'href', { get: () => url.href, set: (to) => went.push(to) })
+  const window = { addEventListener() {} }
+  window.parent = framed ? { postMessage() {} } : window
+  const context = vm.createContext({ window, location, document: { getElementById: (id) => (elements[id] ||= element()), createElement: element },
+    history: { replaceState() {} }, localStorage: storage(shared.local), sessionStorage: storage(session), navigator: { locks: shared.locks },
+    crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn) => fn() })
+  vm.runInContext(script, context)
+  return { run: (code) => vm.runInContext(code, context), elements, went, session }
+}
+const answer = (status, data) => ({ ok: status < 300, status, headers: new Map(), json: async () => data })
+const signedIn = function (shared, more) {
+  shared.local.set('gocoder-github', JSON.stringify({ access: 'a1', accessExpires: Date.now() + 36e5, refresh: 'r1', refreshExpires: Date.now() + 1e10, login: 'me', ...more }))
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+test('a sign-in that did not start here is refused', async () => {
+  const calls = []
+  const fetch = async (url) => { calls.push(url); return answer(200, { access_token: 'theirs', login: 'them' }) }
+  for (const [address, session] of [['/callback?code=THEIRS', {}], ['/callback?code=THEIRS&state=x', {}], ['/callback?code=THEIRS&state=x', { 'gocoder-github-state': 'y' }]]) {
+    const shared = { ...browser(), session }
+    tab(shared, address, fetch)
+    await settle()
+    assert.equal(shared.local.get('gocoder-github'), undefined, address)
+  }
+  assert.deepEqual(calls, [])
+})
+
+test('after installing the app, the person signs in from here', async () => {
+  const t = tab(browser(), '/callback?code=c&installation_id=1&setup_action=install', async () => assert.fail('no request'))
+  assert.match(t.went[0], /^https:\/\/github\.com\/login\/oauth\/authorize\?.*state=/)
+  const shared = browser()
+  signedIn(shared)
+  assert.deepEqual(tab(shared, '/callback?code=c&installation_id=1', async () => assert.fail('no request')).went, [])
+})
+
+test('a sign-in that started here works', async () => {
+  const shared = { ...browser(), session: { 'gocoder-github-state': 's' } }
+  tab(shared, '/callback?code=c&state=s', async (url) => url === '/api/token' ? answer(200, { access_token: 'mine', expires_in: 28800, refresh_token: 'r' }) : answer(200, { login: 'me' }))
+  await settle()
+  const kept = JSON.parse(shared.local.get('gocoder-github'))
+  assert.equal(kept.access, 'mine')
+  assert.equal(kept.login, 'me')
+})
+
+test('two tabs renew the sign-in once', async () => {
+  const shared = browser()
+  signedIn(shared, { accessExpires: Date.now() - 1 })
+  let used = 0
+  const fetch = async (url, options) => {
+    await settle()
+    if (JSON.parse(options.body).refresh_token !== 'r1' || used++ > 0) return answer(400, { error: 'bad_refresh_token' })
+    return answer(200, { access_token: 'a2', expires_in: 28800, refresh_token: 'r2' })
+  }
+  const tabs = [tab(shared, '/', fetch, true), tab(shared, '/', fetch, true)]
+  assert.deepEqual(await Promise.all(tabs.map((t) => t.run('token()'))), ['a2', 'a2'])
+  assert.equal(JSON.parse(shared.local.get('gocoder-github')).refresh, 'r2')
+})
+
+test('a token that another tab has renewed does not sign the person out', async () => {
+  const shared = browser()
+  signedIn(shared)
+  const t = tab(shared, '/', async (url, options) => {
+    if (options.headers.Authorization === 'Bearer a1') { signedIn(shared, { access: 'a2' }); return answer(401, {}) }
+    return answer(200, { login: 'me' })
+  }, true)
+  assert.equal((await t.run('gh("/user")')).login, 'me')
+  assert.ok(shared.local.get('gocoder-github'))
+})
+
+// github stands for a repository with one branch, whose files are { path: text }.
+function github(files, isPrivate) {
+  const made = []
+  const blobs = {}
+  const fetch = async (url, options) => {
+    const path = url.replace('https://api.github.com/repos/o/r', '')
+    const body = options.body && JSON.parse(options.body)
+    if (path === '') return answer(200, { default_branch: 'main', private: isPrivate })
+    if (path.startsWith('/git/ref/')) return answer(200, { object: { sha: 'head' + made.length } })
+    if (path.startsWith('/git/commits/')) return answer(200, { tree: { sha: 'tree' } })
+    if (path.startsWith('/commits/')) return answer(200, { sha: 'head', commit: { tree: { sha: 'tree' } } })
+    if (path.startsWith('/git/trees/')) return answer(200, { tree: Object.entries(files).map(([path, text]) => ({ path, type: 'blob', mode: '100644', size: text.length, sha: sha(text) })) })
+    if (path === '/git/blobs') { const id = sha(body.content); blobs[id] = body.content; return answer(201, { sha: id }) }
+    if (path.startsWith('/git/blobs/')) return answer(200, { content: btoa(Object.values(files).find((text) => path.endsWith(sha(text)))) })
+    if (path === '/git/trees') { made.push(body.tree); return answer(201, { sha: 'newtree' }) }
+    if (path === '/git/commits') return answer(201, { sha: 'new' })
+    if (options.method === 'PATCH') {
+      for (const entry of made.at(-1)) if (entry.sha === null) delete files[entry.path]; else files[entry.path] = blobs[entry.sha]
+      return answer(200, {})
+    }
+    assert.fail(url)
+  }
+  return { fetch, made, files }
+}
+const commitOf = (files, base, deletes) => 'commit(' + JSON.stringify({ repo: 'o/r', branch: 'gocoder/x', message: 'm', files, base, deletes }) + ')'
+
+test('a commit, and a private repository, need the permission of the person', async () => {
+  const shared = browser()
+  signedIn(shared)
+  const gh = github({ 'a.txt': 'old' }, true)
+  const t = tab(shared, '/', gh.fetch, true)
+  for (const call of ['read({ repo: "o/r" })', commitOf({ 'a.txt': 'new' }, { 'a.txt': sha('old') })]) {
+    await assert.rejects(t.run(call), (err) => err.kind === 'permission' && err.details.allow === 'https://commit.gocoder.io/allow?repo=o/r')
+  }
+  assert.equal(gh.made.length, 0)
+  const page = tab(shared, '/allow?repo=o/r', gh.fetch)
+  page.elements.allowYes.onclick()
+  assert.equal((await t.run('read({ repo: "o/r" })')).files['a.txt'].text, 'old')
+  assert.equal((await t.run(commitOf({ 'a.txt': 'new' }, { 'a.txt': sha('old') }))).commit, 'new')
+  signedIn(shared, { login: 'other' })
+  await assert.rejects(t.run('read({ repo: "o/r" })'), (err) => err.kind === 'permission')
+})
+
+test('a public repository can be read without it', async () => {
+  const gh = github({}, false)
+  assert.equal((await tab(browser(), '/', gh.fetch, true).run('read({ repo: "o/r" })')).commit, 'head')
+})
+
+test('the permission is not given in a frame', () => {
+  const shared = browser()
+  signedIn(shared)
+  const t = tab(shared, '/allow?repo=o/r', async () => assert.fail('no request'), true)
+  assert.equal(t.elements.allowYes, undefined)
+})
+
+test('a commit whose answer got lost can be made again', async () => {
+  const shared = browser()
+  signedIn(shared)
+  shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: ['o/r'] }))
+  const gh = github({ 'a.txt': 'old', 'gone.txt': 'x', 'other.txt': 'y' }, false)
+  const t = tab(shared, '/', gh.fetch, true)
+  const call = commitOf({ 'a.txt': 'new', 'b.txt': 'added' }, { 'a.txt': sha('old'), 'b.txt': null, 'gone.txt': sha('x') }, ['gone.txt'])
+  assert.equal((await t.run(call)).commit, 'new')
+  assert.deepEqual(gh.files, { 'a.txt': 'new', 'b.txt': 'added', 'other.txt': 'y' })
+  const again = await t.run(call)
+  assert.equal(again.already, true)
+  assert.equal(again.shas['a.txt'], sha('new'))
+  assert.equal(gh.made.length, 1)
+  // A file that somebody else changed is a conflict still.
+  gh.files['a.txt'] = 'theirs'
+  await assert.rejects(t.run(call), (err) => err.kind === 'conflict' && err.details.files.join() === 'a.txt')
+})

@@ -10,6 +10,8 @@ storage, and does the calls to GitHub itself.
   hours, and its refresh token about 6 months, renewed with each use), reads repositories, and makes one
   commit of many files with GitHub's Git Data API. It decides where a commit may go (`mayCommit`):
   `gocoderio/gocoder` only on the branch `test`, other repositories only on branches named `gocoder/...`.
+  At `/allow` the person says, once for each repository, that GoCoder may commit to it, and read it when
+  it is private (`needAllowed`): a program on a GoCoder page can ask this page for all that GoCoder can.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
   GitHub App's client secret. It keeps nothing and logs nothing.
 
@@ -46,6 +48,12 @@ only commit where they have write access and the app is installed.
 
 Then on `https://test.gocoder.io/app/`: `await gocoder.github.signIn()` gives the address to sign in at,
 and `await gocoder.github.status()` says `signedIn: true` after that.
+
+## Test it
+
+```bash
+node --test commit/page.test.mjs
+```
 
 ## Try it on your own computer
 

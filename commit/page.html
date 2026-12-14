@@ -11,6 +11,13 @@
 <h1>GoCoder and GitHub</h1>
 <p id="state">Loading ...</p>
 <p><button id="signin" hidden>Sign in with GitHub</button> <button id="signout" hidden>Sign out</button></p>
+<div id="allow" hidden>
+<p>Allow GoCoder in this browser to use <b id="allowRepo"></b>? It can then read its files, also when the
+repository is private, and commit <span id="allowWhere"></span>. That goes for each program that runs in
+GoCoder, so run programs of others only when you trust them.</p>
+<p><button id="allowYes" disabled>Allow</button> <button id="allowNo">No</button></p>
+</div>
+<div id="allowedList" hidden><p>GoCoder may use these repositories:</p><ul></ul></div>
 <p class="small">GoCoder reads and commits to GitHub through this page. Your GitHub sign-in stays in this
 browser, on this page only: programs that run in GoCoder cannot read it. GoCoder commits to
 gocoderio/gocoder only on the branch test, and to other repositories only on branches whose names start
@@ -49,6 +56,24 @@ function load() {
 function save(tokens) { localStorage.setItem(STORE, JSON.stringify(tokens)) }
 function clear() { localStorage.removeItem(STORE) }
 
+// The repositories that the person lets GoCoder use, { login, repos }: to read a private one, and to
+// commit to any. A program on a GoCoder page can ask this page for all that GoCoder can, so the person
+// says which here, at /allow, where no program can click. They go with the sign-in of login.
+const ALLOWED = 'gocoder-github-allowed'
+function allowed() {
+  const tokens = load()
+  let kept = null
+  try { kept = JSON.parse(localStorage.getItem(ALLOWED)) } catch (err) {}
+  return kept && tokens && kept.login === (tokens.login || null) && Array.isArray(kept.repos) ? kept.repos : []
+}
+function setAllowed(repos) { localStorage.setItem(ALLOWED, JSON.stringify({ login: (load() || {}).login || null, repos: repos })) }
+function needAllowed(repo) {
+  if (allowed().includes(repo.toLowerCase())) return
+  const address = location.origin + '/allow?repo=' + encodeURIComponent(repo).replace('%2F', '/')
+  throw new Failure('permission', 'the person has not allowed GoCoder to use ' + repo + ' yet',
+    'The person opens ' + address + ' and allows it, once for each repository in a browser. An agent cannot do that for them. Then try again.', { repo: repo, allow: address })
+}
+
 function tokensOf(answer) {
   const now = Date.now()
   return {
@@ -62,6 +87,7 @@ function tokensOf(answer) {
 
 // token resolves to an access token that is good for a few minutes more, or null when there is no
 // sign-in. It renews one that is about to expire, with the refresh token, without asking anyone.
+// A refresh token works once, and other tabs have this page too: they take turns, and look again.
 let renewing = null
 async function token() {
   const tokens = load()
@@ -72,16 +98,20 @@ async function token() {
     return null
   }
   if (!renewing) {
-    renewing = (async function () {
+    renewing = navigator.locks.request('gocoder-github-renew', async function () {
+      const tokens = load()
+      if (!tokens || !tokens.access) return null
+      if (Date.now() < tokens.accessExpires - 5 * 60 * 1000) return tokens.access // another tab renewed it
       const response = await fetch('/api/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: tokens.refresh }) })
       const answer = await response.json().catch(function () { return {} })
       if (!response.ok || !answer.access_token) {
         if (response.status === 400) clear() // GitHub no longer takes it: sign in again
         return null
       }
-      save(Object.assign(load() || {}, tokensOf(answer)))
+      if (!load()) return null // the person signed out meanwhile
+      save(Object.assign(load(), tokensOf(answer)))
       return answer.access_token
-    })().finally(function () { renewing = null })
+    }).finally(function () { renewing = null })
   }
   return renewing
 }
@@ -100,6 +130,8 @@ async function gh(path, options) {
   const message = (data && data.message) || 'GitHub answered ' + response.status
   const where = ' (' + (options.method || 'GET') + ' ' + path.split('?')[0] + ')'
   if (response.status === 401) {
+    const now = load()
+    if (access && now && now.access !== access && !options.again) return gh(path, Object.assign({}, options, { again: true })) // another tab renewed it
     clear()
     throw new Failure('signin', 'GitHub did not take the sign-in: ' + message, 'The person signs in again at ' + location.origin + '/signin.')
   }
@@ -159,6 +191,7 @@ async function read(args) {
   const have = args.have && typeof args.have === 'object' ? args.have : {}
   const only = Array.isArray(args.only) ? new Set(args.only) : null
   const meta = await gh('/repos/' + repo)
+  if (meta.private !== false) needAllowed(repo)
   const ref = args.ref || meta.default_branch
   const commit = await gh('/repos/' + repo + '/commits/' + encodeURIComponent(ref))
   const tree = await gh('/repos/' + repo + '/git/trees/' + commit.commit.tree.sha + '?recursive=1')
@@ -209,6 +242,8 @@ async function read(args) {
 // commit makes one commit of all the changes on branch: files is what to write, as text or
 // { base64 }, deletes what to remove, and base the blob sha that each of them had where the changes
 // started, or null for a new file. If any of them is different on the branch now, nothing is committed.
+// One that is there already as it would be committed is no difference: then this commit was made before,
+// and the answer got lost.
 async function commit(args) {
   const repo = repoName(args.repo)
   const branch = String(args.branch || '')
@@ -218,6 +253,7 @@ async function commit(args) {
   }
   if (typeof args.message !== 'string' || args.message.trim() === '') throw new Failure('input', 'give a commit message')
   if (!(await token())) throw new Failure('signin', 'not signed in to GitHub', 'The person signs in at ' + location.origin + '/signin. An agent cannot do it for them.')
+  needAllowed(repo)
   const files = args.files || {}
   const deletes = args.deletes || []
   const base = args.base || {}
@@ -239,24 +275,42 @@ async function commit(args) {
   const tree = await gh('/repos/' + repo + '/git/trees/' + headCommit.tree.sha + '?recursive=1')
   if (tree.truncated) throw new Failure('github', 'the repository is too large for GoCoder to check what changed')
   const now = new Map(tree.tree.filter(function (entry) { return entry.type === 'blob' }).map(function (entry) { return [entry.path, entry] }))
-  const conflicts = paths.filter(function (path) { return (now.has(path) ? now.get(path).sha : null) !== base[path] })
+  const there = function (path) { return now.has(path) ? now.get(path).sha : null }
+  const wanted = {} // path -> the sha that it gets, or null when it is deleted
+  for (const path of Object.keys(files)) wanted[path] = await blobSha(typeof files[path] === 'string' ? new TextEncoder().encode(files[path]) : fromBase64(files[path].base64))
+  deletes.forEach(function (path) { wanted[path] = null })
+  const todo = paths.filter(function (path) { return there(path) !== wanted[path] })
+  const made = function (sha) {
+    return { repo: repo, branch: branch, commit: sha, url: 'https://github.com/' + repo + '/commit/' + sha, files: Object.keys(files), deleted: deletes,
+      shas: Object.fromEntries(Object.entries(wanted).filter(function ([path, sha]) { return sha !== null })) }
+  }
+  if (todo.length === 0) return Object.assign(made(head), { already: true })
+  const conflicts = todo.filter(function (path) { return there(path) !== base[path] })
   if (conflicts.length > 0) {
     throw new Failure('conflict', 'these files have changed on ' + branch + ' since your changes started: ' + conflicts.join(', '),
       'Nothing was committed. Take the new version of those files, make the changes again, and commit.', { files: conflicts, head: head })
   }
   const entries = []
-  await inParallel(Object.keys(files), 6, async function (path) {
+  await inParallel(todo.filter(function (path) { return path in files }), 6, async function (path) {
     const file = files[path]
     const blob = await gh('/repos/' + repo + '/git/blobs', { method: 'POST', body: typeof file === 'string' ? { content: file, encoding: 'utf-8' } : { content: file.base64, encoding: 'base64' } })
     entries.push({ path: path, mode: now.has(path) ? now.get(path).mode : '100644', type: 'blob', sha: blob.sha })
   })
-  deletes.forEach(function (path) { entries.push({ path: path, mode: '100644', type: 'blob', sha: null }) })
+  todo.filter(function (path) { return wanted[path] === null }).forEach(function (path) { entries.push({ path: path, mode: '100644', type: 'blob', sha: null }) })
   const newTree = await gh('/repos/' + repo + '/git/trees', { method: 'POST', body: { base_tree: headCommit.tree.sha, tree: entries } })
-  const made = await gh('/repos/' + repo + '/git/commits', { method: 'POST', body: { message: args.message, tree: newTree.sha, parents: [head] } })
+  const added = await gh('/repos/' + repo + '/git/commits', { method: 'POST', body: { message: args.message, tree: newTree.sha, parents: [head] } })
   // Not forced: if someone committed to the branch meanwhile, this fails, and nothing of theirs is lost.
-  await gh('/repos/' + repo + '/git/refs/heads/' + branch, { method: 'PATCH', body: { sha: made.sha, force: false } })
-  return { repo: repo, branch: branch, commit: made.sha, url: 'https://github.com/' + repo + '/commit/' + made.sha, files: Object.keys(files), deleted: deletes,
-    shas: Object.fromEntries(entries.filter(function (entry) { return entry.sha }).map(function (entry) { return [entry.path, entry.sha] })) }
+  await gh('/repos/' + repo + '/git/refs/heads/' + branch, { method: 'PATCH', body: { sha: added.sha, force: false } })
+  return made(added.sha)
+}
+
+// blobSha is the name that git gives a file with these bytes.
+async function blobSha(bytes) {
+  const head = new TextEncoder().encode('blob ' + bytes.length + '\0')
+  const all = new Uint8Array(head.length + bytes.length)
+  all.set(head)
+  all.set(bytes, head.length)
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
 }
 
 function status() {
@@ -270,7 +324,12 @@ const OPS = {
   status: status,
   read: read,
   commit: commit,
-  signOut: function () { clear(); return status() },
+  signOut: function () { signOut(); return status() },
+}
+
+function signOut() {
+  clear()
+  localStorage.removeItem(ALLOWED)
 }
 
 // serve answers the GoCoder page that this page is a frame of. Nothing that it answers holds a token.
@@ -299,7 +358,48 @@ function show() {
   signin.hidden = now.signedIn
   signout.hidden = !now.signedIn
   signin.onclick = function () { location.href = '/signin' }
-  signout.onclick = function () { clear(); show() }
+  signout.onclick = function () { signOut(); show() }
+  const list = document.getElementById('allowedList')
+  list.hidden = !now.signedIn || allowed().length === 0
+  list.querySelector('ul').replaceChildren(...allowed().map(function (repo) {
+    const item = document.createElement('li')
+    const button = document.createElement('button')
+    button.textContent = 'Remove'
+    button.onclick = function () { setAllowed(allowed().filter(function (other) { return other !== repo })); show() }
+    item.append(repo + ' ', button)
+    return item
+  }))
+}
+
+// allow asks the person whether GoCoder may use a repository. Only in a tab of its own: in a frame, the
+// page around it could get a click for something else.
+function allow() {
+  show()
+  const say = function (text) { document.getElementById('state').textContent = text }
+  let repo
+  try { repo = repoName(new URLSearchParams(location.search).get('repo')) } catch (err) { return say('This address has no repository in it.') }
+  if (window.parent !== window) return say('Open this page in a tab of its own.')
+  if (!status().signedIn) {
+    sessionStorage.setItem('gocoder-github-then', repo) // callback comes back to it
+    return say('Sign in to GitHub first. Then this page asks whether GoCoder may use ' + repo + '.')
+  }
+  if (allowed().includes(repo.toLowerCase())) return say('GoCoder may use ' + repo + '. You can close this page and go back to GoCoder.')
+  const box = document.getElementById('allow')
+  const yes = document.getElementById('allowYes')
+  document.getElementById('allowRepo').textContent = repo
+  document.getElementById('allowWhere').textContent = repo.toLowerCase() === 'gocoderio/gocoder' ? 'to its branch test' : 'to its branches whose names start with gocoder/'
+  box.hidden = false
+  setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
+  yes.onclick = function () {
+    setAllowed(allowed().concat(repo.toLowerCase()))
+    box.hidden = true
+    show()
+    say('GoCoder may use ' + repo + ' now. You can close this page, go back to GoCoder and try again.')
+  }
+  document.getElementById('allowNo').onclick = function () {
+    box.hidden = true
+    say('GoCoder may not use ' + repo + '.')
+  }
 }
 
 function signIn() {
@@ -313,8 +413,12 @@ async function callback() {
   history.replaceState(null, '', '/') // the code is used once, and not kept in the address
   const say = function (text) { document.getElementById('state').textContent = text }
   if (params.get('error')) return say('GitHub did not sign you in: ' + (params.get('error_description') || params.get('error')) + '.')
-  if (!params.get('code') || params.get('state') !== sessionStorage.getItem('gocoder-github-state')) return say('This sign-in did not start here. Sign in again.')
+  // After a person installs the app, GitHub sends them here without a state. That code is not used, as
+  // it could be one of somebody else's sign-in, that a link brought here.
+  if (!params.get('state')) return status().signedIn ? show() : signIn()
+  const state = sessionStorage.getItem('gocoder-github-state')
   sessionStorage.removeItem('gocoder-github-state')
+  if (!params.get('code') || !state || params.get('state') !== state) return say('This sign-in did not start here. Sign in again.')
   const response = await fetch('/api/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: params.get('code') }) })
   const answer = await response.json().catch(function () { return {} })
   if (!response.ok || !answer.access_token) return say('GitHub did not give a sign-in: ' + (answer.error_description || answer.error || response.status) + '. Sign in again.')
@@ -323,12 +427,16 @@ async function callback() {
     const user = await gh('/user')
     save(Object.assign(load(), { login: user.login }))
   } catch (err) {} // the name is only to show
+  const then = sessionStorage.getItem('gocoder-github-then')
+  sessionStorage.removeItem('gocoder-github-then')
+  if (then) return location.replace('/allow?repo=' + encodeURIComponent(then))
   show()
   document.getElementById('state').textContent += ' You can close this page and go back to GoCoder.'
 }
 
 if (location.pathname === '/signin') signIn()
 else if (location.pathname === '/callback') callback()
+else if (location.pathname === '/allow') allow()
 else if (window.parent !== window) serve()
 else show()
 </script>
