@@ -52,3 +52,28 @@ test('a patch made from a diff puts the new text back', function (t) {
   t.equal(parsed.length, 1)
   t.equal(patchText(before, parsed[0]), after)
 })
+
+test('similarLines finds a line that is worded a little differently', function (t) {
+  const text = 'line one\nThe option skip: [] turns this off. When no test file can load, the result is the compile error.\nline three\n'
+  const found = similarLines(text, 'The option skip: ["json_test.go"] leaves files out, and skip: [] turns this off.')
+  t.equal(found[0].line, 2)
+  t.match(found[0].text, /turns this off/)
+})
+
+test('similarLines gives nothing when nothing is like it', function (t) {
+  t.deepEqual(similarLines('package main\n\nfunc main() {}\n', 'completely unrelated words here'), [])
+})
+
+test('a failed edit says which lines are most like its old text', async function (t) {
+  const name = 'jstest-edit-' + Date.now().toString(36)
+  await gocoder.projects.write(name, { 'main.go': 'package main\n\nfunc main() {\n\tprintln("hello, world")\n}\n' })
+  try {
+    const r = await gocoder.projects.edit(name, [{ file: 'main.go', old: 'println("hello, there world")', new: 'println("hi")' }])
+    t.equal(r.ok, false)
+    t.equal(r.error.kind, 'nomatch')
+    t.equal(r.error.similar[0].line, 4)
+    t.match(r.hint, /line 4: println/)
+  } finally {
+    await gocoder.projects.remove(name)
+  }
+})

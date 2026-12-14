@@ -238,6 +238,29 @@ function codeFiles(call, name, dir, files) {
   return chosen
 }
 
+// similarLines finds the lines of text most like those of old, for an edit whose old text is not there:
+// [{ line, text }], the best first, at most max (3). A line is like a line of old when it has most of
+// its words; lines with less than half of them are left out.
+function similarLines(text, old, max) {
+  const words = function (line) { return new Set(line.match(/[A-Za-z_]\w*|\d+/g) || []) }
+  const wanted = old.split('\n').map(words).filter(function (set) { return set.size > 0 })
+  if (wanted.length === 0) return []
+  const scored = []
+  text.split('\n').forEach(function (line, n) {
+    const have = words(line)
+    if (have.size === 0) return
+    let best = 0
+    for (const set of wanted) {
+      let shared = 0
+      set.forEach(function (word) { if (have.has(word)) shared++ })
+      best = Math.max(best, shared / set.size)
+    }
+    if (best >= 0.5) scored.push({ line: n + 1, text: line.trim().slice(0, 200), score: best })
+  })
+  scored.sort(function (a, b) { return b.score - a.score || a.line - b.line })
+  return scored.slice(0, max || 3).map(function (s) { return { line: s.line, text: s.text } })
+}
+
 function applyEdits(dir, edits, given) {
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new TypeError('edits is a list such as [{ file: "main.go", old: "x := 1", new: "x := 2" }]')
@@ -287,9 +310,12 @@ function applyEdits(dir, edits, given) {
           if (found.length < 10 && line.includes(first)) found.push(n + 1)
           return found
         }, [])
+        // Else the lines most like it, as the file may have changed since it was read.
+        const similar = near.length > 0 ? [] : similarLines(text, edit.old)
         throw new ApiError('nomatch', which + ': old is not in ' + file + ', so nothing was changed',
           near.length > 0 ? 'Its first line is in line ' + near.join(', ') + ' of ' + file + ', so spaces, tabs or other lines differ. gofmt indents with tabs. gocoder.projects.files gives the file as it is.'
-            : 'gocoder.projects.files gives the file as it is.', { edit: i, file: file, near: near })
+            : similar.length > 0 ? 'The lines most like it are ' + similar.map(function (s) { return 'line ' + s.line + ': ' + s.text }).join('; ') + '. The file may have changed since it was read: gocoder.projects.read gives it as it is.'
+            : 'gocoder.projects.files gives the file as it is.', { edit: i, file: file, near: near, similar: similar })
       }
       if (lines.length > 1 && !edit.all) {
         throw new ApiError('ambiguous', which + ': old is ' + lines.length + ' times in ' + file + ', so nothing was changed',

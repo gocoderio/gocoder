@@ -125,7 +125,7 @@ A mistake in one of these calls, or in a run with a project, is not thrown. The 
 - exists: create found a project with that name.
 - protected: there is a folder with that name that the person made. Choose another name.
 - busy: a program of the project is running, so its files cannot be changed now.
-- nomatch: an edit's old is not in the file. error has edit, its place in the list from 0, file, and near, the lines that have old's first line with other spaces or tabs around it.
+- nomatch: an edit's old is not in the file. error has edit, its place in the list from 0, file, and near, the lines that have old's first line with other spaces or tabs around it. When there are none, similar has the lines most like old, [{ line, text }], and hint names them: the file may have changed since it was read.
 - ambiguous: an edit's old is in the file more than once. error has edit, file and lines, where each is. Give more of the text around it, or all: true.
 - internal: something is wrong in GoCoder.
 
