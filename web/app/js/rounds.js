@@ -270,7 +270,7 @@ const rounds = (function () {
     const done = busy(button, answer === 'approved' ? 'Committing \u2026' : answer === 'discarded' ? 'Putting back \u2026' : 'Sending \u2026')
     let result = { answer: answer }
     if (answer === 'approved') {
-      note.textContent = 'Committing ...'
+      // The note stays as it is, so that nothing moves: the button says what goes on.
       const made = round.project
         ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
         : await gocoder.self.commit({ message: text })
@@ -288,7 +288,6 @@ const rounds = (function () {
       result = { answer: 'changes', feedback: text }
       update(round.id, { state: 'working', feedback: text })
     } else {
-      note.textContent = 'Putting back the files as they were ...'
       await undo(round)
       update(round.id, { state: 'discarded', ended: Date.now() })
     }
