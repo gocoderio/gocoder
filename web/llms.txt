@@ -9,7 +9,7 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 ## In short
 
 1. await gocoder.status() says, in one call, the version, what runs, and the projects from earlier with how their last run ended. If the version differs from the one you know, await gocoder.help({ since: "the version you know" }) says what is new. The first time, read gocoder.help().
-2. await gocoder.projects.list() gives the files of each project.
+2. await gocoder.projects.list() gives the files of each project, and rules, its files with rules for an agent, such as CLAUDE.md or AGENTS.md. Before you change a project, read them and work by them: await gocoder.projects.rules(name) gives their text. gocoder.status() and gocoder.repo.open name them too.
 3. await gocoder.run({ "main.go": source }, { project: "word-count" }) saves the program and runs it. Without a project, the next call removes it.
 4. await gocoder.test({ "main_test.go": tests }, { project: "word-count" }) adds tests and runs them.
 5. To fix something, change only that: await gocoder.run({ project: "word-count", edits: [{ file: "main.go", old: "x := 1", new: "x := 2" }] }). A compile error has source, the line it is about, to copy old from.
@@ -308,6 +308,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-13
 
+- gocoder.projects.rules(name) gives a project's rules for an agent: CLAUDE.md, AGENTS.md and the like at its top, and the person's own, .gocoder/rules.md, which they write with the Rules button of the project bar and which is never committed. status, projects.list and repo.open name them in rules.
 - A page of gocoder.web.show keeps its localStorage and sessionStorage when it is built again. A request to an address of its own site fails, and console says so.
 - A page of gocoder.web.show that goes to another address is not left blank: errors says so, and links in the page scroll or stay.
 - gocoder.web.show and Run style a page that uses Tailwind 3, with the project's tailwind.config.

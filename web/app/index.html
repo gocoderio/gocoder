@@ -2433,9 +2433,10 @@ window.gocoder = (function () {
         projects: (Array.isArray(list) ? list : []).map(function (p) {
           return { name: p.name, files: p.files.length, modified: p.modified,
             lastRun: p.lastRun ? (p.lastRun.ok ? 'ok' : p.lastRun.kind || 'failed') : null,
-            changed: p.lastRun ? p.modified > p.lastRun.time : true }
+            changed: p.lastRun ? p.modified > p.lastRun.time : true, rules: p.rules }
         }),
         storage: storage,
+        hint: 'Before you change a project, read its rules for an agent, the files in rules: await gocoder.projects.rules(name) gives their text.',
       }
     },
     // version changes when anything on the page or in llms.txt does.

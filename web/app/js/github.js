@@ -508,6 +508,7 @@ function repoApi() {
       closeRemoved()
       showProjectList()
       return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped,
+        rules: rulesFilesOf(projectFiles(dir)), // for an agent to read first: gocoder.projects.rules
         timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 

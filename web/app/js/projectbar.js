@@ -243,6 +243,26 @@ const projectBar = (function () {
     return b
   }
 
+  // The rules for an agent that works on the project: see rulesFilesOf in js/projects.js. The bar says
+  // whether there are any, so that a person who comes from a tool with a rules file knows that an agent
+  // here gets them too, and a click opens the person's own rules for this project, which stay in this
+  // browser: GoCoder leaves .gocoder/ out of every commit.
+  function openRules(dir) {
+    const path = dir + '/.gocoder/rules.md'
+    if (!easyfs.exists('/' + path)) {
+      easyfs.writeFile('/' + path, '# Rules for the agent\n\nWrite here how an agent should work on this project: what to do first, and what never to do.\nGoCoder gives this to an agent with the rules files of the project itself, such as CLAUDE.md.\nIt stays in this browser, and is never committed.\n')
+      fileStore.changed()
+    }
+    pathOpen(path)
+  }
+  function rulesButton(project) {
+    const files = rulesFilesOf(projectFiles(project.dir))
+    return button(files.length ? 'Rules' : 'Add rules',
+      files.length ? 'What an agent reads before it changes this project: ' + files.join(', ') + '. Click for your own rules, which stay in this browser.'
+        : 'This project has no rules for an agent, such as CLAUDE.md. Click to write yours: they stay in this browser, and are never committed.',
+      function () { openRules(project.dir) })
+  }
+
   function place() {
     if (bar && bar.isConnected) return true
     const tools = document.querySelector('#fileTools')
@@ -305,6 +325,7 @@ const projectBar = (function () {
           else repoApi().diff(project.name, { show: true, max: 2000000 })
         }))
       }
+      parts.push(rulesButton(project))
       bar.replaceChildren.apply(bar, parts)
       shown = project.dir
     } catch (err) {
@@ -369,6 +390,7 @@ const projectBar = (function () {
     },
     // tested notes the last tests in a project folder, for the bar.
     newer: newer, // for its tests
+    rulesButton: rulesButton, // for its tests
     lastTests: function (dir) { return lastTests.get(dir) }, // for its tests
     tested: function (dir, counts) {
       const m = new RegExp('^' + PROJECTS + '/[^/]+').exec(trimSlashes(dir))

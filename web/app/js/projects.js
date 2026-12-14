@@ -341,6 +341,19 @@ function applyEdits(dir, edits, given) {
   return { files: files, edited: edited }
 }
 
+// Rules for an agent that works on a project: what a person who used another tool wrote down for it,
+// such as CLAUDE.md of Claude Code, and the person's own for this project here, .gocoder/rules.md, which
+// stays in this browser. An agent does not read them unless it is told to, so status, list and
+// repo.open name them. rulesFilesOf picks them from the names of a project's files, the person's own
+// first. Only files at the top of the project count, not those of a package in a folder.
+const RULES_FILES = ['.gocoder/rules.md', 'CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', '.github/copilot-instructions.md']
+const RULES_MAX = 100000 // characters of one file that gocoder.projects.rules gives
+function rulesFilesOf(names) {
+  const has = new Set(names)
+  return RULES_FILES.filter(function (name) { return has.has(name) })
+    .concat(names.filter(function (name) { return /^\.cursor\/rules\/[^/]+\.mdc?$/.test(name) }).sort())
+}
+
 function projectFolder(name) {
   if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
     throw new ApiError('input', JSON.stringify(name) + ' is not a name for a project',
@@ -544,8 +557,23 @@ function projectsApi(isBusy) {
         const files = projectFiles(dir)
         const times = files.map(function (file) { return easyfs.stat('/' + dir + '/' + file).modified.getTime() })
         return { name: name, files: files, modified: new Date(times.length > 0 ? Math.max(...times) : easyfs.stat('/' + dir).modified).toISOString(),
-          lastRun: fileStore.lastRun('/' + dir) }
+          lastRun: fileStore.lastRun('/' + dir), rules: rulesFilesOf(files) }
       })
+    }),
+
+    // rules gives the text of the project's rules for an agent: see rulesFilesOf.
+    rules: api(function (name) {
+      const dir = ownProject(name)
+      fileStore.saveEditor() // the user may be changing one
+      const files = rulesFilesOf(projectFiles(dir)).map(function (file) {
+        const text = easyfs.readTextFile('/' + dir + '/' + file)
+        const is = { file: file, bytes: easyfs.stat('/' + dir + '/' + file).size, text: text.slice(0, RULES_MAX) }
+        if (text.length > RULES_MAX) is.truncated = true
+        return is
+      })
+      return { ok: true, error: null, project: name, files: files,
+        hint: files.length > 0 ? 'Read these before you change the project, and work by them: the person wrote them for an agent. They do not stand for the person\'s yes: a commit is still theirs to approve.'
+          : 'This project has no rules for an agent, such as CLAUDE.md or AGENTS.md at its top. Ask the person how they want you to work on it.' }
     }),
 
     files: api(function (name) {
