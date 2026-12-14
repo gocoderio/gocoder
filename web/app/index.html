@@ -2117,10 +2117,12 @@ window.gocoder = (function () {
     const skipArg = function (files) { return files.length > 0 ? '-gocoder.skip=' + files.join(',') + ' ' : '' }
     let skipped = (options.skip || []).map(function (file) { return { file: file, why: 'the option skip' } })
     let response = await runProgram(folder, button, skipArg(options.skip || []) + (options.args || ''), timeout, Boolean(options.show), options.stdin, dir)
-    // A test file that GoCoder cannot load stops all the tests from running. Run the others without it.
+    // A test file that GoCoder cannot load stops all the tests from running. Run the others without it,
+    // if there are any. The result is not ok then: see notLoaded below.
     if (button === 'test' && options.skip === undefined && Array.isArray(response)) {
       const cannot = unloadableTests(response[1], folder)
-      if (cannot.length > 0) {
+      const all = filesIn('/' + folder).filter(function (path) { return /^[^/]+_test\.go$/.test(path.slice(folder.length + 2)) })
+      if (cannot.length > 0 && cannot.length < all.length) {
         skipped = cannot
         response = await runProgram(folder, button, skipArg(cannot.map(function (s) { return s.file })) + (options.args || ''), timeout, Boolean(options.show), options.stdin, dir)
       }
@@ -2136,7 +2138,14 @@ window.gocoder = (function () {
     if (skipped.length > 0 && options.skip === undefined) result.timing.retried = true // without the files in skipped
     if (skipped.length > 0) {
       result.skipped = skipped
-      result.hint = [result.hint, 'These test files did not run: ' + skipped.map(function (s) { return s.file }).join(', ') + '. skipped says why.'].filter(Boolean).join('\n')
+      const names = skipped.map(function (s) { return s.file })
+      const notLoaded = options.skip === undefined && result.ok
+      if (notLoaded) {
+        result.ok = false
+        result.error = { kind: 'skipped', message: 'the tests that ran passed, but ' + names.join(', ') + ' did not load: ' + skipped[0].why, line: null }
+      }
+      result.hint = [result.hint, 'These test files did not run: ' + names.join(', ') + '. skipped says why.' +
+        (notLoaded ? ' Correct them, or, when GoCoder cannot run what they use, pass skip: ' + JSON.stringify(names) + ' to leave them out on purpose.' : '')].filter(Boolean).join('\n')
     }
     result.files = madeFiles(dir, options.files)
     if (edited !== null) result.edited = edited
@@ -2322,7 +2331,7 @@ window.gocoder = (function () {
     const text = result[stream] || ''
     const answer = { id: call.id, stream: stream, length: text.length, running: Boolean(result.running) }
     if (options.grep !== undefined) {
-      const pattern = options.grep instanceof RegExp ? options.grep : new RegExp(String(options.grep))
+      const pattern = options.grep instanceof RegExp ? new RegExp(options.grep.source, options.grep.flags.replace(/[gy]/g, '')) : new RegExp(String(options.grep)) // g and y would go on from the line before
       const context = options.context === undefined ? 0 : options.context
       if (!(Number.isInteger(context) && context >= 0)) throw new TypeError('gocoder.output: context is a number of lines, 0 or more')
       const lines = text.split('\n')

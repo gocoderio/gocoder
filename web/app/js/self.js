@@ -30,8 +30,11 @@ async function selfBase() {
   const site = await siteSource()
   if (!kept) return site
   const base = await kept.json()
-  // A file that is as GoCoder has it now is no change, also when the project was made from an older
-  // GoCoder: it was committed another way, such as with gocoder.repo.commit.
+  // While this site is the one of when base was kept, base can be newer, with commits that are not
+  // deployed: then a file that is as on the site can be one whose commit the person undoes.
+  if (kept.headers.get('X-Site') === await hashOf(JSON.stringify(site))) return base
+  // The site was deployed since. A file that is as GoCoder has it now is no change, also when the project
+  // was made from an older GoCoder: it was committed another way, such as with gocoder.repo.commit.
   let files = {}
   try { files = selfFiles() } catch (err) {}
   for (const name of new Set(Object.keys(site).concat(Object.keys(base)))) {
@@ -41,6 +44,12 @@ async function selfBase() {
     }
   }
   return base
+}
+
+// keepSelfBase keeps source as what changes are counted from, with which site this was on.
+async function keepSelfBase(source) {
+  const site = await hashOf(JSON.stringify(await siteSource()))
+  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(source), { headers: { 'Content-Type': 'application/json', 'X-Site': site } }))
 }
 
 // isSelf tells whether the folder is the project with GoCoder's source, or in it.
@@ -87,13 +96,19 @@ async function openSelf(fresh) {
   }
   writeProject(SELF, source)
   closeRemoved()
-  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(source), { headers: { 'Content-Type': 'application/json' } }))
+  await keepSelfBase(source)
   return savedTo({ ok: true, error: null, project: 'gocoder', path: '/' + SELF, files: Object.keys(source), changed: [] })
 }
 
 // GoCoder's Go files are those in the folder itself, without the tests.
 function goFilesOf(files) {
   return Object.fromEntries(Object.entries(files).filter(function ([name]) { return /^[^/]+\.go$/.test(name) && !name.endsWith('_test.go') }))
+}
+
+// isBrowserGo tells whether a Go file is one for the browser, and not for other systems, as
+// gocoder_native.go is, by its build line.
+function isBrowserGo(text) {
+  return !/^\/\/go:build .*(!wasm|!js|ignore)/m.test(text.split('\n').slice(0, 5).join('\n'))
 }
 
 async function hashOf(text) {
@@ -567,7 +582,7 @@ async function restoreSelf() {
   notInPreview()
   const at = localStorage.getItem('gocoder-backup')
   if (!at) throw new ApiError('missing', 'there is no backup of the files', 'gocoder.self.use() makes one.')
-  setTimeout(function () { fileStore.restore() }, 0)
+  await fileStore.restore()
   return { ok: true, error: null, at: at, hint: 'The files are put back as they were at ' + at + ', and the page loads again.' }
 }
 
@@ -606,7 +621,10 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
     button.onclick = function () {
       if (button.dataset.sure) {
         button.disabled = true
-        fileStore.restore()
+        fileStore.restore().catch(function (err) {
+          text.textContent = 'The backup could not be put back: ' + err.message + '. Your files are as they were, and are saved as before.'
+          button.disabled = false
+        })
       } else {
         button.dataset.sure = 'yes'
         button.textContent = 'Click again: changes since the backup are lost'
@@ -655,12 +673,11 @@ async function goTestSelf(options) {
     timing.github = Math.round(performance.now() - began)
   }
   // The files of GoCoder for the browser: not those for other systems, such as gocoder_native.go.
-  const header = function (text) { return text.split('\n').slice(0, 5).join('\n') }
   const goFiles = {}
   const left = {}
   for (const [name, text] of Object.entries(goFilesOf(files))) {
-    if (/^\/\/go:build .*(!wasm|!js|ignore)/m.test(header(text))) left[name] = text
-    else goFiles[name] = text
+    if (isBrowserGo(text)) goFiles[name] = text
+    else left[name] = text
   }
   // Go code without its comments and strings, in which a test's own test programs are.
   const code = function (text) { return text.replace(/\x60[^\x60]*\x60/g, '""').replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '') }

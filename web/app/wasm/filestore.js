@@ -223,12 +223,37 @@ const fileStore = (function () {
       done(read.objectStore('state').getAllKeys()), done(read.objectStore('state').getAll())])
     const write = to.transaction(['files', 'state'], 'readwrite')
     const files = write.objectStore('files'), states = write.objectStore('state')
-    files.clear()
-    states.clear()
-    paths.forEach(function (path, i) { files.put(contents[i], path) })
-    keys.forEach(function (key, i) { states.put(values[i], key) })
+    try {
+      files.clear()
+      states.clear()
+      paths.forEach(function (path, i) { files.put(contents[i], path) })
+      keys.forEach(function (key, i) { states.put(values[i], key) })
+    } catch (err) {
+      write.abort() // or it would clear them all the same
+      throw err
+    }
     await done(write)
     return paths.length
+  }
+
+  // replaceSaved runs change, which replaces all that is saved, in one transaction, and loads the page
+  // again. Nothing is saved meanwhile. If change fails, all is as it was.
+  async function replaceSaved(change) {
+    const before = { typed: typed, failure: failure }
+    paused = true
+    typed = false
+    failure = null
+    try {
+      await saving
+      await change()
+    } catch (err) {
+      typed = before.typed
+      failure = before.failure
+      paused = false
+      schedule()
+      throw err
+    }
+    setTimeout(function () { location.reload() }, 0) // a script that asked for it gets its answer first
   }
 
   return {
@@ -351,30 +376,24 @@ const fileStore = (function () {
       try { return await copy(db, other) } finally { other.close() }
     },
 
-    // restore puts back what backup copied, and loads the page again.
+    // restore puts back what backup copied, and loads the page again. When that does not work, the
+    // files are as they were, saving goes on, and it throws why.
     restore: async function () {
-      paused = true
-      typed = false
-      failure = null
-      await saving
-      const other = await openDatabase(BACKUP)
-      try { await copy(other, db || await openDatabase()) } finally { other.close() }
-      location.reload()
+      await replaceSaved(async function () {
+        const other = await openDatabase(BACKUP)
+        try { await copy(other, db || await openDatabase()) } finally { other.close() }
+      })
     },
 
     // reset deletes all that is saved, and loads the page again.
     reset: async function () {
-      paused = true
-      typed = false
-      failure = null
-      await saving
-      if (db) {
+      await replaceSaved(async function () {
+        if (!db) return
         const transaction = db.transaction(['files', 'state'], 'readwrite')
         transaction.objectStore('files').clear()
         transaction.objectStore('state').clear()
         await done(transaction)
-      }
-      location.reload()
+      })
     },
   }
 })()

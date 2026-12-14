@@ -52,9 +52,33 @@ async function github(op, args, ms) {
       if (githubWaiting.delete(id)) resolve({ error: { kind: 'timeout', message: GITHUB_PAGE + ' did not answer in ' + (ms || 120000) / 1000 + ' s' } })
     }, ms || 120000)
   })
+  if (reply.error && reply.error.kind === 'permission') askPermission(reply.error.details)
   if (reply.error) throw new ApiError(reply.error.kind, reply.error.message, reply.error.hint, reply.error.details)
   return reply.result
 }
+
+// askPermission shows, in the page, that GoCoder may not use a repository yet, with a link to where the
+// person allows it: a page of commit.gocoder.io, as programs can click on this one. wanted is { repo, allow }.
+function askPermission(wanted) {
+  if (!wanted || !String(wanted.allow).startsWith(GITHUB_PAGE + '/allow?')) return
+  const old = document.querySelector('#githubPermission')
+  if (old) old.remove()
+  const card = document.createElement('div')
+  card.id = 'githubPermission'
+  card.setAttribute('role', 'alertdialog')
+  card.setAttribute('aria-label', 'GoCoder wants to use ' + wanted.repo)
+  card.style.cssText = 'position: fixed; left: 12px; bottom: 64px; z-index: 81; width: min(420px, 90vw); padding: 12px 14px; background: #fff;' +
+    ' border: 1px solid #c9d7f0; border-left: 4px solid #1a73e8; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif; color: #222'
+  card.innerHTML = '<b>Allow GoCoder to use this repository?</b><p style="margin: 4px 0 8px"><code></code> needs your permission once in this browser. Then try again.</p>' +
+    '<a target="_blank" rel="noopener">Open the page to allow it</a> <button type="button">Not now</button>'
+  card.querySelector('code').textContent = wanted.repo
+  const link = card.querySelector('a')
+  link.href = wanted.allow
+  link.onclick = card.querySelector('button').onclick = function () { setTimeout(function () { card.remove() }, 0) }
+  document.body.appendChild(card)
+}
+
+const COMMIT_WAIT = 600000 // milliseconds: each file of a commit is a request, and one that goes on after this is not known here
 
 // blobSha is the name that git gives a file with these bytes.
 async function blobSha(bytes) {
@@ -433,7 +457,7 @@ function repoApi() {
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const branch = options.branch || c.meta.ref
       const began = performance.now()
-      const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit })
+      const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit }, COMMIT_WAIT)
       // The project now has what is on GitHub: later changes are counted from here.
       const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base), local: Object.assign({}, c.meta.local) })
       for (const file of c.changed.concat(c.added)) {
@@ -480,19 +504,40 @@ async function commitSelf(options) {
     else put[file] = files[file]
     shas[file] = base[file] === undefined ? null : await blobSha(new TextEncoder().encode(base[file]))
   }
-  const made = await github('commit', { repo: 'gocoderio/gocoder', branch: 'test', message: options.message, files: put, deletes: deletes, base: shas })
+  const made = await github('commit', { repo: 'gocoderio/gocoder', branch: 'test', message: options.message, files: put, deletes: deletes, base: shas }, COMMIT_WAIT)
   // What is committed is now what changes are counted from.
   const now = Object.assign({}, base, put)
   deletes.forEach(function (file) { delete now[file] })
-  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(now), { headers: { 'Content-Type': 'application/json' } }))
+  await keepSelfBase(now)
   try { localStorage.setItem('gocoder.selfCommit', made.commit) } catch (err) {}
   return Object.assign({ ok: true, error: null }, made, {
     hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
 }
 
+// newSelfFiles lists the files of GoCoder's source at commit that are not in names. build.json has
+// which files of the repository scripts/selfbuild.go takes.
+async function newSelfFiles(commit, names) {
+  const config = await (await fetch('/self/build.json', { cache: 'no-cache' })).json()
+  const response = await fetch('https://api.github.com/repos/gocoderio/gocoder/git/trees/' + commit + '?recursive=1')
+  if (!response.ok) throw new Error('GitHub answered ' + response.status)
+  const wanted = selfFileMatcher(config)
+  return (await response.json()).tree.filter(function (entry) { return entry.type === 'blob' && !names.includes(entry.path) && wanted(entry.path) })
+    .map(function (entry) { return entry.path })
+}
+
+// selfFileMatcher tells whether a path of the repository is one of GoCoder's source, by the patterns of
+// Go's filepath.Glob in config.files, and not a library's. Go files are those in the folder itself.
+function selfFileMatcher(config) {
+  const patterns = config.files.concat('*.go').map(function (pattern) {
+    return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*') + '$')
+  })
+  const libraries = new RegExp(config.libraries)
+  return function (path) { return patterns.some(function (p) { return p.test(path) }) && !libraries.test(path) }
+}
+
 // syncSelf takes into the project "gocoder" what is newer on the branch test, and keeps the changes
 // made here: a file that changed both here and on test stays as it is here, and is in conflicts. Then
-// changes are counted from test as it is now. Files that are new on test are not taken in.
+// changes are counted from test as it is now.
 async function syncSelf() {
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
@@ -503,11 +548,25 @@ async function syncSelf() {
   const have = {}
   for (const name of names) if (base[name] !== undefined) have[name] = await blobSha(new TextEncoder().encode(base[name]))
   const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: names, have: have }, 120000)
-  const fromGitHub = performance.now() - began
   const write = {}
   const remove = []
   const updated = []
   const conflicts = []
+  // Files that are new on test. Without them the others may not work, so an error here is one of sync.
+  let added = []
+  try {
+    added = await newSelfFiles(got.commit, names)
+  } catch (err) {
+    throw new ApiError('github', 'could not see which files are new on test: ' + err.message, 'Nothing was taken in. Try again later.')
+  }
+  if (added.length) {
+    const more = await github('read', { repo: 'gocoderio/gocoder', ref: got.commit, only: added }, 120000)
+    for (const [name, content] of Object.entries(more.files)) {
+      if (name.endsWith('.go') && !isBrowserGo(content.text || '')) continue // for other systems: not in the source here
+      got.files[name] = content
+    }
+  }
+  const fromGitHub = performance.now() - began
   for (const [name, content] of Object.entries(got.files)) {
     if (content.text === undefined) continue
     const mine = files[name] !== base[name]
@@ -529,7 +588,7 @@ async function syncSelf() {
     const removed = await gocoder.projects.remove('gocoder', remove)
     if (!removed.ok) throw new ApiError(removed.error.kind, removed.error.message, removed.error.hint)
   }
-  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(base), { headers: { 'Content-Type': 'application/json' } }))
+  await keepSelfBase(base)
   try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
   const result = { ok: true, error: null, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(),
     timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }

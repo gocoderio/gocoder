@@ -140,6 +140,8 @@ func main() {
 		"goVersion": strings.TrimSpace(run("env", "GOVERSION")),
 		"modinfo":   string(modinfo[1]),
 		"goFiles":   goFiles,
+		"files":     pageFiles, // with libraries, for gocoder.self.sync to know which new files to take
+		"libraries": libraries.String(),
 		"zip":       map[string]any{"file": "src.zip", "hash": hash(zip), "bytes": len(zip)},
 		"tools":     tools,
 		"parts":     all,
