@@ -33,8 +33,46 @@ test('Approve spins, and nothing moves while it commits', async function (t) {
   t.match(bar.querySelector('.rvNote').textContent, /Committing/)
   finish({ ok: false, error: { kind: 'test', message: 'only a test, nothing was committed' } })
   await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
-  t.equal(button.textContent, 'Approve & commit to test')
+  t.equal(button.textContent, 'Approve & commit to gocoderio/gocoder · test')
   t.match(bar.querySelector('.rvNote').textContent, /only a test/)
+})
+
+test('whereTo names the repository and the branch that a round commits to', function (t) {
+  t.equal(rounds.whereTo({ project: null, branch: 'test' }), 'gocoderio/gocoder · test')
+  t.equal(rounds.whereTo({ project: 'app', repo: 'someone/app', branch: 'gocoder/fix' }), 'someone/app · gocoder/fix')
+  t.equal(rounds.whereTo({ project: 'app', branch: 'gocoder/fix' }), 'app · gocoder/fix', 'a round from before the repository was kept')
+  t.equal(rounds.whereTo({ project: 'app' }), 'app', 'a round that has no review yet')
+  t.equal(rounds.whereTo({}), 'GoCoder')
+})
+
+test('the review of a project names its repository on the button, and the list of rounds can show one repository', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  const name = 'jstest-round'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  await gocoder.rounds.start('A round of a test, for a project')
+  t.after(function () { return gocoder.rounds.end() })
+  const shown = await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })
+  t.ok(shown.ok, JSON.stringify(shown.error))
+  t.equal(document.querySelector('.rvBar .rvMain').textContent, 'Approve & commit to someone/thing · gocoder/a-fix')
+  t.equal((await gocoder.rounds.status()).round.repo, 'someone/thing')
+
+  document.querySelector('#diffView').remove() // the list is not over a diff
+  t.click('#roundsButton')
+  t.after(function () { const drawer = document.querySelector('#roundsDrawer'); if (drawer) drawer.hidden = true })
+  const pick = document.querySelector('#roundsDrawer select')
+  t.ok(pick, 'a choice of repository')
+  t.ok(document.querySelectorAll('#roundsDrawer .rdCard').length > 1, 'all the rounds at first')
+  pick.value = name
+  pick.dispatchEvent(new Event('change'))
+  const cards = document.querySelectorAll('#roundsDrawer .rdCard')
+  t.equal(cards.length, 1)
+  t.match(cards[0].textContent, /someone\/thing · gocoder\/a-fix/)
+  pick.value = ''
+  pick.dispatchEvent(new Event('change'))
+  t.ok(document.querySelectorAll('#roundsDrawer .rdCard').length > 1, 'all again')
 })
 
 test('Ask for changes gives the agent what the person wrote', async function (t) {

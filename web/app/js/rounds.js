@@ -12,6 +12,7 @@ const rounds = (function () {
   let strip = null
   let drawer = null
   let pending = null // the person's answer to the last review, once they have given it
+  let only = '' // the rounds that the drawer shows: of this project, '.' for GoCoder itself, or '' for all
   const waiting = [] // the calls of gocoder.rounds.answer that wait for it
 
   const load = function () {
@@ -55,6 +56,7 @@ const rounds = (function () {
     '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
+    '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
     '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
     '#roundsDrawer .rdCard.working { border-left-color: #1a73e8 } #roundsDrawer .rdCard.review { border-left-color: #f9ab00 }',
     '#roundsDrawer .rdCard.committed { border-left-color: #188038 } #roundsDrawer .rdCard.discarded, #roundsDrawer .rdCard.failed { border-left-color: #c5221f }',
@@ -73,6 +75,13 @@ const rounds = (function () {
     '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
   ].join('\n')
   document.head.appendChild(css)
+
+  // whereTo names where the commit of a round goes: the repository and the branch, as far as they are
+  // known. A person with projects from several repositories must see which one a review commits to.
+  function whereTo(round) {
+    if (!round.project) return round.branch ? 'gocoderio/gocoder · ' + round.branch : 'GoCoder'
+    return (round.repo || round.project) + (round.branch ? ' · ' + round.branch : '')
+  }
 
   // The strip: who has the controls.
   function showStrip() {
@@ -112,14 +121,24 @@ const rounds = (function () {
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
-    list.slice().reverse().forEach(function (round) {
+    // With rounds of more than one repository, the person can choose to see those of one.
+    const names = new Map()
+    list.forEach(function (round) { names.set(round.project || '.', round.project ? round.repo || round.project : 'gocoderio/gocoder') })
+    const pick = drawer.querySelector('select')
+    if (!names.has(only)) only = ''
+    pick.hidden = names.size < 2
+    pick.textContent = ''
+    pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
+    names.forEach(function (label, key) { pick.appendChild(Object.assign(element('option', label), { value: key })) })
+    pick.value = only
+    list.slice().reverse().filter(function (round) { return only === '' || (round.project || '.') === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       card.appendChild(element('span', round.state === 'review' ? 'waits for you' : round.state, 'rdState'))
       card.appendChild(element('div', round.goal, 'rdGoal'))
       const files = round.files || []
       const added = files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
       const removed = files.reduce(function (n, f) { return n + (f.removed || 0) }, 0)
-      const meta = [new Date(round.started).toLocaleString(), (round.project || 'GoCoder')]
+      const meta = [new Date(round.started).toLocaleString(), whereTo(round)]
       if (files.length) meta.push(files.length + ' files, +' + added + ' −' + removed)
       if (round.ended) meta.push(seconds(round.ended - round.started))
       card.appendChild(element('div', meta.join(' · '), 'rdMeta'))
@@ -157,8 +176,12 @@ const rounds = (function () {
       drawer.id = 'roundsDrawer'
       drawer.setAttribute('role', 'region')
       drawer.setAttribute('aria-label', 'Rounds of the agent')
-      drawer.innerHTML = '<div class="rdHead"><span>Rounds</span><button type="button" aria-label="close">×</button></div><div class="rdBody"></div>'
+      drawer.innerHTML = '<div class="rdHead"><span>Rounds</span><select aria-label="Show the rounds of" hidden></select><button type="button" aria-label="close">×</button></div><div class="rdBody"></div>'
       drawer.querySelector('button').onclick = function () { drawer.hidden = true }
+      drawer.querySelector('select').onchange = function () {
+        only = this.value
+        showDrawer()
+      }
       document.body.appendChild(drawer)
     } else {
       drawer.hidden = !drawer.hidden
@@ -235,7 +258,7 @@ const rounds = (function () {
       b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
-    add('Approve & commit' + (round.branch ? ' to ' + round.branch : ''), 'approved', true)
+    add('Approve & commit to ' + whereTo(round), 'approved', true)
     add('Ask for changes', 'changes')
     add('Discard', 'discarded')
     bar.appendChild(buttons)
@@ -388,6 +411,7 @@ const rounds = (function () {
 
   return {
     after: after,
+    whereTo: whereTo,
     note: note,
     restore: restore,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
@@ -418,7 +442,12 @@ const rounds = (function () {
           if (options.project !== undefined && typeof options.branch !== 'string') {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.review: for a project from GitHub, give branch too, such as "gocoder/fix-tests"' } }
           }
-          update(round.id, { state: 'review', project: options.project || null, branch: options.project ? options.branch : 'test',
+          // The repository of a project from GitHub, which the review names: see whereTo.
+          let repo = null
+          if (options.project) {
+            try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
+          }
+          update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '' })
           pending = null
           const shown = await showReview(current())
