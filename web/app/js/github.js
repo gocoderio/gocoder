@@ -219,8 +219,49 @@ function apiCall(fn) {
   }
 }
 
+// gitignoreOf gives a function that tells whether git leaves a file out, by the .gitignore files given
+// as { path: text }: each one's rules are for the files of its folder, a deeper one's after, and the last
+// rule that matches wins. ! keeps a file, a rule with a / in it (not at its end) is from its folder, and a
+// rule that ends in / is of folders, which covers their files.
+function gitignoreOf(texts) {
+  const rules = []
+  Object.keys(texts).sort(function (a, b) { return a.split('/').length - b.split('/').length }).forEach(function (path) {
+    const folder = path.slice(0, path.length - '.gitignore'.length)
+    for (let line of texts[path].split('\n')) {
+      line = line.replace(/\r$/, '').replace(/(^|[^\\])\s+$/, '$1')
+      if (line === '' || line.startsWith('#')) continue
+      const keep = line.startsWith('!')
+      if (keep) line = line.slice(1)
+      const folders = line.endsWith('/')
+      if (folders) line = line.slice(0, -1)
+      const anchored = line.includes('/')
+      line = line.replace(/^\//, '')
+      let re = ''
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i]
+        if (line.startsWith('**/', i)) { re += '(?:.*/)?'; i += 2 }
+        else if (line.startsWith('/**', i) && i + 3 === line.length) { re += '/.*'; i += 2 }
+        else if (line.startsWith('**', i)) { re += '.*'; i += 1 }
+        else if (c === '*') re += '[^/]*'
+        else if (c === '?') re += '[^/]'
+        else if (c === '[') { const end = line.indexOf(']', i + 1); if (end < 0) re += '\\['; else { re += '[' + line.slice(i + 1, end).replace(/^!/, '^').replace(/\\/g, '\\\\') + ']'; i = end } }
+        else if (c === '\\' && i + 1 < line.length) { i++; re += line[i].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') }
+        else re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+      }
+      const start = folder.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + (anchored ? '' : '(?:.*/)?')
+      rules.push({ keep: keep, test: new RegExp('^' + start + re + (folders ? '/.+' : '(?:/.+)?') + '$') })
+    }
+  })
+  return function (file) {
+    let out = false
+    for (const rule of rules) if (rule.test.test(file)) out = !rule.keep
+    return out
+  }
+}
+
 // repoChanges tells what has changed in a project from gocoder.repo.open since it was opened, or last
-// committed: { dir, meta, now, changed, added, deleted }, where now has the blob sha of each file.
+// committed: { dir, meta, now, changed, added, deleted, ignored }, where now has the blob sha of each file.
+// ignored are new files that .gitignore leaves out, such as .env, which are not added, as with git.
 async function repoChanges(name) {
   const dir = ownProject(name)
   const metaPath = '/' + dir + '/' + REPO_META
@@ -239,14 +280,19 @@ async function repoChanges(name) {
     now[file] = await blobSha(easyfs.readFile(path))
   }
   const local = meta.local || {} // files that are not here byte for byte as GitHub has them, such as with a byte order mark
+  const ignores = {}
+  for (const file of Object.keys(now)) if (file === '.gitignore' || file.endsWith('/.gitignore')) ignores[file] = easyfs.readTextFile('/' + dir + '/' + file)
+  const ignoredFile = gitignoreOf(ignores)
   const changed = []
   const added = []
+  const ignored = []
   for (const [file, sha] of Object.entries(now)) {
-    if (!(file in meta.base)) added.push(file)
+    if (!(file in meta.base) && ignoredFile(file)) { ignored.push(file); delete now[file] }
+    else if (!(file in meta.base)) added.push(file)
     else if ((local[file] || meta.base[file]) !== sha) changed.push(file)
   }
   const deleted = Object.keys(meta.base).filter(function (file) { return !(file in now) })
-  return { dir: dir, meta: meta, now: now, changed: changed.sort(), added: added.sort(), deleted: deleted.sort() }
+  return { dir: dir, meta: meta, now: now, changed: changed.sort(), added: added.sort(), deleted: deleted.sort(), ignored: ignored.sort() }
 }
 
 // lineDiff gives the edit script from a to b, arrays of lines: [{ op: ' ' | '-' | '+', line }], by

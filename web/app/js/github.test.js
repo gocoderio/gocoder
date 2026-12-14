@@ -34,3 +34,27 @@ test('the commit page tells how far it is, without answering yet', async functio
   t.deepEqual(told, { done: 3, total: 9 })
   t.equal(answered, false, 'still waiting for the answer')
 })
+
+test('gitignoreOf reads .gitignore files as git does: last rule wins, ! keeps, / anchors, a folder rule covers its files', function (t) {
+  const ignored = gitignoreOf({ '.gitignore': '# settings\n.env\n.env.*.local\n!.env.example\nnode_modules/\n/dist\n*.log\nsub/**/tmp\n', 'web/.gitignore': 'cache\n!keep.log\n' })
+  const yes = ['.env', 'web/.env', '.env.dev.local', 'node_modules/a/b.js', 'dist/x.js', 'a/b.log', 'web/cache/x', 'sub/a/b/tmp/f', 'sub/tmp/f']
+  const no = ['.env.example', 'web/dist/x.js', 'web/keep.log', 'cache/x', 'src/main.tsx', 'envy', 'distx/y']
+  yes.forEach(function (f) { t.ok(ignored(f), f + ' is ignored') })
+  no.forEach(function (f) { t.ok(!ignored(f), f + ' is not ignored') })
+})
+
+test('the changes of a project from GitHub leave out new files that .gitignore ignores, as git does', async function (t) {
+  const name = 'jstest-gitignore'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const made = await gocoder.projects.create(name, { '.gitignore': '.env\n*.log\n', 'kept.log': 'a\n', 'main.ts': 'x\n' })
+  t.ok(made.ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const sha = async function (text) { return blobSha(new TextEncoder().encode(text)) }
+  const base = { '.gitignore': await sha('.env\n*.log\n'), 'kept.log': await sha('a\n'), 'main.ts': await sha('x\n') }
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'main', commit: 'c', base: base }))
+  await gocoder.projects.write(name, { '.env': 'VITE_X=1\n', 'new.ts': 'y\n', 'kept.log': 'b\n', 'debug.log': 'z\n' })
+  const c = await repoChanges(name)
+  t.deepEqual(c.added, ['new.ts'])
+  t.deepEqual(c.changed, ['kept.log'], 'a file of the repository is kept, as git keeps it')
+  t.deepEqual(c.ignored, ['.env', 'debug.log'])
+})
