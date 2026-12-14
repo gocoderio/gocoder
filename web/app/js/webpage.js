@@ -422,6 +422,26 @@ function inPage() {
     tell({ error: event.error ? show(event.error) : event.message })
   }, true)
   addEventListener('unhandledrejection', function (event) { tell({ error: show(event.reason) }) })
+  // A page here has no address of its own, and one that goes to another address would leave its frame
+  // blank. A link to another address is not followed: the page says where it goes, without what is after
+  // the ?, which often holds a key. A script that sends the page away, as for a sign-in at another site,
+  // cannot be stopped, nor asked where to: the page tells GoCoder that it leaves, which then says so
+  // in its place.
+  addEventListener('click', function (event) {
+    const link = event.target && event.target.closest && event.target.closest('a[href]')
+    if (!link || event.defaultPrevented || link.hasAttribute('download') || !/^https?:$/.test(link.protocol)) return
+    event.preventDefault()
+    // A link to a place in the page, such as #pricing, would leave too, as the page has no address: it scrolls there.
+    const place = link.getAttribute('href')
+    if (place.startsWith('#')) {
+      let to = null
+      try { to = document.getElementById(decodeURIComponent(place.slice(1))) } catch (err) {}
+      if (to) to.scrollIntoView()
+      return
+    }
+    tell({ error: 'the page tried to go to ' + link.origin + link.pathname + ': a page here has no address of its own and cannot leave, so a link to another site does not work here' })
+  })
+  addEventListener('beforeunload', function () { tell({ leaving: true }) })
   addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + ')' + (/^(https:|blob)/.test(event.blockedURI) ? '' : ': only https addresses') }) })
   for (const name of ['localStorage', 'sessionStorage']) {
     const kept = new Map()
@@ -447,6 +467,9 @@ function inPage() {
   addEventListener('load', function () { setTimeout(function () { tell({ loaded: true }) }, 100) })
 }
 
+
+// What GoCoder says of a page whose script sent it to another address: see inPage.
+const LEFT_PAGE = 'the page went to another address, which a page here cannot do, as it has no address of its own: a sign-in at another site, such as with Apple or Google, does not work here'
 
 const webPage = (function () {
   let panel = null
@@ -477,12 +500,28 @@ const webPage = (function () {
       shown.errors.push(text)
       if (shown.onNote) shown.onNote(text, 'error')
     }
+    // Tailwind's script (see tailwindOf) warns that it is not for production, which a page here is not.
+    if (data.console && /^cdn\.tailwindcss\.com should not be used in production/.test(String(data.console.text))) return
     if (data.console && shown.console.length < 200) {
       const line = { level: String(data.console.level), text: shown.find(String(data.console.text)).slice(0, 2000) }
       shown.console.push(line)
       if (shown.onNote) shown.onNote(line.text, line.level)
     }
     if (data.loaded) shown.loaded()
+    if (data.leaving && !shown.left) {
+      // Its frame would be blank, or show what another site answers: it says what happened instead.
+      shown.left = true
+      shown.errors.push(LEFT_PAGE)
+      if (shown.onNote) shown.onNote(LEFT_PAGE, 'error')
+      Array.from(shown.answers.values()).forEach(function (answer) { answer({ failed: LEFT_PAGE }) })
+      shown.frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="font: 15px/1.5 system-ui, sans-serif; padding: 2em; color: #333; max-width: 34em">' +
+        '<p><b>The page went to another address.</b></p><p>A page in GoCoder has no address of its own, so it cannot go to another site and come back: a sign-in at another site, such as with Apple or Google, does not work here.</p>' +
+        '<button type="button" style="font: inherit; padding: 4px 12px" onclick="parent.postMessage({ gocoderPage: true, again: true }, \'*\')">Show the page again</button>'
+    }
+    if (data.again && shown.left) {
+      shown.left = false
+      shown.frame.srcdoc = shown.html
+    }
     if (data.answer && shown.answers.has(data.answer.id)) shown.answers.get(data.answer.id)(data.answer)
   })
 
@@ -556,6 +595,7 @@ const webPage = (function () {
   // ask runs the text of a function's body in the page, and resolves to its answer.
   function ask(page, check, ms) {
     const id = String(Math.random())
+    if (page.left) return Promise.resolve({ failed: LEFT_PAGE }) // nothing is there to answer
     return new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve({ failed: 'the page gave no answer in ' + ms / 1000 + ' s' }) }, ms)
       page.answers.set(id, function (answer) { clearTimeout(timer); resolve(answer) })
@@ -590,7 +630,7 @@ const webPage = (function () {
     const frame = document.createElement('iframe')
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
-    const page = shown = { frame: frame, find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
+    const page = shown = { frame: frame, html: built.html, left: false, find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
       page.loaded = function () { clearTimeout(timer); resolve(true) }

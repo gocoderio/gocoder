@@ -96,6 +96,7 @@ test('a page shows with the styles that Tailwind makes of its classes, its setti
   const got = await gocoder.web.show({ project: project, timeout: 20000, check: 'const p = document.querySelector("#p")\nfor (let i = 0; i < 100 && getComputedStyle(p).color !== "rgb(1, 2, 3)"; i++) await new Promise(r => setTimeout(r, 100))\nreturn getComputedStyle(p).color + " " + getComputedStyle(p).fontWeight' })
   t.equal(got.error, null, JSON.stringify(got.error))
   t.deepEqual(got.check, { ok: true, value: 'rgb(1, 2, 3) 700' })
+  t.ok(!got.console.some(function (line) { return /cdn\.tailwindcss\.com should not be used/.test(line.text) }), 'not what Tailwind says of its script')
   t.ok(!got.warnings.some(function (w) { return /Tailwind/.test(w.message) }))
 })
 
@@ -223,6 +224,29 @@ test('timers in the page of a test run at their own speed', async function (t) {
   const got = await gocoder.web.show({ project: project, check: 'const began = performance.now()\nfor (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 10))\nreturn performance.now() - began' })
   t.equal(got.error, null, JSON.stringify(got.error))
   t.ok(got.check.value < 1000, 'five timers of 10 ms took ' + Math.round(got.check.value) + ' ms')
+})
+
+test('a link to another address does not take the page there: it stays, and says where the link goes', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('document.querySelector("#p")!.textContent = "here"\n'), { 'index.html': '<p id="p">hi</p><a id="out" href="https://example.com/auth/authorize?token=secret#x"><b>out</b></a><a id="in" href="#low">in</a><div style="height: 3000px"></div><i id="low">low</i><script type="module" src="/main.ts"></script>' }))
+  const got = await gocoder.web.show({ project: project, check: 'document.querySelector("#in").click()\ndocument.querySelector("#out b").click()\nawait new Promise(r => setTimeout(r, 300))\nreturn document.querySelector("#p").textContent + (scrollY > 1000 ? " and scrolled" : "")' })
+  t.deepEqual(got.check, { ok: true, value: 'here and scrolled' }, 'a link to a place in the page scrolls there')
+  t.equal(got.errors.length, 1, JSON.stringify(got.errors))
+  t.match(got.errors[0], /^the page tried to go to https:\/\/example\.com\/auth\/authorize: /)
+  t.ok(!/secret/.test(got.errors[0]), 'without what is after the ?')
+})
+
+test('a page that goes to another address, as for a sign-in, is not left blank: GoCoder says why, and can show it again', async function (t) {
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\nsetTimeout(() => location.assign("https://example.com/auth/authorize?token=secret"), 300)\n'))
+  const began = Date.now()
+  const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 3000))\nreturn 1' })
+  t.ok(Date.now() - began < 2500, 'the check does not wait for a page that is gone')
+  t.equal(got.error && got.error.kind, 'page')
+  t.match(got.errors[0], /^the page went to another address, /)
+  t.match(got.errors[0], /sign-in/)
+  t.match(got.check.error.message, /went to another address/)
+  const frame = document.querySelector('#webPage iframe')
+  t.match(frame.srcdoc, /went to another address/)
+  t.match(frame.srcdoc, /Show the page again/)
 })
 
 // A page of React Router: "/" has a link to "/about".
