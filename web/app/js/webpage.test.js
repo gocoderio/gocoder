@@ -102,3 +102,12 @@ test('Run shows a page only for the files of one', async function (t) {
   t.equal(webPage.folderOf(dir + '/main.go'), '')
   t.equal(webPage.folderOf('home/src/a.js'), '')
 })
+
+test("a page imports files as Vite does, with ?raw, ?url and ?inline", async function (t) {
+  const project = await webProject(t, pageWith(
+    'import help from "./help.md?raw"\nimport logo from "./logo.svg?url"\nimport inline from "./logo.svg?inline"\nconst p = document.querySelector("#p")!\np.textContent = help.trim() + " | " + logo.slice(0, 18) + " | " + (inline === logo)\n',
+    { 'help.md': '# Help\n', 'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>' }))
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.equal(got.text.trim(), '# Help | data:image/svg+xml | true')
+})

@@ -166,8 +166,12 @@ async function buildPage(files, env) {
     setup: function (build) {
       build.onResolve({ filter: /.*/ }, function (args) {
         if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
-        const alias = aliases.find(function (a) { return args.path.startsWith(a.start) })
-        const local = alias || /^[./]/.test(args.path)
+        // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
+        // address, here a data: one, and ?inline of a stylesheet its text.
+        const ending = (/\?(raw|url|inline)$/.exec(args.path) || [])[1]
+        const wanted = ending ? args.path.slice(0, -ending.length - 1) : args.path
+        const alias = aliases.find(function (a) { return wanted.startsWith(a.start) })
+        const local = alias || /^[./]/.test(wanted)
         if (!local) {
           const address = packageAddress(args.path, versions)
           if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
@@ -175,11 +179,15 @@ async function buildPage(files, env) {
           packages.add(address)
           return { path: address, external: true }
         }
-        const path = alias ? joinPath(alias.folder, args.path.slice(alias.start.length)) : joinPath(getPath(args.importer), args.path)
+        const path = alias ? joinPath(alias.folder, wanted.slice(alias.start.length)) : joinPath(getPath(args.importer), wanted)
         const found = findModule(files, path)
         if (found === null) return { errors: [{ text: 'there is no file "' + args.path + '"' + (path ? ' (' + path + ')' : '') }] }
+        if (ending === 'raw' || ending === 'inline' && found.endsWith('.css')) return { path: found, namespace: 'raw' }
+        if (ending) return { path: found, namespace: 'asset' }
         return { path: found, namespace: 'project' }
       })
+      build.onLoad({ filter: /.*/, namespace: 'raw' }, function (args) { return { contents: files[args.path], loader: 'text' } })
+      build.onLoad({ filter: /.*/, namespace: 'asset' }, function (args) { return { contents: files[args.path], loader: 'dataurl' } })
       build.onLoad({ filter: /.*/, namespace: 'project' }, function (args) {
         const loader = WEB_LOADERS[args.path.split('.').pop().toLowerCase()]
         if (!loader) return { errors: [{ text: 'GoCoder cannot put a file such as ' + args.path + ' in a page' }] }
