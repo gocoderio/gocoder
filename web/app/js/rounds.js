@@ -307,11 +307,21 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
+    // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
+    // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
+    // also one that comes long after. Before the first click after a load, there is none.
+    audio: null,
+    ready: function () {
+      try {
+        if (!after.audio) after.audio = new (window.AudioContext || window.webkitAudioContext)()
+        if (after.audio.state === 'suspended') after.audio.resume()
+      } catch (err) {}
+    },
     // chime is two short soft tones, when a review is ready, so that a person who looks elsewhere hears it.
-    // A browser lets a page make sounds only after the person has clicked in it: before, there is none.
     chime: function () {
       try {
-        const audio = new (window.AudioContext || window.webkitAudioContext)()
+        after.ready()
+        const audio = after.audio
         ;[[660, 0], [880, 0.16]].forEach(function (tone) {
           const sound = audio.createOscillator()
           const volume = audio.createGain()
@@ -323,7 +333,6 @@ const rounds = (function () {
           sound.start(audio.currentTime + tone[1])
           sound.stop(audio.currentTime + tone[1] + 0.15)
         })
-        setTimeout(function () { audio.close() }, 600)
       } catch (err) {}
     },
     useNewBuild: async function () {
@@ -351,6 +360,8 @@ const rounds = (function () {
   }
 
   // The rounds button, next to Examples.
+  document.addEventListener('pointerdown', function () { after.ready() }, true)
+  document.addEventListener('keydown', function () { after.ready() }, true)
   document.addEventListener('DOMContentLoaded', function () {
     const links = document.querySelector('#headLinks')
     if (links) {

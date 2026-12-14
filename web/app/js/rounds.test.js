@@ -75,3 +75,20 @@ test('a review that is ready makes a short sound', async function (t) {
   await openReview(t, undefined, true)
   t.equal(chimed, 1)
 })
+
+test('a click or key gets sound ready, so that a review after a reload still makes its sound', async function (t) {
+  let made = 0, resumed = 0
+  function Fake() { made++; this.state = 'suspended'; this.currentTime = 0; this.destination = {} }
+  Fake.prototype.resume = function () { resumed++; this.state = 'running'; return Promise.resolve() }
+  Fake.prototype.createOscillator = function () { return { frequency: {}, connect: function (x) { return x }, start: function () {}, stop: function () {} } }
+  Fake.prototype.createGain = function () { return { gain: { setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} }, connect: function (x) { return x } } }
+  t.stub(window, 'AudioContext', Fake)
+  t.stub(rounds.after, 'audio', null)
+  document.dispatchEvent(new Event('pointerdown'))
+  t.equal(made, 1, 'made at the click')
+  t.equal(resumed, 1, 'resumed at the click')
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+  rounds.after.chime()
+  rounds.after.chime()
+  t.equal(made, 1, 'one sound for all the chimes')
+})
