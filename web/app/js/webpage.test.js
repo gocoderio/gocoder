@@ -125,3 +125,32 @@ test('a package that cannot load is named, with why', async function (t) {
   t.equal(got.error && got.error.kind, 'page')
   t.match(got.error.message, /left-pad/)
 })
+
+test('a package with a version for browsers gets that one, as with Vite', async function (t) {
+  const real = window.fetch
+  t.stub(window, 'fetch', function (input) {
+    const address = String(input && input.url || input)
+    if (address === 'https://esm.sh/fakebrowserpkg@%5E1.0.0/package.json') {
+      return Promise.resolve(new Response(JSON.stringify({ name: 'fakebrowserpkg', exports: { '.': { browser: './browser.js', default: './index.js' } } }), { headers: { 'Content-Type': 'application/json' } }))
+    }
+    if (address === 'https://esm.sh/oldbrowserpkg@%5E2.0.0/package.json') {
+      return Promise.resolve(new Response(JSON.stringify({ name: 'oldbrowserpkg', main: 'index.js', browser: './dist/browser.js' }), { headers: { 'Content-Type': 'application/json' } }))
+    }
+    return real.apply(window, arguments)
+  })
+  const project = await webProject(t, Object.assign(pageWith('import a from "fakebrowserpkg"\nimport b from "oldbrowserpkg"\nimport c from "fakebrowserpkg/other"\nconsole.log(a, b, c)\n'),
+    { 'package.json': '{ "dependencies": { "fakebrowserpkg": "^1.0.0", "oldbrowserpkg": "^2.0.0" } }' }))
+  const got = await gocoder.web.show({ project: project })
+  t.ok(got.packages.includes('https://esm.sh/fakebrowserpkg@%5E1.0.0/browser.js'), JSON.stringify(got.packages))
+  t.ok(got.packages.includes('https://esm.sh/oldbrowserpkg@%5E2.0.0/dist/browser.js'), JSON.stringify(got.packages))
+  t.ok(got.packages.includes('https://esm.sh/fakebrowserpkg@%5E1.0.0/other'), 'a path in the package stays as it is')
+})
+
+test('a package that needs require is got bundled, and the page loads', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('import rehypeMathjax from "rehype-mathjax"\ndocument.querySelector("#p")!.textContent = typeof rehypeMathjax\n'),
+    { 'package.json': '{ "dependencies": { "rehype-mathjax": "^7.1.0", "react": "^18.3.1" } }' }))
+  const got = await gocoder.web.show({ project: project, timeout: 20000 })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.equal(got.text.trim(), 'function')
+  t.deepEqual(got.bundled, ['rehype-mathjax'])
+})

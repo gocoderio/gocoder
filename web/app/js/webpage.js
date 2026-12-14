@@ -84,13 +84,43 @@ function aliasesOf(files) {
 
 // packageAddress gives where the page gets an npm package, such as react-dom/client, in the version of
 // package.json. All packages must use the same React, or its hooks fail, so each is asked to use the project's.
-function packageAddress(path, versions) {
+// bundled are the names of packages that esm.sh gives bundled, as they need require otherwise: see showFolder.
+function packageAddress(path, versions, bundled) {
   const m = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(path)
   const version = m && Object.prototype.hasOwnProperty.call(versions, m[1]) ? versions[m[1]] : undefined
   if (version === undefined) return null
+  if (bundled && bundled.has(m[1])) return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') + '?bundle'
   const shared = ['react', 'react-dom'].filter(function (name) { return name !== m[1] && m[1] !== 'react' && versions[name] })
   return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') +
     (shared.length > 0 ? '?deps=' + shared.map(function (name) { return name + '@' + encodeURIComponent(versions[name]) }).join(',') : '')
+}
+
+// browserEntry gives the file for browsers of the entry of a package, such as "browser.js", as Vite
+// takes it: the browser condition of the exports of its package.json, or else its browser field. null
+// when it has none, or package.json cannot be had. esm.sh would give the file for Node, which can need
+// require. The package.json of each version is asked once.
+const packageManifests = new Map() // address of package.json -> promise of it, or null
+async function browserEntry(name, version) {
+  const address = PACKAGE_SITE + name + '@' + encodeURIComponent(version) + '/package.json'
+  if (!packageManifests.has(address)) {
+    packageManifests.set(address, fetch(address).then(function (r) { return r.ok ? r.json() : null }).catch(function () { return null }))
+  }
+  const manifest = await packageManifests.get(address)
+  if (!manifest) return null
+  const pick = function (value) {
+    if (typeof value === 'string') return value
+    if (value && typeof value === 'object' && !Array.isArray(value)) return pick(value.import) || pick(value.default) || null
+    return null
+  }
+  let file = null
+  const exports = manifest.exports
+  if (exports && typeof exports === 'object' && !Array.isArray(exports)) {
+    const dot = Object.keys(exports).some(function (key) { return key.startsWith('.') }) ? exports['.'] : exports
+    if (dot && typeof dot === 'object' && !Array.isArray(dot) && dot.browser !== undefined) file = pick(dot.browser)
+  } else if (typeof manifest.browser === 'string') {
+    file = manifest.browser
+  }
+  return file ? file.replace(/^\.\//, '') : null
 }
 
 // envOf gives the settings for import.meta.env in the files .env and .env.local: those that start with
@@ -141,7 +171,7 @@ function readMap(text) {
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page.
-async function buildPage(files, env) {
+async function buildPage(files, env, bundled) {
   if (files['index.html'] === undefined) {
     throw new ApiError('missing', 'there is no index.html', 'A page starts there, with a script such as <script type="module" src="/src/main.tsx"></script>.')
   }
@@ -164,7 +194,7 @@ async function buildPage(files, env) {
   const plugin = {
     name: 'project',
     setup: function (build) {
-      build.onResolve({ filter: /.*/ }, function (args) {
+      build.onResolve({ filter: /.*/ }, async function (args) {
         if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
         // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
         // address, here a data: one, and ?inline of a stylesheet its text.
@@ -173,7 +203,11 @@ async function buildPage(files, env) {
         const alias = aliases.find(function (a) { return wanted.startsWith(a.start) })
         const local = alias || /^[./]/.test(wanted)
         if (!local) {
-          const address = packageAddress(args.path, versions)
+          let address = packageAddress(wanted, versions, bundled)
+          // A package's entry for browsers, when it has one: "rehype-mathjax" is rehype-mathjax/browser.js.
+          const bare = /^(?:@[^/]+\/)?[^/@]+$/.test(wanted)
+          const entry = address !== null && bare && args.kind !== 'import-rule' ? await browserEntry(wanted, versions[wanted]) : null
+          if (entry) address = packageAddress(wanted + '/' + entry, versions, bundled)
           if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
           if (args.kind === 'import-rule') return { path: address, external: true } // of a stylesheet
           // A stylesheet of a package that a script imports, such as "katex/dist/katex.min.css": a link to it.
@@ -406,12 +440,17 @@ const webPage = (function () {
     return files
   }
 
+  // Packages that need require as esm.sh gives them, which it then gives bundled, by the folder of the page.
+  const bundledPackages = new Map()
+
   // showFolder builds the page of the folder dir and shows it. onNote(text, level) gets the errors and
   // the lines of the console as they come.
-  async function showFolder(dir, options, onNote) {
+  async function showFolder(dir, options, onNote, again) {
     const began = performance.now()
     fileStore.saveEditor()
-    const built = await buildPage(readFiles(dir), options.env) // when it fails, the page of the last good build stays
+    if (!bundledPackages.has(dir)) bundledPackages.set(dir, new Set())
+    const bundled = bundledPackages.get(dir)
+    const built = await buildPage(readFiles(dir), options.env, bundled) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
     openPanel(dir)
     const frame = document.createElement('iframe')
@@ -431,6 +470,18 @@ const webPage = (function () {
     if (shown !== page) throw new ApiError('stopped', 'the page was closed, or built again, while it loaded')
     if (!inTime) page.errors.push('the page did not load in 30 s')
     timing.load = Math.round(performance.now() - began) - timing.build
+    // A package written for Node needs require, which esm.sh leaves in unless it bundles it, as Vite
+    // would. Each package is loaded by itself in the page to find those, which are then bundled.
+    if (!again && page.errors.some(function (e) { return /require is not defined/.test(e) })) {
+      const addresses = built.packages.filter(function (a) { return !a.includes('?bundle') })
+      const found = await ask(page, 'const out = []\nfor (const a of ' + JSON.stringify(addresses) + ') { try { await import(a) } catch (e) { if (/require is not defined/.test(String(e && e.message))) out.push(a) } }\nreturn out', 60000)
+      const names = (found.value || []).map(function (a) { return decodeURIComponent(a.slice(PACKAGE_SITE.length)).replace(/^((?:@[^/]+\/)?[^@/]+)@.*$/, '$1') })
+      if (names.length > 0) {
+        names.forEach(function (name) { bundled.add(name) })
+        return showFolder(dir, options, onNote, true)
+      }
+    }
+    if (bundled.size > 0) result.bundled = Array.from(bundled).sort()
     result.text = (await ask(page, 'return document.body.innerText', 5000)).value
     if (options.check !== undefined) {
       const body = typeof options.check === 'function' ? 'return (' + options.check + ')()' : options.check
