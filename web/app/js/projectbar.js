@@ -207,16 +207,19 @@ const projectBar = (function () {
 
   // newer tells whether head, what GitHub has, has commits that mine does not. Right after a commit
   // from here GitHub can still answer with the commit before it, which is not newer. Without an
-  // answer it says false: the bar then offers nothing.
+  // answer it says false: the bar then offers nothing. Commits that change only files that the project
+  // does not have, such as commit/ for GoCoder itself, are not newer for it: wanted(file) says which.
   const compared = new Map() // mine...head -> true or false
-  async function newer(repo, mine, head) {
+  async function newer(repo, mine, head, wanted) {
     const key = repo + ' ' + mine + '...' + head
     if (compared.has(key)) return compared.get(key)
     try {
       const response = await fetch('https://api.github.com/repos/' + repo + '/compare/' + mine + '...' + head, { cache: 'no-store' })
       if (!response.ok) return false
-      const status = (await response.json()).status
-      const result = status === 'ahead' || status === 'diverged'
+      const answer = await response.json()
+      const files = answer.files || []
+      // GitHub lists at most 300 files: with that many, some of them are surely the project's.
+      const result = (answer.status === 'ahead' || answer.status === 'diverged') && (!wanted || files.length === 0 || files.length >= 300 || files.some(function (f) { return wanted(f.filename) }))
       compared.set(key, result)
       return result
     } catch (err) {
@@ -265,8 +268,12 @@ const projectBar = (function () {
       const branch = project.self ? 'test' : project.meta.ref
       let changed = 0
       let mine = null
+      let wanted = null // the files that the project has, of all those of the repository
       if (project.self) {
-        changed = changedFrom(await selfBase(), selfFiles()).length
+        const base = await selfBase()
+        const files = selfFiles()
+        changed = changedFrom(base, files).length
+        wanted = function (file) { return file in base || file in files }
         try { mine = localStorage.getItem('gocoder.selfCommit') } catch (err) {}
       } else {
         const status = await repoChanges(project.name)
@@ -288,7 +295,7 @@ const projectBar = (function () {
       }
       // Get latest only when there is something to get. Without an answer from GitHub, nothing is shown:
       // scripts can still call gocoder.self.sync() or gocoder.repo.sync(name).
-      if (head && mine && head !== mine && await newer(repo, mine, head)) {
+      if (head && mine && head !== mine && await newer(repo, mine, head, wanted)) {
         parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
         parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
       }
@@ -350,13 +357,19 @@ const projectBar = (function () {
       if (!m) return
       const failed = /^Program (compile|runtime) error=/.test(stderr) || /^panic: /m.test(stderr)
       if (button === 'test') {
-        if (!parseTests(stdout)) lastTests.set(m[0], failed ? { error: true } : { passed: 0, failed: 0, skipped: 0 })
+        // No tests in the output: they did not load, or there are none, which is not a pass.
+        if (!parseTests(stdout)) {
+          if (failed) lastTests.set(m[0], { error: true })
+          else lastTests.delete(m[0])
+        }
       } else {
         lastRuns.set(m[0], { ok: !failed })
       }
       setTimeout(refresh, 0)
     },
     // tested notes the last tests in a project folder, for the bar.
+    newer: newer, // for its tests
+    lastTests: function (dir) { return lastTests.get(dir) }, // for its tests
     tested: function (dir, counts) {
       const m = new RegExp('^' + PROJECTS + '/[^/]+').exec(trimSlashes(dir))
       if (!m) return

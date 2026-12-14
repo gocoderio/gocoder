@@ -118,6 +118,7 @@
         end(result, !(result && result.ok === false))
         if (typeof rounds !== 'undefined') rounds.note(name, result)
         if (name === 'test' && typeof projectBar !== 'undefined') projectBar.agentTested(args, result)
+        if (typeof projectBar !== 'undefined') projectBar.refresh() // such as after a commit, at once
         return result
       } catch (err) {
         end({ ok: false, error: { kind: 'error', message: err.message } }, false)

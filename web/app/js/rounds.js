@@ -331,12 +331,20 @@ const rounds = (function () {
     showDrawer()
     showStrip()
     // A review that waits for the person is shown again after the page loads again.
-    const round = current()
-    if (round && round.state === 'review') setTimeout(function () { showReview(round) }, 1000)
+    setTimeout(restore, 1000)
   })
+
+  // restore shows the review that waits for the person, as the round is now, when none is shown: an agent
+  // may have shown it again, with another message, since the page loaded.
+  function restore() {
+    const round = current()
+    if (!round || round.state !== 'review' || document.querySelector('.rvBar')) return Promise.resolve()
+    return showReview(round)
+  }
 
   return {
     note: note,
+    restore: restore,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
     gate: function (name) {
       if (!paused) return null

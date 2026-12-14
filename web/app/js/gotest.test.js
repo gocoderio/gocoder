@@ -27,3 +27,22 @@ test('goImports reads both forms, and leaves out comments', function (t) {
   t.deepEqual(goImports('package a\n\nimport "fmt"\nimport s "strings"\nimport (\n\t"os" // files\n\tx "example.com/x"\n\t// "not"\n)\n'),
     ['os', 'example.com/x', 'fmt', 'strings'])
 })
+
+test('when yaegi cannot load the tests of the Test button, Go compiles them', async function (t) {
+  const name = 'jstest-ya-' + Date.now().toString(36)
+  t.after(function () { return gocoder.projects.remove(name) })
+  await gocoder.projects.write(name, {
+    'go.mod': 'module example.com/ya\n\ngo 1.22\n',
+    'a.go': 'package a\n\nfunc Two() int { return 2 }\n',
+    'a_test.go': 'package a\n\nimport "testing"\n\nfunc TestTwo(t *testing.T) {\n\tif Two() != 2 {\n\t\tt.Fatal("not two")\n\t}\n}\n',
+  })
+  const dir = 'home/src/projects/' + name
+  const stderr = 'Program compile error=[1 problem(s) found at load time: the code below cannot run in the VM\n ' + dir + '/a_test.go:3:1: unsupported: a test]'
+  const result = await compiledAfterYaegi(dir, stderr)
+  t.ok(result && result.ok && result.compiled, 'compiled and passed: ' + JSON.stringify(result && result.error))
+  const output = document.querySelector('#output').textContent
+  t.match(output, /--- PASS: TestTwo/)
+  t.match(output, /Go compiled them/)
+  t.match(document.querySelector('.testSummary').textContent, /1 passed/)
+  t.equal(await compiledAfterYaegi(dir, 'Program runtime error=[exit status 1]'), null, 'nothing for other errors')
+})

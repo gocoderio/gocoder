@@ -308,3 +308,33 @@ function testProject(run, files, options) {
     return compiledTest(all.project, all)
   })()
 }
+
+// compiledAfterYaegi runs the tests of the Test button compiled by Go when yaegi could not load some
+// of the test files (stderr says so), and shows them in the output box as the Test button does. It
+// resolves to the result of the compiled tests, or null when there is nothing to do.
+async function compiledAfterYaegi(pathName, stderr) {
+  const dir = trimSlashes(pathName || '')
+  const m = new RegExp('^' + PROJECTS + '/([^/]+)(?:/(.+))?$').exec(dir)
+  if (!m || !/problem\(s\) found at load time/.test(stderr) || !/_test\.go:\d+/.test(stderr)) return null
+  const output = document.querySelector('#output')
+  const say = function (text) {
+    const note = document.createElement('div')
+    note.className = 'compiledNote' // above the summary of the tests, not one
+    note.style.cssText = 'flex-basis: 100%; margin: 0 0 6px; color: #555; font: 13px system-ui, sans-serif'
+    note.textContent = text
+    output.prepend(note)
+    return note
+  }
+  const waiting = say('yaegi could not load some of the tests, so Go compiles them, as go test does …')
+  const result = await apiCall(compiledTest)(m[1], { folder: m[2] })
+  if (!result.ok && result.error && ['unsupported', 'internal', 'missing'].includes(result.error.kind)) {
+    waiting.textContent = 'yaegi could not load some of the tests, and Go cannot run them here either: ' + result.error.message
+    return result
+  }
+  const escape = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }
+  output.innerHTML = "<span style='flex-basis:100%'>" + linkSources(escape(result.stdout || result.stderr || ''), dir) + '</span>'
+  showTests(dir, result.stdout || '')
+  say('yaegi could not load some of the tests, so Go compiled them, as go test does' + (result.timing && result.timing.total ? ', in ' + (result.timing.total / 1000).toFixed(1) + ' s' : '') + '.')
+  projectBar.ran(dir, 'test', result.stdout || '', result.ok ? '' : 'Program runtime error=[' + (result.error ? result.error.message : 'failed') + ']')
+  return result
+}

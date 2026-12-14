@@ -29,3 +29,36 @@ test('linkSources links a file that is there', function (t) {
     easyfs.remove('/tmp/jstest_a_test.go')
   }
 })
+
+test('the bar refreshes when a call of gocoder ends, such as a commit', async function (t) {
+  let refreshed = 0
+  t.stub(projectBar, 'refresh', function () { refreshed++ })
+  const name = 'jstest-bar-' + Date.now().toString(36)
+  t.after(function () { return gocoder.projects.remove(name) })
+  await gocoder.projects.write(name, { 'main.go': 'package main\n\nfunc main() {}\n' })
+  t.ok(refreshed > 0, 'refreshed after projects.write')
+})
+
+test('newer is only about commits that change files the project has', async function (t) {
+  const answers = {
+    'https://api.github.com/repos/o/r/compare/a1...b1': { status: 'ahead', files: [{ filename: 'commit/page.html' }] },
+    'https://api.github.com/repos/o/r/compare/a2...b2': { status: 'ahead', files: [{ filename: 'web/app/js/self.js' }] },
+    'https://api.github.com/repos/o/r/compare/a3...b3': { status: 'behind', files: [] },
+  }
+  t.stub(window, 'fetch', async function (url) {
+    const body = answers[url]
+    return { ok: Boolean(body), json: async function () { return body } }
+  })
+  const mine = function (file) { return file.startsWith('web/') }
+  t.equal(await projectBar.newer('o/r', 'a1', 'b1', mine), false, 'only a file outside the project')
+  t.equal(await projectBar.newer('o/r', 'a2', 'b2', mine), true, 'a file of the project')
+  t.equal(await projectBar.newer('o/r', 'a3', 'b3', mine), false, 'GitHub is behind')
+})
+
+test('a folder without tests is not shown as passed', async function (t) {
+  const dir = PROJECTS + '/jstest-none'
+  projectBar.ran(dir, 'test', '?   \tprojects/jstest-none\t[no test files]\n', '')
+  t.equal(projectBar.lastTests(dir), undefined)
+  projectBar.ran(dir, 'test', '', 'Program compile error=[x]')
+  t.deepEqual(projectBar.lastTests(dir), { error: true })
+})

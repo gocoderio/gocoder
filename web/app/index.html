@@ -2572,6 +2572,7 @@ function goRunnerCallback(pathName,arr,timeout,buttonName){
   })
   if (buttonName === 'test') showTests(pathName, myStdout) // which passed and failed, at the top, each a link to its test
   projectBar.ran(pathName, buttonName, myStdout, myStderr)
+  if (buttonName === 'test') compiledAfterYaegi(pathName, myStderr) // Go compiles the tests that yaegi cannot load: see js/gotest.js
   if (myStderr.startsWith('Program compile error=')) document.querySelector('#output').scrollTop = 0 // the first error matters most
   if (/Program runtime error=\[stopped after [^\]]*\]$/.test(myStderr)) offerLongerRun(timeout, buttonName)
   rememberRun(pathName, myStdout, myStderr)
