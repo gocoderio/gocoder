@@ -68,6 +68,7 @@ const rounds = (function () {
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
+    '.rvBar .rvDeploy, #roundsDrawer .rdDeploy { color: #7a5b00; background: #fef7e0; border: 1px solid #f9d977; border-radius: 4px; padding: 2px 6px }',
     '.rvBar button[aria-busy] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap }',
     // A faint ring with a quarter of it solid, which turns.
     '.rvBar .rvSpin { flex: none; min-height: 0; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid rgba(127, 127, 127, .35); border-top-color: currentColor; border-radius: 50%; animation: rvSpin .7s linear infinite }',
@@ -148,6 +149,7 @@ const rounds = (function () {
       if (round.check) checks.push(round.check.ok ? 'check ok' : 'check failed')
       if (checks.length) card.appendChild(element('div', checks.join(' · '), 'rdMeta'))
       if (round.feedback) card.appendChild(element('div', 'You asked: ' + round.feedback, 'rdMeta'))
+      if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
       if (round.diff) {
         const show = element('button', 'Show the changes')
@@ -230,13 +232,18 @@ const rounds = (function () {
     // All of the diff for the person to read, not the first 20000 characters that a script gets.
     const diff = self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 })
     if (!diff.ok) return diff
-    update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF })
+    // What the commit leaves to deploy, such as Supabase functions (js/github.js): said here, where the
+    // person decides, and kept with the round.
+    const toDeploy = typeof toDeployNote === 'function' ? toDeployNote(diff.toDeploy) : ''
+    const allToDeploy = diff.toDeploy ? diff.toDeploy.functions.concat(diff.toDeploy.migrations).join(', ') : '' // all of them, when the sentence only counts them
+    update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF, toDeploy: toDeploy, allToDeploy: allToDeploy })
     window.showDiff(round.goal, diff)
     const view = document.querySelector('#diffView')
     const bar = element('div', undefined, 'rvBar')
     bar.setAttribute('role', 'group')
     bar.setAttribute('aria-label', 'Your answer to this round')
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
+    if (toDeploy) bar.appendChild(Object.assign(element('div', toDeploy, 'rvDeploy'), { title: allToDeploy }))
     const text = element('textarea')
     // The message's paragraphs as single lines, so that they wrap to the width of the box, which
     // grows with the text, also when the window changes its width.

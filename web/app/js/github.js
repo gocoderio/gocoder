@@ -534,6 +534,9 @@ function repoApi() {
       const after = function (file) { return c.deleted.includes(file) ? null : textOf(easyfs.readFile('/' + c.dir + '/' + file)) }
       const made = diffOf(c.changed.concat(c.added, c.deleted).filter(options.wanted).sort(), before, after, options)
       if (options.show) made.shown = window.showDiff(name, made)
+      // Of all that is changed, not only the files asked for: a commit is of all of it.
+      const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted))
+      if (toDeploy) made.toDeploy = toDeploy
       return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit }, made,
         { timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
@@ -601,6 +604,7 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const branch = options.branch || c.meta.ref
+      const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted)) // as the files are now, before the commit
       const began = performance.now()
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit }, COMMIT_WAIT)
       // The project now has what is on GitHub: later changes are counted from here.
@@ -611,9 +615,74 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { delete meta.base[file]; delete meta.local[file] })
       writeProject(c.dir, { [REPO_META]: JSON.stringify(meta, null, 1) + '\n' })
-      return savedTo(Object.assign({ ok: true, error: null, project: name }, made, { timing: { github: Math.round(performance.now() - began) } }))
+      return savedTo(Object.assign({ ok: true, error: null, project: name }, made, { timing: { github: Math.round(performance.now() - began) } },
+        toDeploy ? { toDeploy: toDeploy, hint: toDeployNote(toDeploy) + ' Tell the person: until then they try the code from before.' } : {}))
     }),
   }
+}
+
+// What a commit leaves to do. GoCoder commits, and deploys nothing: in a project with Supabase, the
+// person must deploy the edge functions that the commit changes, and push its migrations, or what they
+// then try still runs the code from before. toDeployOf names them, from the names of the changed files
+// and texts, the files under supabase/functions by their names. A function is changed by its own
+// files, and by a file of supabase/functions/_shared that it imports, also through another shared
+// file. Tests are not deployed. It returns { functions, migrations }, or null when there is nothing.
+function toDeployOf(changed, texts) {
+  const isTest = function (file) { return /\.test\.[cm]?[jt]sx?$|\.test-helper\./.test(file) }
+  const resolve = function (from, to) {
+    const parts = from.split('/').slice(0, -1)
+    for (const part of to.split('/')) {
+      if (part === '..') parts.pop()
+      else if (part !== '.' && part !== '') parts.push(part)
+    }
+    return parts.join('/')
+  }
+  const imports = function (file) {
+    const found = []
+    for (const m of String(texts[file] || '').matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+      const to = resolve(file, m[1])
+      if (texts[to] !== undefined) found.push(to)
+    }
+    return found
+  }
+  const touched = new Set(changed.filter(function (file) { return file.startsWith('supabase/functions/') && !isTest(file) }))
+  const functions = new Set()
+  for (const file of Object.keys(texts)) {
+    const m = /^supabase\/functions\/([^/_][^/]*)\//.exec(file)
+    if (!m || isTest(file) || functions.has(m[1])) continue
+    const seen = new Set([file])
+    const queue = [file]
+    while (queue.length > 0) {
+      const at = queue.pop()
+      if (touched.has(at)) { functions.add(m[1]); break }
+      for (const to of imports(at)) if (!seen.has(to)) { seen.add(to); queue.push(to) }
+    }
+  }
+  const migrations = changed.filter(function (file) { return /^supabase\/migrations\/[^/]+\.sql$/.test(file) }).map(function (file) { return file.split('/').pop() }).sort()
+  if (functions.size === 0 && migrations.length === 0) return null
+  return { functions: Array.from(functions).sort(), migrations: migrations }
+}
+
+// toDeployNote says what toDeployOf found, for the person: '' when there is nothing.
+function toDeployNote(needs) {
+  if (!needs) return ''
+  const list = function (names) { return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] }
+  const parts = []
+  // A shared file can reach a hundred functions: then the sentence counts them, and toDeploy has them all.
+  if (needs.functions.length > 8) parts.push('deploy the ' + needs.functions.length + ' Supabase functions that the changes reach: ' + needs.functions.slice(0, 5).join(', ') + ' and ' + (needs.functions.length - 5) + ' more')
+  else if (needs.functions.length) parts.push('deploy the Supabase function' + (needs.functions.length > 1 ? 's ' : ' ') + list(needs.functions))
+  if (needs.migrations.length) parts.push('push the migration' + (needs.migrations.length > 1 ? 's ' : ' ') + list(needs.migrations))
+  return 'A commit does not deploy. After it, ' + parts.join(', and ') + '.'
+}
+
+// projectToDeploy is toDeployOf for the project in the folder dir, of which the files changed are changed.
+function projectToDeploy(dir, changed) {
+  if (!changed.some(function (file) { return file.startsWith('supabase/') })) return null
+  const texts = {}
+  projectFiles(dir).forEach(function (file) {
+    if (file.startsWith('supabase/functions/') && /\.[cm]?[jt]sx?$/.test(file)) texts[file] = easyfs.readTextFile('/' + dir + '/' + file)
+  })
+  return toDeployOf(changed, texts)
 }
 
 // diffSelf shows what has changed in the project "gocoder", line by line, before self.commit.

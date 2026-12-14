@@ -50,7 +50,7 @@ test('the review of a project names its repository on the button, and the list o
   const name = 'jstest-round'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
-  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false, toDeploy: { functions: ['send-mail'], migrations: [] } } })
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
   await gocoder.rounds.start('A round of a test, for a project')
   t.after(function () { return gocoder.rounds.end() })
@@ -58,6 +58,7 @@ test('the review of a project names its repository on the button, and the list o
   t.ok(shown.ok, JSON.stringify(shown.error))
   t.equal(document.querySelector('.rvBar .rvMain').textContent, 'Approve & commit to someone/thing · gocoder/a-fix')
   t.equal((await gocoder.rounds.status()).round.repo, 'someone/thing')
+  t.match(document.querySelector('.rvBar .rvDeploy').textContent, /deploy the Supabase function send-mail/, 'the review says what the commit leaves to deploy')
 
   document.querySelector('#diffView').remove() // the list is not over a diff
   t.click('#roundsButton')
@@ -70,6 +71,7 @@ test('the review of a project names its repository on the button, and the list o
   const cards = document.querySelectorAll('#roundsDrawer .rdCard')
   t.equal(cards.length, 1)
   t.match(cards[0].textContent, /someone\/thing · gocoder\/a-fix/)
+  t.match(cards[0].textContent, /deploy the Supabase function send-mail/, 'and so does its round, afterwards')
   pick.value = ''
   pick.dispatchEvent(new Event('change'))
   t.ok(document.querySelectorAll('#roundsDrawer .rdCard').length > 1, 'all again')
