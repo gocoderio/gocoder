@@ -57,8 +57,9 @@ async function github(op, args, ms) {
   return reply.result
 }
 
-// askPermission shows, in the page, that GoCoder may not use a repository yet, with a link to where the
-// person allows it: a page of commit.gocoder.io, as programs can click on this one. wanted is { repo, allow }.
+// askPermission shows, in the page, that GoCoder may not use a repository yet, with a button that opens
+// where the person allows it: a page of commit.gocoder.io, as programs can click on this one. wanted is
+// { repo, allow }.
 function askPermission(wanted) {
   if (!wanted || !String(wanted.allow).startsWith(GITHUB_PAGE + '/allow?')) return
   const old = document.querySelector('#githubPermission')
@@ -69,12 +70,42 @@ function askPermission(wanted) {
   card.setAttribute('aria-label', 'GoCoder wants to use ' + wanted.repo)
   card.style.cssText = 'position: fixed; left: 12px; bottom: 64px; z-index: 81; width: min(420px, 90vw); padding: 12px 14px; background: #fff;' +
     ' border: 1px solid #c9d7f0; border-left: 4px solid #1a73e8; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif; color: #222'
-  card.innerHTML = '<b>Allow GoCoder to use this repository?</b><p style="margin: 4px 0 8px"><code></code> needs your permission once in this browser. Then try again.</p>' +
-    '<a target="_blank" rel="noopener">Open the page to allow it</a> <button type="button">Not now</button>'
+  card.innerHTML = '<b>Allow GoCoder to use this repository?</b><p style="margin: 4px 0 8px"><code></code> needs your permission once in this browser.' +
+    ' You give it in a window of commit.gocoder.io, where programs in GoCoder cannot click for you. Then try again.</p>' +
+    '<button type="button" class="gpAllow">Allow…</button> <button type="button" class="gpNo">Not now</button>'
   card.querySelector('code').textContent = wanted.repo
-  const link = card.querySelector('a')
-  link.href = wanted.allow
-  link.onclick = card.querySelector('button').onclick = function () { setTimeout(function () { card.remove() }, 0) }
+  if (!document.querySelector('#githubPermissionStyle')) {
+    const style = document.createElement('style')
+    style.id = 'githubPermissionStyle'
+    style.textContent = [
+      '#githubPermission button { font: inherit; padding: 3px 12px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
+      '#githubPermission .gpAllow { background: #1a73e8; border-color: #1a73e8; color: #fff; font-weight: 600 }',
+      // It pulses until the person acts on it, so that it is not missed.
+      '#githubPermission.gpWaiting { animation: gpPulse 1.6s ease-in-out infinite }',
+      '@keyframes gpPulse { 0%, 100% { box-shadow: 0 4px 16px rgba(0,0,0,.18), 0 0 0 0 rgba(26,115,232,.55) } 50% { box-shadow: 0 4px 16px rgba(0,0,0,.18), 0 0 0 8px rgba(26,115,232,0) } }',
+      '@media (prefers-reduced-motion: reduce) { #githubPermission.gpWaiting { animation: none; outline: 2px solid #1a73e8 } }',
+    ].join('\n')
+    document.head.appendChild(style)
+  }
+  card.classList.add('gpWaiting')
+  card.querySelector('.gpNo').onclick = function () { card.remove() }
+  // The allow page opens in a window of its own, and the card goes once it is closed. Where a window
+  // cannot open, such as in a browser built into an app, this tab goes there.
+  card.querySelector('.gpAllow').onclick = function () {
+    card.classList.remove('gpWaiting')
+    const opened = window.open(wanted.allow, 'gocoder-allow', 'popup,width=560,height=520')
+    if (!opened) {
+      location.href = wanted.allow
+      return
+    }
+    card.querySelector('p').textContent = 'Allow it in the window that opened, then try again.'
+    const watch = setInterval(function () {
+      if (opened.closed) {
+        clearInterval(watch)
+        card.remove()
+      }
+    }, 500)
+  }
   document.body.appendChild(card)
 }
 
