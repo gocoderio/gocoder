@@ -7,16 +7,19 @@
   body { font: 15px/1.5 system-ui, sans-serif; max-width: 40em; margin: 3em auto; padding: 0 1em; color: #222 }
   button { font: inherit; padding: .4em 1em; cursor: pointer }
   .small { color: #666; font-size: 13px }
+  #allowYes { background: #1a73e8; border: 1px solid #1a73e8; border-radius: 4px; color: #fff; font-weight: 600 }
+  #allowYes:disabled { opacity: .6; cursor: default }
 </style>
 <h1>GoCoder and GitHub</h1>
+<!-- The question first, with its buttons, and what it means under them. -->
+<div id="allow" hidden>
+<p><b>Allow GoCoder in this browser to use <span id="allowRepo"></span>?</b></p>
+<p><button id="allowYes" disabled>Allow</button> <button id="allowNo">No</button></p>
+<p>It can then read its files, also when the repository is private, and commit <span id="allowWhere"></span>.
+That goes for each program that runs in GoCoder, so run programs of others only when you trust them.</p>
+</div>
 <p id="state">Loading ...</p>
 <p><button id="signin" hidden>Sign in with GitHub</button> <button id="signout" hidden>Sign out</button></p>
-<div id="allow" hidden>
-<p>Allow GoCoder in this browser to use <b id="allowRepo"></b>? It can then read its files, also when the
-repository is private, and commit <span id="allowWhere"></span>. That goes for each program that runs in
-GoCoder, so run programs of others only when you trust them.</p>
-<p><button id="allowYes" disabled>Allow</button> <button id="allowNo">No</button></p>
-</div>
 <div id="allowedList" hidden><p>GoCoder may use these repositories:</p><ul></ul></div>
 <p class="small">GoCoder reads and commits to GitHub through this page. Your GitHub sign-in stays in this
 browser, on this page only: programs that run in GoCoder cannot read it. GoCoder commits to
