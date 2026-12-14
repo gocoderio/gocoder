@@ -1,0 +1,48 @@
+// Tests of web/app/js/rounds.js, the review in the page: gocoder.self.jsTest() runs them in a preview
+// of GoCoder, with storage of their own, so that their rounds are not the person's.
+
+// openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
+async function openReview(t, summary) {
+  t.stub(gocoder.self, 'diff', async function () {
+    return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n', truncated: false }
+  })
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
+  await gocoder.rounds.start('A round of a test')
+  const shown = await gocoder.rounds.review({ message: 'The message of a test', summary: summary || 'A summary.' })
+  t.ok(shown.ok, 'review: ' + JSON.stringify(shown.error))
+  t.after(function () { return gocoder.rounds.end() })
+  await t.wait(50) // the message box fits its text a moment after the review opens, as before a person reads it
+  return document.querySelector('.rvBar')
+}
+
+test('Approve spins, and nothing moves while it commits', async function (t) {
+  const bar = await openReview(t, 'A summary long enough to take two lines in the note of the review, so that a change of its height would show in where the buttons are. '.repeat(2))
+  let finish
+  t.stub(gocoder.self, 'commit', function () { return new Promise(function (resolve) { finish = resolve }) })
+  const button = bar.querySelector('.rvMain')
+  const before = t.box(button)
+  const note = t.box('.rvBar .rvNote')
+  button.click()
+  await t.wait(30)
+  const spin = button.querySelector('.rvSpin')
+  t.ok(spin, 'a spinner')
+  t.deepEqual([spin.offsetWidth, spin.offsetHeight], [12, 12], 'a round spinner') // its box on screen turns with it
+  t.deepEqual(t.box(button), before, 'the button where it was, as large as it was')
+  t.equal(t.box('.rvBar .rvNote').height, note.height, 'the note as high as it was')
+  t.match(bar.querySelector('.rvNote').textContent, /Committing/)
+  finish({ ok: false, error: { kind: 'test', message: 'only a test, nothing was committed' } })
+  await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
+  t.equal(button.textContent, 'Approve & commit to test')
+  t.match(bar.querySelector('.rvNote').textContent, /only a test/)
+})
+
+test('Ask for changes gives the agent what the person wrote', async function (t) {
+  const bar = await openReview(t)
+  bar.querySelector('textarea').value = 'Make it blue'
+  const asked = gocoder.rounds.answer({ wait: 2000 })
+  Array.from(bar.querySelectorAll('button')).find(function (b) { return b.textContent === 'Ask for changes' }).click()
+  const answer = await asked
+  t.equal(answer.answer, 'changes')
+  t.equal(answer.feedback, 'Make it blue')
+  t.ok(!document.querySelector('#diffView'), 'the review is gone')
+})

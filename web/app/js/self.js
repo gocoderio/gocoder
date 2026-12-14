@@ -504,6 +504,18 @@ async function jsTestSelf(options) {
   }
   try {
     const win = frame.contentWindow
+    // The preview shares the storage of this site with the person's tab. The tests get a copy of it,
+    // so that what they keep, such as a round, is not the person's, and goes with the frame.
+    const kept = new Map()
+    for (let i = 0; i < win.localStorage.length; i++) kept.set(win.localStorage.key(i), win.localStorage.getItem(win.localStorage.key(i)))
+    Object.defineProperty(win, 'localStorage', { configurable: true, value: {
+      getItem: function (key) { return kept.has(String(key)) ? kept.get(String(key)) : null },
+      setItem: function (key, value) { kept.set(String(key), String(value)) },
+      removeItem: function (key) { kept.delete(String(key)) },
+      clear: function () { kept.clear() },
+      key: function (i) { const keys = Array.from(kept.keys()); return i < keys.length ? keys[i] : null },
+      get length() { return kept.size },
+    } })
     const tests = []
     let file = ''
     win.test = function (name, fn) { tests.push({ name: String(name), fn: fn, file: file }) }
@@ -533,7 +545,39 @@ async function jsTestSelf(options) {
         }
         fail(message, 'it did not throw')
       },
+      // For tests of the page: stub puts value in object[key] for the test, and after puts back what
+      // was there; after(fn) calls fn when the test ends, also when it fails.
+      stub: function (object, key, value) {
+        const had = Object.prototype.hasOwnProperty.call(object, key)
+        const old = object[key]
+        undo.push(function () { if (had) object[key] = old; else delete object[key] })
+        object[key] = value
+      },
+      after: function (fn) { undo.push(fn) },
+      // box is where an element is, or the first that a selector finds, in whole pixels: { top, left, width, height }.
+      box: function (element, message) {
+        if (typeof element === 'string') element = win.document.querySelector(element)
+        if (!element) fail(message, 'there is no such element')
+        const r = element.getBoundingClientRect()
+        return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) }
+      },
+      click: function (selector, message) {
+        const element = win.document.querySelector(selector)
+        if (!element) fail(message, 'there is no ' + selector)
+        element.click()
+        return element
+      },
+      wait: function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms || 0) }) },
+      // until waits until fn returns a true value, for at most ms (3000).
+      until: async function (fn, ms, message) {
+        const end = Date.now() + (ms || 3000)
+        while (!fn()) {
+          if (Date.now() > end) fail(message, 'it did not happen in ' + (ms || 3000) + ' ms')
+          await new Promise(function (resolve) { setTimeout(resolve, 20) })
+        }
+      },
     }
+    let undo = []
     for (const test of tests) {
       if (run && !run.test(test.name)) continue
       const start = performance.now()
@@ -543,6 +587,9 @@ async function jsTestSelf(options) {
         results.push({ name: test.name, file: test.file, ok: true, ms: Math.round(performance.now() - start) })
       } catch (err) {
         results.push({ name: test.name, file: test.file, ok: false, ms: Math.round(performance.now() - start), error: failure(err, test.file) })
+      }
+      for (const fn of undo.splice(0).reverse()) {
+        try { await fn() } catch (err) {}
       }
     }
   } finally {
