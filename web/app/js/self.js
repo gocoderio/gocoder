@@ -429,6 +429,46 @@ function openPreview(ms) {
   })
 }
 
+// sameFiles makes the folder toDir of the files to the same as fromDir is in from, both an easyfs, such
+// as this page's and the preview's: it writes only the files that differ, and removes those that are
+// not in from. It returns { files, copied, removed }, so that a large project is copied once.
+function sameFiles(from, fromDir, to, toDir) {
+  const list = function (fs, dir) {
+    const found = []
+    const look = function (folder) {
+      for (const name of fs.readdir(folder)) {
+        if (fs.stat(folder + '/' + name).isDirectory) look(folder + '/' + name)
+        else if (!name.startsWith('zz_gocoder_')) found.push((folder + '/' + name).slice(dir.length)) // GoCoder's own, while a program loads
+      }
+    }
+    if (fs.exists(dir)) look(dir)
+    return found
+  }
+  const names = list(from, fromDir)
+  const wanted = new Set(names)
+  const result = { files: names.length, copied: 0, removed: 0 }
+  for (const name of list(to, toDir)) {
+    if (wanted.has(name)) continue
+    to.remove(toDir + name)
+    result.removed++
+  }
+  for (const name of names) {
+    const data = from.readFile(fromDir + name)
+    const there = to.exists(toDir + name) ? to.stat(toDir + name) : null
+    if (there && !there.isDirectory && there.size === data.length) {
+      const has = to.readFile(toDir + name)
+      let same = true
+      for (let i = 0; same && i < data.length; i++) same = data[i] === has[i]
+      if (same) continue
+    }
+    if (there && there.isDirectory) to.remove(toDir + name) // a folder where the file is to be
+    to.writeFile(toDir + name, data)
+    result.copied++
+  }
+  if (!to.exists(toDir)) to.mkdir(toDir)
+  return result
+}
+
 // trySelf is one round of changing GoCoder, in one call: options.edits change its source as
 // gocoder.projects.edit does, a build makes the preview, options.check runs in that preview, in a
 // frame of this page, and the result has the diff to review and how long each step took. check is a
@@ -440,6 +480,8 @@ async function trySelf(options) {
   if (options.check !== undefined && typeof options.check !== 'function' && typeof options.check !== 'string') {
     throw new TypeError('gocoder.self.try: check is a function, such as async function (gocoder) { ... }, or the text of its body')
   }
+  if (options.project !== undefined && options.check === undefined) throw new TypeError('gocoder.self.try: project gives a project to check, so it needs check')
+  const projectDir = options.project === undefined ? null : '/' + ownProject(options.project)
   const began = performance.now()
   const timing = {}
   let lap = performance.now()
@@ -480,6 +522,15 @@ async function trySelf(options) {
     const frame = await openPreview(60000)
     step('preview')
     try {
+      if (projectDir) {
+        // The preview keeps its files, so the project is copied whole only the first time.
+        await frame.contentWindow.gocoder.ready
+        const theirs = frame.contentWindow.eval('({ easyfs: easyfs, fileStore: fileStore })')
+        result.project = Object.assign({ name: options.project }, sameFiles(easyfs, projectDir, theirs.easyfs, projectDir))
+        theirs.fileStore.addApiFolder(projectDir)
+        await theirs.fileStore.save()
+        step('project')
+      }
       const source = typeof options.check === 'function' ? options.check.toString() : 'async function (gocoder) {\n' + options.check + '\n}'
       const value = await frame.contentWindow.eval('(' + source + ')')(frame.contentWindow.gocoder)
       result.check = { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }
