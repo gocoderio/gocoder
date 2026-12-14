@@ -307,6 +307,25 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
+    // chime is two short soft tones, when a review is ready, so that a person who looks elsewhere hears it.
+    // A browser lets a page make sounds only after the person has clicked in it: before, there is none.
+    chime: function () {
+      try {
+        const audio = new (window.AudioContext || window.webkitAudioContext)()
+        ;[[660, 0], [880, 0.16]].forEach(function (tone) {
+          const sound = audio.createOscillator()
+          const volume = audio.createGain()
+          sound.frequency.value = tone[0]
+          volume.gain.setValueAtTime(0.0001, audio.currentTime + tone[1])
+          volume.gain.exponentialRampToValueAtTime(0.15, audio.currentTime + tone[1] + 0.02)
+          volume.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + tone[1] + 0.14)
+          sound.connect(volume).connect(audio.destination)
+          sound.start(audio.currentTime + tone[1])
+          sound.stop(audio.currentTime + tone[1] + 0.15)
+        })
+        setTimeout(function () { audio.close() }, 600)
+      } catch (err) {}
+    },
     useNewBuild: async function () {
       const built = await gocoder.self.build({ wait: 300000 })
       if (!built.ok) return
@@ -393,6 +412,7 @@ const rounds = (function () {
           pending = null
           const shown = await showReview(current())
           if (!shown.ok) return shown
+          after.chime() // not when the page shows it again after a load
           return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page. gocoder.rounds.answer({ wait }) waits for it.' }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.

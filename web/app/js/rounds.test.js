@@ -67,3 +67,10 @@ test('approving a commit to GoCoder itself switches the tab to that build', asyn
   bar.querySelector('.rvMain').click()
   await t.until(function () { return switched > 0 }, 2000, 'it switched to the new build')
 })
+
+test('a review that is ready makes a short sound', async function (t) {
+  let chimed = 0
+  t.stub(rounds.after, 'chime', function () { chimed++ })
+  await openReview(t)
+  t.equal(chimed, 1)
+})
