@@ -291,7 +291,7 @@ function pageText(page, script, styles) {
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
-  policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; form-action 'none'"
+  policy.content = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; connect-src https: wss:; frame-src https:; form-action 'none'"
   page.head.prepend(policy)
   // In a script or style element, its end tag would end it.
   if (styles) add(page.head, 'style', { textContent: styles.replace(/<\/style/gi, '<\\/style') })
@@ -336,7 +336,7 @@ function inPage() {
     tell({ error: event.error ? show(event.error) : event.message })
   }, true)
   addEventListener('unhandledrejection', function (event) { tell({ error: show(event.reason) }) })
-  addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + '): only https addresses' }) })
+  addEventListener('securitypolicyviolation', function (event) { tell({ error: 'the page may not load ' + event.blockedURI + ' (' + event.effectiveDirective + ')' + (/^https:/.test(event.blockedURI) ? '' : ': only https addresses') }) })
   for (const name of ['localStorage', 'sessionStorage']) {
     const kept = new Map()
     Object.defineProperty(window, name, { configurable: true, value: {
@@ -478,6 +478,8 @@ const webPage = (function () {
       const names = (found.value || []).map(function (a) { return decodeURIComponent(a.slice(PACKAGE_SITE.length)).replace(/^((?:@[^/]+\/)?[^@/]+)@.*$/, '$1') })
       if (names.length > 0) {
         names.forEach(function (name) { bundled.add(name) })
+        // What the first page said is gone with it: Run shows only the new one's.
+        if (onNote) onNote(names.join(', ') + (names.length > 1 ? ' need' : ' needs') + ' require: GoCoder gets ' + (names.length > 1 ? 'them' : 'it') + ' bundled, as Vite would, and builds the page again.', 'again')
         return showFolder(dir, options, onNote, true)
       }
     }
@@ -528,7 +530,10 @@ const webPage = (function () {
     status.textContent = esbuildReady ? '' : 'Getting the TypeScript compiler, about 4 MB …'
     const began = performance.now()
     try {
-      const result = await showFolder(dir, {}, function (text, level) { line(text, level === 'error' ? '#b00020' : level === 'warn' ? '#8a6100' : '') })
+      const result = await showFolder(dir, {}, function (text, level) {
+        if (level === 'again') output.textContent = '' // a page that was built again: not the first one's errors
+        line(text, level === 'error' ? '#b00020' : level === 'warn' ? '#8a6100' : '')
+      })
       result.warnings.forEach(function (w) { line(problemText(w), '#8a6100') })
       if (output.textContent === '') line('The page is at the right.')
     } catch (err) {

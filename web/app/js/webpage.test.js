@@ -154,3 +154,18 @@ test('a package that needs require is got bundled, and the page loads', async fu
   t.equal(got.text.trim(), 'function')
   t.deepEqual(got.bundled, ['rehype-mathjax'])
 })
+
+test('a page may show frames from https addresses, such as a payment form', async function (t) {
+  const project = await webProject(t, pageWith('const f = document.createElement("iframe")\nf.src = "https://example.com/"\ndocument.body.append(f)\ndocument.querySelector("#p")!.textContent = "ok"\n'))
+  const got = await gocoder.web.show({ project: project, check: async function () { await new Promise(function (r) { setTimeout(r, 300) }); return 1 } })
+  t.ok(!got.errors.some(function (e) { return /frame-src/.test(e) }), JSON.stringify(got.errors))
+})
+
+test('Run shows the errors of the last build only, after a package had to come bundled', async function (t) {
+  const project = await webProject(t, Object.assign(pageWith('import rehypeMathjax from "rehype-mathjax"\ndocument.querySelector("#p")!.textContent = typeof rehypeMathjax\n'),
+    { 'package.json': '{ "dependencies": { "rehype-mathjax": "^7.1.0", "react": "^18.3.1" } }' }))
+  await webPage.run(PROJECTS + '/' + project)
+  const output = document.querySelector('#output').textContent
+  // esm.sh gives that package with require only now and then: either way Run must not show it.
+  t.ok(!/require is not defined/.test(output), output.slice(0, 300))
+})
