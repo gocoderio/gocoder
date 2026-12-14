@@ -199,7 +199,8 @@ function fileOf(bytes) {
 // of each, which commit needs to tell whether a file has changed on GitHub since. With have, { path:
 // sha }, a file that GitHub has with that same sha is not sent again: same lists those. With only, a
 // list of paths, read gives just those files.
-async function read(args) {
+// progress, when given, is told how far it is: { done, total } files.
+async function read(args, progress) {
   const repo = repoName(args.repo)
   const have = args.have && typeof args.have === 'object' ? args.have : {}
   const only = Array.isArray(args.only) ? new Set(args.only) : null
@@ -230,6 +231,8 @@ async function read(args) {
   })
   const signedIn = Boolean(await token())
   const files = {}
+  let done = 0
+  if (progress) progress({ done: 0, total: blobs.length })
   // A public repository's files come from raw.githubusercontent.com, many at a time: it is quick, and
   // it does not count against the API's limit of requests an hour. A private one's come from the API.
   async function viaApi(entry) {
@@ -244,10 +247,15 @@ async function read(args) {
   }
   const pub = meta.private === false
   await inParallel(blobs, pub ? 32 : 16, async function (entry) {
-    const bytes = pub || !signedIn ? await viaRaw(entry) : await viaApi(entry)
-    if (!bytes) return
-    files[entry.path] = fileOf(bytes)
-    shas[entry.path] = entry.sha
+    try {
+      const bytes = pub || !signedIn ? await viaRaw(entry) : await viaApi(entry)
+      if (!bytes) return
+      files[entry.path] = fileOf(bytes)
+      shas[entry.path] = entry.sha
+    } finally {
+      done++
+      if (progress) progress({ done: done, total: blobs.length })
+    }
   })
   return { repo: repo, ref: ref, commit: commit.sha, files: files, shas: shas, same: same, skipped: skipped }
 }
@@ -350,10 +358,18 @@ function serve() {
   window.addEventListener('message', async function (event) {
     if (!PARENTS.includes(event.origin) || !event.data || typeof event.data.gocoderGithub !== 'number') return
     const reply = { gocoderGithub: event.data.gocoderGithub }
+    // When the page asks for it, it is told how far a long request is, a few times a second at most.
+    let told = 0
+    const progress = event.data.progress !== true ? null : function (p) {
+      const now = Date.now()
+      if (now - told < 250 && p.done !== p.total) return
+      told = now
+      event.source.postMessage({ gocoderGithub: event.data.gocoderGithub, progress: { done: p.done, total: p.total } }, event.origin)
+    }
     try {
       const op = OPS[event.data.op]
       if (!op) throw new Failure('input', 'there is no ' + JSON.stringify(event.data.op))
-      reply.result = await op(event.data.args || {})
+      reply.result = await op(event.data.args || {}, progress)
     } catch (err) {
       reply.error = { kind: err.kind || 'internal', message: err.message, hint: err.hint, details: err.details }
     }
@@ -408,10 +424,17 @@ function allow() {
     box.hidden = true
     show()
     say('GoCoder may use ' + repo + ' now. You can close this page, go back to GoCoder and try again.')
+    closeSoon()
   }
   document.getElementById('allowNo').onclick = function () {
     box.hidden = true
     say('GoCoder may not use ' + repo + '.')
+    closeSoon()
+  }
+  // A window that GoCoder opened for this closes itself once the person has answered, after a moment
+  // to read it. A browser closes only windows that a page opened; this page in a tab stays.
+  function closeSoon() {
+    if (window.opener) setTimeout(function () { window.close() }, 800)
   }
 }
 
