@@ -53,6 +53,25 @@ function trimSlashes(filepath){
 //takes a full path to a file or directory
 //from, will have 3 options, navbar, fileNav, editor. this is used to determine where the focus should go after the path is opened (readme, )
 //For README.md files- if openRightSide is true, it will open main.go in the editor
+// defaultFile is the file of a folder to open in the editor, with its README.md beside it: a Go file,
+// main.go first, or start.js, or the start of a web page, or another file that is there. names are the
+// folder's files; exists tells whether a path is there, for files in folders such as src/main.tsx. A
+// folder with nothing else gets main.go, to write.
+function defaultFile(folder, names, exists) {
+  exists = exists || function (path) { return easyfs.exists('/' + path) }
+  const at = function (name) { return folder + '/' + name }
+  if (names.includes('main.go')) return at('main.go')
+  if (names.includes('start.js')) return at('start.js')
+  const go = names.find(function (name) { return name.endsWith('.go') && !name.endsWith('_test.go') }) || names.find(function (name) { return name.endsWith('.go') })
+  if (go) return at(go)
+  for (const name of ['src/main.tsx', 'src/main.ts', 'src/main.jsx', 'src/main.js', 'src/index.tsx', 'src/index.ts', 'src/index.jsx', 'src/index.js']) {
+    if (exists(at(name))) return at(name)
+  }
+  for (const name of ['index.html', 'package.json']) if (names.includes(name)) return at(name)
+  const other = names.find(function (name) { return name !== 'README.md' && /\.[A-Za-z0-9]+$/.test(name) && isText(name) })
+  return at(other || 'main.go')
+}
+
 function pathOpen(filepath,focusName,openRightSide){
     debugLog("FUNC pathOpen(",filepath,",",focusName,",",openRightSide,")")
     fileStore.saveEditor() //or what the user typed would be lost
@@ -94,12 +113,7 @@ function pathOpen(filepath,focusName,openRightSide){
                 runReadme(filepath+"/README.md")
                 openFileName=document.querySelector("#fileName").title                    
                 if (openFileName.length==0){
-                    if (fileList.indexOf('start.js') > -1){
-                        //found start.js
-                        openInEditor(filepath+"/start.js") //this is the default file to open if there is not a start.js file                            
-                        }else{                
-                            openInEditor(filepath+"/main.go") //this is the default file to open if there is not a start.js file
-                    }        
+                    openInEditor(defaultFile(filepath, fileList)) // a file that is there, not main.go in a folder without Go
                 }
                 break
             }
@@ -120,15 +134,7 @@ function pathOpen(filepath,focusName,openRightSide){
             //if (openRightSide){
             openFileName=document.querySelector("#fileName").title
             if (openFileName.length==0){
-        
-                if (fileList.indexOf('start.js') > -1){
-                
-                    openInEditor(filepath+"start.js") //this is the default file to open if there is not a start.js file                            
-                }else{               
-
-                    openInEditor(path+"main.go") //this is the default file to open if there is not a start.js file                   
-               
-                }
+                openInEditor(defaultFile(trimSlashes(path), Object.keys(goLs(trimSlashes(path))))) // a file that is there, not main.go in a folder without Go
             }
             
         }else{
