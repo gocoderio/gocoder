@@ -299,6 +299,20 @@ const rounds = (function () {
     showStrip()
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
+    // A commit to GoCoder itself shows at once, a moment after the agent has its answer.
+    if (answer === 'approved' && !round.project) setTimeout(function () { after.useNewBuild() }, 300)
+  }
+
+  // after is what happens once the person has answered. useNewBuild: after a commit to GoCoder itself,
+  // this tab runs a build with it at once, as the person approved it, in their place: with their files,
+  // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
+  const after = {
+    useNewBuild: async function () {
+      const built = await gocoder.self.build({ wait: 300000 })
+      if (!built.ok) return
+      if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) location.reload()
+      else await gocoder.self.use({ go: true })
+    },
   }
 
   // undo puts the files of the round's project back as they were before the round's changes.
@@ -343,6 +357,7 @@ const rounds = (function () {
   }
 
   return {
+    after: after,
     note: note,
     restore: restore,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.

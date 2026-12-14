@@ -58,3 +58,12 @@ test('a review that is shown again after a load is the round as it is now', asyn
   await rounds.restore()
   t.equal(document.querySelector('.rvBar textarea').value, 'The newer message', 'shown again with the newer message')
 })
+
+test('approving a commit to GoCoder itself switches the tab to that build', async function (t) {
+  const bar = await openReview(t)
+  let switched = 0
+  t.stub(rounds.after, 'useNewBuild', async function () { switched++ })
+  t.stub(gocoder.self, 'commit', async function () { return { ok: true, error: null, commit: 'abc1234', url: 'https://github.com/x/y/commit/abc1234' } })
+  bar.querySelector('.rvMain').click()
+  await t.until(function () { return switched > 0 }, 2000, 'it switched to the new build')
+})
