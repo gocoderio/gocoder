@@ -8,4 +8,21 @@ test('a call that is still running shows as running, not as failed', async funct
   const item = document.querySelector('#agentActivity li')
   t.match(item.textContent, /still running/)
   t.equal(item.className, 'aaRun')
+  // Its end comes from elsewhere, as that of gocoder.self.jsTest({ wait }) does from gocoder.self.wait().
+  agentCallEnded('run', { ok: true, timing: {} })
+  t.equal(item.className, 'aaOk')
+  t.ok(!/still running/.test(item.textContent), item.textContent)
+  agentCallEnded('run', { ok: false, error: { kind: 'test', message: 'x' } })
+  t.equal(item.className, 'aaOk', 'only once')
+})
+
+test('a diff to review shows also while the page of a project shows in the place of the code', async function (t) {
+  const project = await webProject(t, pageWith('export {}\n'))
+  await gocoder.web.show({ project: project })
+  t.ok(document.body.classList.contains('wpPageShown'), 'the page shows')
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
+  t.ok(showDiff('a change', { files: [], diff: '+a line' }))
+  t.ok(!document.body.classList.contains('wpPageShown'), 'the code shows, with the diff over it')
+  t.equal(getComputedStyle(document.querySelector('#diffView')).visibility, 'visible')
+  t.ok(t.box('#diffView').height > 50)
 })

@@ -285,6 +285,7 @@ function startSelfJob(name, promise) {
   const job = { name: name, began: performance.now(), ended: null, result: null }
   job.done = Promise.resolve(promise).catch(failure).then(function (result) {
     job.ended = performance.now()
+    if (typeof window.agentCallEnded === 'function') window.agentCallEnded('self.' + name, result) // js/agentview.js
     return job.result = result
   })
   selfJob = job

@@ -12,6 +12,7 @@
 
   let box = null
   let hideTimer = null
+  const running = new Map() // name -> how to end the item of a call that resolved while still running
 
   const style = document.createElement('style')
   style.textContent = [
@@ -116,6 +117,8 @@
       try {
         const result = await fn.apply(this, args)
         end(result, !(result && result.ok === false))
+        if (result && result.running) running.set(name, end)
+        else running.delete(name)
         if (typeof rounds !== 'undefined') rounds.note(name, result)
         if (name === 'test' && typeof projectBar !== 'undefined') projectBar.agentTested(args, result)
         if (typeof projectBar !== 'undefined') projectBar.refresh() // such as after a commit, at once
@@ -125,6 +128,15 @@
         throw err
       }
     }
+  }
+
+  // agentCallEnded tells that the call name, which resolved while it was still running, has ended with
+  // result, as a call with the option wait does (js/self.js): its item in the list says so.
+  window.agentCallEnded = function (name, result) {
+    const end = running.get(name)
+    if (!end) return
+    running.delete(name)
+    end(result, !(result && result.ok === false))
   }
 
   // watchGocoder makes the calls in SHOWN show themselves.
@@ -142,6 +154,10 @@
   window.showDiff = function (title, result) {
     const editor = document.querySelector('#second > div.CodeMirror')
     if (!editor) return false
+    // The page of a project (js/webpage.js) shows in the place of the code, which is hidden under it: the
+    // diff is in the code's place, so the code shows again, and the page stays on its tab.
+    const code = document.querySelector('#codePageTabs .wpCode')
+    if (code && document.body.classList.contains('wpPageShown')) code.click()
     let view = document.querySelector('#diffView')
     if (!view) {
       view = document.createElement('div')

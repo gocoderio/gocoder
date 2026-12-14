@@ -13,6 +13,14 @@ test('a job says running until it has ended, and then gives its result', async f
   t.deepEqual(await waitForSelfJob(job, 1000), { ok: true, passed: 3 })
 })
 
+test('a job tells the list of what the agent does when it has ended', async function (t) {
+  const told = []
+  t.stub(window, 'agentCallEnded', function (name, result) { told.push([name, result]) })
+  const job = startSelfJob('jsTest', Promise.resolve({ ok: true, passed: 1 }))
+  await waitForSelfJob(job, 1000)
+  t.deepEqual(told, [['self.jsTest', { ok: true, passed: 1 }]])
+})
+
 test('a job that throws ends with the error in its result', async function (t) {
   const job = startSelfJob('try', Promise.reject(new TypeError('wrong option')))
   const result = await waitForSelfJob(job, 1000)
