@@ -364,6 +364,9 @@ test('edgeFunctionsOf and edgeEnvOf: the Supabase functions of a project, and th
   t.equal(edgeEnvOf(Object.assign({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\n' }, files)), null, 'without supabase/functions/.env they are not run here')
   t.deepEqual(edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\nVITE_OTHER=o\n', 'supabase/functions/.env': '# test project\nSUPABASE_SERVICE_ROLE_KEY="svc"\nGEMINI_API_KEY=g\n' }),
     { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'g' })
+  // The page's requests are known by the address of Supabase that the page has, whatever the functions get as theirs.
+  t.equal(edgeBaseOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\n', 'supabase/functions/.env': 'SUPABASE_URL=https://relay.example.workers.dev\n' }), 'https://x.supabase.co/functions/v1/')
+  t.equal(edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\n', 'supabase/functions/.env': 'SUPABASE_URL=https://relay.example.workers.dev/\n' }).SUPABASE_URL, 'https://relay.example.workers.dev', 'without a slash at its end, as the page\'s')
   t.equal(edgeEnvOf({ 'supabase/functions/.env': 'A=1\n' }), null, 'nor without the address of the Supabase project, which says which requests are theirs')
   // A person who keeps the keys of a test and a production project under names of their own points the
   // name that the functions ask for at one of those lines.
@@ -391,7 +394,9 @@ test('edgeImport: what a Deno function imports, for a browser', function (t) {
 // asks one of them with a header that a browser would not let through to Supabase.
 const EDGE = {
   '.env': 'VITE_SUPABASE_URL=https://jstest-edge.supabase.co\nVITE_SUPABASE_ANON_KEY=anon\n',
-  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild\n',
+  // SUPABASE_URL here is where the functions themselves reach Supabase: a relay that has the real key.
+  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild,chain\nSUPABASE_URL=https://jstest-relay.example.workers.dev/\n',
+  'supabase/functions/chain/index.ts': 'Deno.serve(async () => {\n  const r = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/hello", { method: "POST", body: JSON.stringify({ name: "chain" }) })\n  return new Response("chained " + r.status + " " + (await r.text()))\n})\n',
   'supabase/functions/_shared/shout.ts': 'export const shout = (name: string) => name.toUpperCase() + "!"\n',
   'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
   'supabase/functions/bye/index.ts': 'Deno.serve(() => { throw new Error("bye broke") })\n',
@@ -402,9 +407,9 @@ const ASK_EDGE = 'const out: string[] = []\n' +
   'const ask = async (path: string, init?: RequestInit) => { try { const r = await fetch(path, init); out.push(r.status + " " + (r.headers.get("x-made-by") || "-") + " " + (await r.text()).trim()) } catch (e) { out.push("failed: " + (e as Error).message) } }\n' +
   'const base = import.meta.env.VITE_SUPABASE_URL + "/functions/v1/"\n' +
   'await ask(base + "hello?x=1", { method: "POST", headers: { Authorization: "Bearer u", "x-casereader-via": "the page" }, body: JSON.stringify({ name: "ann" }) })\n' +
-  'await ask("/api/relay")\nawait ask(base + "bye")\nawait ask(base + "nobuild")\n' +
+  'await ask("/api/relay")\nawait ask(base + "bye")\nawait ask(base + "nobuild")\nawait ask(base + "chain")\n' +
   'document.querySelector("#p")!.textContent = out.join(" ## ")\n'
-const EDGE_DONE = 'for (let i = 0; i < 80 && !/##.*##.*##/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 50))\n'
+const EDGE_DONE = 'for (let i = 0; i < 80 && !/##.*##.*##.*##/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 50))\n'
 
 test('a project\'s Supabase functions answer the page, from a frame of their own that keeps their secrets', async function (t) {
   const project = await webProject(t, pageWith(ASK_EDGE, EDGE))
@@ -412,7 +417,8 @@ test('a project\'s Supabase functions answer the page, from a frame of their own
   t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.warnings))
   const said = got.check.value.said
   t.equal(said[0].slice(0, 10), '201 hello ', said[0])
-  t.deepEqual(JSON.parse(said[0].slice(10)), { text: 'ANN!', secret: true, url: 'https://jstest-edge.supabase.co', auth: 'Bearer u', via: 'the page', method: 'POST' })
+  t.deepEqual(JSON.parse(said[0].slice(10)), { text: 'ANN!', secret: true, url: 'https://jstest-relay.example.workers.dev', auth: 'Bearer u', via: 'the page', method: 'POST' })
+  t.match(said[4], /^200 - chained 201 .*"text":"CHAIN!"/, 'a function asks another by the address it has for Supabase, the relay, and gets the one here: ' + said[4])
   t.match(said[1], /^200 - relayed 201 .*"text":"SITE!".*"via":"the site"/, 'a function of the site asks it too, with any header: ' + said[1])
   t.match(said[2], /^500 - .*bye broke/, said[2])
   t.match(said[3], /^500 - .*nobuild.*nowhere/, 'a function that does not build says why: ' + said[3])

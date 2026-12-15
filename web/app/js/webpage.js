@@ -272,7 +272,16 @@ function edgeEnvOf(files) {
     if (!to) env[name] = lines[name]
     else if (lines[to[1]] !== undefined && !pointer.test(lines[to[1]])) env[name] = lines[to[1]]
   })
+  // The file may give the functions another address for Supabase than the page has: a relay that has
+  // the real key, as Supabase refuses a secret key from a browser. See edgeBaseOf.
+  env.SUPABASE_URL = String(env.SUPABASE_URL).replace(/\/+$/, '')
   return env
+}
+
+// edgeBaseOf is the start of the addresses of the project's Supabase functions, as the page asks for
+// them: by the address of Supabase that the page has, whatever the functions are given as theirs.
+function edgeBaseOf(files) {
+  return String(siteEnvOf(Object.assign({}, files, { '.dev.vars': '' })).SUPABASE_URL || '').replace(/\/+$/, '') + '/functions/v1/'
 }
 
 // edgeImport says where a browser gets what a Deno function imports: { address }, or { serve: true }
@@ -370,7 +379,10 @@ function inBackend(config) {
   const realFetch = globalThis.fetch
   globalThis.fetch = function (input, init) {
     const address = input && input.url !== undefined ? input.url : String(input)
-    const name = address.startsWith(config.base) ? address.slice(config.base.length).split(/[/?#]/)[0] : ''
+    // By the address that the page has for Supabase, or by the one that the functions have, such as a relay.
+    const own = env.SUPABASE_URL + '/functions/v1/'
+    const start = address.startsWith(config.base) ? config.base : address.startsWith(own) ? own : ''
+    const name = start ? address.slice(start.length).split(/[/?#]/)[0] : ''
     if (!name || config.names.indexOf(name) === -1) return realFetch.apply(this, arguments)
     const request = new Request(input, init)
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
@@ -614,7 +626,7 @@ async function buildPage(files, env, bundled, path) {
   // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
   const edgeEnv = edgeEnvOf(files)
   const edgeNames = edgeEnv ? edgeChosenOf(files) : []
-  const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeEnv.SUPABASE_URL + '/functions/v1/', names: edgeNames } : null
+  const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeBaseOf(files), names: edgeNames } : null
   const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names } } : {})
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
