@@ -750,7 +750,8 @@ async function restoreSelf() {
 function buildNotice(differences) {
   const bar = document.createElement('details')
   bar.id = 'buildBanner'
-  bar.style.cssText = 'display: inline-block; position: relative; margin-left: 8px; vertical-align: middle; font: 12px system-ui, sans-serif'
+  // On the line of the text beside it, as the Rounds button is, which it looks like.
+  bar.style.cssText = 'display: inline-block; position: relative; margin-left: 8px; vertical-align: baseline; font: 12px system-ui, sans-serif'
   bar.innerHTML = '<summary role="status" style="cursor: pointer; list-style: none; padding: 1px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap">Not deployed</summary>' +
     '<div class="bbMore" style="position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: min(340px, 86vw); box-sizing: border-box; padding: 8px 10px; display: none;' +
     ' flex-direction: column; gap: 8px; align-items: flex-start; border: 1px solid; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.4; text-align: left; white-space: normal">' +

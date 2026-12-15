@@ -46,11 +46,13 @@ const rounds = (function () {
 
   const css = document.createElement('style')
   css.textContent = [
-    '#roundStrip { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 75; display: flex; gap: 10px; align-items: center;',
+    // The strip is beside the name of GoCoder, and ends before the links of the head: see showStrip.
+    '#roundStrip { position: fixed; top: 0; left: 220px; z-index: 75; box-sizing: border-box; display: flex; gap: 10px; align-items: center;',
     '  max-width: 92vw; padding: 4px 12px; background: #e8f0fe; border: 1px solid #aecbfa; border-top: none; border-radius: 0 0 8px 8px;',
     '  font: 13px system-ui, sans-serif; color: #174ea6 }',
     '#roundStrip.paused { background: #fef7e0; border-color: #f9d977; color: #7a5b00 }',
     '#roundStrip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
+    '#roundStrip button { flex: none; white-space: nowrap }',
     '#roundStrip button, #roundsDrawer button, .rvBar button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     '#roundsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
@@ -105,12 +107,18 @@ const rounds = (function () {
       }
       strip.appendChild(button)
       document.body.appendChild(strip)
+      window.addEventListener('resize', function () { if (strip) showStrip() })
     }
     strip.classList.toggle('paused', paused)
     strip.querySelector('span').textContent = paused
       ? 'You have the controls: the agent waits until you give them back.'
       : (round.sentBack ? 'Sent back: nothing was committed. ' : '') + 'The agent is working: ' + round.goal
     strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
+    // Not over the links of the head, which it covered, with the notice of the build among them: it
+    // ends where they start, and its words are cut to fit. Without a head, it has the window.
+    const links = document.querySelector('#headLinks')
+    const start = links ? links.getBoundingClientRect().left : 0
+    strip.style.maxWidth = start > 400 ? (start - 220 - 12) + 'px' : ''
   }
 
   // The drawer: all the rounds, the last first.

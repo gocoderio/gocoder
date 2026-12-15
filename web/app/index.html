@@ -739,7 +739,15 @@ function lessonOpen(obj){
   debugLog("scroll to section=",id)
 }
 
+  // The list of files ends at the bottom of the window. Its height was that of the window, from under
+  // the head, so its end was below the window and its last files could not be reached.
+  function fitLeftBox() {
+    var box = document.querySelector('#leftBox');
+    if (box) box.style.height = Math.max(0, window.innerHeight - box.getBoundingClientRect().top) + 'px';
+  }
+
   function rightResizeOutputHeight(){
+    fitLeftBox();
     var hr = document.querySelector('#rightSlider');
     var rect = hr.getBoundingClientRect();
     var hrHeightFromBottom = window.innerHeight - rect.bottom;

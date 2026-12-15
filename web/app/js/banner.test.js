@@ -18,6 +18,10 @@ test('the notice of a build that is not deployed is in the head, closed, and cov
   // It was a bar over the bottom of the window, which covered the end of the output and of a page.
   t.ok(getComputedStyle(bar).position !== 'fixed', 'not over the window')
   t.ok(bar.getBoundingClientRect().bottom < 120, 'at the top: ' + bar.getBoundingClientRect().bottom)
+  // In line with what is beside it: it sat more than a pixel lower than the Rounds button.
+  const beside = document.querySelector('#roundsButton').getBoundingClientRect()
+  const label = bar.querySelector('summary').getBoundingClientRect()
+  t.ok(Math.abs(label.top - beside.top) < 0.6 && Math.abs(label.bottom - beside.bottom) < 0.6, 'as high as the Rounds button: ' + JSON.stringify([label.top, label.bottom, beside.top, beside.bottom]))
   const more = bar.querySelector('.bbMore')
   t.equal(more.getBoundingClientRect().height, 0, 'nothing more shows while it is closed')
   bar.open = true
