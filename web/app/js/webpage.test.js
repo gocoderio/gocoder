@@ -128,12 +128,23 @@ test('the page cannot reach GoCoder, or this computer', async function (t) {
   t.ok(got.errors.some(function (e) { return /only https/.test(e) }), 'it says why')
 })
 
-test('Run shows a page only for the files of one', async function (t) {
-  const name = await webProject(t, pageWith('', { 'src/a.tsx': '', 'main.go': 'package main\n' }))
+test('Run shows the page of a project from any of its files, and a Go program from the files of one', async function (t) {
+  const name = await webProject(t, pageWith('', { 'src/a.tsx': '', 'main.go': 'package main\n', 'supabase/functions/.env': 'A=1\n', 'supabase/functions/hello/index.ts': '', 'notes/readme.md': '', 'package.json': '{}',
+    'tool/main.go': 'package main\n', 'tool/data.json': '{}', 'tool/web.ts': '' }))
   const dir = PROJECTS + '/' + name
   t.equal(webPage.folderOf('/' + dir + '/src/a.tsx'), dir)
   t.equal(webPage.folderOf(dir + '/main.go'), '')
   t.equal(webPage.folderOf('home/src/a.js'), '')
+  // A file that is no script of the page, such as its settings: Run said "no main.go file found".
+  t.equal(webPage.folderOf(dir + '/supabase/functions/.env'), dir, 'a file of settings')
+  t.equal(webPage.folderOf(dir + '/supabase/functions/hello/index.ts'), dir, 'a function of its site')
+  t.equal(webPage.folderOf(dir + '/notes/readme.md'), dir, 'a text')
+  // A Go program in a folder of the project is still one.
+  t.equal(webPage.folderOf(dir + '/tool/main.go'), '')
+  t.equal(webPage.folderOf(dir + '/tool/data.json'), '', 'a file beside a main.go is of that program')
+  t.equal(webPage.folderOf(dir + '/tool/web.ts'), dir, 'but a script is of the page')
+  // Beside both a main.go and an index.html, as package.json here, a file that is no script stays with Go, as before.
+  t.equal(webPage.folderOf(dir + '/package.json'), '')
 })
 
 test("a page imports files as Vite does, with ?raw, ?url and ?inline", async function (t) {

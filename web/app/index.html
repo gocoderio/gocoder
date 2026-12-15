@@ -2549,7 +2549,9 @@ function runner(buttonName) {
   }
   // Text-only lessons, like the "Congratulations" pages, have no program to run.
   const empty = editor.getValue().trim() === ''
-  if (empty && buttonName !== 'test') {
+  // An empty file of a page's project still has a page to show.
+  const pageOfFile = buttonName !== 'test' && webPage.folderOf(document.getElementById('fileName').getAttribute('title') || '')
+  if (empty && !pageOfFile && buttonName !== 'test') {
     document.querySelector('#output').textContent = 'Nothing to run on this page.'
     document.querySelector('#status').innerHTML = ''
     return

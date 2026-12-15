@@ -1154,10 +1154,15 @@ const webPage = (function () {
   }
 
   // folderOf gives the folder of the page that the file path belongs to: the nearest one with an
-  // index.html. It is '' when there is none, or when the file is not one of a page, such as a Go file.
+  // index.html, for any file under it, also one that is no script of the page, such as its settings
+  // or a function of its site: Run then shows the page, where it said "no main.go file found". It
+  // is '' when there is none, and for what is of a Go program: a Go file, and a file that is no
+  // script beside a main.go.
   function folderOf(path) {
-    if (!WEB_SOURCE.test(path)) return ''
-    for (let dir = getPath(trimSlashes(path)); dir.startsWith('home/src/'); dir = getPath(dir)) {
+    path = trimSlashes(path)
+    if (/\.go$|(^|\/)go\.(mod|sum|work)$/.test(path)) return ''
+    if (!WEB_SOURCE.test(path) && easyfs.exists('/' + getPath(path) + '/main.go')) return ''
+    for (let dir = getPath(path); dir.startsWith('home/src/'); dir = getPath(dir)) {
       if (easyfs.exists('/' + dir + '/index.html')) return dir
     }
     return ''
