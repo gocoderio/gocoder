@@ -195,7 +195,7 @@
     },
     {
       name: 'review_round', title: 'Ask the person to review a round',
-      description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Ask for changes and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
+      description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
       inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.') } },
       execute: function (input) { return gocoder.rounds.review(input) },
     },

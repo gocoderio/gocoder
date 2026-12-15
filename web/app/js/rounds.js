@@ -1,7 +1,7 @@
 // Rounds: the loop of an agent that improves a project, as the person sees and steers it. A round
 // starts with a goal (gocoder.rounds.start), collects what its calls changed and checked, and ends in
-// a review in the page: the diff in the place of the editor, with Approve & commit, Ask for changes
-// and Discard. The person decides there; the agent waits for the answer with gocoder.rounds.answer.
+// a review in the page: the diff in the place of the editor, with Approve & commit, Send back to the
+// agent and Discard. The person decides there; the agent waits for the answer with gocoder.rounds.answer.
 // While a round runs, a strip says that the agent is working, and Take over stops its calls until the
 // person gives the controls back. The rounds are kept in this browser, the last 30.
 const rounds = (function () {
@@ -109,7 +109,7 @@ const rounds = (function () {
     strip.classList.toggle('paused', paused)
     strip.querySelector('span').textContent = paused
       ? 'You have the controls: the agent waits until you give them back.'
-      : 'The agent is working: ' + round.goal
+      : (round.sentBack ? 'Sent back: nothing was committed. ' : '') + 'The agent is working: ' + round.goal
     strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
   }
 
@@ -236,7 +236,7 @@ const rounds = (function () {
     // person decides, and kept with the round.
     const toDeploy = typeof toDeployNote === 'function' ? toDeployNote(diff.toDeploy) : ''
     const allToDeploy = diff.toDeploy ? diff.toDeploy.functions.concat(diff.toDeploy.migrations).join(', ') : '' // all of them, when the sentence only counts them
-    update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF, toDeploy: toDeploy, allToDeploy: allToDeploy })
+    update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF, toDeploy: toDeploy, allToDeploy: allToDeploy, sentBack: false })
     window.showDiff(round.goal, diff)
     const view = document.querySelector('#diffView')
     const bar = element('div', undefined, 'rvBar')
@@ -259,14 +259,16 @@ const rounds = (function () {
     text.setAttribute('aria-label', 'Commit message, or what to change')
     bar.appendChild(text)
     const buttons = element('div', undefined, 'rvButtons')
-    const add = function (label, answer, main) {
+    const add = function (label, answer, main, title) {
       const b = element('button', label, main ? 'rvMain' : '')
       b.type = 'button'
+      if (title) b.title = title
       b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
     add('Approve & commit to ' + whereTo(round), 'approved', true)
-    add('Ask for changes', 'changes')
+    // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
+    add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
     bar.appendChild(buttons)
     view.querySelector('.dvHead').after(bar)
@@ -308,7 +310,7 @@ const rounds = (function () {
         : await gocoder.self.commit({ message: text })
       if (!made.ok) {
         note.textContent = made.error.kind === 'denied' || made.error.kind === 'refused'
-          ? 'GoCoder may not commit there: ' + (made.error.hint || made.error.message) + ' You can still discard the round, or ask for changes.'
+          ? 'GoCoder may not commit there: ' + (made.error.hint || made.error.message) + ' You can still discard the round, or send it back to the agent.'
           : 'The commit did not work: ' + made.error.message + (made.error.hint ? ' ' + made.error.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
         done()
@@ -318,7 +320,8 @@ const rounds = (function () {
       update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now() })
     } else if (answer === 'changes') {
       result = { answer: 'changes', feedback: text }
-      update(round.id, { state: 'working', feedback: text })
+      // sentBack: the review goes away, and the strip says why, until the next one shows.
+      update(round.id, { state: 'working', feedback: text, sentBack: true })
     } else {
       await undo(round)
       update(round.id, { state: 'discarded', ended: Date.now() })

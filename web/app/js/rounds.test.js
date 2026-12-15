@@ -77,15 +77,24 @@ test('the review of a project names its repository on the button, and the list o
   t.ok(document.querySelectorAll('#roundsDrawer .rdCard').length > 1, 'all again')
 })
 
-test('Ask for changes gives the agent what the person wrote', async function (t) {
+test('Send back to the agent gives the agent what the person wrote, and says what happened', async function (t) {
   const bar = await openReview(t)
   bar.querySelector('textarea').value = 'Make it blue'
   const asked = gocoder.rounds.answer({ wait: 2000 })
-  Array.from(bar.querySelectorAll('button')).find(function (b) { return b.textContent === 'Ask for changes' }).click()
+  const send = Array.from(bar.querySelectorAll('button')).find(function (b) { return b.textContent === 'Send back to the agent' })
+  // Not 'Ask for changes', which a person read as a way to see the changes.
+  t.ok(send, 'the button says what it does: ' + Array.from(bar.querySelectorAll('button'), function (b) { return b.textContent }).join(' | '))
+  t.match(send.title, /Nothing is committed/)
+  send.click()
   const answer = await asked
   t.equal(answer.answer, 'changes')
   t.equal(answer.feedback, 'Make it blue')
   t.ok(!document.querySelector('#diffView'), 'the review is gone')
+  // The review went away: the strip says why, so that the person does not look for it.
+  t.match(document.querySelector('#roundStrip span').textContent, /^Sent back: nothing was committed\. The agent is working: /)
+  await gocoder.rounds.review({ message: 'Again', summary: 'Again.' })
+  await gocoder.rounds.answer({ wait: 10 })
+  t.ok(!document.querySelector('#roundStrip'), 'no strip while the next review shows')
 })
 
 test('a review that is shown again after a load is the round as it is now', async function (t) {
