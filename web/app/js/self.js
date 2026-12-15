@@ -742,9 +742,75 @@ async function restoreSelf() {
   return { ok: true, error: null, at: at, hint: 'The files are put back as they were at ' + at + ', and the page loads again.' }
 }
 
+// buildNotice puts the notice of a build that is not deployed in the head, with the links there: a
+// small label, which opens to say what this is, with the way back to the deployed GoCoder and to the
+// backup of the files. It was a bar over the bottom of the window, which covered what was there, such
+// as the end of the output and of a page (Doug 2026-12-14). differences resolves to the files in which
+// the build differs from the deployed GoCoder, or null when that cannot be told.
+function buildNotice(differences) {
+  const bar = document.createElement('details')
+  bar.id = 'buildBanner'
+  bar.style.cssText = 'display: inline-block; position: relative; margin-left: 8px; vertical-align: middle; font: 12px system-ui, sans-serif'
+  bar.innerHTML = '<summary role="status" style="cursor: pointer; list-style: none; padding: 1px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap">Not deployed</summary>' +
+    '<div class="bbMore" style="position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: min(340px, 86vw); box-sizing: border-box; padding: 8px 10px; display: none;' +
+    ' flex-direction: column; gap: 8px; align-items: flex-start; border: 1px solid; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.4; text-align: left; white-space: normal">' +
+    '<span></span><a href="/app/">Back to the deployed GoCoder</a> <button type="button">Put back the backup of the files</button></div>'
+  const label = bar.querySelector('summary')
+  const more = bar.querySelector('.bbMore')
+  const text = more.querySelector('span')
+  const link = more.querySelector('a')
+  const colors = function (deployed) {
+    for (const part of [label, more]) {
+      part.style.background = deployed ? '#e6f4ea' : '#fff4ce'
+      part.style.borderColor = deployed ? '#81c995' : '#e0c060'
+    }
+  }
+  colors(false)
+  // What is more shows only while it is open: its own display would show it closed too.
+  bar.addEventListener('toggle', function () { more.style.display = bar.open ? 'flex' : 'none' })
+  const at = localStorage.getItem('gocoder-backup')
+  const backup = at ? ' Their backup is from ' + new Date(at).toLocaleString() + '.' : ''
+  text.textContent = 'This GoCoder is a build that is not deployed, working with your files.' + backup
+  const button = more.querySelector('button')
+  button.onclick = function () {
+    if (button.dataset.sure) {
+      button.disabled = true
+      fileStore.restore().catch(function (err) {
+        text.textContent = 'The backup could not be put back: ' + err.message + '. Your files are as they were, and are saved as before.'
+        button.disabled = false
+      })
+    } else {
+      button.dataset.sure = 'yes'
+      button.textContent = 'Click again: changes since the backup are lost'
+    }
+  }
+  // A click elsewhere closes it, as a menu.
+  document.addEventListener('click', function (event) { if (!bar.contains(event.target)) bar.open = false })
+  ;(document.querySelector('#headLinks') || document.body).appendChild(bar)
+  const check = async function () {
+    const files = await differences()
+    if (files === null) return
+    const deployed = files.length === 0
+    colors(deployed)
+    link.textContent = deployed ? 'Go to it' : 'Back to the deployed GoCoder'
+    button.hidden = deployed
+    if (deployed) {
+      label.textContent = 'Deployed now'
+      text.textContent = 'This build is deployed now: the GoCoder at /app/ is the same, with the same files.'
+    } else {
+      label.textContent = 'Not deployed · ' + files.length + (files.length === 1 ? ' file' : ' files')
+      text.textContent = 'This GoCoder is a build that is not deployed, working with your files. It differs from the deployed one in ' +
+        files.length + (files.length === 1 ? ' file.' : ' files.') + backup
+    }
+  }
+  check()
+  const timer = setInterval(function () { if (bar.isConnected) check(); else clearInterval(timer) }, 60000)
+  return bar
+}
+
 // A build that is used with the person's files says so, with the ways back. Once GoCoder is deployed
 // with the same source, the build has nothing of its own: on loading, the page goes to /app/ by
-// itself, and while it is open, the bar says so and offers to go.
+// itself, and while it is open, the notice says so and offers to go.
 if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
   document.title = 'GoCoder: a build that is not deployed'
   // differences resolves to the files in which the build differs from the deployed GoCoder, or null
@@ -761,50 +827,7 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
   differences().then(function (files) {
     if (files && files.length === 0) location.replace('/app/' + location.hash)
   })
-  document.addEventListener('DOMContentLoaded', function () {
-    const bar = document.createElement('div')
-    bar.id = 'buildBanner'
-    bar.setAttribute('role', 'status')
-    bar.style.cssText = 'position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; display: flex; gap: 12px; align-items: center;' +
-      ' padding: 4px 10px; background: #fff4ce; border-top: 1px solid #e0c060; font: 12px system-ui, sans-serif'
-    bar.innerHTML = '<span style="flex: 1"></span><a href="/app/">Back to the deployed GoCoder</a> <button type="button">Put back the backup of the files</button>'
-    const text = bar.querySelector('span')
-    const link = bar.querySelector('a')
-    const at = localStorage.getItem('gocoder-backup')
-    const backup = at ? ' Their backup is from ' + new Date(at).toLocaleString() + '.' : ''
-    text.textContent = 'This GoCoder is a build that is not deployed, working with your files.' + backup
-    const button = bar.querySelector('button')
-    button.onclick = function () {
-      if (button.dataset.sure) {
-        button.disabled = true
-        fileStore.restore().catch(function (err) {
-          text.textContent = 'The backup could not be put back: ' + err.message + '. Your files are as they were, and are saved as before.'
-          button.disabled = false
-        })
-      } else {
-        button.dataset.sure = 'yes'
-        button.textContent = 'Click again: changes since the backup are lost'
-      }
-    }
-    document.body.appendChild(bar)
-    const check = async function () {
-      const files = await differences()
-      if (files === null) return
-      const deployed = files.length === 0
-      bar.style.background = deployed ? '#e6f4ea' : '#fff4ce'
-      bar.style.borderTopColor = deployed ? '#81c995' : '#e0c060'
-      link.textContent = deployed ? 'Go to it' : 'Back to the deployed GoCoder'
-      button.hidden = deployed
-      if (deployed) {
-        text.textContent = 'This build is deployed now: the GoCoder at /app/ is the same, with the same files.'
-      } else {
-        text.textContent = 'This GoCoder is a build that is not deployed, working with your files. It differs from the deployed one in ' +
-          files.length + (files.length === 1 ? ' file.' : ' files.') + backup
-      }
-    }
-    check()
-    setInterval(check, 60000)
-  })
+  document.addEventListener('DOMContentLoaded', function () { buildNotice(differences) })
 }
 
 // goTestSelf runs GoCoder's own Go tests here in the browser, as go test -v does: it compiles GoCoder
