@@ -239,6 +239,17 @@ function edgeFunctionsOf(files) {
   return Array.from(names).sort()
 }
 
+// edgeChosenOf gives those of them that run here: the ones that the person names in the line
+// GOCODER_FUNCTIONS of supabase/functions/.env, with commas or spaces between them, or * for all. None
+// without the line: with all of them here, one whose key was not in the file, or whose key Supabase
+// refuses from a browser, broke a page that worked with the deployed ones (Doug 2026-12-14).
+function edgeChosenOf(files) {
+  const line = /^[ \t]*GOCODER_FUNCTIONS[ \t]*=[ \t]*(.*?)[ \t]*$/m.exec(files['supabase/functions/.env'] || '')
+  const asked = line ? line[1].replace(/^(["'])(.*)\1$/, '$2').split(/[\s,]+/).filter(Boolean) : []
+  const all = edgeFunctionsOf(files)
+  return asked.indexOf('*') !== -1 ? all : all.filter(function (name) { return asked.indexOf(name) !== -1 })
+}
+
 // edgeEnvOf is what Deno.env gives them: the lines of supabase/functions/.env, and the address and the
 // public key of the Supabase project as the page has them. null when the functions are not to run here:
 // without that file, or without the address, which says which requests are theirs.
@@ -256,6 +267,7 @@ function edgeEnvOf(files) {
   // gives no value, so that the function says that its key is missing.
   const pointer = /^\$\{?([A-Za-z_]\w*)\}?$/
   Object.keys(lines).forEach(function (name) {
+    if (name === 'GOCODER_FUNCTIONS') return // for GoCoder: see edgeChosenOf
     const to = pointer.exec(lines[name])
     if (!to) env[name] = lines[name]
     else if (lines[to[1]] !== undefined && !pointer.test(lines[to[1]])) env[name] = lines[to[1]]
@@ -601,7 +613,7 @@ async function buildPage(files, env, bundled, path) {
   }
   // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
   const edgeEnv = edgeEnvOf(files)
-  const edgeNames = edgeEnv ? edgeFunctionsOf(files) : []
+  const edgeNames = edgeEnv ? edgeChosenOf(files) : []
   const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeEnv.SUPABASE_URL + '/functions/v1/', names: edgeNames } : null
   const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names } } : {})
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line

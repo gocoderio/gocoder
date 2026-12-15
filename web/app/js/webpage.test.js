@@ -353,6 +353,14 @@ test('functions that do not build leave the page as it is, with a warning that s
 test('edgeFunctionsOf and edgeEnvOf: the Supabase functions of a project, and their secrets, which the person must give', function (t) {
   const files = { 'supabase/functions/hello/index.ts': '', 'supabase/functions/bye/index.js': '', 'supabase/functions/_shared/cors.ts': '', 'supabase/functions/hello/helper.ts': '', 'supabase/functions/notes.md': '' }
   t.deepEqual(edgeFunctionsOf(files), ['bye', 'hello'])
+  // Which of them run here is the person's choice, by name: with all of them here, one whose key was
+  // missing, or that Supabase refuses from a browser, broke a page that worked with the deployed ones.
+  const chosen = function (line) { return edgeChosenOf(Object.assign({ 'supabase/functions/.env': 'A=1\n' + line }, files)) }
+  t.deepEqual(chosen(''), [], 'none without the line')
+  t.deepEqual(chosen('GOCODER_FUNCTIONS=hello, nothere\n'), ['hello'], 'those of the line that the project has')
+  t.deepEqual(chosen('GOCODER_FUNCTIONS = "bye hello"\n'), ['bye', 'hello'])
+  t.deepEqual(chosen('GOCODER_FUNCTIONS=*\n'), ['bye', 'hello'], 'all of them, when asked')
+  t.ok(!('GOCODER_FUNCTIONS' in edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\n', 'supabase/functions/.env': 'GOCODER_FUNCTIONS=hello\n' })), 'the line is for GoCoder, not for the functions')
   t.equal(edgeEnvOf(Object.assign({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\n' }, files)), null, 'without supabase/functions/.env they are not run here')
   t.deepEqual(edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\nVITE_OTHER=o\n', 'supabase/functions/.env': '# test project\nSUPABASE_SERVICE_ROLE_KEY="svc"\nGEMINI_API_KEY=g\n' }),
     { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'g' })
@@ -383,7 +391,7 @@ test('edgeImport: what a Deno function imports, for a browser', function (t) {
 // asks one of them with a header that a browser would not let through to Supabase.
 const EDGE = {
   '.env': 'VITE_SUPABASE_URL=https://jstest-edge.supabase.co\nVITE_SUPABASE_ANON_KEY=anon\n',
-  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\n',
+  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild\n',
   'supabase/functions/_shared/shout.ts': 'export const shout = (name: string) => name.toUpperCase() + "!"\n',
   'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
   'supabase/functions/bye/index.ts': 'Deno.serve(() => { throw new Error("bye broke") })\n',
