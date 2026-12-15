@@ -221,6 +221,175 @@ function inSite(routes, env) {
   }
 }
 
+// A project's Supabase functions, the Deno ones in supabase/functions: GoCoder can run them here too, so
+// that a change to one shows without a deploy. They need secrets, such as the key that passes the
+// rules of the database, so they run only when the person gives those, in supabase/functions/.env (as
+// for supabase functions serve), and not in the page: in a sealed frame of their own beside it, which
+// the page and its scripts cannot look into. The page's requests to <the Supabase project>/functions/v1/
+// <name> go there, when the project has that function, and so do those of the site's functions and of
+// the functions themselves. Everything else still goes to Supabase. See inBackend and serveEdge.
+//
+// edgeFunctionsOf gives their names: the folders with an index file, not those that start with _.
+function edgeFunctionsOf(files) {
+  const names = new Set()
+  Object.keys(files).forEach(function (name) {
+    const m = /^supabase\/functions\/([^/_.][^/]*)\/index\.(?:ts|tsx|js|mjs)$/.exec(name)
+    if (m) names.add(m[1])
+  })
+  return Array.from(names).sort()
+}
+
+// edgeEnvOf is what Deno.env gives them: the lines of supabase/functions/.env, and the address and the
+// public key of the Supabase project as the page has them. null when the functions are not to run here:
+// without that file, or without the address, which says which requests are theirs.
+function edgeEnvOf(files) {
+  const text = files['supabase/functions/.env']
+  const page = siteEnvOf(Object.assign({}, files, { '.dev.vars': '' }))
+  if (text === undefined || !page.SUPABASE_URL) return null
+  const env = { SUPABASE_URL: page.SUPABASE_URL.replace(/\/+$/, '') }
+  if (page.SUPABASE_ANON_KEY) env.SUPABASE_ANON_KEY = page.SUPABASE_ANON_KEY
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  return env
+}
+
+// edgeImport says where a browser gets what a Deno function imports: { address }, or { serve: true }
+// for the standard library's serve, which is Deno.serve here, or null for a file of the project.
+function edgeImport(path) {
+  if (/^https:\/\/deno\.land\/std@[^/]+\/http\/server\.ts$/.test(path)) return { serve: true }
+  const std = /^https:\/\/deno\.land\/std@([^/]+)\/([^/]+)\/(.+?)(?:\.ts)?$/.exec(path)
+  if (std) return { address: 'https://esm.sh/jsr/@std/' + std[2] + '@' + std[1] + '/' + std[3] }
+  // XMLHttpRequest for Deno: a browser has it. Other packages of deno.land/x are TypeScript, which a
+  // browser does not load: the package of that name, as esm.sh has it.
+  if (/^https:\/\/deno\.land\/x\/xhr@/.test(path)) return { empty: true }
+  const x = /^https:\/\/deno\.land\/x\/([^@/]+)@v?([^/]+)\/mod\.ts$/.exec(path)
+  if (x) return { address: 'https://esm.sh/' + x[1] + '@' + x[2] }
+  if (path.startsWith('npm:')) return { address: 'https://esm.sh/' + path.slice(4) }
+  if (path.startsWith('jsr:')) return { address: 'https://esm.sh/jsr/' + path.slice(4) }
+  if (path.startsWith('node:')) return { address: 'https://esm.sh/node/' + path.slice(5) + '.mjs' }
+  if (/^https?:/.test(path)) return { address: path }
+  return null
+}
+
+// buildEdge gives the script of one Supabase function, with the files of the project that it imports.
+async function buildEdge(files, name) {
+  const entry = ['ts', 'tsx', 'js', 'mjs'].map(function (end) { return 'supabase/functions/' + name + '/index.' + end }).find(function (path) { return files[path] !== undefined })
+  const loaders = { ts: 'ts', tsx: 'tsx', js: 'js', jsx: 'jsx', mjs: 'js', json: 'json', txt: 'text', md: 'text' }
+  const plugin = {
+    name: 'edge',
+    setup: function (build) {
+      build.onResolve({ filter: /.*/ }, function (args) {
+        if (args.kind === 'entry-point') return { path: args.path, namespace: 'edge' }
+        const from = edgeImport(args.path)
+        if (from && from.serve) return { path: 'serve', namespace: 'edge-serve' }
+        if (from && from.empty) return { path: 'empty', namespace: 'edge-empty' }
+        if (from) return { path: from.address, external: true }
+        const path = joinPath(getPath(args.importer), args.path)
+        const found = path === null ? null : files[path] !== undefined ? path : findModule(files, path)
+        if (found === null) return { errors: [{ text: 'there is no file "' + args.path + '"' }] }
+        return { path: found, namespace: 'edge' }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'edge-empty' }, function () { return { contents: '', loader: 'js' } })
+      build.onLoad({ filter: /.*/, namespace: 'edge-serve' }, function () {
+        return { contents: 'export function serve(handler, options) { return Deno.serve(options || {}, handler) }\nexport const serveTls = serve\n', loader: 'js' }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'edge' }, function (args) {
+        const loader = loaders[args.path.split('.').pop().toLowerCase()]
+        if (!loader) return { errors: [{ text: 'GoCoder cannot put a file such as ' + args.path + ' in a function' }] }
+        return { contents: files[args.path], loader: loader }
+      })
+    },
+  }
+  const tool = await loadEsbuild()
+  try {
+    const made = await tool.build({ entryPoints: [entry], bundle: true, write: false, outdir: '/', format: 'esm', target: 'es2022', logLevel: 'silent', charset: 'utf8', plugins: [plugin] })
+    return made.outputFiles.filter(function (file) { return file.path.endsWith('.js') }).map(function (file) { return file.text }).join('\n')
+  } catch (err) {
+    if (!err.errors) throw err
+    const errors = err.errors.map(problem)
+    throw new ApiError('compile', problemText(errors[0]), undefined, { errors: errors })
+  }
+}
+
+// inBackend runs in the frame of the Supabase functions. GoCoder sends it a request with the script of
+// its function, the first time; the script calls serve, as it does at Supabase, which here keeps its
+// handler; the handler's answer goes back whole. Deno.env has the secrets, which are nowhere else.
+function inBackend(config) {
+  const env = config.env
+  const tell = function (message) { parent.postMessage(Object.assign({ gocoderBackend: true }, message), '*') }
+  const show = function (value) {
+    if (value instanceof Error) return value.stack || String(value)
+    if (typeof value === 'string') return value
+    try { return JSON.stringify(value) || String(value) } catch (err) { return String(value) }
+  }
+  ;['log', 'info', 'warn', 'error'].forEach(function (level) {
+    const was = console[level]
+    console[level] = function () {
+      was.apply(console, arguments)
+      tell({ console: { level: level, text: Array.from(arguments, show).join(' ') } })
+    }
+  })
+  addEventListener('unhandledrejection', function (event) { console.error(event.reason) })
+  const respond = function (a) { return new Response([101, 204, 205, 304].indexOf(a.status) === -1 ? a.body : null, { status: a.status, statusText: a.statusText, headers: a.headers }) }
+  const handlers = {}
+  let loading = null // the function whose script runs now: its serve gives its handler
+  globalThis.Deno = {
+    env: { get: function (key) { return env[key] }, has: function (key) { return key in env }, toObject: function () { return Object.assign({}, env) } },
+    serve: function (a, b) {
+      const handler = typeof a === 'function' ? a : typeof b === 'function' ? b : a && a.handler
+      if (loading) handlers[loading] = handler
+      return { finished: new Promise(function () {}), shutdown: function () { return Promise.resolve() }, ref: function () {}, unref: function () {}, addr: { transport: 'tcp', hostname: 'localhost', port: 0 } }
+    },
+    version: { deno: '0.0.0' }, build: { os: 'linux' },
+  }
+  globalThis.EdgeRuntime = { waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { console.error('a function failed after its answer: ' + show(err)) }) } }
+  // A function that asks another function of the project gets it from here too.
+  const asks = new Map()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = function (input, init) {
+    const address = input && input.url !== undefined ? input.url : String(input)
+    const name = address.startsWith(config.base) ? address.slice(config.base.length).split(/[/?#]/)[0] : ''
+    if (!name || config.names.indexOf(name) === -1) return realFetch.apply(this, arguments)
+    const request = new Request(input, init)
+    return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
+      return new Promise(function (resolve) {
+        const id = String(Math.random())
+        asks.set(id, resolve)
+        tell({ edge: { id: id, name: name, url: request.url, method: request.method, headers: Array.from(request.headers), body: body } })
+      })
+    })
+  }
+  let chain = Promise.resolve()
+  const load = function (name, code) {
+    chain = chain.catch(function () {}).then(async function () {
+      const address = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+      loading = name
+      try { await import(address) } finally { loading = null; URL.revokeObjectURL(address) }
+    })
+    return chain
+  }
+  addEventListener('message', async function (event) {
+    if (event.source !== parent || !event.data) return
+    const got = event.data.edgeAnswer
+    if (got && asks.has(got.id)) { const done = asks.get(got.id); asks.delete(got.id); done(respond(got)); return }
+    const run = event.data.run
+    if (!run) return
+    let answer
+    try {
+      if (run.code) await load(run.name, run.code)
+      else await chain.catch(function () {})
+      const handler = handlers[run.name]
+      if (typeof handler !== 'function') throw new Error('its script did not call serve, or did not load')
+      const response = await handler(new Request(run.url, { method: run.method, headers: run.headers, body: /^(GET|HEAD)$/i.test(run.method) ? undefined : run.body }), { remoteAddr: { transport: 'tcp', hostname: '127.0.0.1', port: 0 } })
+      answer = { status: response.status, statusText: response.statusText, headers: Array.from(response.headers), body: await response.arrayBuffer() }
+    } catch (err) {
+      console.error('supabase/functions/' + run.name + ' threw: ' + show(err))
+      answer = { status: 500, statusText: '', headers: [['content-type', 'text/plain; charset=utf-8']], body: new TextEncoder().encode(String(err && err.message || err)).buffer }
+    }
+    tell({ answer: Object.assign({ id: run.id }, answer) })
+  })
+  tell({ ready: true })
+}
+
 // Tailwind 3 builds the styles of a page in the page itself, with its script for that, as GoCoder has
 // no PostCSS: the script makes the styles of the classes that the page uses, and of what the project's
 // stylesheets say with @tailwind, @layer and @apply, with the settings of tailwind.config. tailwindOf
@@ -419,7 +588,11 @@ async function buildPage(files, env, bundled, path) {
       warnings.push(Object.assign(first, { message: 'the functions of the site do not run here, so its own addresses, such as ' + routes[0].path + ', fail: ' + first.message }))
     }
   }
-  const html = pageText(page, output('.js'), styles, tailwind, site)
+  // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
+  const edgeEnv = edgeEnvOf(files)
+  const edgeNames = edgeEnv ? edgeFunctionsOf(files) : []
+  const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeEnv.SUPABASE_URL + '/functions/v1/', names: edgeNames } : null
+  const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names } } : {})
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
   const find = function (text) {
@@ -429,7 +602,7 @@ async function buildPage(files, env, bundled, path) {
       return at ? at.file + ':' + at.line + ':' + at.column : all
     })
   }
-  return { html: html, packages: Array.from(packages), warnings: warnings, find: find }
+  return { html: html, packages: Array.from(packages), warnings: warnings, find: find, edge: edge }
 }
 
 // ROUTER_PACKAGES are those of React Router. Its browser routers need the address of the page, and a
@@ -459,13 +632,13 @@ function problemText(p) {
 const PAGE_SCRIPT = '/* the scripts of the page, by GoCoder */'
 
 // pageText puts the script and the styles in the page, and before them what GoCoder needs there.
-function pageText(page, script, styles, tailwind, site) {
+function pageText(page, script, styles, tailwind, site, config) {
   const add = function (parent, tag, set, first) {
     const element = Object.assign(page.createElement(tag), set)
     if (first) parent.prepend(element)
     else parent.append(element)
   }
-  add(page.head, 'script', { textContent: '(' + inPage + ')()' }, true)
+  add(page.head, 'script', { textContent: '(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
@@ -487,7 +660,7 @@ function pageText(page, script, styles, tailwind, site) {
 // inPage runs in the page, before its own scripts: it tells GoCoder of errors and the console, and runs
 // the checks that GoCoder asks for. The page has no storage, as its origin is its own, so it gets one
 // that lasts until it is built again.
-function inPage() {
+function inPage(config) {
   const tell = function (message) { parent.postMessage(Object.assign({ gocoderPage: true }, message), '*') }
   const show = function (value) {
     if (value instanceof Error) return value.stack || String(value)
@@ -559,9 +732,33 @@ function inPage() {
     tell({ console: { level: 'warn', text: text } })
     return text
   }
+  // Requests to the Supabase functions that the project runs here go to GoCoder, which has them
+  // answered in their own frame: see inBackend. config.edge is { base, names }, or nothing.
+  const edge = config && config.edge
+  const edgeAsks = new Map()
+  addEventListener('message', function (event) {
+    const got = event.source === parent && event.data && event.data.edgeAnswer
+    if (!got || !edgeAsks.has(got.id)) return
+    const done = edgeAsks.get(got.id)
+    edgeAsks.delete(got.id)
+    done(new Response([101, 204, 205, 304].indexOf(got.status) === -1 ? got.body : null, { status: got.status, statusText: got.statusText, headers: got.headers }))
+  })
+  const askEdge = function (name, request) {
+    return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
+      return new Promise(function (resolve) {
+        const id = String(Math.random())
+        edgeAsks.set(id, resolve)
+        tell({ edge: { id: id, name: name, url: request.url, method: request.method, headers: Array.from(request.headers), body: body } })
+      })
+    })
+  }
   const realFetch = window.fetch
   window.fetch = function (input, init) {
     const address = input && input.url !== undefined ? input.url : String(input)
+    if (edge && address.startsWith(edge.base)) {
+      const name = address.slice(edge.base.length).split(/[/?#]/)[0]
+      if (edge.names.indexOf(name) !== -1) { try { return askEdge(name, new Request(input, init)) } catch (err) { return Promise.reject(err) } }
+    }
     const path = ownPath(address)
     if (path === null) return realFetch.apply(this, arguments)
     // The site's own functions answer, when the project has one for the path: see inSite.
@@ -671,9 +868,70 @@ const webPage = (function () {
   ].join('\n')
   document.head.appendChild(style)
 
+  // The Supabase functions of the page's project, when it runs them here: see inBackend. Their frame is
+  // made at the first request, beside the page's, and each function is built at its first request.
+  const BACKEND_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: blob:; connect-src https: wss:; worker-src https: blob:"
+  function noteOf(page, text, level) {
+    if (page.console.length >= 200) return
+    const line = { level: level, text: page.find(String(text)).slice(0, 2000) }
+    page.console.push(line)
+    if (page.onNote) page.onNote(line.text, line.level)
+  }
+  function startBackend(page) {
+    const edge = page.edge
+    const frame = document.createElement('iframe')
+    frame.title = 'The Supabase functions of the page'
+    frame.className = 'wpBackend'
+    frame.setAttribute('sandbox', 'allow-scripts') // without allow-same-origin, as the page: it cannot reach GoCoder
+    frame.setAttribute('aria-hidden', 'true')
+    frame.tabIndex = -1
+    // In view, though not seen: the timers of a frame out of view are slowed.
+    frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
+    edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + inBackend + ')(' +
+      JSON.stringify({ env: edge.env, base: edge.base, names: edge.names }).replace(/</g, '\\x3c') + ')</' + 'script>'
+    edge.frame = frame
+    panel.appendChild(frame)
+  }
+  // serveEdge has the function name of the page's project answer the request req, and gives reply its answer.
+  async function serveEdge(page, req, reply) {
+    const edge = page.edge
+    const name = String(req.name)
+    try {
+      if (!edge || edge.names.indexOf(name) === -1) throw new Error('the project has no such function')
+      if (!edge.frame) startBackend(page)
+      await edge.ready
+      if (!edge.built.has(name)) edge.built.set(name, buildEdge(edge.files, name))
+      const code = await edge.built.get(name)
+      if (shown !== page) return
+      const id = String(Math.random())
+      const answer = await new Promise(function (resolve) {
+        edge.waiting.set(id, resolve)
+        edge.frame.contentWindow.postMessage({ run: { id: id, name: name, code: edge.sent.has(name) ? null : code, url: req.url, method: req.method, headers: req.headers, body: req.body } }, '*')
+        edge.sent.add(name)
+      })
+      reply(Object.assign({}, answer, { id: req.id }))
+    } catch (err) {
+      const text = 'supabase/functions/' + name + ' does not run here: ' + err.message
+      noteOf(page, text, 'error')
+      reply({ id: req.id, status: 500, statusText: '', headers: [['content-type', 'text/plain; charset=utf-8']], body: new TextEncoder().encode(text).buffer })
+    }
+  }
+  addEventListener('message', function (event) {
+    const page = shown
+    const edge = page && page.edge
+    if (!edge || !edge.frame || event.source !== edge.frame.contentWindow || !event.data || !event.data.gocoderBackend) return
+    const data = event.data
+    if (data.ready) edge.isReady()
+    if (data.console) noteOf(page, data.console.text, String(data.console.level))
+    if (data.answer && edge.waiting.has(data.answer.id)) { const done = edge.waiting.get(data.answer.id); edge.waiting.delete(data.answer.id); done(data.answer) }
+    if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
+  })
+
   addEventListener('message', function (event) {
     if (!shown || event.source !== shown.frame.contentWindow || !event.data || !event.data.gocoderPage) return
     const data = event.data
+    if (data.edge && !shown.left) { const page = shown; serveEdge(page, data.edge, function (answer) { if (shown === page && !page.left) page.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') }) }
     if (data.error && shown.errors.length < 50) {
       const text = shown.find(String(data.error)).slice(0, 2000)
       shown.errors.push(text)
@@ -804,7 +1062,7 @@ const webPage = (function () {
       const path = '/' + dir + '/' + name
       const loader = WEB_LOADERS[name.split('.').pop().toLowerCase()]
       if (loader === 'dataurl') files[name] = easyfs.readFile(path)
-      else if (loader || name === 'index.html' || name.startsWith('.env') || name === '.dev.vars') files[name] = easyfs.readTextFile(path)
+      else if (loader || name === 'index.html' || name.startsWith('.env') || name === '.dev.vars' || name === 'supabase/functions/.env') files[name] = easyfs.readTextFile(path)
     })
     return files
   }
@@ -819,21 +1077,22 @@ const webPage = (function () {
     fileStore.saveEditor()
     if (!bundledPackages.has(dir)) bundledPackages.set(dir, new Set())
     const bundled = bundledPackages.get(dir)
-    const built = await buildPage(readFiles(dir), options.env, bundled, options.path) // when it fails, the page of the last good build stays
+    const files = readFiles(dir)
+    const built = await buildPage(files, options.env, bundled, options.path) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
     openPanel(dir)
     const frame = document.createElement('iframe')
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
-    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote }
+    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote,
+      edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map() }, built.edge) : null }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
       page.loaded = function () { clearTimeout(timer); resolve(true) }
     })
     frame.srcdoc = built.html
-    const old = panel.querySelector('iframe')
-    if (old) old.remove()
+    panel.querySelectorAll('iframe').forEach(function (old) { old.remove() }) // the page before, and the frame of its functions
     panel.appendChild(frame)
     const result = { ok: false, error: null, packages: built.packages, warnings: built.warnings, errors: page.errors, console: page.console, timing: timing }
     const inTime = await loaded

@@ -339,6 +339,77 @@ test('functions that do not build leave the page as it is, with a warning that s
   t.ok(got.warnings.some(function (w) { return /functions of the site do not run here/.test(w.message) && /nowhere/.test(w.message) }), JSON.stringify(got.warnings))
 })
 
+test('edgeFunctionsOf and edgeEnvOf: the Supabase functions of a project, and their secrets, which the person must give', function (t) {
+  const files = { 'supabase/functions/hello/index.ts': '', 'supabase/functions/bye/index.js': '', 'supabase/functions/_shared/cors.ts': '', 'supabase/functions/hello/helper.ts': '', 'supabase/functions/notes.md': '' }
+  t.deepEqual(edgeFunctionsOf(files), ['bye', 'hello'])
+  t.equal(edgeEnvOf(Object.assign({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\n' }, files)), null, 'without supabase/functions/.env they are not run here')
+  t.deepEqual(edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\nVITE_OTHER=o\n', 'supabase/functions/.env': '# test project\nSUPABASE_SERVICE_ROLE_KEY="svc"\nGEMINI_API_KEY=g\n' }),
+    { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'g' })
+  t.equal(edgeEnvOf({ 'supabase/functions/.env': 'A=1\n' }), null, 'nor without the address of the Supabase project, which says which requests are theirs')
+})
+
+test('edgeImport: what a Deno function imports, for a browser', function (t) {
+  t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
+  t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
+  t.deepEqual(edgeImport('npm:pdf-lib@1.17.1'), { address: 'https://esm.sh/pdf-lib@1.17.1' })
+  t.deepEqual(edgeImport('jsr:@supabase/supabase-js@2'), { address: 'https://esm.sh/jsr/@supabase/supabase-js@2' })
+  t.deepEqual(edgeImport('node:buffer'), { address: 'https://esm.sh/node/buffer.mjs' })
+  t.deepEqual(edgeImport('https://deno.land/std@0.224.0/encoding/base64.ts'), { address: 'https://esm.sh/jsr/@std/encoding@0.224.0/base64' })
+  t.deepEqual(edgeImport('https://deno.land/x/xhr@0.1.0/mod.ts'), { empty: true }, 'XMLHttpRequest for Deno, which a browser has')
+  t.deepEqual(edgeImport('https://deno.land/x/zod@v3.22.4/mod.ts'), { address: 'https://esm.sh/zod@3.22.4' }, 'a package of deno.land/x, by its name')
+  t.equal(edgeImport('../_shared/cors.ts'), null, 'a file of the project')
+})
+
+// A project with two Supabase functions, a helper of theirs, a secret, and a function of the site that
+// asks one of them with a header that a browser would not let through to Supabase.
+const EDGE = {
+  '.env': 'VITE_SUPABASE_URL=https://jstest-edge.supabase.co\nVITE_SUPABASE_ANON_KEY=anon\n',
+  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\n',
+  'supabase/functions/_shared/shout.ts': 'export const shout = (name: string) => name.toUpperCase() + "!"\n',
+  'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
+  'supabase/functions/bye/index.ts': 'Deno.serve(() => { throw new Error("bye broke") })\n',
+  'supabase/functions/nobuild/index.ts': 'import { gone } from "../_shared/nowhere.ts"\nDeno.serve(() => new Response(gone))\n',
+  'functions/api/relay.ts': 'export const onRequest = async ({ env }: any) => {\n  const r = await fetch(env.SUPABASE_URL + "/functions/v1/hello", { method: "POST", headers: { "x-casereader-via": "the site", Authorization: "Bearer t" }, body: JSON.stringify({ name: "site" }) })\n  return new Response("relayed " + r.status + " " + (await r.text()))\n}\n',
+}
+const ASK_EDGE = 'const out: string[] = []\n' +
+  'const ask = async (path: string, init?: RequestInit) => { try { const r = await fetch(path, init); out.push(r.status + " " + (r.headers.get("x-made-by") || "-") + " " + (await r.text()).trim()) } catch (e) { out.push("failed: " + (e as Error).message) } }\n' +
+  'const base = import.meta.env.VITE_SUPABASE_URL + "/functions/v1/"\n' +
+  'await ask(base + "hello?x=1", { method: "POST", headers: { Authorization: "Bearer u", "x-casereader-via": "the page" }, body: JSON.stringify({ name: "ann" }) })\n' +
+  'await ask("/api/relay")\nawait ask(base + "bye")\nawait ask(base + "nobuild")\n' +
+  'document.querySelector("#p")!.textContent = out.join(" ## ")\n'
+const EDGE_DONE = 'for (let i = 0; i < 80 && !/##.*##.*##/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 50))\n'
+
+test('a project\'s Supabase functions answer the page, from a frame of their own that keeps their secrets', async function (t) {
+  const project = await webProject(t, pageWith(ASK_EDGE, EDGE))
+  const got = await gocoder.web.show({ project: project, check: EDGE_DONE + 'return { said: document.querySelector("#p").textContent.split(" ## "), page: document.documentElement.outerHTML.includes("s3cr3t"), frames: window.frames.length }' })
+  t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.warnings))
+  const said = got.check.value.said
+  t.equal(said[0].slice(0, 10), '201 hello ', said[0])
+  t.deepEqual(JSON.parse(said[0].slice(10)), { text: 'ANN!', secret: true, url: 'https://jstest-edge.supabase.co', auth: 'Bearer u', via: 'the page', method: 'POST' })
+  t.match(said[1], /^200 - relayed 201 .*"text":"SITE!".*"via":"the site"/, 'a function of the site asks it too, with any header: ' + said[1])
+  t.match(said[2], /^500 - .*bye broke/, said[2])
+  t.match(said[3], /^500 - .*nobuild.*nowhere/, 'a function that does not build says why: ' + said[3])
+  t.equal(got.check.value.page, false, 'the secret is not in the page')
+  t.equal(got.check.value.frames, 0, 'nor in a frame that the page can reach')
+  t.ok(got.console.some(function (line) { return line.level === 'error' && /supabase\/functions\/bye.*bye broke/.test(line.text) }), 'the error of a function is told: ' + JSON.stringify(got.console))
+  const frames = document.querySelectorAll('#webPage iframe')
+  t.equal(frames.length, 2, 'the page and the frame of the functions')
+  t.ok(!frames[0].srcdoc.includes('s3cr3t'), 'not in what the page is made of')
+  t.equal(frames[1].getAttribute('sandbox'), 'allow-scripts', 'sealed, as the page is')
+  gocoder.web.close()
+  t.equal(document.querySelectorAll('#webPage iframe').length, 0)
+})
+
+test('without supabase/functions/.env, requests to Supabase functions go to Supabase, as before', async function (t) {
+  const files = Object.assign({}, EDGE)
+  delete files['supabase/functions/.env']
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "ready"\n', files))
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.ok(!/gocoderEdge|functions\/v1\/"/.test(document.querySelector('#webPage iframe').srcdoc.split('/* the scripts of the page')[0].slice(-600)), 'the page is not told of functions to ask here')
+  t.equal(document.querySelectorAll('#webPage iframe').length, 1)
+})
+
 // A page of React Router: "/" has a link to "/about".
 function routerPage(main) {
   return Object.assign(pageWith(main), { 'package.json': '{ "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "react-router-dom": "^6.30.0" } }' })
