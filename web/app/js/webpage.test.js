@@ -287,6 +287,58 @@ test('a request to an address of the page\'s own site, which it does not have, f
   t.ok(!/secret/.test(JSON.stringify(got.console)), 'without what is after the ?')
 })
 
+test('siteRoutesOf finds the functions of a site, as Cloudflare Pages routes them', function (t) {
+  const routes = siteRoutesOf({ 'functions/api/hello.ts': '', 'functions/api/index.ts': '', 'functions/api/_helper.ts': '', 'functions/_lib/x.ts': '', 'functions/api/hello.test.ts': '',
+    'functions/users/[id].ts': '', 'functions/files/[[path]].ts': '', 'src/functions/no.ts': '', 'functions/readme.md': '' })
+  t.deepEqual(routes.map(function (r) { return r.path }), ['/api/hello', '/api', '/users/:id', '/files/*'], 'the exact ones first')
+  t.equal(routes[0].file, 'functions/api/hello.ts')
+  t.deepEqual(siteRoutesOf({ 'index.html': '', 'src/main.ts': '' }), [])
+})
+
+test('siteEnvOf gives the functions .dev.vars, and what the page has without its VITE_', function (t) {
+  t.deepEqual(siteEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\nSERVICE_KEY=never\nVITE_NAME="a"\n', '.dev.vars': '# for wrangler\nNAME=b\nTOKEN = "t"\n' }),
+    { SUPABASE_URL: 'https://x.supabase.co', NAME: 'b', TOKEN: 't' })
+  t.deepEqual(siteEnvOf({}), {})
+})
+
+// A site with functions: one with a helper, env, a body and the address; one with a part of its path as a parameter;
+// one that answers after it has returned, as a function does that keeps a slow answer alive.
+const SITE = {
+  'functions/_lib/greet.ts': 'export const greet = (name: string, from: string) => "hi " + name + " from " + from\n',
+  'functions/api/hello.ts': 'import { greet } from "../_lib/greet"\nexport const onRequestPost = async ({ request, env }: any) => {\n  const body = await request.json()\n  return new Response(JSON.stringify({ text: greet(body.name, env.PLACE), q: new URL(request.url).searchParams.get("q"), auth: request.headers.get("Authorization") }), { headers: { "Content-Type": "application/json" } })\n}\n',
+  'functions/users/[id].ts': 'export const onRequest = ({ params }: any) => new Response("user " + params.id)\n',
+  'functions/api/slow.ts': 'export const onRequest = ({ waitUntil }: any) => {\n  const { readable, writable } = new TransformStream()\n  const out = writable.getWriter()\n  waitUntil((async () => { await out.write(new TextEncoder().encode(" ")); await new Promise((r) => setTimeout(r, 30)); await out.write(new TextEncoder().encode("late")); await out.close() })())\n  return new Response(readable)\n}\n',
+  'functions/api/broken.ts': 'export const onRequest = () => { throw new Error("it broke") }\n',
+  '.dev.vars': 'PLACE=the page\n',
+}
+const ASK_SITE = 'const out: string[] = []\n' +
+  'const ask = async (path: string, init?: RequestInit) => { try { const r = await fetch(path, init); out.push(r.status + " " + (await r.text()).trim()) } catch (e) { out.push("failed: " + (e as Error).message) } }\n' +
+  'await ask("/api/hello?q=1", { method: "POST", headers: { Authorization: "Bearer t" }, body: JSON.stringify({ name: "Ann" }) })\n' +
+  'await ask("/api/hello")\nawait ask("/users/42")\nawait ask("/api/slow")\nawait ask("/api/broken")\nawait ask("/api/none")\n' +
+  'document.querySelector("#p")!.textContent = out.join(" ## ")\n'
+
+test('a page with a functions folder is served by its own functions, in the page', async function (t) {
+  const project = await webProject(t, pageWith(ASK_SITE, SITE))
+  const got = await gocoder.web.show({ project: project, check: 'for (let i = 0; i < 40 && !/##.*##.*##.*##.*##/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 50))\nreturn document.querySelector("#p").textContent.split(" ## ")' })
+  t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.warnings))
+  const said = got.check.value
+  t.deepEqual(JSON.parse(said[0].slice(4)), { text: 'hi Ann from the page', q: '1', auth: 'Bearer t' }, said[0])
+  t.equal(said[0].slice(0, 3), '200')
+  t.equal(said[1], '405 Method Not Allowed', 'a method that the function does not have')
+  t.equal(said[2], '200 user 42', 'a part of the path as a parameter')
+  t.equal(said[3], '200 late', 'what waitUntil writes after the function returned')
+  t.match(said[4], /^500 .*it broke/)
+  t.match(said[5], /^failed: .*\/api\/none.*no function of the site/, 'no function for it: ' + said[5])
+  t.ok(got.console.some(function (line) { return line.level === 'error' && /functions\/api\/broken\.ts.*it broke/.test(line.text) }), 'the error of a function is told: ' + JSON.stringify(got.console))
+})
+
+test('functions that do not build leave the page as it is, with a warning that says why', async function (t) {
+  const project = await webProject(t, pageWith('fetch("/api/x").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text })\n', { 'functions/api/x.ts': 'import { gone } from "./nowhere"\nexport const onRequest = () => new Response(gone)\n' }))
+  const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 300))\nreturn document.querySelector("#p").textContent' })
+  t.match(got.check.value, /^failed: /)
+  t.ok(got.warnings.some(function (w) { return /functions of the site do not run here/.test(w.message) && /nowhere/.test(w.message) }), JSON.stringify(got.warnings))
+})
+
 // A page of React Router: "/" has a link to "/about".
 function routerPage(main) {
   return Object.assign(pageWith(main), { 'package.json': '{ "dependencies": { "react": "^18.3.1", "react-dom": "^18.3.1", "react-router-dom": "^6.30.0" } }' })

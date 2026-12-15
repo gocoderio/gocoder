@@ -145,6 +145,82 @@ function envOf(files) {
   return env
 }
 
+// A site's own functions, as Cloudflare Pages has them in the folder functions: a page here has no site
+// to ask, so GoCoder builds them with the page, and they answer the page's requests to its own site in
+// the page itself, with the code as it is in the project. Nothing leaves the page for them, and they
+// run where the page runs, without a key of GoCoder's.
+//
+// siteRoutesOf gives the functions, the exact addresses first: functions/api/hello.ts is /api/hello, an
+// index file its folder, [id] one part of the path and [[path]] the rest of it. Files and folders that
+// start with _ are helpers, as for Pages, and tests are left out.
+function siteRoutesOf(files) {
+  const routes = []
+  Object.keys(files).forEach(function (name) {
+    const m = /^functions\/(.+)\.(?:ts|tsx|js|jsx|mjs)$/.exec(name)
+    if (!m || /\.(?:test|spec|d)$/.test(m[1])) return
+    const parts = m[1].split('/')
+    if (parts.some(function (part) { return part.startsWith('_') })) return
+    if (parts[parts.length - 1] === 'index') parts.pop()
+    let rank = 0
+    const shown = parts.map(function (part) {
+      if (/^\[\[\w+\]\]$/.test(part)) { rank = 2; return '*' }
+      if (/^\[\w+\]$/.test(part)) { rank = Math.max(rank, 1); return ':' + part.slice(1, -1) }
+      return part
+    })
+    routes.push({ file: name, path: '/' + shown.join('/'), parts: parts, rank: rank })
+  })
+  return routes.sort(function (a, b) { return a.rank - b.rank || b.parts.length - a.parts.length || (a.path < b.path ? -1 : 1) })
+}
+
+// siteEnvOf is the env of the functions: the lines of .dev.vars, as for wrangler, and what the page
+// itself has from .env, by its name without VITE_ (VITE_SUPABASE_URL is also SUPABASE_URL). Nothing
+// else of .env: what is not VITE_ there is not for a page. The values are in the page, as the
+// functions run there, so .dev.vars is for values of a test site, not for keys that must stay secret.
+function siteEnvOf(files) {
+  const env = {}
+  const page = envOf(files)
+  Object.keys(page).forEach(function (name) { env[name.slice('VITE_'.length)] = page[name] })
+  for (const m of (files['.dev.vars'] || '').matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  return env
+}
+
+// inSite runs in the page, with the functions as modules: it gives inPage's fetch gocoderSite, which
+// answers a request to the page's own site with the function for its path, or null when there is none.
+function inSite(routes, env) {
+  const tell = function (err) { console.error(String(err && err.stack || err)) }
+  window.gocoderSite = function (request) {
+    const segments = new URL(request.url).pathname.split('/').filter(Boolean).map(function (s) { try { return decodeURIComponent(s) } catch (err) { return s } })
+    for (const route of routes) {
+      const params = {}
+      let at = 0
+      let fits = true
+      for (const part of route.parts) {
+        if (/^\[\[\w+\]\]$/.test(part)) { params[part.slice(2, -2)] = segments.slice(at); at = segments.length; continue }
+        if (at >= segments.length) { fits = false; break }
+        if (/^\[\w+\]$/.test(part)) params[part.slice(1, -1)] = segments[at]
+        else if (part !== segments[at]) { fits = false; break }
+        at++
+      }
+      if (!fits || at !== segments.length) continue
+      const method = request.method.toUpperCase()
+      const handler = route.module['onRequest' + method[0] + method.slice(1).toLowerCase()] || route.module.onRequest
+      if (typeof handler !== 'function') return Promise.resolve(new Response('Method Not Allowed', { status: 405 }))
+      const context = {
+        request: request, env: Object.assign({}, env), params: params, data: {}, functionPath: route.path,
+        // What a function does after it has returned, such as the rest of a slow answer.
+        waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { tell(route.file + ' failed after its answer: ' + (err && err.stack || err)) }) },
+        passThroughOnException: function () {},
+        next: function () { return Promise.resolve(new Response('Not Found', { status: 404 })) },
+      }
+      return Promise.resolve().then(function () { return handler(context) }).catch(function (err) {
+        tell(route.file + ' threw: ' + (err && err.stack || err))
+        return new Response(String(err && err.message || err), { status: 500 })
+      })
+    }
+    return null
+  }
+}
+
 // Tailwind 3 builds the styles of a page in the page itself, with its script for that, as GoCoder has
 // no PostCSS: the script makes the styles of the classes that the page uses, and of what the project's
 // stylesheets say with @tailwind, @layer and @apply, with the settings of tailwind.config. tailwindOf
@@ -322,7 +398,28 @@ async function buildPage(files, env, bundled, path) {
   if (router) {
     warnings.push({ file: null, line: null, column: null, message: 'React Router runs in memory here, from "' + path + '": the page has no address of its own, so code that reads location, or moves the page with it, does not see the route' })
   }
-  const html = pageText(page, output('.js'), styles, tailwind)
+  // The site's own functions, when the project has them: see siteRoutesOf. They are a script of the page.
+  let site = ''
+  const routes = siteRoutesOf(files)
+  if (routes.length > 0) {
+    try {
+      const made = await tool.build({
+        stdin: {
+          contents: routes.map(function (route, i) { return 'import * as f' + i + ' from ' + JSON.stringify('/' + route.file) }).join('\n') + '\n(' + inSite + ')([' +
+            routes.map(function (route, i) { return '{ file: ' + JSON.stringify(route.file) + ', path: ' + JSON.stringify(route.path) + ', parts: ' + JSON.stringify(route.parts) + ', module: f' + i + ' }' }).join(', ') +
+            '], ' + JSON.stringify(siteEnvOf(files)) + ')\n',
+          sourcefile: 'index.html', loader: 'js',
+        },
+        bundle: true, write: false, outdir: '/', format: 'esm', target: 'es2022', logLevel: 'silent', charset: 'utf8', plugins: [plugin],
+      })
+      site = made.outputFiles.filter(function (file) { return file.path.endsWith('.js') }).map(function (file) { return file.text }).join('\n')
+    } catch (err) {
+      if (!err.errors) throw err
+      const first = problem(err.errors[0])
+      warnings.push(Object.assign(first, { message: 'the functions of the site do not run here, so its own addresses, such as ' + routes[0].path + ', fail: ' + first.message }))
+    }
+  }
+  const html = pageText(page, output('.js'), styles, tailwind, site)
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
   const find = function (text) {
@@ -362,7 +459,7 @@ function problemText(p) {
 const PAGE_SCRIPT = '/* the scripts of the page, by GoCoder */'
 
 // pageText puts the script and the styles in the page, and before them what GoCoder needs there.
-function pageText(page, script, styles, tailwind) {
+function pageText(page, script, styles, tailwind, site) {
   const add = function (parent, tag, set, first) {
     const element = Object.assign(page.createElement(tag), set)
     if (first) parent.prepend(element)
@@ -381,6 +478,8 @@ function pageText(page, script, styles, tailwind) {
     if (tailwind.script) add(page.head, 'script', { type: 'module', textContent: tailwind.script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   }
   if (styles) add(page.head, 'style', Object.assign({ textContent: styles.replace(/<\/style/gi, '<\\/style') }, tailwind ? { type: 'text/tailwindcss' } : {}))
+  // The site's functions come before the page's own script, which may ask them at once: see inSite.
+  if (site) add(page.body, 'script', { type: 'module', textContent: site.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   add(page.body, 'script', { type: 'module', textContent: PAGE_SCRIPT + ' await gocoderPageReady // its storage: see inPage\n' + script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
   return '<!DOCTYPE html>\n' + page.documentElement.outerHTML
 }
@@ -454,14 +553,24 @@ function inPage() {
     } catch (err) { return null }
   }
   const refuse = function (path) {
-    const text = 'the page asked for ' + path + ', an address of its own site: a page here has no site of its own, so the request fails'
+    const text = 'the page asked for ' + path + ', an address of its own site: ' + (window.gocoderSite
+      ? 'there is no function of the site for it in the folder functions, and a page here has no other site, so the request fails'
+      : 'a page here has no site of its own, so the request fails')
     tell({ console: { level: 'warn', text: text } })
     return text
   }
   const realFetch = window.fetch
-  window.fetch = function (input) {
-    const path = ownPath(input && input.url !== undefined ? input.url : String(input))
-    return path === null ? realFetch.apply(this, arguments) : Promise.reject(new TypeError(refuse(path)))
+  window.fetch = function (input, init) {
+    const address = input && input.url !== undefined ? input.url : String(input)
+    const path = ownPath(address)
+    if (path === null) return realFetch.apply(this, arguments)
+    // The site's own functions answer, when the project has one for the path: see inSite.
+    if (window.gocoderSite) {
+      let served = null
+      try { served = window.gocoderSite(input instanceof Request ? new Request(input, init) : new Request(new URL(address, document.baseURI).href, init)) } catch (err) { return Promise.reject(err) }
+      if (served) return served
+    }
+    return Promise.reject(new TypeError(refuse(path)))
   }
   const realOpen = XMLHttpRequest.prototype.open
   XMLHttpRequest.prototype.open = function (method, address) {
@@ -695,7 +804,7 @@ const webPage = (function () {
       const path = '/' + dir + '/' + name
       const loader = WEB_LOADERS[name.split('.').pop().toLowerCase()]
       if (loader === 'dataurl') files[name] = easyfs.readFile(path)
-      else if (loader || name === 'index.html' || name.startsWith('.env')) files[name] = easyfs.readTextFile(path)
+      else if (loader || name === 'index.html' || name.startsWith('.env') || name === '.dev.vars') files[name] = easyfs.readTextFile(path)
     })
     return files
   }
