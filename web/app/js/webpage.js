@@ -342,6 +342,34 @@ async function buildEdge(files, name) {
   }
 }
 
+// giveLocks runs in the page, and in the frame of the functions, before anything else: it gives them
+// the Locks API. A browser denies it to a page without an address of its own, as these are ("Access to
+// the Locks API is denied in this context"), and Supabase's client takes a lock before each of its
+// requests, to read the sign-in, so all of them failed. These locks hold in the one page, which is all
+// that a page here shares its storage with: one holder of a name at a time, in the order they asked.
+function giveLocks() {
+  const tails = new Map() // name -> what ends when its last holder is done
+  const locks = {
+    request: function (name, options, callback) {
+      if (typeof options === 'function') { callback = options; options = {} }
+      options = options || {}
+      name = String(name)
+      const before = tails.get(name)
+      if (options.ifAvailable && before) return Promise.resolve().then(function () { return callback(null) })
+      let done
+      const tail = new Promise(function (resolve) { done = resolve })
+      tails.set(name, tail)
+      const held = (before || Promise.resolve()).then(function () { return callback({ name: name, mode: options.mode || 'exclusive' }) })
+      // The name is free the moment its holder is done, before whoever waited for the holder goes on.
+      const release = function () { if (tails.get(name) === tail) tails.delete(name); done() }
+      held.then(release, release)
+      return held
+    },
+    query: function () { return Promise.resolve({ held: Array.from(tails.keys(), function (name) { return { name: name, mode: 'exclusive' } }), pending: [] }) },
+  }
+  try { Object.defineProperty(navigator, 'locks', { configurable: true, value: locks }) } catch (err) {}
+}
+
 // inBackend runs in the frame of the Supabase functions. GoCoder sends it a request with the script of
 // its function, the first time; the script calls serve, as it does at Supabase, which here keeps its
 // handler; the handler's answer goes back whole. Deno.env has the secrets, which are nowhere else.
@@ -673,7 +701,7 @@ function pageText(page, script, styles, tailwind, site, config) {
     if (first) parent.prepend(element)
     else parent.append(element)
   }
-  add(page.head, 'script', { textContent: '(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
+  add(page.head, 'script', { textContent: '(' + giveLocks + ')();\n(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
@@ -923,7 +951,7 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + inBackend + ')(' +
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n(' + inBackend + ')(' +
       JSON.stringify({ env: edge.env, base: edge.base, names: edge.names }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)

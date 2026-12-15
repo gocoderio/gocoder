@@ -298,6 +298,17 @@ test('a request to an address of the page\'s own site, which it does not have, f
   t.ok(!/secret/.test(JSON.stringify(got.console)), 'without what is after the ?')
 })
 
+test('a page has the Locks API, which a browser denies a page without an address of its own', async function (t) {
+  // Supabase's client takes a lock before it reads the sign-in: denied, each of its requests failed
+  // with "Access to the Locks API is denied in this context".
+  const project = await webProject(t, pageWith('export {}\n'))
+  const got = await gocoder.web.show({ project: project, check: 'const order = []\nconst wait = (ms) => new Promise((r) => setTimeout(r, ms))\nconst first = navigator.locks.request("a", async (lock) => { order.push("1 in " + lock.name + " " + lock.mode); await wait(40); order.push("1 out"); return "one" })\nconst second = navigator.locks.request("a", { mode: "exclusive" }, async () => { order.push("2 in"); return "two" })\nconst busy = await navigator.locks.request("a", { ifAvailable: true }, async (lock) => lock === null ? "busy" : "free")\nconst other = await navigator.locks.request("b", async () => "other")\nconst failed = await navigator.locks.request("c", async () => { throw new Error("mine") }).catch((e) => e.message)\nconst after = await navigator.locks.request("c", async () => "after")\nreturn { got: [await first, await second, busy, other, failed, after], order, free: await navigator.locks.request("a", { ifAvailable: true }, async (lock) => lock === null ? "busy" : "free") }' })
+  t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.check))
+  t.deepEqual(got.check.value.got, ['one', 'two', 'busy', 'other', 'mine', 'after'])
+  t.deepEqual(got.check.value.order, ['1 in a exclusive', '1 out', '2 in'], 'one holder of a name at a time, in the order they asked')
+  t.equal(got.check.value.free, 'free')
+})
+
 test('siteRoutesOf finds the functions of a site, as Cloudflare Pages routes them', function (t) {
   const routes = siteRoutesOf({ 'functions/api/hello.ts': '', 'functions/api/index.ts': '', 'functions/api/_helper.ts': '', 'functions/_lib/x.ts': '', 'functions/api/hello.test.ts': '',
     'functions/users/[id].ts': '', 'functions/files/[[path]].ts': '', 'src/functions/no.ts': '', 'functions/readme.md': '' })
@@ -398,7 +409,7 @@ const EDGE = {
   'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild,chain\nSUPABASE_URL=https://jstest-relay.example.workers.dev/\n',
   'supabase/functions/chain/index.ts': 'Deno.serve(async () => {\n  const r = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/hello", { method: "POST", body: JSON.stringify({ name: "chain" }) })\n  return new Response("chained " + r.status + " " + (await r.text()))\n})\n',
   'supabase/functions/_shared/shout.ts': 'export const shout = (name: string) => name.toUpperCase() + "!"\n',
-  'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
+  'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method, locks: await navigator.locks.request("a", async () => "held") }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
   'supabase/functions/bye/index.ts': 'Deno.serve(() => { throw new Error("bye broke") })\n',
   'supabase/functions/nobuild/index.ts': 'import { gone } from "../_shared/nowhere.ts"\nDeno.serve(() => new Response(gone))\n',
   'functions/api/relay.ts': 'export const onRequest = async ({ env }: any) => {\n  const r = await fetch(env.SUPABASE_URL + "/functions/v1/hello", { method: "POST", headers: { "x-casereader-via": "the site", Authorization: "Bearer t" }, body: JSON.stringify({ name: "site" }) })\n  return new Response("relayed " + r.status + " " + (await r.text()))\n}\n',
@@ -417,7 +428,7 @@ test('a project\'s Supabase functions answer the page, from a frame of their own
   t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.warnings))
   const said = got.check.value.said
   t.equal(said[0].slice(0, 10), '201 hello ', said[0])
-  t.deepEqual(JSON.parse(said[0].slice(10)), { text: 'ANN!', secret: true, url: 'https://jstest-relay.example.workers.dev', auth: 'Bearer u', via: 'the page', method: 'POST' })
+  t.deepEqual(JSON.parse(said[0].slice(10)), { text: 'ANN!', secret: true, url: 'https://jstest-relay.example.workers.dev', auth: 'Bearer u', via: 'the page', method: 'POST', locks: 'held' })
   t.match(said[4], /^200 - chained 201 .*"text":"CHAIN!"/, 'a function asks another by the address it has for Supabase, the relay, and gets the one here: ' + said[4])
   t.match(said[1], /^200 - relayed 201 .*"text":"SITE!".*"via":"the site"/, 'a function of the site asks it too, with any header: ' + said[1])
   t.match(said[2], /^500 - .*bye broke/, said[2])
