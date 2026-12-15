@@ -346,6 +346,14 @@ test('edgeFunctionsOf and edgeEnvOf: the Supabase functions of a project, and th
   t.deepEqual(edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\nVITE_OTHER=o\n', 'supabase/functions/.env': '# test project\nSUPABASE_SERVICE_ROLE_KEY="svc"\nGEMINI_API_KEY=g\n' }),
     { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'g' })
   t.equal(edgeEnvOf({ 'supabase/functions/.env': 'A=1\n' }), null, 'nor without the address of the Supabase project, which says which requests are theirs')
+  // A person who keeps the keys of a test and a production project under names of their own points the
+  // name that the functions ask for at one of those lines.
+  const pointed = edgeEnvOf({ '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\n', 'supabase/functions/.env': 'SUPABASE_SERVICE_KEY_TEST=svc-test\nSUPABASE_SERVICE_KEY_PROD=svc-prod\nSUPABASE_SERVICE_ROLE_KEY=$SUPABASE_SERVICE_KEY_TEST\nGEMINI_API_KEY=${GEMINI_TEST}\nGEMINI_TEST="g"\nLOST=$NOT_THERE\nPRICE=$5 off\nSELF=$SELF\n' })
+  t.equal(pointed.SUPABASE_SERVICE_ROLE_KEY, 'svc-test')
+  t.equal(pointed.GEMINI_API_KEY, 'g', 'also a line further down, and with braces')
+  t.ok(!('LOST' in pointed), 'a pointer at a line that is not there gives no value, so that the function says the key is missing')
+  t.equal(pointed.PRICE, '$5 off', 'only a value that is a name and nothing else is a pointer')
+  t.ok(!('SELF' in pointed))
 })
 
 test('edgeImport: what a Deno function imports, for a browser', function (t) {

@@ -248,7 +248,18 @@ function edgeEnvOf(files) {
   if (text === undefined || !page.SUPABASE_URL) return null
   const env = { SUPABASE_URL: page.SUPABASE_URL.replace(/\/+$/, '') }
   if (page.SUPABASE_ANON_KEY) env.SUPABASE_ANON_KEY = page.SUPABASE_ANON_KEY
-  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  const lines = {}
+  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) lines[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  // A value that is $NAME or ${NAME}, and nothing else, is the value of that line of the file: for a
+  // person who keeps the keys of a test and a production project under names of their own, and points
+  // the name that the functions ask for at one of them. A pointer at no line, or at another pointer,
+  // gives no value, so that the function says that its key is missing.
+  const pointer = /^\$\{?([A-Za-z_]\w*)\}?$/
+  Object.keys(lines).forEach(function (name) {
+    const to = pointer.exec(lines[name])
+    if (!to) env[name] = lines[name]
+    else if (lines[to[1]] !== undefined && !pointer.test(lines[to[1]])) env[name] = lines[to[1]]
+  })
   return env
 }
 
