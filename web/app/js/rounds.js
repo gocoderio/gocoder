@@ -3,10 +3,13 @@
 // a review in the page: the diff in the place of the editor, with Approve & commit, Send back to the
 // agent and Discard. The person decides there; the agent waits for the answer with gocoder.rounds.answer.
 // While a round runs, a strip says that the agent is working, and Take over stops its calls until the
-// person gives the controls back. The rounds are kept in this browser, the last 30.
+// person gives the controls back. Every round is kept in this browser; the newest 30 keep their changes.
 const rounds = (function () {
   const KEY = 'gocoder.rounds'
-  const MAX = 30
+  // Every round is kept, so that the count goes up with each one: its goal, summary and commit are
+  // small. Its diff is what takes room, and only the newest MAX_WITH_DIFF keep theirs; an older round
+  // links to its commit (Doug 2026-12-16). They were the last 30, and the count stayed at 30.
+  const MAX_WITH_DIFF = 30
   const MAX_DIFF = 20000 // characters of a round's diff that are kept
   let paused = false
   let strip = null
@@ -18,8 +21,13 @@ const rounds = (function () {
   const load = function () {
     try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
   }
+  const withoutDiff = function (round) { const copy = Object.assign({}, round); delete copy.diff; return copy }
   const save = function (list) {
-    try { localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX))) } catch (err) {}
+    const kept = list.map(function (round, i) { return i < list.length - MAX_WITH_DIFF && 'diff' in round ? withoutDiff(round) : round })
+    try { localStorage.setItem(KEY, JSON.stringify(kept)) } catch (err) {
+      // The browser's storage is full: the rounds are kept, without the changes of all but the newest.
+      try { localStorage.setItem(KEY, JSON.stringify(kept.map(function (round, i) { return i < kept.length - 1 ? withoutDiff(round) : round }))) } catch (err2) {}
+    }
     showDrawer()
     showStrip()
   }

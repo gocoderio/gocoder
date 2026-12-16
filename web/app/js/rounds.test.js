@@ -154,6 +154,25 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.deepEqual(built, [PROJECTS + '/' + name])
 })
 
+test('every round is kept, and only the newest 30 keep their changes', async function (t) {
+  const before = localStorage.getItem('gocoder.rounds')
+  t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
+  const old = []
+  for (let i = 0; i < 40; i++) old.push({ id: 'round-old' + i, goal: 'Old round ' + i, started: i, state: 'committed', commit: 'c' + i, url: 'https://github.com/x/y/commit/c' + i, diff: '--- a/a\n+++ b/a\n', files: [{ file: 'a', added: 1, removed: 0 }] })
+  localStorage.setItem('gocoder.rounds', JSON.stringify(old))
+  await gocoder.rounds.start('A round of a test, after 40 others')
+  t.after(function () { return gocoder.rounds.end() })
+  const kept = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  t.equal(kept.length, 41, 'all 41 kept')
+  t.equal(kept[0].goal, 'Old round 0', 'the oldest is still there')
+  t.equal(kept[0].url, 'https://github.com/x/y/commit/c0', 'with its commit')
+  t.ok(!('diff' in kept[0]), 'but not its changes')
+  t.equal(kept.filter(function (r) { return r.diff }).length, 29, 'the changes of the old rounds among the newest 30')
+  t.ok(kept[11].diff && !('diff' in kept[10]), 'the newest 30 are the ones that keep them')
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (41)', 'the count goes up')
+})
+
+
 
 
 test('approving a commit to GoCoder itself switches the tab to that build', async function (t) {
