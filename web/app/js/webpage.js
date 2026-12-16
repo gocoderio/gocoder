@@ -250,6 +250,39 @@ function edgeChosenOf(files) {
   return asked.indexOf('*') !== -1 ? all : all.filter(function (name) { return asked.indexOf(name) !== -1 })
 }
 
+// edgeHereOf says which of the chosen functions run here: those whose own code, the files of their
+// folder, reads nothing with Deno.env.get that the env does not have. The others stay at Supabase,
+// which has their keys: here they would fail, and break a page that works with the deployed ones.
+// What shared code reads does not count, as only some of its paths need it; and a name that the file
+// gives with no value counts as given, which is how the person says that a function may run without it.
+function edgeHereOf(files, env, chosen) {
+  const here = []
+  const away = []
+  chosen.forEach(function (name) {
+    const reads = new Set()
+    Object.keys(files).forEach(function (file) {
+      if (!file.startsWith('supabase/functions/' + name + '/') || /\.(?:test|spec)\.\w+$/.test(file) || typeof files[file] !== 'string') return
+      for (const m of files[file].matchAll(/Deno\.env\.get\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g)) reads.add(m[1])
+    })
+    const missing = Array.from(reads).filter(function (key) { return !(key in env) }).sort()
+    if (missing.length > 0) away.push({ name: name, missing: missing })
+    else here.push(name)
+  })
+  return { here: here, away: away }
+}
+
+// edgeNoteOf says it to the person: how many run here, and what the others lack, the most wanted first.
+function edgeNoteOf(here, away) {
+  if (away.length === 0) return ''
+  const counts = {}
+  away.forEach(function (a) { a.missing.forEach(function (key) { counts[key] = (counts[key] || 0) + 1 }) })
+  const keys = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : 1) })
+  return here.length + ' of the project\'s Supabase functions ' + (here.length === 1 ? 'runs' : 'run') + ' here. ' + away.length + (away.length === 1 ? ' stays' : ' stay') +
+    ' at Supabase, as ' + (away.length === 1 ? 'its' : 'their') + ' own code reads what supabase/functions/.env does not have: ' +
+    keys.slice(0, 12).map(function (key) { return key + ' (' + counts[key] + ')' }).join(', ') + (keys.length > 12 ? ', and ' + (keys.length - 12) + ' more' : '') +
+    '. A name with no value there, such as ' + keys[0] + '=, lets a function that reads it run here without it.'
+}
+
 // edgeEnvOf is what Deno.env gives them: the lines of supabase/functions/.env, and the address and the
 // public key of the Supabase project as the page has them. null when the functions are not to run here:
 // without that file, or without the address, which says which requests are theirs.
@@ -653,7 +686,9 @@ async function buildPage(files, env, bundled, path) {
   }
   // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
   const edgeEnv = edgeEnvOf(files)
-  const edgeNames = edgeEnv ? edgeChosenOf(files) : []
+  const edgeWhere = edgeEnv ? edgeHereOf(files, edgeEnv, edgeChosenOf(files)) : { here: [], away: [] }
+  const edgeNames = edgeWhere.here
+  if (edgeWhere.away.length > 0) warnings.push({ file: null, line: null, column: null, message: edgeNoteOf(edgeWhere.here, edgeWhere.away) })
   const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeBaseOf(files), names: edgeNames } : null
   const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names } } : {})
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line

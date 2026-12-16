@@ -389,6 +389,26 @@ test('edgeFunctionsOf and edgeEnvOf: the Supabase functions of a project, and th
   t.ok(!('SELF' in pointed))
 })
 
+test('edgeHereOf: a function whose own code reads a key that was not given stays at Supabase', function (t) {
+  const files = {
+    'supabase/functions/a/index.ts': 'Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")\nconst k = Deno.env.get(\'GEMINI_API_KEY\')\n',
+    'supabase/functions/a/helper.ts': 'export const o = Deno.env.get( "OTHER_KEY" )\n',
+    'supabase/functions/a/index.test.ts': 'Deno.env.get("ONLY_IN_A_TEST")\n',
+    'supabase/functions/b/index.ts': 'import "../_shared/push.ts"\nDeno.env.get("SUPABASE_URL")\n',
+    'supabase/functions/_shared/push.ts': 'Deno.env.get("APNS_KEY_P8")\n',
+    'supabase/functions/c/index.ts': 'Deno.env.get("GEMINI_API_KEY")\nDeno.env.get("STRIPE_SECRET_KEY")\n',
+  }
+  // GEMINI_API_KEY is given with no value: the person says that a function may run here without it.
+  const env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: '' }
+  const where = edgeHereOf(files, env, ['a', 'b', 'c'])
+  t.deepEqual(where.here, ['b'], 'what shared code reads does not count: only some of its paths need it')
+  t.deepEqual(where.away, [{ name: 'a', missing: ['OTHER_KEY'] }, { name: 'c', missing: ['STRIPE_SECRET_KEY'] }])
+  const note = edgeNoteOf(where.here, where.away)
+  t.match(note, /^1 of the project's Supabase functions runs here\. 2 stay at Supabase/)
+  t.match(note, /OTHER_KEY \(1\), STRIPE_SECRET_KEY \(1\)/)
+  t.equal(edgeNoteOf(['a', 'b'], []), '')
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
@@ -406,12 +426,13 @@ test('edgeImport: what a Deno function imports, for a browser', function (t) {
 const EDGE = {
   '.env': 'VITE_SUPABASE_URL=https://jstest-edge.supabase.co\nVITE_SUPABASE_ANON_KEY=anon\n',
   // SUPABASE_URL here is where the functions themselves reach Supabase: a relay that has the real key.
-  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild,chain\nSUPABASE_URL=https://jstest-relay.example.workers.dev/\n',
+  'supabase/functions/.env': 'SECRET=s3cr3t-of-a-test\nGOCODER_FUNCTIONS=hello,bye,nobuild,chain,needy\nSUPABASE_URL=https://jstest-relay.example.workers.dev/\n',
   'supabase/functions/chain/index.ts': 'Deno.serve(async () => {\n  const r = await fetch(Deno.env.get("SUPABASE_URL") + "/functions/v1/hello", { method: "POST", body: JSON.stringify({ name: "chain" }) })\n  return new Response("chained " + r.status + " " + (await r.text()))\n})\n',
   'supabase/functions/_shared/shout.ts': 'export const shout = (name: string) => name.toUpperCase() + "!"\n',
   'supabase/functions/hello/index.ts': 'import { serve } from "https://deno.land/std@0.168.0/http/server.ts"\nimport { shout } from "../_shared/shout.ts"\nimport "https://deno.land/x/xhr@0.1.0/mod.ts"\nserve(async (req: Request) => {\n  const body = await req.json()\n  return new Response(JSON.stringify({ text: shout(body.name), secret: Deno.env.get("SECRET") === "s3cr3t-of-a-test", url: Deno.env.get("SUPABASE_URL"), auth: req.headers.get("Authorization"), via: req.headers.get("x-casereader-via"), method: req.method, locks: await navigator.locks.request("a", async () => "held") }), { status: 201, headers: { "Content-Type": "application/json", "x-made-by": "hello" } })\n})\n',
   'supabase/functions/bye/index.ts': 'Deno.serve(() => { throw new Error("bye broke") })\n',
   'supabase/functions/nobuild/index.ts': 'import { gone } from "../_shared/nowhere.ts"\nDeno.serve(() => new Response(gone))\n',
+  'supabase/functions/needy/index.ts': 'Deno.serve(() => new Response(Deno.env.get("A_KEY_NOT_GIVEN")))\n',
   'functions/api/relay.ts': 'export const onRequest = async ({ env }: any) => {\n  const r = await fetch(env.SUPABASE_URL + "/functions/v1/hello", { method: "POST", headers: { "x-casereader-via": "the site", Authorization: "Bearer t" }, body: JSON.stringify({ name: "site" }) })\n  return new Response("relayed " + r.status + " " + (await r.text()))\n}\n',
 }
 const ASK_EDGE = 'const out: string[] = []\n' +
@@ -433,6 +454,7 @@ test('a project\'s Supabase functions answer the page, from a frame of their own
   t.match(said[1], /^200 - relayed 201 .*"text":"SITE!".*"via":"the site"/, 'a function of the site asks it too, with any header: ' + said[1])
   t.match(said[2], /^500 - .*bye broke/, said[2])
   t.match(said[3], /^500 - .*nobuild.*nowhere/, 'a function that does not build says why: ' + said[3])
+  t.ok(got.warnings.some(function (w) { return /4 of the project's Supabase functions run here\. 1 stays at Supabase.*A_KEY_NOT_GIVEN/.test(w.message) }), 'which run here, and which not, and why: ' + JSON.stringify(got.warnings))
   t.equal(got.check.value.page, false, 'the secret is not in the page')
   t.equal(got.check.value.frames, 0, 'nor in a frame that the page can reach')
   t.ok(got.console.some(function (line) { return line.level === 'error' && /supabase\/functions\/bye.*bye broke/.test(line.text) }), 'the error of a function is told: ' + JSON.stringify(got.console))
