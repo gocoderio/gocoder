@@ -357,6 +357,46 @@ async function denoRead(fetchIt, path, asText) {
   return asText ? answer.text() : new Uint8Array(await answer.arrayBuffer())
 }
 
+// edgeAsksFirst tells whether a browser asks a service leave before it sends this request (a CORS
+// preflight): for a method other than GET, HEAD and POST, and for headers such as a key or JSON. When
+// the service refuses, such a request never left the browser.
+function edgeAsksFirst(method, headers) {
+  if (!/^(GET|HEAD|POST)$/i.test(method)) return true
+  let asks = false
+  new Headers(headers).forEach(function (value, name) {
+    if (name === 'content-type') { if (!/^(application\/x-www-form-urlencoded|multipart\/form-data|text\/plain)\b/i.test(value)) asks = true }
+    else if (['accept', 'accept-language', 'content-language'].indexOf(name) === -1) asks = true
+  })
+  return asks
+}
+
+// edgeOutside sends a request of a function to a service outside the project. Some, such as Resend for
+// email and OpenAI, answer no request from a browser, as their keys do not belong in one: the request
+// then goes through GoCoder's proxy, and so do the next ones to that host (hosts). Only a request that
+// the browser asked leave for is sent again, as it cannot have arrived; another may have, and fails as
+// it did. The proxy passes the request on and keeps no record of it. It runs in the frame of the functions.
+async function edgeOutside(fetchIt, proxy, hosts, input, init) {
+  const request = new Request(input, init)
+  let host = ''
+  try { host = new URL(request.url).host } catch (err) { host = '' }
+  const can = !!proxy && /^https:/.test(request.url) && !request.url.startsWith(proxy)
+  const through = async function (from) {
+    const body = /^(GET|HEAD)$/i.test(from.method) ? undefined : await from.arrayBuffer()
+    return new Request(proxy + from.url, { method: from.method, headers: from.headers, body: body, redirect: from.redirect, signal: from.signal })
+  }
+  if (can && hosts.has(host)) return fetchIt(await through(request))
+  const spare = can && edgeAsksFirst(request.method, request.headers) ? request.clone() : null
+  try {
+    return await fetchIt(request)
+  } catch (err) {
+    if (!spare || !(err instanceof TypeError)) throw err
+    const answer = await fetchIt(await through(spare))
+    hosts.add(host)
+    console.warn(host + ' answers no request from a browser: GoCoder sent this one through its proxy, ' + proxy + ', and sends the next ones to ' + host + ' that way too')
+    return answer
+  }
+}
+
 // buildEdge gives the script of one Supabase function, with the files of the project that it imports.
 async function buildEdge(files, name) {
   const entry = ['ts', 'tsx', 'js', 'mjs'].map(function (end) { return 'supabase/functions/' + name + '/index.' + end }).find(function (path) { return files[path] !== undefined })
@@ -472,6 +512,7 @@ function inBackend(config) {
   globalThis.EdgeRuntime = { waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { console.error('a function failed after its answer: ' + show(err)) }) } }
   // A function that asks another function of the project gets it from here too.
   const asks = new Map()
+  const proxied = new Set() // the hosts that answer no request from a browser: see edgeOutside
   const realFetch = globalThis.fetch
   globalThis.fetch = function (input, init) {
     const address = input && input.url !== undefined ? input.url : String(input)
@@ -485,7 +526,7 @@ function inBackend(config) {
     const own = env.SUPABASE_URL + '/functions/v1/'
     const start = address.startsWith(config.base) ? config.base : address.startsWith(own) ? own : ''
     const name = start ? address.slice(start.length).split(/[/?#]/)[0] : ''
-    if (!name || config.names.indexOf(name) === -1) return realFetch.apply(this, arguments)
+    if (!name || config.names.indexOf(name) === -1) return edgeOutside(realFetch, config.proxy, proxied, input, init)
     const request = new Request(input, init)
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
       return new Promise(function (resolve) {
@@ -1027,8 +1068,8 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n(' + inBackend + ')(' +
-      JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length) }).replace(/</g, '\\x3c') + ')</' + 'script>'
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n' + edgeAsksFirst + '\n' + edgeOutside + '\n(' + inBackend + ')(' +
+      JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length), proxy: typeof PROXY === 'string' ? PROXY : '' }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)
   }

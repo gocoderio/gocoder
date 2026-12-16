@@ -450,6 +450,44 @@ test('denoRead: Deno.readFile of an address, in a browser', async function (t) {
   t.ok(said.includes('./local.txt') && said.includes('no files'), 'a file of the disk: an error in plain words: ' + said)
 })
 
+test('edgeAsksFirst: which requests a browser asks leave for before it sends them', function (t) {
+  t.ok(edgeAsksFirst('POST', { authorization: 'Bearer k', 'content-type': 'application/json' }), 'with a key and JSON')
+  t.ok(edgeAsksFirst('POST', { 'content-type': 'application/json' }), 'JSON alone')
+  t.ok(edgeAsksFirst('DELETE', {}), 'a method such as DELETE')
+  t.ok(!edgeAsksFirst('POST', { 'content-type': 'application/x-www-form-urlencoded' }), 'not a plain form')
+  t.ok(!edgeAsksFirst('GET', { accept: 'application/json' }), 'not a plain GET')
+})
+
+test('edgeOutside: a service that refuses browsers is asked through the proxy', async function (t) {
+  // Resend, which sends the email of a sign-in code, answers no request from a browser: the function
+  // failed with "Failed to fetch" and no email came. Its request never left: the browser asks leave
+  // first for one with a key, and was refused. So it is safe to send it again, through the proxy.
+  const asked = []
+  const fake = async function (request) {
+    asked.push({ url: request.url, method: request.method, key: request.headers.get('authorization'), body: /^(GET|HEAD)$/.test(request.method) ? '' : await request.text() })
+    if (request.url.startsWith('https://api.resend.com/')) throw new TypeError('Failed to fetch')
+    if (request.url.startsWith('https://plain.example/')) throw new TypeError('Failed to fetch')
+    return new Response('ok from ' + request.url)
+  }
+  const hosts = new Set()
+  const send = function (url, init) { return edgeOutside(fake, 'https://proxy.example/', hosts, url, init) }
+  const mail = { method: 'POST', headers: { authorization: 'Bearer key', 'content-type': 'application/json' }, body: '{"to":"a"}' }
+  t.equal(await (await send('https://api.open.example/v1', mail)).text(), 'ok from https://api.open.example/v1', 'a service that answers browsers is asked itself')
+  t.equal(asked.length, 1)
+  const answer = await send('https://api.resend.com/emails', mail)
+  t.equal(await answer.text(), 'ok from https://proxy.example/https://api.resend.com/emails', 'refused: asked again through the proxy')
+  t.deepEqual(asked[2], { url: 'https://proxy.example/https://api.resend.com/emails', method: 'POST', key: 'Bearer key', body: '{"to":"a"}' }, 'with the same method, key and body')
+  await send('https://api.resend.com/emails', mail)
+  t.equal(asked.length, 4, 'the next request to that service goes through the proxy at once')
+  t.equal(asked[3].url, 'https://proxy.example/https://api.resend.com/emails')
+  let said = ''
+  try { await send('https://plain.example/form', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' }) } catch (err) { said = err.message }
+  t.equal(said, 'Failed to fetch', 'a request that the browser sends without asking may have arrived: it is not sent twice')
+  said = ''
+  try { await edgeOutside(fake, '', new Set(), 'https://api.resend.com/emails', mail) } catch (err) { said = err.message }
+  t.equal(said, 'Failed to fetch', 'without a proxy the error is as it was')
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
