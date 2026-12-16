@@ -46,7 +46,16 @@ test('the values hide when the person leaves the editor, and show when they come
   CodeMirror.signal(cm, 'focus', cm)
   await t.wait(30)
   t.ok(!box.textContent.includes('very-secret'), 'the cursor alone does not show them: opening a file puts it in the editor')
-  cm.getWrapperElement().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  // A panel that GoCoder puts in the editor's box, such as the changes to review: a click on it is not in the file.
+  const panel = document.createElement('div')
+  panel.innerHTML = '<button type="button">Approve</button>'
+  cm.getWrapperElement().appendChild(panel)
+  panel.querySelector('button').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  panel.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await t.wait(30)
+  t.ok(!box.textContent.includes('very-secret'), 'a click or a key on a panel over the editor does not show them')
+  panel.remove()
+  cm.getScrollerElement().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
   await t.wait(30)
   t.ok(box.textContent.includes('very-secret'), 'shown when the person clicks in the editor')
   CodeMirror.signal(cm, 'blur', cm)
@@ -60,7 +69,7 @@ test('the values hide when the person leaves the editor, and show when they come
   cm.setValue('THIRD=third-secret\n')
   await t.wait(350)
   t.ok(!box.textContent.includes('third-secret'), 'hidden when first opened, also with the cursor in the editor')
-  cm.getWrapperElement().dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+  cm.getInputField().dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
   await t.wait(30)
   t.ok(box.textContent.includes('third-secret'), 'shown when the person types in it')
   path = 'home/src/projects/app/main.go'

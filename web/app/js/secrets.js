@@ -47,7 +47,13 @@ function hideSecrets(editor) {
 // gives the path of the file that the editor shows.
 function watchSecrets(editor, pathOf) {
   const hide = function () { if (secretFile(pathOf())) hideSecrets(editor) }
-  const show = function () { showSecrets(editor) }
+  // Only a click or a key in the file's text shows them: GoCoder puts panels in the editor's box, such
+  // as the changes to review, and a click on Approve there showed every value.
+  const show = function (event) {
+    const at = event && event.target
+    if (at && !editor.getScrollerElement().contains(at) && at !== editor.getInputField()) return
+    showSecrets(editor)
+  }
   const box = editor.getWrapperElement()
   box.addEventListener('mousedown', show, true)
   box.addEventListener('touchstart', show, true)
