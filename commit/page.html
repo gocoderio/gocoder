@@ -23,8 +23,8 @@ That goes for each program that runs in GoCoder, so run programs of others only 
 <div id="allowedList" hidden><p>GoCoder may use these repositories:</p><ul></ul></div>
 <p class="small">GoCoder reads and commits to GitHub through this page. Your GitHub sign-in stays in this
 browser, on this page only: programs that run in GoCoder cannot read it. GoCoder commits to
-gocoderio/gocoder only on the branch test, and to other repositories only on branches whose names start
-with gocoder/, which you merge yourself.</p>
+gocoderio/gocoder only on the branch test, and to other repositories on any branch except the default
+branch and those that GitHub protects.</p>
 <script nonce="{{NONCE}}">
 'use strict'
 // This page is served by worker.js, which fills in these three.
@@ -35,13 +35,32 @@ const STORE = 'gocoder-github'
 const MAX_FILE = 1000000 // bytes of a file that read gives; larger ones are left out
 const MAX_FILES = 3000 // that read gives. Each file of a private repository is a request, of the 5000 an hour that GitHub allows a person
 
-// mayCommit says where GoCoder may commit. To itself, only on the branch test, which test.gocoder.io
-// shows: main is a person's step. Elsewhere, only on branches of its own, gocoder/..., which a person
-// merges. This page decides it, so a program on a GoCoder page cannot change it.
-function mayCommit(repo, branch) {
-  if (repo.toLowerCase() === 'gocoderio/gocoder') return branch === 'test'
-  return /^gocoder\/[A-Za-z0-9._/-]+$/.test(branch) && !branch.includes('..') && !branch.endsWith('/') && !branch.endsWith('.lock')
+// Where GoCoder may commit. To itself, only on the branch test, which test.gocoder.io shows: main is a
+// person's step. Elsewhere, on its own branches, gocoder/..., and on any other that is not the default
+// branch and that GitHub does not protect. This page decides it, so a program on a GoCoder page cannot
+// change it. checkName is what the name alone tells, and checkBranch asks GitHub for the rest.
+const OTHER_BRANCH = 'Use another branch, such as "gocoder/fix-tests", and merge it yourself.'
+function refused(repo, branch, why, hint) {
+  return new Failure('refused', 'GoCoder may not commit to ' + repo + ' on the branch "' + branch + '": ' + why, hint)
 }
+function checkName(repo, branch) {
+  if (repo.toLowerCase() === 'gocoderio/gocoder') {
+    if (branch !== 'test') throw refused(repo, branch, 'GoCoder commits to itself only on the branch test', 'Use the branch test.')
+    return
+  }
+  // What git takes as a name. In an address, "x/../main" and "./main" would be main.
+  const good = branch !== '' && branch !== '@' && !/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\.$/.test(branch) &&
+    branch.split('/').every(function (part) { return part !== '' && !part.startsWith('.') && !part.endsWith('.lock') })
+  if (!good) throw refused(repo, branch, 'that is not a name for a branch', OTHER_BRANCH)
+}
+async function checkBranch(repo, branch) {
+  if (repo.toLowerCase() === 'gocoderio/gocoder' || branch.startsWith('gocoder/')) return
+  const [meta, info] = await Promise.all([gh('/repos/' + repo), gh('/repos/' + repo + '/branches/' + inAddress(branch), { missingOk: true })])
+  if (branch === meta.default_branch) throw refused(repo, branch, 'it is the default branch of the repository', OTHER_BRANCH)
+  // A branch that is not there yet is not protected. For the old name of a renamed one, GitHub gives the new one.
+  if (info && info.name === branch && info.protected !== false) throw refused(repo, branch, 'it is a protected branch on GitHub', OTHER_BRANCH)
+}
+function inAddress(branch) { return branch.split('/').map(encodeURIComponent).join('/') }
 
 class Failure extends Error {
   constructor(kind, message, hint, details) {
@@ -268,10 +287,7 @@ async function read(args, progress) {
 async function commit(args) {
   const repo = repoName(args.repo)
   const branch = String(args.branch || '')
-  if (!mayCommit(repo, branch)) {
-    throw new Failure('refused', 'GoCoder may not commit to ' + repo + ' on the branch "' + branch + '"',
-      repo.toLowerCase() === 'gocoderio/gocoder' ? 'GoCoder commits to itself only on the branch test.' : 'Use a branch whose name starts with gocoder/, such as "gocoder/fix-tests", and merge it yourself.')
-  }
+  checkName(repo, branch)
   if (typeof args.message !== 'string' || args.message.trim() === '') throw new Failure('input', 'give a commit message')
   if (!(await token())) throw new Failure('signin', 'not signed in to GitHub', 'The person signs in at ' + location.origin + '/signin. An agent cannot do it for them.')
   needAllowed(repo)
@@ -282,8 +298,9 @@ async function commit(args) {
   if (paths.length === 0) throw new Failure('nothing', 'there are no changes to commit')
   const unknown = paths.filter(function (path) { return !(path in base) })
   if (unknown.length > 0) throw new Failure('input', 'base has no sha for ' + unknown.join(', '), 'base gives the blob sha that each file had where the changes started, or null for a new file.')
+  await checkBranch(repo, branch)
 
-  const ref = await gh('/repos/' + repo + '/git/ref/heads/' + branch, { missingOk: true })
+  const ref = await gh('/repos/' + repo + '/git/ref/heads/' + inAddress(branch), { missingOk: true })
   let head
   if (ref) {
     head = ref.object.sha
@@ -321,7 +338,7 @@ async function commit(args) {
   const newTree = await gh('/repos/' + repo + '/git/trees', { method: 'POST', body: { base_tree: headCommit.tree.sha, tree: entries } })
   const added = await gh('/repos/' + repo + '/git/commits', { method: 'POST', body: { message: args.message, tree: newTree.sha, parents: [head] } })
   // Not forced: if someone committed to the branch meanwhile, this fails, and nothing of theirs is lost.
-  await gh('/repos/' + repo + '/git/refs/heads/' + branch, { method: 'PATCH', body: { sha: added.sha, force: false } })
+  await gh('/repos/' + repo + '/git/refs/heads/' + inAddress(branch), { method: 'PATCH', body: { sha: added.sha, force: false } })
   return made(added.sha)
 }
 
@@ -416,7 +433,7 @@ function allow() {
   const box = document.getElementById('allow')
   const yes = document.getElementById('allowYes')
   document.getElementById('allowRepo').textContent = repo
-  document.getElementById('allowWhere').textContent = repo.toLowerCase() === 'gocoderio/gocoder' ? 'to its branch test' : 'to its branches whose names start with gocoder/'
+  document.getElementById('allowWhere').textContent = repo.toLowerCase() === 'gocoderio/gocoder' ? 'to its branch test' : 'to any of its branches except the default branch and those that GitHub protects'
   box.hidden = false
   setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
   yes.onclick = function () {

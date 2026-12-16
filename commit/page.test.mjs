@@ -95,14 +95,24 @@ test('a token that another tab has renewed does not sign the person out', async 
   assert.ok(shared.local.get('gocoder-github'))
 })
 
-// github stands for a repository with one branch, whose files are { path: text }.
-function github(files, isPrivate) {
+// github stands for a repository whose branches all have the same files, { path: text }. branches says
+// what GitHub gives for some of them, { name: { name, protected } }, or null for one that is not there.
+function github(files, isPrivate, branches = {}) {
   const made = []
   const blobs = {}
+  const asked = []
   const fetch = async (url, options) => {
-    const path = url.replace('https://api.github.com/repos/o/r', '')
+    const path = new URL(url).pathname.replace(/^\/repos\/[^/]+\/[^/]+/, '') // as the browser sends it
+    asked.push((options.method || 'GET') + ' ' + path)
     const body = options.body && JSON.parse(options.body)
     if (path === '') return answer(200, { default_branch: 'main', private: isPrivate })
+    if (path.startsWith('/branches/')) {
+      const name = decodeURIComponent(path.slice('/branches/'.length))
+      const info = name in branches ? branches[name] : { name, protected: false }
+      return info ? answer(200, info) : answer(404, { message: 'Branch not found' })
+    }
+    if (path === '/git/refs') { branches[body.ref.replace('refs/heads/', '')] = undefined; return answer(201, {}) }
+    if (path.startsWith('/git/ref/') && branches[decodeURIComponent(path.slice('/git/ref/heads/'.length))] === null) return answer(404, {})
     if (path.startsWith('/git/ref/')) return answer(200, { object: { sha: 'head' + made.length } })
     if (path.startsWith('/git/commits/')) return answer(200, { tree: { sha: 'tree' } })
     if (path.startsWith('/commits/')) return answer(200, { sha: 'head', commit: { tree: { sha: 'tree' } } })
@@ -117,7 +127,7 @@ function github(files, isPrivate) {
     }
     assert.fail(url)
   }
-  return { fetch, made, files }
+  return { fetch, made, files, asked }
 }
 const commitOf = (files, base, deletes) => 'commit(' + JSON.stringify({ repo: 'o/r', branch: 'gocoder/x', message: 'm', files, base, deletes }) + ')'
 
@@ -166,6 +176,74 @@ test('a commit whose answer got lost can be made again', async () => {
   // A file that somebody else changed is a conflict still.
   gh.files['a.txt'] = 'theirs'
   await assert.rejects(t.run(call), (err) => err.kind === 'conflict' && err.details.files.join() === 'a.txt')
+})
+
+// commitTo makes a commit to branch of repo, where the person allowed it, and gives what GitHub got.
+async function commitTo(repo, branch, branches) {
+  const shared = browser()
+  signedIn(shared)
+  shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: [repo.toLowerCase()] }))
+  const gh = github({ 'a.txt': 'old' }, false, branches)
+  const call = 'commit(' + JSON.stringify({ repo, branch, message: 'm', files: { 'a.txt': 'new' }, base: { 'a.txt': sha('old') }, from: 'start' }) + ')'
+  const [result] = await Promise.allSettled([tab(shared, '/', gh.fetch, true).run(call)])
+  return { made: result.value, err: result.reason, asked: gh.asked, wrote: gh.asked.filter((line) => !line.startsWith('GET ')) }
+}
+const isRefused = function (got, why) {
+  assert.equal(got.err?.kind, 'refused')
+  assert.match(got.err.message, why)
+  assert.deepEqual(got.wrote, [])
+}
+
+test('a commit to the default branch is refused, and says so', async () => {
+  isRefused(await commitTo('o/r', 'main'), /"main": it is the default branch/)
+  isRefused(await commitTo('o/r', 'main', { main: { name: 'main', protected: true } }), /default branch/)
+})
+
+test('a commit to a protected branch is refused, and says so', async () => {
+  isRefused(await commitTo('o/r', 'release/1.0', { 'release/1.0': { name: 'release/1.0', protected: true } }), /"release\/1\.0": it is a protected branch/)
+  // Without a word from GitHub on whether it is protected, it is not taken as free.
+  isRefused(await commitTo('o/r', 'dev', { dev: { name: 'dev' } }), /protected/)
+})
+
+test('a commit to any other branch is made', async () => {
+  for (const branch of ['dev', 'feature/login', 'fix#12', 'Main', 'gocoder-x']) {
+    const got = await commitTo('o/r', branch)
+    assert.equal(got.made?.commit, 'new', branch + ': ' + got.err?.message)
+    assert.equal(got.wrote.at(-1), 'PATCH /git/refs/heads/' + branch.replace('#', '%23'))
+  }
+})
+
+test('a branch that is not there yet is made, also with the old name of a renamed one', async () => {
+  assert.equal((await commitTo('o/r', 'new', { new: null })).wrote[0], 'POST /git/refs')
+  // GitHub gives main, the new name, for master.
+  assert.equal((await commitTo('o/r', 'master', { master: { name: 'main', protected: true } })).made?.commit, 'new')
+})
+
+test('gocoder/ branches stay allowed', async () => {
+  const got = await commitTo('o/r', 'gocoder/fix-tests')
+  assert.equal(got.made?.commit, 'new')
+  assert.ok(!got.asked.some((line) => line.includes('/branches/')))
+})
+
+test('GoCoder itself takes commits only on test', async () => {
+  for (const repo of ['gocoderio/gocoder', 'GoCoderIO/GoCoder']) {
+    assert.equal((await commitTo(repo, 'test')).made?.commit, 'new')
+    for (const branch of ['main', 'dev', 'gocoder/fix', 'Test', '']) {
+      const got = await commitTo(repo, branch)
+      isRefused(got, /only on the branch test/)
+      assert.deepEqual(got.asked, [])
+    }
+  }
+})
+
+test('a name that would be another branch in an address is refused', async () => {
+  for (const branch of ['', '.', './main', 'x/../main', 'gocoder/../main', 'gocoder/x/../../main', 'x\\..\\main', 'ma\nin', 'main/', '/main', 'a//b', 'a b', 'x.lock', 'x.lock/y', 'x.', '@', 'a@{1}', 'main?x', 'a~1']) {
+    const got = await commitTo('o/r', branch)
+    isRefused(got, /not a name for a branch/)
+    assert.deepEqual(got.asked, [])
+  }
+  // Encoded, it is a name of its own, and goes to GitHub as that.
+  assert.equal((await commitTo('o/r', '%2e%2e/main')).wrote.at(-1), 'PATCH /git/refs/heads/%252e%252e/main')
 })
 
 // large stands for a private repository with count files. slow(n) says whether GitHub refuses request n.

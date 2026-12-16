@@ -8,8 +8,9 @@ storage, and does the calls to GitHub itself.
 
 - `page.html`: the page. It signs a person in with GitHub, renews the sign-in by itself (a token lasts 8
   hours, and its refresh token about 6 months, renewed with each use), reads repositories, and makes one
-  commit of many files with GitHub's Git Data API. It decides where a commit may go (`mayCommit`):
-  `gocoderio/gocoder` only on the branch `test`, other repositories only on branches named `gocoder/...`.
+  commit of many files with GitHub's Git Data API. It decides where a commit may go (`checkName` and
+  `checkBranch`): `gocoderio/gocoder` only on the branch `test`; other repositories on `gocoder/...`, and on
+  any other branch except the repository's default branch and those that GitHub marks as protected.
   At `/allow` the person says, once for each repository, that GoCoder may commit to it, and read it when
   it is private (`needAllowed`): a program on a GoCoder page can ask this page for all that GoCoder can.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
