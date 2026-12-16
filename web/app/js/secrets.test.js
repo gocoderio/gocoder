@@ -1,0 +1,61 @@
+// Tests of hiding the values of a secrets file (web/app/js/secrets.js): gocoder.self.jsTest() runs them.
+
+test('secretFile: which files hold secrets', function (t) {
+  t.ok(secretFile('home/src/projects/app/.env'), '.env')
+  t.ok(secretFile('home/src/projects/app/supabase/functions/.env'), '.env in a folder')
+  t.ok(secretFile('.env.local') && secretFile('a/.env.production'), '.env.local and others')
+  t.ok(secretFile('a/.dev.vars'), '.dev.vars')
+  t.ok(!secretFile('a/main.go') && !secretFile('a/env.ts') && !secretFile('a/.envrc.md') && !secretFile(''), 'other files are not')
+})
+
+test('secretValues: where the values of a secrets file are', function (t) {
+  t.deepEqual(secretValues('A=one\n# B=note\nEMPTY=\n  export C = two words  \nplain line\n'), [
+    { line: 0, from: 2, to: 5 },
+    { line: 3, from: 13, to: 22 },
+  ], 'a value after each name; not comments, empty values or other lines')
+})
+
+test('a secrets file hides its values, and shows them again', async function (t) {
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  t.after(function () { box.remove() })
+  const text = 'A=one-secret\n# note=kept\nEMPTY=\nB = two secret\nplain line\n'
+  const cm = CodeMirror(box, { value: text })
+  t.equal(hideSecrets(cm), 2, 'two values hidden')
+  await t.wait(30)
+  t.ok(!box.textContent.includes('one-secret') && !box.textContent.includes('two secret'), 'the values are not on the page')
+  t.ok(box.textContent.includes('A=') && box.textContent.includes('note=kept') && box.textContent.includes('EMPTY='), 'names, comments and empty lines stay')
+  t.equal(cm.getValue(), text, 'the file is not changed')
+  t.equal(hideSecrets(cm), 2, 'hiding again does not hide twice')
+  t.equal(box.querySelectorAll('.secretHidden').length, 2)
+  showSecrets(cm)
+  await t.wait(30)
+  t.ok(box.textContent.includes('one-secret') && box.textContent.includes('two secret'), 'shown again')
+  t.equal(box.querySelectorAll('.secretHidden').length, 0)
+})
+
+test('the values hide when the person leaves the editor, and show when they come back', async function (t) {
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  t.after(function () { box.remove() })
+  const cm = CodeMirror(box, { value: 'KEY=very-secret\n' })
+  let path = 'home/src/projects/app/supabase/functions/.env'
+  watchSecrets(cm, function () { return path })
+  await t.wait(30)
+  t.ok(!box.textContent.includes('very-secret'), 'hidden when the file is opened without typing in it')
+  CodeMirror.signal(cm, 'focus', cm)
+  await t.wait(30)
+  t.ok(box.textContent.includes('very-secret'), 'shown when the person clicks in the editor')
+  CodeMirror.signal(cm, 'blur', cm)
+  await t.wait(30)
+  t.ok(!box.textContent.includes('very-secret'), 'hidden when they leave it')
+  cm.setValue('OTHER=second-secret\n')
+  await t.wait(120)
+  t.ok(!box.textContent.includes('second-secret'), 'hidden when a script changes the file')
+  path = 'home/src/projects/app/main.go'
+  cm.setValue('x := "not-a-secret"\n')
+  await t.wait(120)
+  CodeMirror.signal(cm, 'blur', cm)
+  await t.wait(30)
+  t.ok(box.textContent.includes('not-a-secret'), 'another file is never hidden')
+})
