@@ -58,3 +58,28 @@ test('the changes of a project from GitHub leave out new files that .gitignore i
   t.deepEqual(c.changed, ['kept.log'], 'a file of the repository is kept, as git keeps it')
   t.deepEqual(c.ignored, ['.env', 'debug.log'])
 })
+
+test('a commit to a project from GitHub needs a branch, except on a gocoder/ branch', async function (t) {
+  const name = 'jstest-commitbranch'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'new\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const openedAt = function (ref) {
+    easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: ref, commit: 'c', base: { 'a.txt': 'old' } }))
+  }
+  const sent = []
+  t.stub(window, 'github', async function (op, args) { sent.push(op + ' ' + args.branch); return { commit: 'n', branch: args.branch } })
+  for (const ref of ['main', 'dev', 'v1.0', 'gocoder-x']) {
+    openedAt(ref)
+    const got = await gocoder.repo.commit(name, { message: 'm' })
+    t.equal(got.ok, false, ref)
+    t.equal(got.error.kind, 'input', ref)
+    t.match(got.hint, new RegExp('opened at "' + ref + '"'))
+  }
+  t.deepEqual(sent, [], 'nothing went to GitHub')
+  openedAt('gocoder/fix')
+  t.ok((await gocoder.repo.commit(name, { message: 'm' })).ok, 'on its own branch')
+  openedAt('dev')
+  t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'dev' })).ok, 'a branch that the call gives')
+  t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
+})

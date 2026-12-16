@@ -207,3 +207,14 @@ test('a click or key gets sound ready, so that a review after a reload still mak
   rounds.after.chime()
   t.equal(made, 1, 'one sound for all the chimes')
 })
+
+test('a commit that is refused says why in the review', async function (t) {
+  const bar = await openReview(t)
+  t.stub(gocoder.self, 'commit', async function () {
+    return { ok: false, error: { kind: 'refused', message: 'GoCoder may not commit to o/r on the branch "main": it is the default branch of the repository' }, hint: 'Use another branch.' }
+  })
+  const button = bar.querySelector('.rvMain')
+  button.click()
+  await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
+  t.match(bar.querySelector('.rvNote').textContent, /it is the default branch of the repository\. Use another branch\. You can still discard/)
+})

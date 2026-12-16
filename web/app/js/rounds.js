@@ -325,9 +325,10 @@ const rounds = (function () {
         ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
         : await gocoder.self.commit({ message: text })
       if (!made.ok) {
-        note.textContent = made.error.kind === 'denied' || made.error.kind === 'refused'
-          ? 'GoCoder may not commit there: ' + (made.error.hint || made.error.message) + ' You can still discard the round, or send it back to the agent.'
-          : 'The commit did not work: ' + made.error.message + (made.error.hint ? ' ' + made.error.hint : '')
+        const still = ' You can still discard the round, or send it back to the agent.'
+        if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
+        else if (made.error.kind === 'denied') note.textContent = 'GoCoder may not commit there: ' + (made.hint || made.error.message) + still
+        else note.textContent = 'The commit did not work: ' + made.error.message + (made.hint ? ' ' + made.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
         done()
         return

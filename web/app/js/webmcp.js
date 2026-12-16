@@ -337,13 +337,13 @@
     },
     {
       name: 'commit_github_repo', title: 'Commit the changes of a GitHub project', // it changes GitHub, so it has no readOnlyHint
-      description: 'Commits all the changes of a project of open_github_repo to GitHub as one commit. Only after the person has seen diff_github_repo and said yes: committing is their decision. GoCoder commits to its own repository only on the branch test, and to others only on a branch whose name starts with gocoder/, which the person merges. If a changed file has changed on GitHub since, nothing is committed and error.kind is conflict.',
+      description: 'Commits all the changes of a project of open_github_repo to GitHub as one commit. Only after the person has seen diff_github_repo and said yes: committing is their decision. GoCoder commits to its own repository only on the branch test, and to others on any branch except the default branch and those that GitHub protects: use one whose name starts with gocoder/, which the person merges, unless they name another. If a changed file has changed on GitHub since, nothing is committed and error.kind is conflict.',
       inputSchema: {
         type: 'object',
         properties: {
           project: project,
           message: text('The commit message: a short first line, then why, if that helps.'),
-          branch: text('The branch, such as gocoder/fix-tests. It is made when it is not there.'),
+          branch: text('The branch, such as gocoder/fix-tests, or another that the person named. It is made when it is not there.'),
         },
         required: ['project', 'message', 'branch'],
       },

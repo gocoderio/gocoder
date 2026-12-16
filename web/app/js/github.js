@@ -4,7 +4,8 @@
 // No GitHub token is ever on this page, where programs can run JavaScript (syscall/js). The page
 // commit.gocoder.io (commit/ in the repository) keeps the person's sign-in, and does the calls to
 // GitHub. It runs here in a hidden frame, which this file asks with postMessage. It also decides where a
-// commit may go: GoCoder itself only on the branch test, other repositories only on gocoder/... branches.
+// commit may go: GoCoder itself only on the branch test, other repositories on any branch except the
+// default branch and those that GitHub protects.
 
 const GITHUB_PAGE = 'https://commit.gocoder.io'
 const REPO_META = '.gocoder/repo.json' // in a project from gocoder.repo.open: where its files came from
@@ -591,10 +592,17 @@ function repoApi() {
       return savedTo(result)
     }),
 
-    // commit commits what has changed in such a project as one commit, on options.branch.
+    // commit commits what has changed in such a project as one commit, on options.branch. That can be left
+    // out only where the project is on a branch of GoCoder's own, gocoder/...: it may be on somebody's
+    // branch, or a tag, and a commit goes there only when the call says so.
     commit: apiCall(async function (name, options) {
       options = options || {}
       const c = await repoChanges(name)
+      const branch = options.branch || (String(c.meta.ref).startsWith('gocoder/') ? c.meta.ref : null)
+      if (!branch) {
+        throw new ApiError('input', 'gocoder.repo.commit: give the branch to commit to, such as "gocoder/fix-tests"',
+          'The project was opened at "' + c.meta.ref + '". To commit there, give that as branch: it may not be the default branch, or a protected one.')
+      }
       const files = {}
       const base = {}
       for (const file of c.changed.concat(c.added)) {
@@ -603,7 +611,6 @@ function repoApi() {
         base[file] = c.meta.base[file] === undefined ? null : c.meta.base[file]
       }
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
-      const branch = options.branch || c.meta.ref
       const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted)) // as the files are now, before the commit
       const began = performance.now()
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit }, COMMIT_WAIT)
