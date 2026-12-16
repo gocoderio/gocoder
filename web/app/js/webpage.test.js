@@ -575,6 +575,30 @@ test('a project\'s Supabase functions answer the page, from a frame of their own
   t.equal(document.querySelectorAll('#webPage iframe').length, 0)
 })
 
+test('siteRequest: which requests of a function are for the site of its own project', function (t) {
+  t.ok(siteRequest('https://site.example/api/tools', 'https://site.example'), 'an address of the site')
+  t.ok(siteRequest('https://site.example/api/tools?x=1', 'https://site.example/'), 'also when SITE_URL ends in /')
+  t.ok(!siteRequest('https://site.example.evil.example/api/tools', 'https://site.example'), 'not an address that only starts like it')
+  t.ok(!siteRequest('https://other.example/api/tools', 'https://site.example'), 'not another site')
+  t.ok(!siteRequest('https://site.example/api/tools', ''), 'not without SITE_URL')
+})
+
+test('a Supabase function that asks the site of its project gets the site\'s own function, here', async function (t) {
+  // CaseReader's search function asks its site for /api/agent-tools, at SITE_URL. From the sealed frame
+  // of the functions that went to the deployed site, which answers no such frame: "Failed to fetch".
+  // And it would have been the deployed code, not the project's.
+  const project = await webProject(t, pageWith(
+    'const r = await fetch(import.meta.env.VITE_SUPABASE_URL + "/functions/v1/ask")\ndocument.querySelector("#p")!.textContent = r.status + " " + (await r.text())\n', {
+      '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\nVITE_SUPABASE_ANON_KEY=public\n',
+      'functions/api/tools.ts': 'export const onRequestPost = async ({ request }: any) => new Response("tools for " + request.headers.get("x-who") + " with " + (await request.text()))\n',
+      'supabase/functions/ask/index.ts': 'Deno.serve(async () => {\n  const r = await fetch(Deno.env.get("SITE_URL") + "/api/tools", { method: "POST", headers: { "x-who": "ask" }, body: "a body" })\n  return new Response("site said: " + (await r.text()), { headers: { "Access-Control-Allow-Origin": "*" } })\n})\n',
+      'supabase/functions/.env': 'GOCODER_FUNCTIONS=ask\nSITE_URL=https://site.example\n',
+    }))
+  const got = await gocoder.web.show({ project: project, timeout: 20000, check: 'for (let i = 0; i < 100 && document.querySelector("#p").textContent === "hi"; i++) await new Promise(r => setTimeout(r, 100))\nreturn document.querySelector("#p").textContent' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: '200 site said: tools for ask with a body' })
+})
+
 test('without supabase/functions/.env, requests to Supabase functions go to Supabase, as before', async function (t) {
   const files = Object.assign({}, EDGE)
   delete files['supabase/functions/.env']

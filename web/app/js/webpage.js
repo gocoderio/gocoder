@@ -357,6 +357,18 @@ async function denoRead(fetchIt, path, asText) {
   return asText ? answer.text() : new Uint8Array(await answer.arrayBuffer())
 }
 
+// siteRequest tells whether a request of a Supabase function, to address, is for the site of its own
+// project, at SITE_URL of the functions' .env. GoCoder answers it with the project's site functions
+// (see inSite), not the deployed site, which answers no request from the sealed frame of the functions.
+function siteRequest(address, siteUrl) {
+  if (!siteUrl) return false
+  let site, to
+  try { site = new URL(String(siteUrl)); to = new URL(String(address)) } catch (err) { return false }
+  if (to.origin !== site.origin) return false
+  const base = site.pathname.replace(/\/+$/, '')
+  return base === '' || to.pathname === base || to.pathname.startsWith(base + '/')
+}
+
 // edgeAsksFirst tells whether a browser asks a service leave before it sends this request (a CORS
 // preflight): for a method other than GET, HEAD and POST, and for headers such as a key or JSON. When
 // the service refuses, such a request never left the browser.
@@ -529,6 +541,17 @@ function inBackend(config) {
   const asks = new Map()
   const proxied = new Set() // the hosts that answer no request from a browser: see edgeOutside
   const handed = new Map() // the requests that the page asks the proxy for
+  const sites = new Map() // the requests for the project's own site, which the page answers: see siteRequest
+  const askSite = function (request) {
+    const copy = request.clone()
+    return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
+      return new Promise(function (resolve, reject) {
+        const id = String(Math.random())
+        sites.set(id, { resolve: resolve, reject: reject, request: copy })
+        tell({ site: { id: id, url: request.url, method: request.method, headers: Array.from(request.headers), body: body } })
+      })
+    })
+  }
   const askPage = function (request) {
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
       return new Promise(function (resolve, reject) {
@@ -551,6 +574,7 @@ function inBackend(config) {
     const own = env.SUPABASE_URL + '/functions/v1/'
     const start = address.startsWith(config.base) ? config.base : address.startsWith(own) ? own : ''
     const name = start ? address.slice(start.length).split(/[/?#]/)[0] : ''
+    if (siteRequest(address, env.SITE_URL)) { try { return askSite(new Request(input, init)) } catch (err) { return Promise.reject(err) } }
     if (!name || config.names.indexOf(name) === -1) return edgeOutside(realFetch, config.proxy, proxied, input, init, askPage)
     const request = new Request(input, init)
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
@@ -576,6 +600,9 @@ function inBackend(config) {
     if (got && asks.has(got.id)) { const done = asks.get(got.id); asks.delete(got.id); done(respond(got)); return }
     const out = event.data.outsideAnswer
     if (out && handed.has(out.id)) { const ask = handed.get(out.id); handed.delete(out.id); if (out.failed) ask.reject(new TypeError(out.failed)); else ask.resolve(respond(out)); return }
+    // The site has no function for the path: the request goes out, as any other.
+    const site = event.data.siteAnswer
+    if (site && sites.has(site.id)) { const ask = sites.get(site.id); sites.delete(site.id); if (site.failed) ask.reject(new TypeError(site.failed)); else if (site.none) ask.resolve(edgeOutside(realFetch, config.proxy, proxied, ask.request, undefined, askPage)); else ask.resolve(respond(site)); return }
     const run = event.data.run
     if (!run) return
     let answer
@@ -950,6 +977,17 @@ function inPage(config) {
     edgeAsks.delete(got.id)
     done(new Response([101, 204, 205, 304].indexOf(got.status) === -1 ? got.body : null, { status: got.status, statusText: got.statusText, headers: got.headers }))
   })
+  // A Supabase function of the project that asks the project's own site gets the site functions, from
+  // here: see siteRequest. none says that the site has no function for the path.
+  addEventListener('message', async function (event) {
+    const ask = event.source === parent && event.data && event.data.siteAsk
+    if (!ask) return
+    try {
+      const served = window.gocoderSite ? await window.gocoderSite(new Request(ask.url, { method: ask.method, headers: ask.headers, body: /^(GET|HEAD)$/i.test(ask.method) ? undefined : ask.body })) : null
+      if (!served) { tell({ siteAnswer: { id: ask.id, none: true } }); return }
+      tell({ siteAnswer: { id: ask.id, status: served.status, statusText: served.statusText, headers: Array.from(served.headers), body: await served.arrayBuffer() } })
+    } catch (err) { tell({ siteAnswer: { id: ask.id, failed: String(err && err.message || err) } }) }
+  })
   const askEdge = function (name, request) {
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
       return new Promise(function (resolve) {
@@ -1095,7 +1133,7 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n' + edgeAsksFirst + '\n' + edgeOutside + '\n(' + inBackend + ')(' +
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n' + edgeAsksFirst + '\n' + edgeOutside + '\n' + siteRequest + '\n(' + inBackend + ')(' +
       JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length), proxy: typeof PROXY === 'string' ? PROXY : '' }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)
@@ -1134,11 +1172,17 @@ const webPage = (function () {
     if (data.answer && edge.waiting.has(data.answer.id)) { const done = edge.waiting.get(data.answer.id); edge.waiting.delete(data.answer.id); done(data.answer) }
     if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
     if (data.outside) proxyAnswer(function (url, options) { return fetch(url, options) }, typeof PROXY === 'string' ? PROXY : '', data.outside).then(function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ outsideAnswer: answer }, '*') })
+    // A function asks the project's own site: the page has its site functions (see siteRequest).
+    if (data.site) {
+      if (page.frame && !page.left) page.frame.contentWindow.postMessage({ siteAsk: data.site }, '*')
+      else edge.frame.contentWindow.postMessage({ siteAnswer: { id: data.site.id, none: true } }, '*')
+    }
   })
 
   addEventListener('message', function (event) {
     if (!shown || event.source !== shown.frame.contentWindow || !event.data || !event.data.gocoderPage) return
     const data = event.data
+    if (data.siteAnswer && shown.edge && shown.edge.frame) shown.edge.frame.contentWindow.postMessage({ siteAnswer: data.siteAnswer }, '*')
     if (data.edge && !shown.left) { const page = shown; serveEdge(page, data.edge, function (answer) { if (shown === page && !page.left) page.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') }) }
     if (data.error && shown.errors.length < 50) {
       const text = shown.find(String(data.error)).slice(0, 2000)
