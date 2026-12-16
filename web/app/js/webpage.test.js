@@ -488,6 +488,36 @@ test('edgeOutside: a service that refuses browsers is asked through the proxy', 
   t.equal(said, 'Failed to fetch', 'without a proxy the error is as it was')
 })
 
+test('edgeOutside and proxyAnswer: the page asks the proxy for the frame of the functions', async function (t) {
+  // The proxy answers GoCoder's page, not a sealed frame, whose origin is "null": the request of a
+  // function that went to the proxy from its frame failed as the one to Resend itself, and still no
+  // email came. So the frame hands the request to the page, which asks the proxy.
+  const direct = async function (request) { throw new TypeError('Failed to fetch') }
+  const handed = []
+  const askPage = async function (request) { handed.push({ url: request.url, method: request.method, key: request.headers.get('authorization'), body: await request.text() }); return new Response('sent', { status: 200 }) }
+  const hosts = new Set()
+  const mail = { method: 'POST', headers: { authorization: 'Bearer key', 'content-type': 'application/json' }, body: '{"to":"a"}' }
+  const answer = await edgeOutside(direct, 'https://proxy.example/', hosts, 'https://api.resend.com/emails', mail, askPage)
+  t.equal(await answer.text(), 'sent', 'the answer is the one that the page got')
+  t.deepEqual(handed, [{ url: 'https://api.resend.com/emails', method: 'POST', key: 'Bearer key', body: '{"to":"a"}' }], 'the page gets the request as the function made it')
+  await edgeOutside(direct, 'https://proxy.example/', hosts, 'https://api.resend.com/emails', mail, askPage)
+  t.equal(handed.length, 2, 'and the next one at once')
+
+  const asked = []
+  const fake = async function (url, options) { asked.push({ url: url, options: options }); if (url.includes('down.example')) throw new TypeError('Failed to fetch'); return new Response('{"id":"1"}', { status: 201, headers: { 'content-type': 'application/json' } }) }
+  const body = new TextEncoder().encode('{"to":"a"}').buffer
+  const got = await proxyAnswer(fake, 'https://proxy.example/', { id: '7', url: 'https://api.resend.com/emails', method: 'POST', headers: [['authorization', 'Bearer key']], body: body })
+  t.equal(asked[0].url, 'https://proxy.example/https://api.resend.com/emails', 'the page asks the proxy')
+  t.equal(asked[0].options.method, 'POST')
+  t.equal(asked[0].options.credentials, 'omit', 'without the cookies of GoCoder')
+  t.equal(got.id, '7')
+  t.equal(got.status, 201)
+  t.equal(new TextDecoder().decode(got.body), '{"id":"1"}', 'and gives the answer back')
+  t.ok((await proxyAnswer(fake, 'https://proxy.example/', { id: '8', url: 'https://down.example/x', method: 'GET', headers: [] })).failed, 'a request that fails says so')
+  t.ok((await proxyAnswer(fake, 'https://proxy.example/', { id: '9', url: 'http://localhost:11434/x', method: 'GET', headers: [] })).failed, 'only https addresses go through the proxy')
+  t.equal(asked.length, 2, 'and that one is not asked')
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })

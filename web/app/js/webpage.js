@@ -375,7 +375,7 @@ function edgeAsksFirst(method, headers) {
 // then goes through GoCoder's proxy, and so do the next ones to that host (hosts). Only a request that
 // the browser asked leave for is sent again, as it cannot have arrived; another may have, and fails as
 // it did. The proxy passes the request on and keeps no record of it. It runs in the frame of the functions.
-async function edgeOutside(fetchIt, proxy, hosts, input, init) {
+async function edgeOutside(fetchIt, proxy, hosts, input, init, askPage) {
   const request = new Request(input, init)
   let host = ''
   try { host = new URL(request.url).host } catch (err) { host = '' }
@@ -384,16 +384,31 @@ async function edgeOutside(fetchIt, proxy, hosts, input, init) {
     const body = /^(GET|HEAD)$/i.test(from.method) ? undefined : await from.arrayBuffer()
     return new Request(proxy + from.url, { method: from.method, headers: from.headers, body: body, redirect: from.redirect, signal: from.signal })
   }
-  if (can && hosts.has(host)) return fetchIt(await through(request))
+  // The proxy answers GoCoder's page, not a sealed frame: there askPage hands the request to the page.
+  const send = async function (from) { return askPage ? askPage(from) : fetchIt(await through(from)) }
+  if (can && hosts.has(host)) return send(request)
   const spare = can && edgeAsksFirst(request.method, request.headers) ? request.clone() : null
   try {
     return await fetchIt(request)
   } catch (err) {
     if (!spare || !(err instanceof TypeError)) throw err
-    const answer = await fetchIt(await through(spare))
+    const answer = await send(spare)
     hosts.add(host)
     console.warn(host + ' answers no request from a browser: GoCoder sent this one through its proxy, ' + proxy + ', and sends the next ones to ' + host + ' that way too')
     return answer
+  }
+}
+
+// proxyAnswer asks the proxy for a request that the frame of the functions handed to the page (see
+// edgeOutside), and gives its answer for the frame, or { failed }. Only https addresses, and without
+// the cookies of GoCoder. It runs in GoCoder's page.
+async function proxyAnswer(fetchIt, proxy, req) {
+  try {
+    if (!proxy || !/^https:\/\//.test(String(req.url))) throw new Error('only an https address goes through the proxy')
+    const response = await fetchIt(proxy + req.url, { method: req.method, headers: req.headers, body: /^(GET|HEAD)$/i.test(req.method) ? undefined : req.body, credentials: 'omit' })
+    return { id: req.id, status: response.status, statusText: response.statusText, headers: Array.from(response.headers), body: await response.arrayBuffer() }
+  } catch (err) {
+    return { id: req.id, failed: String(err && err.message || err) }
   }
 }
 
@@ -513,6 +528,16 @@ function inBackend(config) {
   // A function that asks another function of the project gets it from here too.
   const asks = new Map()
   const proxied = new Set() // the hosts that answer no request from a browser: see edgeOutside
+  const handed = new Map() // the requests that the page asks the proxy for
+  const askPage = function (request) {
+    return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
+      return new Promise(function (resolve, reject) {
+        const id = String(Math.random())
+        handed.set(id, { resolve: resolve, reject: reject })
+        tell({ outside: { id: id, url: request.url, method: request.method, headers: Array.from(request.headers), body: body } })
+      })
+    })
+  }
   const realFetch = globalThis.fetch
   globalThis.fetch = function (input, init) {
     const address = input && input.url !== undefined ? input.url : String(input)
@@ -526,7 +551,7 @@ function inBackend(config) {
     const own = env.SUPABASE_URL + '/functions/v1/'
     const start = address.startsWith(config.base) ? config.base : address.startsWith(own) ? own : ''
     const name = start ? address.slice(start.length).split(/[/?#]/)[0] : ''
-    if (!name || config.names.indexOf(name) === -1) return edgeOutside(realFetch, config.proxy, proxied, input, init)
+    if (!name || config.names.indexOf(name) === -1) return edgeOutside(realFetch, config.proxy, proxied, input, init, askPage)
     const request = new Request(input, init)
     return (/^(GET|HEAD)$/i.test(request.method) ? Promise.resolve(null) : request.arrayBuffer()).then(function (body) {
       return new Promise(function (resolve) {
@@ -549,6 +574,8 @@ function inBackend(config) {
     if (event.source !== parent || !event.data) return
     const got = event.data.edgeAnswer
     if (got && asks.has(got.id)) { const done = asks.get(got.id); asks.delete(got.id); done(respond(got)); return }
+    const out = event.data.outsideAnswer
+    if (out && handed.has(out.id)) { const ask = handed.get(out.id); handed.delete(out.id); if (out.failed) ask.reject(new TypeError(out.failed)); else ask.resolve(respond(out)); return }
     const run = event.data.run
     if (!run) return
     let answer
@@ -1106,6 +1133,7 @@ const webPage = (function () {
     if (data.console) noteOf(page, data.console.text, String(data.console.level))
     if (data.answer && edge.waiting.has(data.answer.id)) { const done = edge.waiting.get(data.answer.id); edge.waiting.delete(data.answer.id); done(data.answer) }
     if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
+    if (data.outside) proxyAnswer(function (url, options) { return fetch(url, options) }, typeof PROXY === 'string' ? PROXY : '', data.outside).then(function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ outsideAnswer: answer }, '*') })
   })
 
   addEventListener('message', function (event) {

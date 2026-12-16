@@ -22,6 +22,8 @@ test('a diff to review shows also while the page of a project shows in the place
   t.ok(document.body.classList.contains('wpPageShown'), 'the page shows')
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
   t.ok(showDiff('a change', { files: [], diff: '+a line' }))
+  // The preview may still be opening the file that the person has open, with its panels not shown until then.
+  document.documentElement.classList.remove('restoring')
   t.ok(!document.body.classList.contains('wpPageShown'), 'the code shows, with the diff over it')
   t.equal(getComputedStyle(document.querySelector('#diffView')).visibility, 'visible')
   t.ok(t.box('#diffView').height > 50)
