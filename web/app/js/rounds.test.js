@@ -134,6 +134,27 @@ test('after a commit, the page of the project shows again', async function (t) {
   t.equal(pageShown, 1, 'the page shows again once it is committed')
 })
 
+test('after a commit, the page of the project is built and shown when it is not open', async function (t) {
+  const name = 'jstest-round-build'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, { 'index.html': '<div id="root"></div>', 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
+  const built = []
+  t.stub(webPage, 'run', async function (dir) { built.push(dir) })
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  t.ok(!document.querySelector('#codePageTabs'), 'no page is open')
+  await gocoder.rounds.start('A round of a test, with a page that is not open')
+  t.after(function () { return gocoder.rounds.end() })
+  t.ok((await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })).ok)
+  const asked = gocoder.rounds.answer({ wait: 3000 })
+  document.querySelector('.rvBar .rvMain').click()
+  t.equal((await asked).answer, 'approved')
+  await t.until(function () { return built.length > 0 }, 2000, 'the page is built')
+  t.deepEqual(built, [PROJECTS + '/' + name])
+})
+
+
 
 test('approving a commit to GoCoder itself switches the tab to that build', async function (t) {
   const bar = await openReview(t)

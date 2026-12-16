@@ -339,8 +339,13 @@ const rounds = (function () {
     if (view) view.remove()
     // A project with a page (js/webpage.js): once committed, the page shows again, where the person tries
     // the change, not the code that the review showed over it (Doug 2026-12-16).
+    // A page that is not open, such as after a reload, is built and shown, as Run does.
     const pageTab = document.querySelector('#codePageTabs .wpPage')
     if (answer === 'approved' && pageTab) pageTab.click()
+    else if (answer === 'approved' && round.project && typeof webPage !== 'undefined') {
+      const page = webPage.folderOf(PROJECTS + '/' + round.project + '/index.html')
+      if (page) webPage.run(page)
+    }
     showStrip()
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
