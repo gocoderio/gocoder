@@ -335,6 +335,28 @@ function edgeImport(path) {
   return null
 }
 
+// edgeSource gives the code of a function with the place of each package that it asks for with
+// import.meta.resolve("npm:...") or ("jsr:..."): its folder at esm.sh, so that a file of the package,
+// such as new URL("magick.wasm", import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.30")), has an
+// address. Deno gives the main file of the package on its disk; a browser gives "npm:..." back, which
+// is no address. esm.sh serves the files that a package exports at its folder.
+function edgeSource(text) {
+  return text.replace(/import\.meta\.resolve\(\s*(["'])((?:npm|jsr):[^"']+)\1\s*\)/g, function (all, quote, name) {
+    return JSON.stringify(edgeImport(name).address + '/')
+  })
+}
+
+// denoRead is Deno.readFile and Deno.readTextFile for a function in GoCoder: the file at an address,
+// which is how a function reads a file of a package (see edgeSource). There is no disk here. It runs in
+// the frame of the functions.
+async function denoRead(fetchIt, path, asText) {
+  const address = String(path)
+  if (!/^https?:/.test(address)) throw new Error('Deno.readFile("' + address + '"): there are no files on a disk for a function in GoCoder, only files at an address')
+  const answer = await fetchIt(address)
+  if (!answer.ok) throw new Error('Deno.readFile: ' + answer.status + ' for ' + address)
+  return asText ? answer.text() : new Uint8Array(await answer.arrayBuffer())
+}
+
 // buildEdge gives the script of one Supabase function, with the files of the project that it imports.
 async function buildEdge(files, name) {
   const entry = ['ts', 'tsx', 'js', 'mjs'].map(function (end) { return 'supabase/functions/' + name + '/index.' + end }).find(function (path) { return files[path] !== undefined })
@@ -360,7 +382,7 @@ async function buildEdge(files, name) {
       build.onLoad({ filter: /.*/, namespace: 'edge' }, function (args) {
         const loader = loaders[args.path.split('.').pop().toLowerCase()]
         if (!loader) return { errors: [{ text: 'GoCoder cannot put a file such as ' + args.path + ' in a function' }] }
-        return { contents: files[args.path], loader: loader }
+        return { contents: loader === 'json' || loader === 'text' ? files[args.path] : edgeSource(files[args.path]), loader: loader }
       })
     },
   }
@@ -443,6 +465,8 @@ function inBackend(config) {
       if (loading) handlers[loading] = handler
       return { finished: new Promise(function () {}), shutdown: function () { return Promise.resolve() }, ref: function () {}, unref: function () {}, addr: { transport: 'tcp', hostname: 'localhost', port: 0 } }
     },
+    readFile: function (path) { return denoRead(realFetch, path, false) },
+    readTextFile: function (path) { return denoRead(realFetch, path, true) },
     version: { deno: '0.0.0' }, build: { os: 'linux' },
   }
   globalThis.EdgeRuntime = { waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { console.error('a function failed after its answer: ' + show(err)) }) } }
@@ -1003,7 +1027,7 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n(' + inBackend + ')(' +
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n(' + inBackend + ')(' +
       JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length) }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)

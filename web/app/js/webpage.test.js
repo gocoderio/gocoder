@@ -423,6 +423,33 @@ test('supabaseAddress: with a relay, only what carries its token goes there', fu
   t.equal(supabaseAddress('https://x.supabase.co/rest/v1/x', 'public', { SUPABASE_URL: site, SUPABASE_ANON_KEY: 'public' }, site), null, 'without a relay nothing changes')
 })
 
+test('edgeSource: where a package is, for a function that reads a file of it', function (t) {
+  // Deno gives the place of a package with import.meta.resolve, and a function reads a file beside it:
+  // new URL("magick.wasm", import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.30")). A browser gives
+  // "npm:..." back, which is no address: "Invalid URL", and the function did not start.
+  const made = edgeSource('const at = new URL("magick.wasm", import.meta.resolve("npm:@imagemagick/magick-wasm@0.0.30"))\nconst b = import.meta.resolve(\'jsr:@std/path@1\')\nconst c = import.meta.resolve("./x.ts")\n')
+  t.ok(made.includes('new URL("magick.wasm", "https://esm.sh/@imagemagick/magick-wasm@0.0.30/")'), 'a package of npm: its folder at esm.sh')
+  t.equal(new URL('magick.wasm', 'https://esm.sh/@imagemagick/magick-wasm@0.0.30/').href, 'https://esm.sh/@imagemagick/magick-wasm@0.0.30/magick.wasm', 'so a file of it has an address')
+  t.ok(made.includes('const b = "https://esm.sh/jsr/@std/path@1/"'), 'a package of jsr too')
+  t.ok(made.includes('import.meta.resolve("./x.ts")'), 'a file of the project stays as written')
+  t.equal(edgeSource('const a = 1\n'), 'const a = 1\n', 'other code is not changed')
+})
+
+test('denoRead: Deno.readFile of an address, in a browser', async function (t) {
+  const asked = []
+  const fake = function (address) { asked.push(String(address)); return Promise.resolve(String(address).endsWith('missing') ? new Response('no', { status: 404 }) : new Response(new Uint8Array([1, 2, 3]))) }
+  const bytes = await denoRead(fake, new URL('https://esm.sh/pkg@1/file.wasm'), false)
+  t.ok(bytes instanceof Uint8Array && bytes.length === 3 && bytes[2] === 3, 'the bytes of the file')
+  t.equal(asked[0], 'https://esm.sh/pkg@1/file.wasm', 'asked at its address')
+  t.equal(await denoRead(function () { return Promise.resolve(new Response('hello')) }, 'https://esm.sh/pkg@1/a.txt', true), 'hello', 'or its text')
+  let said = ''
+  try { await denoRead(fake, 'https://esm.sh/pkg@1/missing', false) } catch (err) { said = err.message }
+  t.ok(said.includes('404') && said.includes('https://esm.sh/pkg@1/missing'), 'a file that is not there: an error that names it: ' + said)
+  said = ''
+  try { await denoRead(fake, './local.txt', false) } catch (err) { said = err.message }
+  t.ok(said.includes('./local.txt') && said.includes('no files'), 'a file of the disk: an error in plain words: ' + said)
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
