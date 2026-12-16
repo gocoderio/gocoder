@@ -74,3 +74,13 @@ test('a file that does not end is stopped, and one that cannot load fails by its
   t.match(got.failures[0].message, /there is no file "\.\/nothere"/)
   t.match(got.failures[1].message, /stopped after 1\.5 s/)
 })
+
+test('vi.stubEnv sets import.meta.env, for the test and the code it imports, and unstubAllEnvs puts it back', async function (t) {
+  const project = await tsProject(t, { '.env': 'VITE_X=dotenv\n', 'a.ts': 'export const read = () => import.meta.env.VITE_X\n',
+    'a.test.ts': 'import { afterEach, expect, it, vi } from "vitest"\nimport { read } from "./a"\nafterEach(() => { vi.unstubAllEnvs() })\nit("stubs", () => {\n  expect(read()).toBe("dotenv")\n  vi.stubEnv("VITE_X", "stubbed")\n  expect(import.meta.env.VITE_X).toBe("stubbed")\n  expect(read()).toBe("stubbed")\n  expect(import.meta.env.MODE).toBe("test")\n})\nit("is put back", () => {\n  expect(read()).toBe("dotenv")\n})\n',
+    'page.test.ts': '// @vitest-environment jsdom\nimport { expect, it, vi } from "vitest"\nit("in a page too", async () => {\n  vi.stubEnv("VITE_X", "page")\n  const m = await import("./a")\n  expect(m.read()).toBe("page")\n})\n' })
+  const got = await gocoder.web.test({ project: project })
+  t.deepEqual(got.failures, [])
+  t.equal(got.passed, 3)
+})
+

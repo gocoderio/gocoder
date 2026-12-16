@@ -207,6 +207,7 @@ const tsTest = (function () {
       } }
     }
 
+    const metaEnv = Object.assign({ MODE: 'test', DEV: true, PROD: false, SSR: false, BASE_URL: '/' }, envOf(Object.fromEntries(['.env', '.env.local'].filter(function (n) { return files[n] !== undefined }).map(function (n) { return [n, decode(files[n])] }))), env)
     const texts = {}, places = {}, jobs = []
     const build = async function (group, list, where, hoisted) {
       let made
@@ -214,7 +215,9 @@ const tsTest = (function () {
         made = await tool.build({
           entryPoints: Array.from(new Set(setup.concat(list))).map(function (name) { return { in: name, out: 'e/' + name } }),
           bundle: true, write: false, outdir: '/', publicPath: CHUNK, chunkNames: 'c/[hash]', splitting: true, format: 'esm', target: 'es2022', jsx: 'automatic', logLevel: 'silent', charset: 'utf8', sourcemap: 'external', sourcesContent: false,
-          define: { 'import.meta.env': JSON.stringify(Object.assign({ MODE: 'test', DEV: true, PROD: false, SSR: false, BASE_URL: '/' }, envOf(Object.fromEntries(['.env', '.env.local'].filter(function (n) { return files[n] !== undefined }).map(function (n) { return [n, decode(files[n])] }))), env)), 'process.env.NODE_ENV': '"test"' },
+          // import.meta.env is one object for each test file, as in Vitest, not the settings written into the code:
+          // vi.stubEnv changes it, for the test and the code that it imports (Doug 2026-12-16).
+          define: { 'import.meta.env': 'globalThis.__gocoderImportMetaEnv', 'process.env.NODE_ENV': '"test"' },
           plugins: [plugin(where, hoisted)],
         })
       } catch (err) {
@@ -238,7 +241,7 @@ const tsTest = (function () {
         const start = setup.concat(name).map(function (n) { return group + '/e/' + n + '.js' })
         const all = new Set(start)
         all.forEach(function (part) { needs[part].forEach(function (other) { all.add(other) }) }) // it grows meanwhile
-        jobs.push({ name: name, page: where === 'browser', start: start, parts: Array.from(all) })
+        jobs.push({ name: name, page: where === 'browser', start: start, parts: Array.from(all), env: metaEnv })
       })
     }
 
@@ -476,7 +479,7 @@ function testHost() {
         const timer = setTimeout(function () { done({ errors: [{ message: 'it was stopped after ' + run.limit / 1000 + ' s' }] }) }, run.limit)
         const texts = {}
         job.parts.forEach(function (part) { texts[part] = run.texts[part] })
-        const message = { job: { name: job.name, start: job.start, texts: texts, vitest: run.vitest, files: job.files ? run.files : {}, names: run.names } }
+        const message = { job: { name: job.name, start: job.start, texts: texts, vitest: run.vitest, files: job.files ? run.files : {}, names: run.names, env: job.env } }
         const on = function (data, send) {
           if (data.here) send(message)
           if (data.done) done(data.done)
@@ -679,7 +682,10 @@ function testRealm() {
     const config = { root: '/project', name: '', globals: true, passWithNoTests: false, allowOnly: true, maxConcurrency: 5, testTimeout: 5000, hookTimeout: 10000, retry: 0, setupFiles: [], tags: [], testNamePattern: job.names === undefined ? undefined : new RegExp(job.names),
       sequence: { concurrent: false, shuffle: false, hooks: 'stack', setupFiles: 'parallel', seed: 0 }, expect: {}, fakeTimers: { loopLimit: 10000 }, experimental: { importDurations: { limit: 0 }, viteModuleRunner: false },
       snapshotOptions: { expand: false, updateSnapshot: 'none', snapshotEnvironment: { getVersion: function () { return '1' }, getHeader: function () { return '' }, resolvePath: async function (p) { return p + '.snap' }, resolveRawPath: async function (p, raw) { return raw }, readSnapshotFile: none, saveSnapshotFile: none, removeSnapshotFile: none } } }
-    globalThis.__vitest_worker__ = { config: config, filepath: path, ctx: { pool: 'threads', projectName: '' }, environment: { name: inPage ? 'jsdom' : 'node' }, evaluatedModules: { idToModuleMap: new Map(), getModuleById: function () {}, invalidateModule: function () {} }, resolvingModules: new Set(), providedContext: {}, durations: {}, onCleanup: function () {}, rpc: new Proxy({}, { get: function () { return none } }) }
+    // Vitest's vi.stubEnv and unstubAllEnvs change the worker's metaEnv, which import.meta.env is.
+    const metaEnv = Object.assign({}, job.env)
+    globalThis.__gocoderImportMetaEnv = metaEnv
+    globalThis.__vitest_worker__ = { config: config, metaEnv: metaEnv, filepath: path, ctx: { pool: 'threads', projectName: '' }, environment: { name: inPage ? 'jsdom' : 'node' }, evaluatedModules: { idToModuleMap: new Map(), getModuleById: function () {}, invalidateModule: function () {} }, resolvingModules: new Set(), providedContext: {}, durations: {}, onCleanup: function () {}, rpc: new Proxy({}, { get: function () { return none } }) }
     await import(URL.createObjectURL(new Blob([job.vitest], { type: 'text/javascript' })))
     const api = globalThis.gocoderVitest
     api.setSafeTimers()
