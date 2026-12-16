@@ -36,3 +36,31 @@ test('the notice of a build that is not deployed is in the head, closed, and cov
   t.ok(!bar.open, 'a click elsewhere closes it')
   t.equal(more.getBoundingClientRect().height, 0, 'and nothing more shows again')
 })
+
+test('in the notice, the way back is the button, and the backup a plain link that asks first, with its date', async function (t) {
+  const head = document.querySelector('#head')
+  const was = head.style.display
+  head.style.display = 'block'
+  t.after(function () { head.style.display = was })
+  const before = localStorage.getItem('gocoder-backup')
+  const at = '2026-12-14T17:22:16.000Z'
+  localStorage.setItem('gocoder-backup', at)
+  t.after(function () { if (before === null) localStorage.removeItem('gocoder-backup'); else localStorage.setItem('gocoder-backup', before) })
+  let restored = 0
+  t.stub(fileStore, 'restore', async function () { restored++ })
+  const bar = buildNotice(async function () { return ['a.js'] })
+  t.after(function () { bar.remove() })
+  bar.open = true
+  await t.wait(20)
+  const back = bar.querySelector('.bbMore a[href="/app/"]')
+  const backup = bar.querySelector('.bbMore button')
+  t.ok(back.classList.contains('bbMain'), 'the way back is the button')
+  t.ok(backup.classList.contains('bbPlain'), 'the backup is a plain link')
+  t.ok(back.getBoundingClientRect().height > backup.getBoundingClientRect().height, 'and the smaller of the two: ' + JSON.stringify([back.getBoundingClientRect().height, backup.getBoundingClientRect().height]))
+  backup.click()
+  await t.wait(20)
+  t.equal(restored, 0, 'one click puts nothing back')
+  t.ok(backup.textContent.includes(new Date(at).toLocaleString()), 'it says which backup: ' + backup.textContent)
+  t.match(backup.textContent, /lost/)
+})
+

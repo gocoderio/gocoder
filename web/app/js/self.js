@@ -755,7 +755,10 @@ function buildNotice(differences) {
   bar.innerHTML = '<summary role="status" style="cursor: pointer; list-style: none; padding: 1px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap">Not deployed</summary>' +
     '<div class="bbMore" style="position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: min(340px, 86vw); box-sizing: border-box; padding: 8px 10px; display: none;' +
     ' flex-direction: column; gap: 8px; align-items: flex-start; border: 1px solid; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.4; text-align: left; white-space: normal">' +
-    '<span></span><a href="/app/">Back to the deployed GoCoder</a> <button type="button">Put back the backup of the files</button></div>'
+    // The way back is the button and the backup a plain link that asks first: the bigger button drew the eye to the
+    // choice that loses work (Doug 2026-12-16).
+    '<span></span><a class="bbMain" href="/app/" style="display: inline-block; padding: 5px 12px; border-radius: 6px; background: #1a73e8; color: #fff; text-decoration: none; font-weight: 600">Back to the deployed GoCoder</a>' +
+    '<button type="button" class="bbPlain" style="background: none; border: none; padding: 0; font: inherit; font-size: 11px; color: #555; text-decoration: underline; cursor: pointer; text-align: left">Put back the backup of the files</button></div>'
   const label = bar.querySelector('summary')
   const more = bar.querySelector('.bbMore')
   const text = more.querySelector('span')
@@ -782,7 +785,7 @@ function buildNotice(differences) {
       })
     } else {
       button.dataset.sure = 'yes'
-      button.textContent = 'Click again: changes since the backup are lost'
+      button.textContent = 'Click again to put back the files of ' + (at ? new Date(at).toLocaleString() : 'the backup') + ': changes made since then are lost'
     }
   }
   // A click elsewhere closes it, as a menu.
