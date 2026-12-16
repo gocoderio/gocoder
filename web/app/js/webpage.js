@@ -403,6 +403,17 @@ function giveLocks() {
   try { Object.defineProperty(navigator, 'locks', { configurable: true, value: locks }) } catch (err) {}
 }
 
+// supabaseAddress says where a request of a function goes when the functions reach Supabase through a
+// relay (see edgeEnvOf): to Supabase itself, at site, when it carries the public key, as a request that
+// a function makes as the signed-in person does; null for what goes as it was asked, to the relay with
+// its token, or anywhere else. The relay serves only its token, so a request as the person failed there,
+// and a function said that the person's matter was not found. It runs in the frame of the functions.
+function supabaseAddress(address, key, env, site) {
+  const relay = env.SUPABASE_URL
+  if (!relay || !site || relay === site || !env.SUPABASE_ANON_KEY || key !== env.SUPABASE_ANON_KEY) return null
+  return address.startsWith(relay + '/') ? site + address.slice(relay.length) : null
+}
+
 // inBackend runs in the frame of the Supabase functions. GoCoder sends it a request with the script of
 // its function, the first time; the script calls serve, as it does at Supabase, which here keeps its
 // handler; the handler's answer goes back whole. Deno.env has the secrets, which are nowhere else.
@@ -440,6 +451,12 @@ function inBackend(config) {
   const realFetch = globalThis.fetch
   globalThis.fetch = function (input, init) {
     const address = input && input.url !== undefined ? input.url : String(input)
+    // As the person, with the public key: to Supabase itself, not to a relay. See supabaseAddress.
+    if (config.site) {
+      const key = input instanceof Request ? input.headers.get('apikey') : new Headers(init && init.headers || {}).get('apikey')
+      const to = supabaseAddress(address, key, env, config.site)
+      if (to) return realFetch(new Request(to, new Request(input, init)))
+    }
     // By the address that the page has for Supabase, or by the one that the functions have, such as a relay.
     const own = env.SUPABASE_URL + '/functions/v1/'
     const start = address.startsWith(config.base) ? config.base : address.startsWith(own) ? own : ''
@@ -986,8 +1003,8 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n(' + inBackend + ')(' +
-      JSON.stringify({ env: edge.env, base: edge.base, names: edge.names }).replace(/</g, '\\x3c') + ')</' + 'script>'
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n(' + inBackend + ')(' +
+      JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length) }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)
   }

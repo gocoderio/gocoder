@@ -409,6 +409,20 @@ test('edgeHereOf: a function whose own code reads a key that was not given stays
   t.equal(edgeNoteOf(['a', 'b'], []), '')
 })
 
+test('supabaseAddress: with a relay, only what carries its token goes there', function (t) {
+  // A function asks Supabase as itself, with the service key, which here is the relay's token, or as
+  // the person, with the public key and their sign-in. The relay refuses what does not carry its
+  // token, so a function's request as the person failed: "Engagement not found".
+  const env = { SUPABASE_URL: 'https://relay.example.workers.dev', SUPABASE_ANON_KEY: 'public', SUPABASE_SERVICE_ROLE_KEY: 'token' }
+  const site = 'https://x.supabase.co'
+  t.equal(supabaseAddress('https://relay.example.workers.dev/rest/v1/user_classes?id=eq.1', 'public', env, site), 'https://x.supabase.co/rest/v1/user_classes?id=eq.1', 'as the person: to Supabase itself')
+  t.equal(supabaseAddress('https://relay.example.workers.dev/rest/v1/user_classes', 'token', env, site), null, 'as itself: to the relay, as asked')
+  t.equal(supabaseAddress('https://relay.example.workers.dev/auth/v1/user', null, env, site), null, 'without a key: as asked')
+  t.equal(supabaseAddress('https://other.example/rest/v1/x', 'public', env, site), null, 'another address: as asked')
+  t.equal(supabaseAddress('https://relay.example.workers.dev.evil.example/rest/v1/x', 'public', env, site), null, 'an address that only starts like the relay: as asked')
+  t.equal(supabaseAddress('https://x.supabase.co/rest/v1/x', 'public', { SUPABASE_URL: site, SUPABASE_ANON_KEY: 'public' }, site), null, 'without a relay nothing changes')
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
