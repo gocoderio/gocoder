@@ -1,7 +1,7 @@
 // Hiding the values of a secrets file. A file such as .env holds passwords and keys, and the editor
 // showed them for as long as the file was open: to someone who looks at the screen, and to an agent,
 // which sees a picture of the page after each step. Now the editor shows dots in place of each value
-// while the person is not typing in the file, and the values again when they click in it. Only what
+// until the person clicks or types in the file, and again when they leave it. Only what
 // the editor draws changes: the file, and what a script reads of it, are as they were.
 
 // secretFile tells whether a file holds secrets, by its name: .env, .env.local and such, and .dev.vars.
@@ -41,19 +41,24 @@ function hideSecrets(editor) {
   }).length
 }
 
-// watchSecrets hides the values of a secrets file in the editor while the person is not in it: when
-// the file is opened or changed by a script, and when they leave the editor or the window. pathOf
+// watchSecrets hides the values of a secrets file in the editor until the person clicks or types in
+// it: when the file is opened or changed by a script, and when they leave the editor or the window.
+// Opening a file puts the cursor in the editor, so the cursor alone does not show the values. pathOf
 // gives the path of the file that the editor shows.
 function watchSecrets(editor, pathOf) {
   const hide = function () { if (secretFile(pathOf())) hideSecrets(editor) }
-  const hideIfAway = function () { if (!editor.hasFocus()) hide() }
-  editor.on('focus', function () { showSecrets(editor) })
+  const show = function () { showSecrets(editor) }
+  const box = editor.getWrapperElement()
+  box.addEventListener('mousedown', show, true)
+  box.addEventListener('touchstart', show, true)
+  box.addEventListener('keydown', show, true)
   editor.on('blur', hide)
   // The path of a file is set a moment after its text.
-  editor.on('change', function (cm, change) { if (change.origin === 'setValue') { setTimeout(hideIfAway, 0); setTimeout(hideIfAway, 60) } })
-  editor.on('swapDoc', function () { setTimeout(hideIfAway, 0); setTimeout(hideIfAway, 60) })
+  const opened = function () { [0, 60, 250].forEach(function (ms) { setTimeout(hide, ms) }) }
+  editor.on('change', function (cm, change) { if (change.origin === 'setValue') opened() })
+  editor.on('swapDoc', opened)
   window.addEventListener('blur', hide)
-  hideIfAway()
+  hide()
 }
 
 // The editor of the page is made after this script is read.

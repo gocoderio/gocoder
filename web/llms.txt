@@ -298,7 +298,7 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 - crypto/rand works: it uses the browser's secure random numbers.
 - Files under /home are saved in the browser and are there again when the page is reloaded. Other files, such as /tmp, are kept in memory only.
 - To click a button on the page, find it by its name, such as "Run" or "Stop".
-- The editor shows dots in place of the values of a secrets file (.env, .env.local, .dev.vars) while the person is not typing in it, so a picture of the page does not show them. The file itself is as it was.
+- The editor shows dots in place of the values of a secrets file (.env, .env.local, .dev.vars) until the person clicks or types in it, so a picture of the page does not show them. The file itself is as it was.
 
 ## More
 
