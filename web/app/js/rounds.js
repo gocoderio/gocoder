@@ -337,6 +337,10 @@ const rounds = (function () {
     document.title = document.title.replace(/^● Review ready — /, '')
     const view = document.querySelector('#diffView')
     if (view) view.remove()
+    // A project with a page (js/webpage.js): once committed, the page shows again, where the person tries
+    // the change, not the code that the review showed over it (Doug 2026-12-16).
+    const pageTab = document.querySelector('#codePageTabs .wpPage')
+    if (answer === 'approved' && pageTab) pageTab.click()
     showStrip()
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result

@@ -109,6 +109,32 @@ test('a review that is shown again after a load is the round as it is now', asyn
   t.equal(document.querySelector('.rvBar textarea').value, 'The newer message', 'shown again with the newer message')
 })
 
+test('after a commit, the page of the project shows again', async function (t) {
+  const name = 'jstest-round-page'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
+  // The tabs Code and Page of a project's page (js/webpage.js), as they are while the page is open.
+  const tabs = document.createElement('div')
+  tabs.id = 'codePageTabs'
+  tabs.innerHTML = '<button type="button" class="wpCode">Code</button><button type="button" class="wpPage">Page</button>'
+  document.body.appendChild(tabs)
+  let pageShown = 0
+  tabs.querySelector('.wpPage').onclick = function () { pageShown++ }
+  t.after(function () { tabs.remove(); const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  await gocoder.rounds.start('A round of a test, with a page')
+  t.after(function () { return gocoder.rounds.end() })
+  t.ok((await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })).ok)
+  t.equal(pageShown, 0, 'the review shows in the place of the code')
+  const asked = gocoder.rounds.answer({ wait: 3000 })
+  document.querySelector('.rvBar .rvMain').click()
+  const answer = await asked
+  t.equal(answer.answer, 'approved')
+  t.equal(pageShown, 1, 'the page shows again once it is committed')
+})
+
+
 test('approving a commit to GoCoder itself switches the tab to that build', async function (t) {
   const bar = await openReview(t)
   let switched = 0
