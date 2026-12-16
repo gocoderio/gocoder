@@ -287,6 +287,22 @@ test('what a page keeps outlasts a reload of GoCoder, in the session storage of 
   t.equal(stored(), undefined, 'closing the page forgets it there too')
 })
 
+test('the page that was open opens again after GoCoder reloads for a commit of its own', async function (t) {
+  // A commit to GoCoder reloads the tab into the new build, which closed the page: Doug had to press Run (2026-12-16).
+  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\n'))
+  const dir = PROJECTS + '/' + project
+  t.equal(webPage.reopen.open(), '', 'nothing to open when nothing was kept')
+  await gocoder.web.show({ project: project })
+  webPage.reopen.remember() // as GoCoder does just before it reloads
+  gocoder.web.close()
+  t.equal(webPage.reopen.open(), dir, 'as GoCoder does once it has loaded again')
+  await t.until(function () { return document.body.classList.contains('wpPageShown') && !!document.querySelector('#codePageTabs .wpPage') }, 15000, 'the page shows again')
+  t.equal(webPage.reopen.open(), '', 'once only, not at each later load')
+  gocoder.web.close()
+  webPage.reopen.remember() // with no page open, nothing opens later
+  t.equal(webPage.reopen.open(), '')
+})
+
 test('a request to an address of the page\'s own site, which it does not have, fails and says why', async function (t) {
   const project = await webProject(t, pageWith('fetch("/api/where?key=secret").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text.slice(0, 200) })\n'))
   const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 300))\nlet xhr = "sent"\ntry { new XMLHttpRequest().open("GET", "api/other") } catch (e) { xhr = e.message }\nreturn document.querySelector("#p").textContent + " | " + xhr' })

@@ -1280,6 +1280,7 @@ async function downloadWASM(url) {
   })
   engineReady.then((lastOpen) => {
     engineStarted()
+    if (typeof webPage !== 'undefined') webPage.reopen.open() // the page that was open before GoCoder's own reload
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
     document.querySelector('#testButton').disabled = false

@@ -1133,6 +1133,21 @@ const webPage = (function () {
   }
   window.addEventListener('pagehide', saveKept)
   loadKept()
+  // The page that was open, when GoCoder reloads for a commit of its own, opens again once it has loaded:
+  // the reload closed it, and the person had to press Run (Doug 2026-12-16). Once only, in this tab.
+  const REOPEN = 'gocoder.pageToReopen'
+  const reopen = {
+    remember: function () {
+      try { if (panel) sessionStorage.setItem(REOPEN, panel.dataset.dir); else sessionStorage.removeItem(REOPEN) } catch (err) {}
+    },
+    open: function () {
+      let dir = null
+      try { dir = sessionStorage.getItem(REOPEN); sessionStorage.removeItem(REOPEN) } catch (err) {}
+      if (!dir || !easyfs.exists('/' + dir + '/index.html')) return ''
+      runPage(dir)
+      return dir
+    },
+  }
   let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
 
   const style = document.createElement('style')
@@ -1474,7 +1489,7 @@ const webPage = (function () {
     if (Object.keys(projectTexts(dir, /\.(tsx?|mts|cts)$/)).length > 0) await typeCheck.report(dir, line)
   }
 
-  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage,
+  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage, reopen: reopen,
     storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 

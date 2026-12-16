@@ -397,6 +397,7 @@ const rounds = (function () {
     useNewBuild: async function () {
       const built = await gocoder.self.build({ wait: 300000 })
       if (!built.ok) return
+      if (typeof webPage !== 'undefined') webPage.reopen.remember() // it opens again after the reload
       if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) location.reload()
       else await gocoder.self.use({ go: true })
     },
