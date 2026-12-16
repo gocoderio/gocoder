@@ -599,6 +599,21 @@ test('a Supabase function that asks the site of its project gets the site\'s own
   t.deepEqual(got.check, { ok: true, value: '200 site said: tools for ask with a body' })
 })
 
+test('a Supabase function that streams its answer reaches the page as it comes, not at its end', async function (t) {
+  // CaseReader's search says how far it is, in events: GoCoder held them all until the end, so the page
+  // said "Searching the matter…" for a minute while the search ran (Doug 2026-12-16).
+  const project = await webProject(t, pageWith(
+    'const r = await fetch(import.meta.env.VITE_SUPABASE_URL + "/functions/v1/feed")\nconst reader = r.body!.getReader()\nconst dec = new TextDecoder()\nlet text = "", first = 0\nfor (;;) {\n  const { value, done } = await reader.read()\n  if (done) break\n  if (!first) first = Date.now()\n  text += dec.decode(value)\n}\nconst gap = Date.now() - first\ndocument.querySelector("#p")!.textContent = (gap > 1500 ? "as it came " : "all at once ") + JSON.stringify(text)\n', {
+      '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\nVITE_SUPABASE_ANON_KEY=public\n',
+      'supabase/functions/feed/index.ts': 'Deno.serve(() => {\n  const enc = new TextEncoder()\n  const body = new ReadableStream({ async start(c) {\n    c.enqueue(enc.encode("data: one\\n\\n"))\n    await new Promise((r) => setTimeout(r, 2500))\n    c.enqueue(enc.encode("data: two\\n\\n"))\n    c.close()\n  } })\n  return new Response(body, { headers: { "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*" } })\n})\n',
+      'supabase/functions/.env': 'GOCODER_FUNCTIONS=feed\n',
+    }))
+  const got = await gocoder.web.show({ project: project, timeout: 20000, check: 'for (let i = 0; i < 150 && document.querySelector("#p").textContent === "hi"; i++) await new Promise(r => setTimeout(r, 100))\nreturn document.querySelector("#p").textContent' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: 'as it came "data: one\\n\\ndata: two\\n\\n"' })
+})
+
+
 test('without supabase/functions/.env, requests to Supabase functions go to Supabase, as before', async function (t) {
   const files = Object.assign({}, EDGE)
   delete files['supabase/functions/.env']

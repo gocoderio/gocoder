@@ -522,7 +522,17 @@ function inBackend(config) {
     }
   })
   addEventListener('unhandledrejection', function (event) { console.error(event.reason) })
-  const respond = function (a) { return new Response([101, 204, 205, 304].indexOf(a.status) === -1 ? a.body : null, { status: a.status, statusText: a.statusText, headers: a.headers }) }
+  // An answer that comes in parts (stream) is a body that grows with each part: see the run below.
+  const streams = new Map()
+  const respond = function (a) {
+    const body = a.stream ? new ReadableStream({ start: function (c) { streams.set(a.id, c) } }) : a.body
+    return new Response([101, 204, 205, 304].indexOf(a.status) === -1 ? body : null, { status: a.status, statusText: a.statusText, headers: a.headers })
+  }
+  const fed = function (part) {
+    const c = streams.get(part.id)
+    if ('chunk' in part) c.enqueue(part.chunk)
+    if (part.end) { streams.delete(part.id); if (part.failed) c.error(new TypeError(part.failed)); else c.close() }
+  }
   const handlers = {}
   let loading = null // the function whose script runs now: its serve gives its handler
   globalThis.Deno = {
@@ -597,6 +607,7 @@ function inBackend(config) {
   addEventListener('message', async function (event) {
     if (event.source !== parent || !event.data) return
     const got = event.data.edgeAnswer
+    if (got && ('chunk' in got || got.end) && streams.has(got.id)) { fed(got); return }
     if (got && asks.has(got.id)) { const done = asks.get(got.id); asks.delete(got.id); done(respond(got)); return }
     const out = event.data.outsideAnswer
     if (out && handed.has(out.id)) { const ask = handed.get(out.id); handed.delete(out.id); if (out.failed) ask.reject(new TypeError(out.failed)); else ask.resolve(respond(out)); return }
@@ -612,6 +623,23 @@ function inBackend(config) {
       const handler = handlers[run.name]
       if (typeof handler !== 'function') throw new Error('its script did not call serve, or did not load')
       const response = await handler(new Request(run.url, { method: run.method, headers: run.headers, body: /^(GET|HEAD)$/i.test(run.method) ? undefined : run.body }), { remoteAddr: { transport: 'tcp', hostname: '127.0.0.1', port: 0 } })
+      // A stream of events, such as a function that says how far it is, goes on in parts as it comes: it was
+      // held until its end, so a search said "Searching the matter…" for a minute (Doug 2026-12-16).
+      if (response.body && /^text\/event-stream\b/i.test(response.headers.get('content-type') || '')) {
+        tell({ answer: { id: run.id, status: response.status, statusText: response.statusText, headers: Array.from(response.headers), stream: true } })
+        const reader = response.body.getReader()
+        try {
+          for (;;) {
+            const part = await reader.read()
+            if (part.done) break
+            tell({ answerPart: { id: run.id, chunk: part.value } })
+          }
+          tell({ answerPart: { id: run.id, end: true } })
+        } catch (err) {
+          tell({ answerPart: { id: run.id, end: true, failed: String(err && err.message || err) } })
+        }
+        return
+      }
       answer = { status: response.status, statusText: response.statusText, headers: Array.from(response.headers), body: await response.arrayBuffer() }
     } catch (err) {
       console.error('supabase/functions/' + run.name + ' threw: ' + show(err))
@@ -970,12 +998,21 @@ function inPage(config) {
   // answered in their own frame: see inBackend. config.edge is { base, names }, or nothing.
   const edge = config && config.edge
   const edgeAsks = new Map()
+  const edgeStreams = new Map() // the answers that come in parts, as their parts come
   addEventListener('message', function (event) {
     const got = event.source === parent && event.data && event.data.edgeAnswer
-    if (!got || !edgeAsks.has(got.id)) return
+    if (!got) return
+    if (('chunk' in got || got.end) && edgeStreams.has(got.id)) {
+      const c = edgeStreams.get(got.id)
+      if ('chunk' in got) c.enqueue(got.chunk)
+      if (got.end) { edgeStreams.delete(got.id); if (got.failed) c.error(new TypeError(got.failed)); else c.close() }
+      return
+    }
+    if (!edgeAsks.has(got.id)) return
     const done = edgeAsks.get(got.id)
     edgeAsks.delete(got.id)
-    done(new Response([101, 204, 205, 304].indexOf(got.status) === -1 ? got.body : null, { status: got.status, statusText: got.statusText, headers: got.headers }))
+    const body = got.stream ? new ReadableStream({ start: function (c) { edgeStreams.set(got.id, c) } }) : got.body
+    done(new Response([101, 204, 205, 304].indexOf(got.status) === -1 ? body : null, { status: got.status, statusText: got.statusText, headers: got.headers }))
   })
   // A Supabase function of the project that asks the project's own site gets the site functions, from
   // here: see siteRequest. none says that the site has no function for the path.
@@ -1150,11 +1187,14 @@ const webPage = (function () {
       const code = await edge.built.get(name)
       if (shown !== page) return
       const id = String(Math.random())
+      // The parts of an answer that comes in parts, with the id of the request they answer.
+      edge.parts.set(id, function (part) { reply(Object.assign({}, part, { id: req.id })) })
       const answer = await new Promise(function (resolve) {
         edge.waiting.set(id, resolve)
         edge.frame.contentWindow.postMessage({ run: { id: id, name: name, code: edge.sent.has(name) ? null : code, url: req.url, method: req.method, headers: req.headers, body: req.body } }, '*')
         edge.sent.add(name)
       })
+      if (!answer.stream) edge.parts.delete(id)
       reply(Object.assign({}, answer, { id: req.id }))
     } catch (err) {
       const text = 'supabase/functions/' + name + ' does not run here: ' + err.message
@@ -1170,6 +1210,7 @@ const webPage = (function () {
     if (data.ready) edge.isReady()
     if (data.console) noteOf(page, data.console.text, String(data.console.level))
     if (data.answer && edge.waiting.has(data.answer.id)) { const done = edge.waiting.get(data.answer.id); edge.waiting.delete(data.answer.id); done(data.answer) }
+    if (data.answerPart && edge.parts.has(data.answerPart.id)) { const pass = edge.parts.get(data.answerPart.id); if (data.answerPart.end) edge.parts.delete(data.answerPart.id); pass(data.answerPart) }
     if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
     if (data.outside) proxyAnswer(function (url, options) { return fetch(url, options) }, typeof PROXY === 'string' ? PROXY : '', data.outside).then(function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ outsideAnswer: answer }, '*') })
     // A function asks the project's own site: the page has its site functions (see siteRequest).
@@ -1338,7 +1379,7 @@ const webPage = (function () {
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
     const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote,
-      edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map() }, built.edge) : null }
+      edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map(), parts: new Map() }, built.edge) : null }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
       page.loaded = function () { clearTimeout(timer); resolve(true) }
