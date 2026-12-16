@@ -370,6 +370,24 @@ test('a page with a functions folder is served by its own functions, in the page
   t.ok(got.console.some(function (line) { return line.level === 'error' && /functions\/api\/broken\.ts.*it broke/.test(line.text) }), 'the error of a function is told: ' + JSON.stringify(got.console))
 })
 
+test('an address built from location.origin, which is "null" here, reaches the page\'s own site', async function (t) {
+  // CaseReader asks `${location.origin}/api/where`: a page here has no address, so that was null/api/where,
+  // and the request failed (Doug 2026-12-16).
+  const project = await webProject(t, pageWith('fetch(location.origin + "/api/x?k=1").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text })\n', { 'functions/api/x.ts': 'export const onRequest = ({ request }: any) => new Response("site: " + new URL(request.url).pathname)\n' }))
+  const got = await gocoder.web.show({ project: project, check: 'for (let i = 0; i < 50 && document.querySelector("#p").textContent === "hi"; i++) await new Promise(r => setTimeout(r, 100))\nreturn document.querySelector("#p").textContent' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: 'site: /api/x' })
+})
+
+test('a page has IndexedDB, which a browser denies a page without an address of its own', async function (t) {
+  // CaseReader keeps a recording that is not yet sent in IndexedDB: it failed here with "access to the
+  // Indexed Database API is denied in this context" (Doug 2026-12-16).
+  const project = await webProject(t, pageWith('const open = indexedDB.open("notes", 1)\nopen.onupgradeneeded = () => open.result.createObjectStore("n")\nopen.onerror = () => { document.querySelector("#p")!.textContent = "failed: " + open.error }\nopen.onsuccess = () => {\n  const tx = open.result.transaction("n", "readwrite")\n  tx.objectStore("n").put("kept", "a")\n  tx.oncomplete = () => {\n    const get = open.result.transaction("n").objectStore("n").get("a")\n    get.onsuccess = () => { document.querySelector("#p")!.textContent = String(get.result) }\n  }\n}\n'))
+  const got = await gocoder.web.show({ project: project, check: 'for (let i = 0; i < 80 && document.querySelector("#p").textContent === "hi"; i++) await new Promise(r => setTimeout(r, 100))\nreturn document.querySelector("#p").textContent' })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.deepEqual(got.check, { ok: true, value: 'kept' })
+})
+
 test('functions that do not build leave the page as it is, with a warning that says why', async function (t) {
   const project = await webProject(t, pageWith('fetch("/api/x").then((r) => r.text(), (e) => "failed: " + e.message).then((text) => { document.querySelector("#p")!.textContent = text })\n', { 'functions/api/x.ts': 'import { gone } from "./nowhere"\nexport const onRequest = () => new Response(gone)\n' }))
   const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 300))\nreturn document.querySelector("#p").textContent' })

@@ -981,9 +981,12 @@ function inPage(config) {
   // GoCoder's site for it, and get a page of GoCoder. Such a request fails, and the page says why,
   // without what is after the ?, which often holds a key.
   const home = new URL(document.baseURI).origin
+  // location.origin is "null" here, so an address built from it, such as `${location.origin}/api/where`,
+  // is null/api/where: it means the page's own site, /api/where (Doug 2026-12-16).
+  const fromOrigin = function (address) { return /^null(\/|$)/.test(address) ? '/' + address.slice(5) : address }
   const ownPath = function (address) {
     try {
-      const to = new URL(address, document.baseURI)
+      const to = new URL(fromOrigin(address), document.baseURI)
       return to.origin === home ? to.pathname : null
     } catch (err) { return null }
   }
@@ -1036,6 +1039,7 @@ function inPage(config) {
   }
   const realFetch = window.fetch
   window.fetch = function (input, init) {
+    if (!(input && input.url !== undefined)) input = fromOrigin(String(input))
     const address = input && input.url !== undefined ? input.url : String(input)
     if (edge && address.startsWith(edge.base)) {
       const name = address.slice(edge.base.length).split(/[/?#]/)[0]
@@ -1055,7 +1059,7 @@ function inPage(config) {
   XMLHttpRequest.prototype.open = function (method, address) {
     const path = ownPath(String(address))
     if (path !== null) throw new TypeError(refuse(path))
-    return realOpen.apply(this, arguments)
+    return realOpen.apply(this, [method, fromOrigin(String(address))].concat(Array.prototype.slice.call(arguments, 2)))
   }
   // The storage of the page: GoCoder keeps what the page puts in it while the page is open, and gives
   // it back when the page is built again, so that it shows as it was, such as signed in. The page's
@@ -1082,8 +1086,18 @@ function inPage(config) {
     } catch (err) { answer.failed = String(err && err.message || err) }
     setTimeout(function () { tell({ answer: answer }) }, 50) // after the errors that the check caused, which come a moment later
   })
+  // IndexedDB: a browser denies it to a page without an address of its own ("access to the Indexed Database
+  // API is denied in this context"), and CaseReader keeps a recording not yet sent in it (Doug 2026-12-16).
+  // The page gets one that lives in its memory, from fake-indexeddb: it holds while the page is open.
+  // 6.2.2 bundled: 6.0.0 and 5 fail from esm.sh with "Class extends value undefined".
+  const givenIndexedDB = import('https://esm.sh/fake-indexeddb@6.2.2?bundle').then(function (idb) {
+    for (const name of ['indexedDB', 'IDBFactory', 'IDBDatabase', 'IDBTransaction', 'IDBObjectStore', 'IDBIndex', 'IDBCursor', 'IDBCursorWithValue',
+      'IDBKeyRange', 'IDBRequest', 'IDBOpenDBRequest', 'IDBVersionChangeEvent']) {
+      if (idb[name]) try { Object.defineProperty(window, name, { configurable: true, writable: true, value: idb[name] }) } catch (err) {}
+    }
+  }, function (err) { tell({ console: { level: 'warn', text: 'the page has no IndexedDB here: ' + String(err && err.message || err) } }) })
   // The scripts have run by then; React shows its first page shortly after.
-  window.gocoderPageReady = new Promise(function (resolve) {
+  const givenStorage = new Promise(function (resolve) {
     const timer = setTimeout(resolve, 1000) // without GoCoder's answer the page starts with empty storage
     addEventListener('message', function (event) {
       if (event.source !== parent || !event.data || !event.data.stored) return
@@ -1093,6 +1107,7 @@ function inPage(config) {
     })
     tell({ hello: true })
   })
+  window.gocoderPageReady = Promise.all([givenStorage, givenIndexedDB]).then(function () {})
   addEventListener('load', function () { gocoderPageReady.then(function () { setTimeout(function () { tell({ loaded: true }) }, 100) }) })
 }
 
