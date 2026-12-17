@@ -243,9 +243,11 @@ function edgeFunctionsOf(files) {
 // GOCODER_FUNCTIONS of supabase/functions/.env, with commas or spaces between them, or * for all. None
 // without the line: with all of them here, one whose key was not in the file, or whose key Supabase
 // refuses from a browser, broke a page that worked with the deployed ones (Doug 2026-12-14).
-function edgeChosenOf(files) {
+// Without the line, the project's Secrets from Supabase setting names them (see js/supasecrets.js).
+function edgeChosenOf(files, remote) {
   const line = /^[ \t]*GOCODER_FUNCTIONS[ \t]*=[ \t]*(.*?)[ \t]*$/m.exec(files['supabase/functions/.env'] || '')
-  const asked = line ? line[1].replace(/^(["'])(.*)\1$/, '$2').split(/[\s,]+/).filter(Boolean) : []
+  const asked = line ? line[1].replace(/^(["'])(.*)\1$/, '$2').split(/[\s,]+/).filter(Boolean)
+    : remote && remote.functions ? String(remote.functions).split(/[\s,]+/).filter(Boolean) : []
   const all = edgeFunctionsOf(files)
   return asked.indexOf('*') !== -1 ? all : all.filter(function (name) { return asked.indexOf(name) !== -1 })
 }
@@ -283,17 +285,29 @@ function edgeNoteOf(here, away) {
     '. A name with no value there, such as ' + keys[0] + '=, lets a function that reads it run here without it.'
 }
 
-// edgeEnvOf is what Deno.env gives them: the lines of supabase/functions/.env, and the address and the
-// public key of the Supabase project as the page has them. null when the functions are not to run here:
-// without that file, or without the address, which says which requests are theirs.
-function edgeEnvOf(files) {
+// edgeEnvOf is what Deno.env gives them: the address and the public key of the Supabase project as the
+// page has them, the secrets of that project when its Secrets from Supabase setting gave them (remote, see
+// js/supasecrets.js), and the lines of supabase/functions/.env. A line with a value wins over Supabase's;
+// an empty line does not wipe Supabase's value, and for a name Supabase lacks it still counts as given.
+// null when the functions are not to run here: with neither the file nor Supabase's secrets, or without
+// the address, which says which requests are theirs.
+function edgeEnvOf(files, remote) {
   const text = files['supabase/functions/.env']
+  const remoteEnv = remote && remote.env && typeof remote.env === 'object' ? remote.env : null
   const page = siteEnvOf(Object.assign({}, files, { '.dev.vars': '' }))
-  if (text === undefined || !page.SUPABASE_URL) return null
+  if ((text === undefined && !remoteEnv) || !page.SUPABASE_URL) return null
   const env = { SUPABASE_URL: page.SUPABASE_URL.replace(/\/+$/, '') }
   if (page.SUPABASE_ANON_KEY) env.SUPABASE_ANON_KEY = page.SUPABASE_ANON_KEY
+  if (remoteEnv) {
+    Object.keys(remoteEnv).forEach(function (name) {
+      if (name !== 'GOCODER_FUNCTIONS' && typeof remoteEnv[name] === 'string') env[name] = remoteEnv[name]
+    })
+    // The page's own address and public key stay theirs, as without the setting; a line of the file may still change them.
+    env.SUPABASE_URL = page.SUPABASE_URL.replace(/\/+$/, '')
+    if (page.SUPABASE_ANON_KEY) env.SUPABASE_ANON_KEY = page.SUPABASE_ANON_KEY
+  }
   const lines = {}
-  for (const m of text.matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) lines[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  for (const m of String(text || '').matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) lines[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
   // A value that is $NAME or ${NAME}, and nothing else, is the value of that line of the file: for a
   // person who keeps the keys of a test and a production project under names of their own, and points
   // the name that the functions ask for at one of them. A pointer at no line, or at another pointer,
@@ -302,8 +316,10 @@ function edgeEnvOf(files) {
   Object.keys(lines).forEach(function (name) {
     if (name === 'GOCODER_FUNCTIONS') return // for GoCoder: see edgeChosenOf
     const to = pointer.exec(lines[name])
-    if (!to) env[name] = lines[name]
-    else if (lines[to[1]] !== undefined && !pointer.test(lines[to[1]])) env[name] = lines[to[1]]
+    const value = !to ? lines[name] : lines[to[1]] !== undefined && !pointer.test(lines[to[1]]) ? lines[to[1]] : undefined
+    if (value === undefined) return
+    if (value === '' && remoteEnv && name in remoteEnv) return
+    env[name] = value
   })
   // The file may give the functions another address for Supabase than the page has: a relay that has
   // the real key, as Supabase refuses a secret key from a browser. See edgeBaseOf.
@@ -702,7 +718,7 @@ function readMap(text) {
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page.
-async function buildPage(files, env, bundled, path) {
+async function buildPage(files, env, bundled, path, remote) {
   path = path || '/'
   let router = false // whether the page has React Router, which then runs in memory
   if (files['index.html'] === undefined) {
@@ -849,8 +865,12 @@ async function buildPage(files, env, bundled, path) {
     }
   }
   // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
-  const edgeEnv = edgeEnvOf(files)
-  const edgeWhere = edgeEnv ? edgeHereOf(files, edgeEnv, edgeChosenOf(files)) : { here: [], away: [] }
+  if (remote && remote.error) {
+    warnings.push({ file: null, line: null, column: null, message: 'Secrets from Supabase: ' + remote.error + '. ' +
+      (files['supabase/functions/.env'] !== undefined ? 'The functions run here with supabase/functions/.env only.' : 'The project\'s Supabase functions are not run here.') })
+  }
+  const edgeEnv = edgeEnvOf(files, remote)
+  const edgeWhere = edgeEnv ? edgeHereOf(files, edgeEnv, edgeChosenOf(files, remote)) : { here: [], away: [] }
   const edgeNames = edgeWhere.here
   if (edgeWhere.away.length > 0) warnings.push({ file: null, line: null, column: null, message: edgeNoteOf(edgeWhere.here, edgeWhere.away) })
   const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeBaseOf(files), names: edgeNames } : null
@@ -1401,7 +1421,9 @@ const webPage = (function () {
     if (!bundledPackages.has(dir)) bundledPackages.set(dir, new Set())
     const bundled = bundledPackages.get(dir)
     const files = readFiles(dir)
-    const built = await buildPage(files, options.env, bundled, options.path) // when it fails, the page of the last good build stays
+    // The project's Secrets from Supabase setting, when it has one: asked once while this page is open.
+    const remote = typeof supaSecretsOf === 'function' ? await supaSecretsOf(dir, !!options.freshSecrets) : null
+    const built = await buildPage(files, options.env, bundled, options.path, remote) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
     openPanel(dir)
     const frame = document.createElement('iframe')

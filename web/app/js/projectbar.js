@@ -326,6 +326,14 @@ const projectBar = (function () {
         }))
       }
       parts.push(rulesButton(project))
+      // Secrets from Supabase (js/supasecrets.js): for a project with Supabase functions.
+      if (projectFiles(project.dir).some(function (name) { return name.startsWith('supabase/functions/') })) {
+        const on = !!supaSecretsSetting(project.dir)
+        parts.push(button(on ? 'Secrets ✓' : 'Secrets',
+          on ? 'The Supabase functions run here get their secrets from the project\'s Supabase. Click to change.'
+            : 'Give the Supabase functions run here the secrets of the project\'s Supabase, in place of supabase/functions/.env. Click to set it up: it stays in this browser.',
+          function () { openSupaSecrets(project.dir) }))
+      }
       bar.replaceChildren.apply(bar, parts)
       shown = project.dir
     } catch (err) {

@@ -1,0 +1,90 @@
+// Secrets from a project's own Supabase (Doug 2026-12-17): the setting, the ask, and how the functions
+// run here get them. The setting is in this browser's storage, never a file of the project.
+
+const SECRETS_DIR = 'home/src/projects/zz-supabase-secrets-test'
+const answer = function (status, body) { return async function () { return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: status }) } }
+
+test('the Supabase secrets setting stays in this browser, apart from the project\'s files', function (t) {
+  t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null) })
+  t.equal(supaSecretsSetting(SECRETS_DIR), null, 'none at first')
+  const saved = saveSupaSecretsSetting(SECRETS_DIR, { url: ' https://abcdefghijklmnopqrst.supabase.co/ ', key: ' svc ', functions: ' * ' })
+  t.deepEqual(saved, { url: 'https://abcdefghijklmnopqrst.supabase.co', key: 'svc', functions: '*' })
+  t.deepEqual(supaSecretsSetting(SECRETS_DIR), saved, 'read back')
+  t.throws(function () { saveSupaSecretsSetting(SECRETS_DIR, { url: 'http://abc.supabase.co', key: 'k' }) }, /https/)
+  t.throws(function () { saveSupaSecretsSetting(SECRETS_DIR, { url: 'https://abc.supabase.co/rest', key: 'k' }) }, /https/)
+  t.throws(function () { saveSupaSecretsSetting(SECRETS_DIR, { url: 'https://abc.supabase.co', key: ' ' }) }, /key/)
+  saveSupaSecretsSetting(SECRETS_DIR, null)
+  t.equal(supaSecretsSetting(SECRETS_DIR), null, 'removed')
+})
+
+test('GoCoder asks the project\'s gocoder-secrets once, with the key, and keeps the answer in memory only', async function (t) {
+  t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null) })
+  saveSupaSecretsSetting(SECRETS_DIR, { url: 'https://abcdefghijklmnopqrst.supabase.co', key: 'svc', functions: 'hello' })
+  const calls = []
+  const fetcher = async function (url, init) { calls.push([url, init]); return answer(200, { success: true, names: ['A', 'B'], secrets: { A: 'value-a', B: '' } })() }
+  const got = await supaSecretsOf(SECRETS_DIR, false, fetcher)
+  t.deepEqual(got.env, { A: 'value-a', B: '' })
+  t.deepEqual(got.names, ['A', 'B'])
+  t.equal(got.functions, 'hello')
+  t.equal(got.error, null)
+  t.equal(calls[0][0], 'https://abcdefghijklmnopqrst.supabase.co/functions/v1/gocoder-secrets')
+  t.equal(calls[0][1].method, 'POST')
+  t.equal(calls[0][1].headers.Authorization, 'Bearer svc')
+  await supaSecretsOf(SECRETS_DIR, false, fetcher)
+  t.equal(calls.length, 1, 'asked once')
+  await supaSecretsOf(SECRETS_DIR, true, fetcher)
+  t.equal(calls.length, 2, 'again when asked afresh')
+  t.ok(!/value-a/.test(JSON.stringify(Object.assign({}, localStorage))), 'no value is ever stored')
+})
+
+test('a refusal, a missing function or no answer is said in plain words, and asked again next time', async function (t) {
+  t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null) })
+  saveSupaSecretsSetting(SECRETS_DIR, { url: 'https://abcdefghijklmnopqrst.supabase.co', key: 'wrong', functions: '*' })
+  t.match((await supaSecretsOf(SECRETS_DIR, true, answer(403, { success: false, error: 'Forbidden' }))).error, /key was refused/)
+  t.match((await supaSecretsOf(SECRETS_DIR, true, answer(404, { success: false }))).error, /gocoder-secrets/)
+  t.match((await supaSecretsOf(SECRETS_DIR, true, async function () { throw new TypeError('Failed to fetch') })).error, /could not be reached/)
+  let asked = 0
+  await supaSecretsOf(SECRETS_DIR, false, async function () { asked++; return answer(200, { secrets: { A: '1' } })() })
+  t.equal(asked, 1, 'a failed answer is not kept')
+  t.equal(await supaSecretsOf('home/src/projects/zz-none', false, answer(200, {})), null, 'nothing for a project with no setting')
+})
+
+test('the functions run here get Supabase\'s secrets; a line of supabase/functions/.env with a value wins', function (t) {
+  const page = { '.env': 'VITE_SUPABASE_URL=https://x.supabase.co/\nVITE_SUPABASE_ANON_KEY=anon\n' }
+  const remote = { env: { SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'from-supabase', EMAIL_INTAKE_SECRET: 'e', GOCODER_FUNCTIONS: 'x' }, functions: 'hello', error: null }
+  t.deepEqual(edgeEnvOf(page, remote), { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'svc', GEMINI_API_KEY: 'from-supabase', EMAIL_INTAKE_SECRET: 'e' }, 'no file needed')
+  const both = edgeEnvOf(Object.assign({ 'supabase/functions/.env': 'GEMINI_API_KEY=mine\nEMAIL_INTAKE_SECRET=\nONLY_HERE=\n' }, page), remote)
+  t.equal(both.GEMINI_API_KEY, 'mine', 'a value in the file wins')
+  t.equal(both.EMAIL_INTAKE_SECRET, 'e', 'an empty line does not wipe a value from Supabase')
+  t.equal(both.ONLY_HERE, '', 'an empty line for a name Supabase lacks still counts as given')
+  t.equal(edgeEnvOf(page, null), null, 'with neither, the functions are not run here')
+  t.equal(edgeEnvOf(page, { env: null, functions: '*', error: 'x' }), null, 'nor when the ask failed and there is no file')
+  const files = Object.assign({ 'supabase/functions/hello/index.ts': '', 'supabase/functions/bye/index.ts': '' }, page)
+  t.deepEqual(edgeChosenOf(files, remote), ['hello'], 'the setting names those that run here')
+  t.deepEqual(edgeChosenOf(Object.assign({ 'supabase/functions/.env': 'GOCODER_FUNCTIONS=bye\n' }, files), remote), ['bye'], 'the file\'s line wins')
+  t.deepEqual(edgeChosenOf(files, { env: {}, functions: '*' }), ['bye', 'hello'])
+  t.deepEqual(edgeChosenOf(files), [], 'none without either, as before')
+})
+
+test('the Secrets dialog saves the setting, checks it, and never shows the key again', async function (t) {
+  t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null); const d = document.getElementById('supaSecrets'); if (d) d.remove() })
+  t.stub(window, 'fetch', answer(200, { success: true, names: ['A', 'MS_CLIENT_ID'], secrets: { A: '1', MS_CLIENT_ID: 'cid' } }))
+  openSupaSecrets(SECRETS_DIR)
+  const d = document.getElementById('supaSecrets')
+  t.ok(d && d.open, 'open')
+  d.querySelector('[name=url]').value = 'https://abcdefghijklmnopqrst.supabase.co'
+  d.querySelector('[name=key]').value = 'svc'
+  d.querySelector('[name=functions]').value = '*'
+  d.querySelector('button[value=save]').click()
+  await t.until(function () { return /2 secrets/.test(d.textContent) }, 3000)
+  t.match(d.textContent, /A, MS_CLIENT_ID/)
+  t.ok(!/cid/.test(d.textContent), 'names only, never values')
+  t.equal(supaSecretsSetting(SECRETS_DIR).key, 'svc')
+  openSupaSecrets(SECRETS_DIR)
+  const again = document.getElementById('supaSecrets')
+  t.equal(again.querySelector('[name=key]').value, '', 'the saved key is not shown')
+  t.equal(again.querySelector('[name=url]').value, 'https://abcdefghijklmnopqrst.supabase.co')
+  again.querySelector('button[value=save]').click()
+  await t.until(function () { return /2 secrets/.test(again.textContent) }, 3000)
+  t.equal(supaSecretsSetting(SECRETS_DIR).key, 'svc', 'saving with the key box empty keeps the saved key')
+})
