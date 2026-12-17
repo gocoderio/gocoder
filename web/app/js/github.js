@@ -250,7 +250,8 @@ function gitignoreOf(texts) {
         else re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
       }
       const start = folder.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + (anchored ? '' : '(?:.*/)?')
-      rules.push({ keep: keep, test: new RegExp('^' + start + re + (folders ? '/.+' : '(?:/.+)?') + '$') })
+      // A rule that is no pattern, such as [a-Z], matches nothing, as with git.
+      try { rules.push({ keep: keep, test: new RegExp('^' + start + re + (folders ? '/.+' : '(?:/.+)?') + '$') }) } catch (err) {}
     }
   })
   return function (file) {

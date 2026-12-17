@@ -39,3 +39,22 @@ test('a package without the right checksum is refused', async function (t) {
   try { await npmFile('isarray', '2.0.5', 'sha512-' + btoa('x'.repeat(64))) } catch (err) { error = err }
   t.match(error && error.message, /does not have the checksum/)
 })
+
+test('a package that could not be had is asked for again by the next run, and not by the same one', async function (t) {
+  const store = npmStore({ 'package.json': JSON.stringify({ dependencies: { a: '^1.0.0', c: 'github:x/y' } }) })
+  let asked = 0
+  let up = false
+  t.stub(window, 'npmChoice', async function () { asked++; if (!up) throw new Error('Failed to fetch'); return { version: '1.2.0', integrity: 'sha512-x' } })
+  t.stub(window, 'npmFile', async function () { throw new Error('got as far as the file') })
+  const load = async function (name) { try { await store.load('node_modules/' + name); return '' } catch (err) { return err.message } }
+  t.equal(await load('a'), 'Failed to fetch')
+  up = true
+  t.equal(await load('a'), 'Failed to fetch', 'the same run does not ask again')
+  t.equal(asked, 1)
+  t.match(await load('c'), /only packages of the npm registry/)
+  t.equal(store.again(), true)
+  t.equal(await load('a'), 'got as far as the file', 'the next one does')
+  t.match(await load('c'), /only packages of the npm registry/, 'what cannot be had here stays so')
+  store.again()
+  t.equal(store.again(), false, 'nothing is left to ask for')
+})

@@ -213,6 +213,8 @@ async function check(message) {
     stores++
     parsed.forEach(function (had, key) { if (had.path.includes('/node_modules/')) parsed.delete(key) })
     changes++
+  } else if (store.again()) {
+    changes++ // what could not be had the last time is looked for again
   }
   await useTypeScript(message.typescript.version, message.typescript.integrity)
   const errors = [], checked = new Set(), seen = new Set()

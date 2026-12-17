@@ -157,6 +157,7 @@ const tsTest = (function () {
       packages = { key: key, store: npmStore({ 'package.json': files['package.json'] && decode(files['package.json']), 'package-lock.json': files['package-lock.json'] && decode(files['package-lock.json']) }, function (name) { return !/\.(d\.[mc]?ts|map|md|markdown|flow)$/i.test(name) }) }
     }
     const store = packages.store
+    store.again()
     const aliases = aliasesOf(Object.fromEntries(['tsconfig.json', 'tsconfig.app.json'].filter(function (n) { return files[n] !== undefined }).map(function (n) { return [n, decode(files[n])] })))
     const settings = settingsOf(files)
     const missing = settings.setup.find(function (name) { return findModule(files, name) === null })

@@ -560,13 +560,33 @@ test('edgeOutside and proxyAnswer: the page asks the proxy for the frame of the 
   t.equal(asked.length, 2, 'and that one is not asked')
 })
 
+test('envLines reads a settings file as its tools do: comments, quotes and values over several lines', function (t) {
+  const text = '# a comment\r\nA=https://x.example # staging\r\nexport B = "b # c" # note\nC=\'it"s\'\nD=pass#word\nE=\nF= # none\nKEY="-----BEGIN-----\nabc=\n-----END-----"\nG="a\\nb"\nH=\'a\\nb\'\nI="open\nJ=last'
+  const want = { A: 'https://x.example', B: 'b # c', C: 'it"s', D: 'pass', E: '', F: '', KEY: '-----BEGIN-----\nabc=\n-----END-----', G: 'a\nb', H: 'a\\nb', I: '"open', J: 'last' }
+  t.deepEqual(envLines(text), want, 'as Vite and wrangler')
+  t.deepEqual(envLines(text, true), Object.assign({}, want, { D: 'pass#word' }), 'as Supabase: only a # after a space starts a comment')
+  t.deepEqual(envLines('A=#fff\n', true), { A: '#fff' })
+  t.deepEqual(envLines(undefined), {})
+  t.deepEqual(envOf({ '.env': 'VITE_URL=https://x.example # staging\nOTHER=1\n' }), { VITE_URL: 'https://x.example' })
+})
+
+test('a function that starts as the template of Supabase does is built without its types', async function (t) {
+  const made = await buildEdge({ 'supabase/functions/hello/index.ts': 'import "jsr:@supabase/functions-js/edge-runtime.d.ts"\nDeno.serve(function (): Response { return new Response("hi") })\n' }, 'hello')
+  t.ok(!/import/.test(made), made)
+  t.match(made, /Deno\.serve/)
+})
+
 test('edgeImport: what a Deno function imports, for a browser', function (t) {
   t.deepEqual(edgeImport('https://deno.land/std@0.168.0/http/server.ts'), { serve: true })
   t.deepEqual(edgeImport('https://esm.sh/@supabase/supabase-js@2.45.0'), { address: 'https://esm.sh/@supabase/supabase-js@2.45.0' })
   t.deepEqual(edgeImport('npm:pdf-lib@1.17.1'), { address: 'https://esm.sh/pdf-lib@1.17.1' })
   t.deepEqual(edgeImport('jsr:@supabase/supabase-js@2'), { address: 'https://esm.sh/jsr/@supabase/supabase-js@2' })
   t.deepEqual(edgeImport('node:buffer'), { address: 'https://esm.sh/node/buffer.mjs' })
-  t.deepEqual(edgeImport('https://deno.land/std@0.224.0/encoding/base64.ts'), { address: 'https://esm.sh/jsr/@std/encoding@0.224.0/base64' })
+  t.deepEqual(edgeImport('https://deno.land/std@0.224.0/encoding/base64.ts'), { address: 'https://esm.sh/gh/denoland/std@0.224.0/encoding/base64.ts' })
+  t.deepEqual(edgeImport('https://deno.land/std@0.168.0/encoding/base64.ts'), { address: 'https://esm.sh/gh/denoland/std@0.168.0/encoding/base64.ts' }, 'a version that jsr does not have')
+  t.deepEqual(edgeImport('https://deno.land/std/http/server.ts'), { serve: true }, 'without a version')
+  t.deepEqual(edgeImport('jsr:@supabase/functions-js/edge-runtime.d.ts'), { empty: true }, 'only types, as in the template of Supabase')
+  t.deepEqual(edgeImport('https://esm.sh/@supabase/functions-js/src/edge-runtime.d.ts'), { empty: true })
   t.deepEqual(edgeImport('https://deno.land/x/xhr@0.1.0/mod.ts'), { empty: true }, 'XMLHttpRequest for Deno, which a browser has')
   t.deepEqual(edgeImport('https://deno.land/x/zod@v3.22.4/mod.ts'), { address: 'https://esm.sh/zod@3.22.4' }, 'a package of deno.land/x, by its name')
   t.equal(edgeImport('../_shared/cors.ts'), null, 'a file of the project')

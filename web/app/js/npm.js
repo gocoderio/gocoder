@@ -156,7 +156,7 @@ async function npmChoice(name, range) {
 // package-lock.json, if it has them. keep(name) says which files of the packages are wanted. A folder
 // in it is written as in the lock file: node_modules/a/node_modules/b.
 function npmStore(files, keep) {
-  const places = new Map() // the folder -> { name, range, version, integrity, problem, files, json, loading }
+  const places = new Map() // the folder -> { name, range, version, integrity, problem, failed, files, json, loading }
   const stats = { packages: 0, bytes: 0 }
   let locked = false
   const parse = function (name) {
@@ -194,7 +194,10 @@ function npmStore(files, keep) {
   async function choose(at) {
     if (at.problem) throw new Error(at.problem)
     if (!at.version) {
-      if (!at.choosing) at.choosing = npmChoice(at.name, at.range)
+      if (!at.choosing) {
+        at.choosing = npmChoice(at.name, at.range)
+        at.choosing.catch(function () { at.failed = true })
+      }
       Object.assign(at, await at.choosing)
     }
     return at.version
@@ -221,7 +224,7 @@ function npmStore(files, keep) {
       const at = places.get(found)
       if (at.problem || at.range === needs[name]) continue
       let version = ''
-      try { version = await choose(at) } catch (err) { continue }
+      try { version = await choose(at) } catch (err) { places.get(dir).failed = true; continue } // see again
       if (!versionFits(version, needs[name].replace(/^npm:(@?[^@]+)@/, '')) && !(json.peerDependencies || {})[name] && found !== dir + '/node_modules/' + name) {
         place(dir + '/node_modules/' + name, name, needs[name])
       }
@@ -243,15 +246,34 @@ function npmStore(files, keep) {
         if (!locked) await placeFor(dir, at.json)
         return at
       })()
-      at.loading.catch(function (err) { at.problem = err.message })
+      at.loading.catch(function (err) {
+        if (at.problem) return // it cannot be had here at all
+        at.problem = err.message
+        at.failed = true
+      })
     }
     return at.loading
+  }
+
+  // again lets the packages that could not be had, such as while the network was down, be asked for once
+  // more, and tells whether there were any. A run asks for each only once, so the next run starts with this.
+  function again() {
+    let any = false
+    places.forEach(function (at) {
+      if (!at.failed) return
+      any = true
+      delete at.problem
+      delete at.failed
+      delete at.loading
+      delete at.choosing
+    })
+    return any
   }
 
   // split gives the package and the rest of a path such as @a/b/c: ['@a/b', '/c'].
   const split = function (path) { return /^((?:@[^/]+\/)?[^/]+)(.*)$/.exec(path).slice(1) }
 
-  return { places: places, stats: stats, project: project, load: load, above: above, split: split, resolve: function (path, from, kind, where) { return npmResolve({ places: places, load: load, above: above, split: split }, path, from, kind, where) } }
+  return { places: places, stats: stats, project: project, load: load, again: again, above: above, split: split, resolve: function (path, from, kind, where) { return npmResolve({ places: places, load: load, above: above, split: split }, path, from, kind, where) } }
 }
 
 // npmResolve finds the file that an import of path means: in a package, from = { dir, path }, or in the

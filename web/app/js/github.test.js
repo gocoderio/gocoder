@@ -43,6 +43,13 @@ test('gitignoreOf reads .gitignore files as git does: last rule wins, ! keeps, /
   no.forEach(function (f) { t.ok(!ignored(f), f + ' is not ignored') })
 })
 
+test('a rule of .gitignore that is no pattern is left out, and the others count', function (t) {
+  const ignored = gitignoreOf({ '.gitignore': '[a-Z]*.log\n.env\n[0-9].txt\n' })
+  t.ok(ignored('.env'))
+  t.ok(ignored('7.txt'))
+  t.ok(!ignored('debug.log'))
+})
+
 test('the changes of a project from GitHub leave out new files that .gitignore ignores, as git does', async function (t) {
   const name = 'jstest-gitignore'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)

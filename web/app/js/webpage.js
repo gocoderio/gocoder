@@ -98,12 +98,13 @@ function packageAddress(path, versions, bundled) {
 // browserEntry gives the file for browsers of the entry of a package, such as "browser.js", as Vite
 // takes it: the browser condition of the exports of its package.json, or else its browser field. null
 // when it has none, or package.json cannot be had. esm.sh would give the file for Node, which can need
-// require. The package.json of each version is asked once.
+// require. The package.json of each version is asked once, and again after the network failed.
 const packageManifests = new Map() // address of package.json -> promise of it, or null
 function packageManifest(name, version) {
   const address = PACKAGE_SITE + name + '@' + encodeURIComponent(version) + '/package.json'
   if (!packageManifests.has(address)) {
-    packageManifests.set(address, fetch(address).then(function (r) { return r.ok ? r.json() : null }).catch(function () { return null }))
+    const again = function () { packageManifests.delete(address); return null }
+    packageManifests.set(address, fetch(address).then(function (r) { return r.ok ? r.json() : r.status >= 500 || r.status === 429 ? again() : null }).catch(again))
   }
   return packageManifests.get(address)
 }
@@ -135,14 +136,25 @@ async function browserEntry(name, version) {
   return file ? file.replace(/^\.\//, '') : null
 }
 
+// envLines gives the lines NAME=value of a settings file, as the tools that read it do. A value in quotes
+// can go over several lines, and in double quotes \n is a new line. Without quotes a comment ends the
+// value: at any #, as Vite and wrangler read .env and .dev.vars, or with spaced only at a # after a space,
+// as Supabase reads the secrets of its functions.
+function envLines(text, spaced) {
+  const lines = {}
+  const line = /^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=(?:[ \t]*('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`)(?=[ \t]*(?:#.*)?$)|(.*)$)/gm
+  for (const m of String(text || '').replace(/\r\n?/g, '\n').matchAll(line)) {
+    if (m[2] === undefined) lines[m[1]] = m[3].replace(spaced ? /[ \t]#.*$/ : /#.*$/, '').trim()
+    else lines[m[1]] = m[2][0] === '"' ? m[2].slice(1, -1).replace(/\\n/g, '\n').replace(/\\r/g, '\r') : m[2].slice(1, -1)
+  }
+  return lines
+}
+
 // envOf gives the settings for import.meta.env in the files .env and .env.local: those that start with
 // VITE_, as with Vite, since whoever opens the page can read them.
 function envOf(files) {
-  const env = {}
-  for (const name of ['.env', '.env.local']) {
-    for (const m of (files[name] || '').matchAll(/^[ \t]*(VITE_\w+)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
-  }
-  return env
+  const all = Object.assign(envLines(files['.env']), envLines(files['.env.local']))
+  return Object.fromEntries(Object.entries(all).filter(function (line) { return /^VITE_\w/.test(line[0]) }))
 }
 
 // A site's own functions, as Cloudflare Pages has them in the folder functions: a page here has no site
@@ -180,8 +192,7 @@ function siteEnvOf(files) {
   const env = {}
   const page = envOf(files)
   Object.keys(page).forEach(function (name) { env[name.slice('VITE_'.length)] = page[name] })
-  for (const m of (files['.dev.vars'] || '').matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
-  return env
+  return Object.assign(env, envLines(files['.dev.vars']))
 }
 
 // inSite runs in the page, with the functions as modules: it gives inPage's fetch gocoderSite, which
@@ -306,8 +317,7 @@ function edgeEnvOf(files, remote) {
     env.SUPABASE_URL = page.SUPABASE_URL.replace(/\/+$/, '')
     if (page.SUPABASE_ANON_KEY) env.SUPABASE_ANON_KEY = page.SUPABASE_ANON_KEY
   }
-  const lines = {}
-  for (const m of String(text || '').matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t]*$/gm)) lines[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2')
+  const lines = envLines(text, true)
   // A value that is $NAME or ${NAME}, and nothing else, is the value of that line of the file: for a
   // person who keeps the keys of a test and a production project under names of their own, and points
   // the name that the functions ask for at one of them. A pointer at no line, or at another pointer,
@@ -334,11 +344,16 @@ function edgeBaseOf(files) {
 }
 
 // edgeImport says where a browser gets what a Deno function imports: { address }, or { serve: true }
-// for the standard library's serve, which is Deno.serve here, or null for a file of the project.
+// for the standard library's serve, which is Deno.serve here, { empty: true } for what a browser does not
+// need, or null for a file of the project.
 function edgeImport(path) {
-  if (/^https:\/\/deno\.land\/std@[^/]+\/http\/server\.ts$/.test(path)) return { serve: true }
-  const std = /^https:\/\/deno\.land\/std@([^/]+)\/([^/]+)\/(.+?)(?:\.ts)?$/.exec(path)
-  if (std) return { address: 'https://esm.sh/jsr/@std/' + std[2] + '@' + std[1] + '/' + std[3] }
+  // Types only, such as jsr:@supabase/functions-js/edge-runtime.d.ts, which Supabase's own template
+  // for a function imports: there is nothing in them to run.
+  if (/\.d\.[cm]?ts$/.test(path)) return { empty: true }
+  // The standard library of deno.land, as it is on GitHub: jsr has only its versions from 0.196 on, and
+  // not by the same names. Without a version, deno.land gives its last one.
+  const std = /^https:\/\/deno\.land\/std(?:@v?([^/]+))?\/(.+)$/.exec(path)
+  if (std) return std[2] === 'http/server.ts' ? { serve: true } : { address: 'https://esm.sh/gh/denoland/std@' + (std[1] || '0.224.0') + '/' + std[2] }
   // XMLHttpRequest for Deno: a browser has it. Other packages of deno.land/x are TypeScript, which a
   // browser does not load: the package of that name, as esm.sh has it.
   if (/^https:\/\/deno\.land\/x\/xhr@/.test(path)) return { empty: true }
