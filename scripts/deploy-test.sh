@@ -28,7 +28,9 @@ echo "Deploying $(git rev-parse --short HEAD), version $VERSION, to test.gocoder
 (cd site && npx --yes wrangler@4 pages deploy . --project-name=gocoder-loop --branch=test)
 
 for _ in $(seq 1 30); do
-  if curl -fsS "https://test.gocoder.io/app/?$(date +%s)" | grep -q "'$VERSION'"; then
+  # The whole page first: grep -q would stop curl once it finds the version, which counts as a failure here.
+  PAGE=$(curl -fsS "https://test.gocoder.io/app/?$(date +%s)") || PAGE=
+  if [[ "$PAGE" == *"'$VERSION'"* ]]; then
     echo "https://test.gocoder.io/app/ has version $VERSION"
     exit 0
   fi
