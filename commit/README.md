@@ -13,6 +13,8 @@ storage, and does the calls to GitHub itself.
   any other branch except the repository's default branch and those that GitHub marks as protected.
   At `/allow` the person says, once for each repository, that GoCoder may commit to it, and read it when
   it is private (`needAllowed`): a program on a GoCoder page can ask this page for all that GoCoder can.
+  Who allowed a repository when the page asked only for `gocoder/...` is asked again at the first commit to
+  another branch.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
   GitHub App's client secret. It keeps nothing and logs nothing.
 

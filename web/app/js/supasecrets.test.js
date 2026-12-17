@@ -88,3 +88,56 @@ test('the Secrets dialog saves the setting, checks it, and never shows the key a
   await t.until(function () { return /2 secrets/.test(again.textContent) }, 3000)
   t.equal(supaSecretsSetting(SECRETS_DIR).key, 'svc', 'saving with the key box empty keeps the saved key')
 })
+
+test('the saved key does not go to another address', async function (t) {
+  t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null); const d = document.getElementById('supaSecrets'); if (d) d.remove() })
+  const asked = []
+  t.stub(window, 'fetch', async function (url, init) { asked.push(url); return answer(200, { secrets: { A: '1' } })() })
+  const saved = saveSupaSecretsSetting(SECRETS_DIR, { url: 'https://production.supabase.co', key: 'svc', functions: '*' })
+  openSupaSecrets(SECRETS_DIR)
+  const d = document.getElementById('supaSecrets')
+  d.querySelector('[name=url]').value = 'https://other.supabase.co'
+  d.querySelector('button[value=save]').click()
+  await t.until(function () { return /give the key/.test(d.textContent) })
+  t.deepEqual(asked, [], 'nothing is asked')
+  t.deepEqual(supaSecretsSetting(SECRETS_DIR), saved, 'and the setting is as it was')
+  d.querySelector('[name=key]').value = 'other'
+  d.querySelector('button[value=save]').click()
+  await t.until(function () { return /1 secrets/.test(d.textContent) })
+  t.equal(supaSecretsSetting(SECRETS_DIR).key, 'other')
+})
+
+test('Enter in the Secrets dialog saves, and Close closes it', function (t) {
+  t.after(function () { const d = document.getElementById('supaSecrets'); if (d) d.remove() })
+  openSupaSecrets(SECRETS_DIR)
+  const d = document.getElementById('supaSecrets')
+  // A browser clicks the first submit button of a form for Enter.
+  t.equal(d.querySelector('button[type=submit]').value, 'save')
+  t.match(d.textContent, /programs that you trust/)
+  d.querySelector('[name=url]').value = 'not an address'
+  d.querySelector('button[value=close]').click()
+  t.ok(!d.open, 'closed')
+})
+
+test('the setting goes with its project, and a preview leaves the person\'s as it is', async function (t) {
+  const name = 'jstest-supasecrets'
+  const dir = PROJECTS + '/' + name
+  const set = function () { saveSupaSecretsSetting(dir, { url: 'https://abc.supabase.co', key: 'svc' }) }
+  t.after(async function () { saveSupaSecretsSetting(dir, null); if (easyfs.exists('/' + dir)) await gocoder.projects.remove(name) })
+  t.stub(window, 'gocoderUsesRealFiles', true)
+  if (easyfs.exists('/' + dir)) await gocoder.projects.remove(name)
+  set() // left by a project of that name before
+  await gocoder.projects.create(name, { 'a.ts': 'x' })
+  t.equal(supaSecretsSetting(dir), null, 'a new project does not get it')
+  set()
+  await gocoder.projects.remove(name, 'a.ts')
+  t.ok(supaSecretsSetting(dir), 'a file that is deleted leaves it')
+  window.gocoderUsesRealFiles = false
+  await gocoder.projects.remove(name)
+  t.ok(supaSecretsSetting(dir), 'nor does what a preview deletes count')
+  window.gocoderUsesRealFiles = true
+  await gocoder.projects.create(name, { 'a.ts': 'x' })
+  set()
+  await gocoder.projects.remove(name)
+  t.equal(supaSecretsSetting(dir), null, 'gone with the project')
+})

@@ -494,31 +494,39 @@ test('edgeAsksFirst: which requests a browser asks leave for before it sends the
 
 test('edgeOutside: a service that refuses browsers is asked through the proxy', async function (t) {
   // Resend, which sends the email of a sign-in code, answers no request from a browser: the function
-  // failed with "Failed to fetch" and no email came. Its request never left: the browser asks leave
-  // first for one with a key, and was refused. So it is safe to send it again, through the proxy.
+  // failed with "Failed to fetch" and no email came. A HEAD request finds that out first, so that the
+  // email itself is sent once, through the proxy.
   const asked = []
   const fake = async function (request) {
     asked.push({ url: request.url, method: request.method, key: request.headers.get('authorization'), body: /^(GET|HEAD)$/.test(request.method) ? '' : await request.text() })
     if (request.url.startsWith('https://api.resend.com/')) throw new TypeError('Failed to fetch')
+    if (request.url.startsWith('https://half.example/') && request.method !== 'HEAD') throw new TypeError('Failed to fetch')
     if (request.url.startsWith('https://plain.example/')) throw new TypeError('Failed to fetch')
     return new Response('ok from ' + request.url)
   }
-  const hosts = new Set()
+  const hosts = new Map()
   const send = function (url, init) { return edgeOutside(fake, 'https://proxy.example/', hosts, url, init) }
   const mail = { method: 'POST', headers: { authorization: 'Bearer key', 'content-type': 'application/json' }, body: '{"to":"a"}' }
   t.equal(await (await send('https://api.open.example/v1', mail)).text(), 'ok from https://api.open.example/v1', 'a service that answers browsers is asked itself')
-  t.equal(asked.length, 1)
+  t.deepEqual(asked.map(function (a) { return a.method }), ['HEAD', 'POST'])
   const answer = await send('https://api.resend.com/emails', mail)
   t.equal(await answer.text(), 'ok from https://proxy.example/https://api.resend.com/emails', 'refused: asked again through the proxy')
-  t.deepEqual(asked[2], { url: 'https://proxy.example/https://api.resend.com/emails', method: 'POST', key: 'Bearer key', body: '{"to":"a"}' }, 'with the same method, key and body')
+  t.equal(asked.filter(function (a) { return a.url === 'https://api.resend.com/emails' && a.method === 'POST' }).length, 0, 'the email was not sent to the service itself')
+  t.deepEqual(asked[3], { url: 'https://proxy.example/https://api.resend.com/emails', method: 'POST', key: 'Bearer key', body: '{"to":"a"}' }, 'with the same method, key and body')
   await send('https://api.resend.com/emails', mail)
-  t.equal(asked.length, 4, 'the next request to that service goes through the proxy at once')
-  t.equal(asked[3].url, 'https://proxy.example/https://api.resend.com/emails')
+  t.equal(asked.length, 5, 'the next request to that service goes through the proxy at once')
+  t.equal(asked[4].url, 'https://proxy.example/https://api.resend.com/emails')
   let said = ''
   try { await send('https://plain.example/form', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' }) } catch (err) { said = err.message }
   t.equal(said, 'Failed to fetch', 'a request that the browser sends without asking may have arrived: it is not sent twice')
+  // A service can take a request and still refuse the browser its answer: the request has arrived then.
   said = ''
-  try { await edgeOutside(fake, '', new Set(), 'https://api.resend.com/emails', mail) } catch (err) { said = err.message }
+  asked.length = 0
+  try { await send('https://half.example/pay', mail) } catch (err) { said = err.message }
+  t.equal(said, 'Failed to fetch')
+  t.deepEqual(asked.map(function (a) { return a.method + ' ' + a.url }), ['HEAD https://half.example/pay', 'POST https://half.example/pay'], 'a payment is not sent twice')
+  said = ''
+  try { await edgeOutside(fake, '', new Map(), 'https://api.resend.com/emails', mail) } catch (err) { said = err.message }
   t.equal(said, 'Failed to fetch', 'without a proxy the error is as it was')
 })
 
@@ -529,7 +537,7 @@ test('edgeOutside and proxyAnswer: the page asks the proxy for the frame of the 
   const direct = async function (request) { throw new TypeError('Failed to fetch') }
   const handed = []
   const askPage = async function (request) { handed.push({ url: request.url, method: request.method, key: request.headers.get('authorization'), body: await request.text() }); return new Response('sent', { status: 200 }) }
-  const hosts = new Set()
+  const hosts = new Map()
   const mail = { method: 'POST', headers: { authorization: 'Bearer key', 'content-type': 'application/json' }, body: '{"to":"a"}' }
   const answer = await edgeOutside(direct, 'https://proxy.example/', hosts, 'https://api.resend.com/emails', mail, askPage)
   t.equal(await answer.text(), 'sent', 'the answer is the one that the page got')

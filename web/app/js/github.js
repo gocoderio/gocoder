@@ -442,6 +442,24 @@ function diffOf(names, before, after, options) {
   return result
 }
 
+// onlyHere gives a function that tells whether a file of the project in dir is the person's, and never
+// goes to GitHub: their rules in .gocoder/, and files that a .gitignore leaves out, such as .env. base
+// has the files that came from GitHub, and coming those that will be written.
+function onlyHere(dir, base, coming) {
+  const now = {}
+  projectFiles(dir).forEach(function (file) { if (/(^|\/)\.gitignore$/.test(file)) now[file] = easyfs.readTextFile('/' + dir + '/' + file) })
+  const next = Object.assign({}, now)
+  const names = Object.keys(coming)
+  names.forEach(function (file) { if (/(^|\/)\.gitignore$/.test(file) && typeof coming[file] === 'string') next[file] = coming[file] })
+  const ignoredNow = gitignoreOf(now)
+  const ignoredNext = gitignoreOf(next)
+  return function (file) {
+    if (file.startsWith('.gocoder/')) return true
+    if (file in base || !(ignoredNow(file) || ignoredNext(file))) return false
+    return !names.some(function (name) { return name.startsWith(file + '/') || file.startsWith(name + '/') }) // a folder there, a file here
+  }
+}
+
 // repoApi makes gocoder.repo.
 function repoApi() {
   return {
@@ -466,7 +484,8 @@ function repoApi() {
       if (there && easyfs.exists('/' + dir + '/' + REPO_META)) {
         try { old = JSON.parse(easyfs.readTextFile('/' + dir + '/' + REPO_META)) } catch (err) {}
       }
-      if (old && old.base && String(old.repo).toLowerCase() === repo.toLowerCase()) {
+      const sameRepo = Boolean(old && old.base && String(old.repo).toLowerCase() === repo.toLowerCase())
+      if (sameRepo) {
         for (const [file, sha] of Object.entries(old.base)) {
           const path = '/' + dir + '/' + file
           if (easyfs.exists(path) && (await blobSha(easyfs.readFile(path))) === ((old.local || {})[file] || sha)) have[file] = sha
@@ -499,16 +518,22 @@ function repoApi() {
         if (sha !== base[file]) local[file] = sha
       }
       files[REPO_META] = JSON.stringify({ repo: got.repo, ref: got.ref, commit: got.commit, base: base, local: local }, null, 1) + '\n'
+      let kept = []
       if (there) {
         fileStore.saveEditor()
-        projectFiles(dir).filter(function (file) { return files[file] === undefined && !same.has(file) }).forEach(function (file) { removeFile(dir, file) })
+        const extra = projectFiles(dir).filter(function (file) { return files[file] === undefined && !same.has(file) })
+        // The same repository again, such as when a round is discarded, keeps what is only here: GitHub
+        // does not have it, so it would be lost. Another repository does not get the secrets of this one.
+        if (sameRepo) kept = extra.filter(onlyHere(dir, old.base, files))
+        else dropSupaSecrets(dir)
+        extra.filter(function (file) { return !kept.includes(file) }).forEach(function (file) { removeFile(dir, file) })
       } else {
         makeProject(name)
       }
       writeProject(dir, files)
       closeRemoved()
       showProjectList()
-      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped,
+      return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped, kept: kept,
         rules: rulesFilesOf(projectFiles(dir)), // for an agent to read first: gocoder.projects.rules
         timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),

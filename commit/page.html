@@ -81,18 +81,24 @@ function clear() { localStorage.removeItem(STORE) }
 // The repositories that the person lets GoCoder use, { login, repos }: to read a private one, and to
 // commit to any. A program on a GoCoder page can ask this page for all that GoCoder can, so the person
 // says which here, at /allow, where no program can click. They go with the sign-in of login.
+// Before 2026-12-17 the person was asked only for branches whose names start with gocoder/. any lists the
+// repositories where they were asked for the other branches too: for the rest, the first commit to one asks.
 const ALLOWED = 'gocoder-github-allowed'
-function allowed() {
+function allowed(which) {
   const tokens = load()
   let kept = null
   try { kept = JSON.parse(localStorage.getItem(ALLOWED)) } catch (err) {}
-  return kept && tokens && kept.login === (tokens.login || null) && Array.isArray(kept.repos) ? kept.repos : []
+  const list = kept && kept[which || 'repos']
+  return list && tokens && kept.login === (tokens.login || null) && Array.isArray(list) ? list : []
 }
-function setAllowed(repos) { localStorage.setItem(ALLOWED, JSON.stringify({ login: (load() || {}).login || null, repos: repos })) }
-function needAllowed(repo) {
-  if (allowed().includes(repo.toLowerCase())) return
+function setAllowed(repos, any) { localStorage.setItem(ALLOWED, JSON.stringify({ login: (load() || {}).login || null, repos: repos, any: any })) }
+function onlyOwnBranches(repo) { return repo.toLowerCase() !== 'gocoderio/gocoder' && !allowed('any').includes(repo.toLowerCase()) }
+function needAllowed(repo, otherBranch) {
+  const known = allowed().includes(repo.toLowerCase())
+  if (known && !(otherBranch && onlyOwnBranches(repo))) return
   const address = location.origin + '/allow?repo=' + encodeURIComponent(repo).replace('%2F', '/')
-  throw new Failure('permission', 'the person has not allowed GoCoder to use ' + repo + ' yet',
+  throw new Failure('permission', known ? 'the person has allowed GoCoder to commit to ' + repo + ' only on branches whose names start with gocoder/'
+    : 'the person has not allowed GoCoder to use ' + repo + ' yet',
     'The person opens ' + address + ' and allows it, once for each repository in a browser. An agent cannot do that for them. Then try again.', { repo: repo, allow: address })
 }
 
@@ -299,6 +305,7 @@ async function commit(args) {
   const unknown = paths.filter(function (path) { return !(path in base) })
   if (unknown.length > 0) throw new Failure('input', 'base has no sha for ' + unknown.join(', '), 'base gives the blob sha that each file had where the changes started, or null for a new file.')
   await checkBranch(repo, branch)
+  if (!branch.startsWith('gocoder/')) needAllowed(repo, true)
 
   const ref = await gh('/repos/' + repo + '/git/ref/heads/' + inAddress(branch), { missingOk: true })
   let head
@@ -411,7 +418,7 @@ function show() {
     const item = document.createElement('li')
     const button = document.createElement('button')
     button.textContent = 'Remove'
-    button.onclick = function () { setAllowed(allowed().filter(function (other) { return other !== repo })); show() }
+    button.onclick = function () { const left = function (other) { return other !== repo }; setAllowed(allowed().filter(left), allowed('any').filter(left)); show() }
     item.append(repo + ' ', button)
     return item
   }))
@@ -429,7 +436,7 @@ function allow() {
     sessionStorage.setItem('gocoder-github-then', repo) // callback comes back to it
     return say('Sign in to GitHub first. Then this page asks whether GoCoder may use ' + repo + '.')
   }
-  if (allowed().includes(repo.toLowerCase())) return say('GoCoder may use ' + repo + '. You can close this page and go back to GoCoder.')
+  if (allowed().includes(repo.toLowerCase()) && !onlyOwnBranches(repo)) return say('GoCoder may use ' + repo + '. You can close this page and go back to GoCoder.')
   const box = document.getElementById('allow')
   const yes = document.getElementById('allowYes')
   document.getElementById('allowRepo').textContent = repo
@@ -437,7 +444,8 @@ function allow() {
   box.hidden = false
   setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
   yes.onclick = function () {
-    setAllowed(allowed().concat(repo.toLowerCase()))
+    const with_ = function (list) { return Array.from(new Set(list.concat(repo.toLowerCase()))) }
+    setAllowed(with_(allowed()), with_(allowed('any')))
     box.hidden = true
     show()
     say('GoCoder may use ' + repo + ' now. You can close this page, go back to GoCoder and try again.')

@@ -5,7 +5,8 @@
 // so no pull, reset or commit touches it. GoCoder asks that project's function gocoder-secrets for the
 // secrets its deployed functions have, keeps the answer in memory only, and gives it to the functions it
 // runs here. A line of supabase/functions/.env with a value still wins, and the file is no longer needed.
-// The pages of projects run without this page's origin, so they cannot read this storage.
+// The pages of projects run without this page's origin, so they cannot read this storage. A program that
+// runs in GoCoder itself can, so the dialog says to run only programs that the person trusts.
 
 const SUPA_SECRETS_PREFIX = 'gocoder.supabaseSecrets:'
 const supaSecretsCache = new Map()
@@ -34,6 +35,14 @@ function saveSupaSecretsSetting(dir, setting) {
   const saved = { url: url, key: key, functions: String(setting.functions == null ? '*' : setting.functions).trim() }
   localStorage.setItem(SUPA_SECRETS_PREFIX + dir, JSON.stringify(saved))
   return saved
+}
+
+// dropSupaSecrets forgets the setting of a project that is deleted, or whose folder gets another project:
+// the key must not go to the functions of that one. A preview has files of its own, but the storage of
+// the person's tab, so what happens to a project there does not count.
+function dropSupaSecrets(dir) {
+  if (IN_PREVIEW && !globalThis.gocoderUsesRealFiles) return
+  saveSupaSecretsSetting(dir, null)
 }
 
 // supaSecretsOf asks the project's Supabase for its secrets: { env, names, functions, url, at, error }, or
@@ -68,7 +77,7 @@ async function supaSecretsOf(dir, fresh, fetcher) {
 }
 
 // openSupaSecrets opens the setting for the project in dir: the address, the key, and which functions run
-// here. The key is never shown again: an empty box keeps the saved one.
+// here. The key is never shown again: an empty box keeps the saved one, for the same address only.
 function openSupaSecrets(dir) {
   const old = document.getElementById('supaSecrets')
   if (old) old.remove()
@@ -76,7 +85,6 @@ function openSupaSecrets(dir) {
   const d = document.createElement('dialog')
   d.id = 'supaSecrets'
   const form = document.createElement('form')
-  form.method = 'dialog'
   const field = function (label, name, type, placeholder, value) {
     const l = document.createElement('label')
     l.style.display = 'block'
@@ -97,6 +105,8 @@ function openSupaSecrets(dir) {
   h.textContent = 'Secrets from Supabase'
   const p = document.createElement('p')
   p.textContent = 'This project\'s Supabase functions get the secrets of its Supabase project, from its function gocoder-secrets, in place of supabase/functions/.env. A line with a value in that file still wins. This stays in this browser, and is never in the project\'s files.'
+  const trust = document.createElement('p')
+  trust.textContent = 'The key is stored as plain text in this browser, where any program that you run in GoCoder can read it. Run only programs that you trust.'
   const status = document.createElement('p')
   status.setAttribute('role', 'status')
   const button = function (text, value, type) {
@@ -106,22 +116,24 @@ function openSupaSecrets(dir) {
     b.type = type || 'button'
     return b
   }
-  const save = button('Save and check', 'save')
+  const save = button('Save and check', 'save', 'submit') // Enter saves too
   const remove = button('Remove', 'remove')
-  const close = button('Close', 'close', 'submit')
-  form.append(h, p,
+  const close = button('Close', 'close')
+  form.append(h, p, trust,
     field('Supabase project address', 'url', 'url', 'https://abcdefghijklmnopqrst.supabase.co', saved && saved.url),
     field('Service role key', 'key', 'password', saved ? 'Saved. Type a new key to replace it.' : 'From the Supabase project\'s API settings'),
     field('Functions to run here', 'functions', 'text', '* for all, or their names', saved ? saved.functions : '*'),
     status, save, ' ', remove, ' ', close)
   d.append(form)
   document.body.append(d)
-  save.onclick = async function () {
+  close.onclick = function () { d.close() }
+  form.onsubmit = async function (event) {
+    event.preventDefault()
     const now = supaSecretsSetting(dir)
+    const url = form.elements.url.value.trim().replace(/\/+$/, '')
     try {
-      saveSupaSecretsSetting(dir, {
-        url: form.elements.url.value, key: form.elements.key.value || (now ? now.key : ''), functions: form.elements.functions.value,
-      })
+      if (now && now.url !== url && !form.elements.key.value) throw new Error('This is another address than the saved key is for: give the key of this project too')
+      saveSupaSecretsSetting(dir, { url: url, key: form.elements.key.value || (now ? now.key : ''), functions: form.elements.functions.value })
     } catch (err) {
       status.textContent = err.message
       return

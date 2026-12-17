@@ -377,6 +377,7 @@ function ownProject(name) {
 
 function makeProject(name) {
   const dir = projectFolder(name)
+  if (!easyfs.exists('/' + dir)) dropSupaSecrets(dir) // of a project of that name before
   easyfs.mkdir('/' + dir)
   fileStore.addApiFolder('/' + dir)
   return dir
@@ -802,6 +803,7 @@ function projectsApi(isBusy) {
       fileStore.saveEditor() // now, or it would make the file again
       if (all) {
         easyfs.remove('/' + dir)
+        dropSupaSecrets(dir)
       } else {
         new Set(paths).forEach(function (path) { removeFile(dir, path) })
       }

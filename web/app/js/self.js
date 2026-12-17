@@ -59,10 +59,12 @@ function isSelf(folder) {
   return (folder === SELF || folder.startsWith(SELF + '/')) && fileStore.isApiFolder('/' + SELF) && easyfs.exists('/' + SELF + '/web/app/index.html')
 }
 
+// selfFiles gives the files of the project, without .gocoder/, such as the person's own rules: they are
+// not GoCoder's source, and must not be committed to it.
 function selfFiles() {
   fileStore.saveEditor() // the user may be changing one
   const files = {}
-  projectFiles(SELF).forEach(function (name) { files[name] = easyfs.readTextFile('/' + SELF + '/' + name) })
+  projectFiles(SELF).forEach(function (name) { if (!name.startsWith('.gocoder/')) files[name] = easyfs.readTextFile('/' + SELF + '/' + name) })
   return files
 }
 
@@ -89,7 +91,7 @@ async function openSelf(fresh) {
   }
   const source = await siteSource()
   if (there) {
-    const old = projectFiles(SELF).filter(function (name) { return source[name] === undefined })
+    const old = projectFiles(SELF).filter(function (name) { return source[name] === undefined && !name.startsWith('.gocoder/') })
     fileStore.saveEditor()
     old.forEach(function (name) { removeFile(SELF, name) })
   } else {
@@ -417,7 +419,8 @@ function openPreview(ms) {
     const began = Date.now()
     const poll = setInterval(function () {
       let api = null
-      try { api = frame.contentWindow.gocoder } catch (err) {}
+      // Not before the page is all there: js/agentview.js puts itself around the calls once it is.
+      try { api = frame.contentDocument.readyState === 'complete' && frame.contentWindow.gocoder } catch (err) {}
       if (api && String(api.version).startsWith('preview-')) {
         clearInterval(poll)
         resolve(frame)

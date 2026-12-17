@@ -179,10 +179,10 @@ test('a commit whose answer got lost can be made again', async () => {
 })
 
 // commitTo makes a commit to branch of repo, where the person allowed it, and gives what GitHub got.
-async function commitTo(repo, branch, branches) {
+async function commitTo(repo, branch, branches, any = true) {
   const shared = browser()
   signedIn(shared)
-  shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: [repo.toLowerCase()] }))
+  shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: [repo.toLowerCase()], any: any ? [repo.toLowerCase()] : undefined }))
   const gh = github({ 'a.txt': 'old' }, false, branches)
   const call = 'commit(' + JSON.stringify({ repo, branch, message: 'm', files: { 'a.txt': 'new' }, base: { 'a.txt': sha('old') }, from: 'start' }) + ')'
   const [result] = await Promise.allSettled([tab(shared, '/', gh.fetch, true).run(call)])
@@ -223,6 +223,18 @@ test('gocoder/ branches stay allowed', async () => {
   const got = await commitTo('o/r', 'gocoder/fix-tests')
   assert.equal(got.made?.commit, 'new')
   assert.ok(!got.asked.some((line) => line.includes('/branches/')))
+})
+
+test('who allowed only gocoder/ branches is asked again for another branch', async () => {
+  const got = await commitTo('o/r', 'staging', undefined, false)
+  assert.equal(got.err?.kind, 'permission')
+  assert.match(got.err.message, /only on branches whose names start with gocoder\//)
+  assert.match(got.err.details.allow, /\/allow\?repo=o\/r$/)
+  assert.deepEqual(got.wrote, [])
+  assert.equal((await commitTo('o/r', 'gocoder/fix', undefined, false)).made?.commit, 'new')
+  assert.equal((await commitTo('gocoderio/gocoder', 'test', undefined, false)).made?.commit, 'new')
+  // The default branch is refused as before, and not asked for.
+  isRefused(await commitTo('o/r', 'main', undefined, false), /default branch/)
 })
 
 test('GoCoder itself takes commits only on test', async () => {

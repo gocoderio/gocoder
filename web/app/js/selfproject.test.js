@@ -33,3 +33,9 @@ test('sameFiles makes the folder also when it has no files, and empties one that
   t.deepEqual(sameFiles(easyfs, '/tmp/jstest-from/p', easyfs, '/tmp/jstest-to/q'), { files: 0, copied: 0, removed: 0 })
   t.ok(easyfs.stat('/tmp/jstest-to/q').isDirectory)
 })
+
+test('the person\'s own rules for the project "gocoder" are no change of GoCoder', function (t) {
+  t.stub(window, 'projectFiles', function () { return ['.gocoder/rules.md', 'go.mod'] })
+  t.stub(easyfs, 'readTextFile', function (path) { return path })
+  t.deepEqual(Object.keys(selfFiles()), ['go.mod'])
+})

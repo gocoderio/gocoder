@@ -83,3 +83,29 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'dev' })).ok, 'a branch that the call gives')
   t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
 })
+
+test('a project opened again from its repository keeps what never goes to GitHub; another repository does not get it', async function (t) {
+  const name = 'jstest-replace'
+  const dir = PROJECTS + '/' + name
+  t.after(async function () { if (easyfs.exists('/' + dir)) await gocoder.projects.remove(name) })
+  t.stub(window, 'gocoderUsesRealFiles', true)
+  if (easyfs.exists('/' + dir)) await gocoder.projects.remove(name)
+  const sha = async function (text) { return blobSha(new TextEncoder().encode(text)) }
+  const source = { '.gitignore': '.env\n', 'main.ts': 'x\n' }
+  const files = {}
+  const shas = {}
+  for (const file of Object.keys(source)) { files[file] = { text: source[file] }; shas[file] = await sha(source[file]) }
+  t.stub(window, 'github', async function (op, args) { return { repo: args.repo, ref: 'main', commit: 'c', files: files, shas: shas, same: [], skipped: [] } })
+  t.ok((await gocoder.repo.open('o/r', { project: name })).ok, 'opened')
+  await gocoder.projects.write(name, { 'supabase/functions/.env': 'KEY=1\n', 'main.ts': 'changed\n', 'new.ts': 'y\n' })
+  easyfs.writeFile('/' + dir + '/.gocoder/rules.md', 'mine\n')
+  const again = await gocoder.repo.open('o/r', { project: name, replace: true })
+  t.deepEqual(again.kept.slice().sort(), ['.gocoder/rules.md', 'supabase/functions/.env'])
+  t.equal(easyfs.readTextFile('/' + dir + '/supabase/functions/.env'), 'KEY=1\n', 'the secrets are there')
+  t.equal(easyfs.readTextFile('/' + dir + '/main.ts'), 'x\n', 'a change is undone')
+  t.ok(!easyfs.exists('/' + dir + '/new.ts'), 'and a new file is gone')
+  saveSupaSecretsSetting(dir, { url: 'https://abc.supabase.co', key: 'svc' })
+  await gocoder.repo.open('o/other', { project: name, replace: true })
+  t.ok(!easyfs.exists('/' + dir + '/supabase/functions/.env'), 'another repository does not get the secrets')
+  t.equal(supaSecretsSetting(dir), null, 'nor the key')
+})

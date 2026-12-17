@@ -400,9 +400,11 @@ function edgeAsksFirst(method, headers) {
 
 // edgeOutside sends a request of a function to a service outside the project. Some, such as Resend for
 // email and OpenAI, answer no request from a browser, as their keys do not belong in one: the request
-// then goes through GoCoder's proxy, and so do the next ones to that host (hosts). Only a request that
-// the browser asked leave for is sent again, as it cannot have arrived; another may have, and fails as
-// it did. The proxy passes the request on and keeps no record of it. It runs in the frame of the functions.
+// then goes through GoCoder's proxy, and so do the next ones to that host: hosts has 'proxy' or 'direct'
+// for each. A request that failed may have arrived all the same, when only its answer was refused. So a
+// POST or PATCH, such as an email or a payment, is never sent twice: a HEAD request with the same headers
+// first finds out whether the host answers browsers. The others do no more when they are sent again, and
+// are when the browser asked leave for them. The proxy passes the request on and keeps no record of it. It runs in the frame of the functions.
 async function edgeOutside(fetchIt, proxy, hosts, input, init, askPage) {
   const request = new Request(input, init)
   let host = ''
@@ -414,16 +416,30 @@ async function edgeOutside(fetchIt, proxy, hosts, input, init, askPage) {
   }
   // The proxy answers GoCoder's page, not a sealed frame: there askPage hands the request to the page.
   const send = async function (from) { return askPage ? askPage(from) : fetchIt(await through(from)) }
-  if (can && hosts.has(host)) return send(request)
-  const spare = can && edgeAsksFirst(request.method, request.headers) ? request.clone() : null
+  const viaProxy = async function (from) {
+    const answer = await send(from)
+    hosts.set(host, 'proxy')
+    console.warn(host + ' answers no request from a browser: GoCoder sent this one through its proxy, ' + proxy + ', and sends the next ones to ' + host + ' that way too')
+    return answer
+  }
+  if (can && hosts.get(host) === 'proxy') return send(request)
+  const asks = can && edgeAsksFirst(request.method, request.headers)
+  const once = /^(POST|PATCH)$/i.test(request.method)
+  if (asks && once && !hosts.has(host)) {
+    try {
+      await fetchIt(new Request(request.url, { method: 'HEAD', headers: request.headers, signal: request.signal }))
+      hosts.set(host, 'direct')
+    } catch (err) {
+      if (!(err instanceof TypeError)) throw err
+      return viaProxy(request)
+    }
+  }
+  const spare = asks && !once ? request.clone() : null
   try {
     return await fetchIt(request)
   } catch (err) {
     if (!spare || !(err instanceof TypeError)) throw err
-    const answer = await send(spare)
-    hosts.add(host)
-    console.warn(host + ' answers no request from a browser: GoCoder sent this one through its proxy, ' + proxy + ', and sends the next ones to ' + host + ' that way too')
-    return answer
+    return viaProxy(spare)
   }
 }
 
@@ -565,7 +581,7 @@ function inBackend(config) {
   globalThis.EdgeRuntime = { waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { console.error('a function failed after its answer: ' + show(err)) }) } }
   // A function that asks another function of the project gets it from here too.
   const asks = new Map()
-  const proxied = new Set() // the hosts that answer no request from a browser: see edgeOutside
+  const proxied = new Map() // which hosts answer requests from a browser: see edgeOutside
   const handed = new Map() // the requests that the page asks the proxy for
   const sites = new Map() // the requests for the project's own site, which the page answers: see siteRequest
   const askSite = function (request) {
