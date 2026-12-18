@@ -85,14 +85,18 @@ function aliasesOf(files) {
 // packageAddress gives where the page gets an npm package, such as react-dom/client, in the version of
 // package.json. All packages must use the same React, or its hooks fail, so each is asked to use the project's.
 // bundled are the names of packages that esm.sh gives bundled, as they need require otherwise: see showFolder.
-function packageAddress(path, versions, bundled) {
+// pins, from lockedVersionsOf, are the versions that npm installed of the package's own dependencies.
+function packageAddress(path, versions, bundled, pins) {
   const m = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(path)
   const version = m && Object.prototype.hasOwnProperty.call(versions, m[1]) ? versions[m[1]] : undefined
   if (version === undefined) return null
+  const own = pins && pins[m[1]] ? pins[m[1]] : {}
+  const pinned = Object.keys(own).map(function (name) { return name + '@' + encodeURIComponent(own[name]) })
   if (bundled && bundled.has(m[1])) return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') + '?bundle'
   const shared = ['react', 'react-dom'].filter(function (name) { return name !== m[1] && m[1] !== 'react' && versions[name] })
-  return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') +
-    (shared.length > 0 ? '?deps=' + shared.map(function (name) { return name + '@' + encodeURIComponent(versions[name]) }).join(',') : '')
+  // React and React DOM stay last, so a package with no pins keeps the address it had.
+  const deps = pinned.sort().concat(shared.map(function (name) { return name + '@' + encodeURIComponent(versions[name]) }))
+  return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') + (deps.length > 0 ? '?deps=' + deps.join(',') : '')
 }
 
 // browserEntry gives the file for browsers of the entry of a package, such as "browser.js", as Vite
@@ -746,6 +750,99 @@ function readMap(text) {
   }
 }
 
+// lockedVersionsOf gives the versions to ask esm.sh for: the exact one that package-lock.json has for each
+// package of package.json, as npm ci installs it, when it still fits package.json's range; else the range,
+// as before, and the package is in unlocked. Only the project's own packages (node_modules/<name>) count,
+// not copies nested under another package. Without a lock, or one that does not parse (problem says why),
+// the ranges stay. A page built with ranges took whatever esm.sh served that day: on 2026-12-17 a release of
+// @radix-ui/react-dropdown-menu broke a page that npm, from its lock, still built with the version it had.
+//
+// pins gives, for each package, the exact versions that npm installed of its own dependencies, all the way
+// down (a copy nested under a package first, as Node finds it), which esm.sh is asked to use with ?deps=:
+// esm.sh resolves a package's dependencies by their ranges otherwise, and served a newer motion-dom than
+// the one framer-motion was installed with. React and React DOM are left to packageAddress.
+function lockedVersionsOf(files, versions) {
+  const out = { versions: Object.assign({}, versions), unlocked: [], problem: null, pins: {} }
+  const text = files['package-lock.json']
+  if (text === undefined) return out
+  let lock
+  try { lock = JSON.parse(typeof text === 'string' ? text : new TextDecoder().decode(text)) } catch (err) {
+    out.problem = 'package-lock.json does not parse (' + err.message + '): the ranges of package.json are used'
+    return out
+  }
+  const lockedOf = function (name) {
+    const entry = (lock.packages && lock.packages['node_modules/' + name]) || (lock.dependencies && lock.dependencies[name])
+    return entry && typeof entry.version === 'string' && /^\d+\.\d+\.\d+/.test(entry.version) ? entry.version : null
+  }
+  const at = function (path) { return lock.packages ? lock.packages[path] : undefined }
+  const exact = function (entry) { return entry && typeof entry.version === 'string' && /^\d+\.\d+\.\d+/.test(entry.version) }
+  // esm.sh answers "Invalid deps query" to more than 64 pins; React and React DOM take two of them. Type
+  // packages are never loaded, and the nearest dependencies are kept first (breadth first).
+  const MAX_PINS = 62
+  const pinsOf = function (name) {
+    const pins = {}
+    // Every package imports React at its plain address, so React and React DOM keep it: one React for all.
+    if (name === 'react' || name === 'react-dom') return pins
+    const seen = new Set(['node_modules/' + name])
+    const queue = ['node_modules/' + name]
+    const walk = function (path) {
+      const entry = at(path)
+      if (!entry) return
+      Object.keys(Object.assign({}, entry.dependencies, entry.optionalDependencies)).forEach(function (dep) {
+        if (dep.indexOf('@types/') === 0 || dep === 'react' || dep === 'react-dom' || dep === name) return
+        // Node's lookup: node_modules/<dep> under the package, then under each folder above it, then the top.
+        let from = path
+        let found = null
+        for (;;) {
+          if (at(from + '/node_modules/' + dep)) { found = from + '/node_modules/' + dep; break }
+          const up = from.lastIndexOf('/node_modules/')
+          if (up === -1) break
+          from = from.slice(0, up)
+        }
+        if (!found && at('node_modules/' + dep)) found = 'node_modules/' + dep
+        if (!found || !exact(at(found))) return
+        if (!(dep in pins) && Object.keys(pins).length < MAX_PINS) pins[dep] = at(found).version
+        if (!seen.has(found)) { seen.add(found); queue.push(found) }
+      })
+    }
+    while (queue.length > 0) walk(queue.shift())
+    return pins
+  }
+  Object.keys(versions).forEach(function (name) {
+    const locked = lockedOf(name)
+    if (locked && lockFits(versions[name], locked)) {
+      out.versions[name] = locked
+      out.pins[name] = pinsOf(name)
+    } else out.unlocked.push(name)
+  })
+  return out
+}
+
+// lockFits tells whether a locked version is one that npm would keep for a range of package.json: exact,
+// x, ~ and ^ ranges are read as npm reads them; a range or tag it does not read (>=, ||, latest) takes the
+// lock as it is, as npm ci does.
+function lockFits(range, version) {
+  const v = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
+  if (!v) return false
+  const have = [Number(v[1]), Number(v[2]), Number(v[3])]
+  const r = /^([\^~]?)v?(\d+|x|\*)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?(?:-[\w.]+)?$/.exec(String(range).trim())
+  if (!r) return true
+  const want = [r[2], r[3], r[4]].map(function (x) { return x === undefined || x === 'x' || x === '*' ? null : Number(x) })
+  const atLeast = function () {
+    for (let i = 0; i < 3; i++) {
+      const w = want[i] === null ? 0 : want[i]
+      if (have[i] !== w) return have[i] > w
+    }
+    return true
+  }
+  if (r[1] === '') return want.every(function (w, i) { return w === null || have[i] === w })
+  if (r[1] === '~') return have[0] === want[0] && (want[1] === null || have[1] === want[1]) && atLeast()
+  // ^: the left-most part that is not 0 stays.
+  if (want[0] !== 0 || want[1] === null) return have[0] === want[0] && atLeast()
+  if (want[1] !== 0 || want[2] === null) return have[0] === 0 && have[1] === want[1] && atLeast()
+  return have[0] === 0 && have[1] === 0 && have[2] === want[2]
+}
+
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page.
@@ -769,6 +866,9 @@ async function buildPage(files, env, bundled, path, remote) {
     try { config = JSON.parse(files['package.json']) } catch (err) { throw new ApiError('compile', 'package.json: ' + err.message) }
     versions = Object.assign({}, config.devDependencies, config.dependencies)
   }
+  // The exact versions of package-lock.json, as npm ci installs them: see lockedVersionsOf.
+  const locked = lockedVersionsOf(files, versions)
+  versions = locked.versions
   const aliases = aliasesOf(files)
   const packages = new Set()
   const plugin = {
@@ -791,11 +891,11 @@ async function buildPage(files, env, bundled, path, remote) {
         const alias = aliases.find(function (a) { return wanted.startsWith(a.start) })
         const local = alias || /^[./]/.test(wanted)
         if (!local) {
-          let address = packageAddress(wanted, versions, bundled)
+          let address = packageAddress(wanted, versions, bundled, locked.pins)
           // A package's entry for browsers, when it has one: "rehype-mathjax" is rehype-mathjax/browser.js.
           const bare = /^(?:@[^/]+\/)?[^/@]+$/.test(wanted)
           const entry = address !== null && bare && args.kind !== 'import-rule' ? await browserEntry(wanted, versions[wanted]) : null
-          if (entry) address = packageAddress(wanted + '/' + entry, versions, bundled)
+          if (entry) address = packageAddress(wanted + '/' + entry, versions, bundled, locked.pins)
           // An old-style package comes through a module of require, whose names esbuild gives to imports, as Vite.
           if (address !== null && bare && args.kind !== 'import-rule' && await oldStyle(wanted, versions[wanted])) {
             packages.add(address)
@@ -853,6 +953,12 @@ async function buildPage(files, env, bundled, path, remote) {
   }
   const styles = output('.css')
   const warnings = made.warnings.map(problem)
+  // Packages not built with the lock's version say so: their page may differ from what npm builds.
+  if (locked.problem) warnings.push({ file: 'package-lock.json', line: null, column: null, message: locked.problem })
+  const loose = locked.unlocked.filter(function (name) { return packages.has(packageAddress(name, versions, bundled)) || Array.from(packages).some(function (a) { return a.indexOf('/' + name + '@') !== -1 }) })
+  if (files['package-lock.json'] !== undefined && loose.length > 0) {
+    warnings.push({ file: 'package-lock.json', line: null, column: null, message: loose.length + (loose.length === 1 ? ' package is' : ' packages are') + ' not built with the version of package-lock.json, which is missing or no longer fits package.json (run npm install): ' + loose.join(', ') })
+  }
   const tailwind = tailwindOf(files, versions, styles)
   if (tailwind && tailwind.config) {
     // The settings are a script of the page, with the packages that they import, such as plugins.
