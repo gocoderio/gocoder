@@ -2045,6 +2045,8 @@ window.gocoder = (function () {
   function prepareProject(name, files, keep, edits) {
     const dir = projectFolder(name)
     if (files === null || easyfs.exists('/' + dir)) ownProject(name)
+    // A change to a project from GitHub, or to GoCoder, waits for the person's yes to the round's plan (planGate in js/projects.js).
+    if (easyfs.exists('/' + dir) && (edits !== undefined || files !== null)) planGate(name, dir, 'gocoder.run')
     let edited = null
     if (edits !== undefined) {
       fileStore.saveEditor() // the user may be changing one
@@ -2448,9 +2450,45 @@ window.gocoder = (function () {
         }),
         storage: storage,
         hint: 'Before you change a project, read its rules for an agent, the files in rules: await gocoder.projects.rules(name) gives their text, with GoCoder\'s own. ' +
-          'Change a project from GitHub, or GoCoder itself, in a round (gocoder.rounds.start), and let the person commit from its review: an agent never commits. ' +
-          'Each call costs you a round trip: get what you need in few calls, such as gocoder.projects.read(name, [files]).',
+          'Change a project from GitHub, or GoCoder itself, in a round: gocoder.rounds.start, then gocoder.rounds.plan for the person\'s yes before any change, and let the person commit from its review: an agent never commits. ' +
+          'Each call costs you a round trip: get what you need in few calls, with gocoder.batch or gocoder.projects.read(name, [files]).',
       }
+    },
+    // batch runs several calls of gocoder in one (Doug 2026-12-19): each call costs an agent a round trip,
+    // and its tools may add more to each one. steps is a list of { call, args }, such as
+    // { call: 'projects.read', args: ['to-do', ['a.js', 'b.js']] }, run in order; it stops at the first
+    // that fails, unless options.keepGoing. Committing and deleting are not among the calls.
+    batch: async function (steps, options) {
+      options = options || {}
+      const BATCH_MAX = 50
+      const CALLS = ['status', 'agentRules', 'projects.list', 'projects.rules', 'projects.read', 'projects.grep', 'projects.outline', 'projects.where',
+        'projects.edit', 'projects.write', 'projects.patch', 'run', 'test', 'web.check', 'web.test', 'web.show', 'repo.status', 'repo.diff', 'repo.check',
+        'self.diff', 'self.build', 'self.try', 'rounds.status']
+      if (!Array.isArray(steps) || steps.length === 0 || steps.length > BATCH_MAX) {
+        return { ok: false, error: { kind: 'input', message: 'gocoder.batch: give 1 to ' + BATCH_MAX + ' steps, each { call, args }' }, hint: 'Such as [{ call: "projects.read", args: ["to-do", ["a.js", "b.js"]] }]. The calls: ' + CALLS.join(', ') }
+      }
+      const results = []
+      for (const step of steps) {
+        const call = step && typeof step.call === 'string' ? step.call : ''
+        let result
+        if (!CALLS.includes(call)) {
+          result = { ok: false, error: { kind: 'input', message: 'gocoder.batch: ' + (call || 'a step without call') + ' is not one of its calls' }, hint: 'The calls: ' + CALLS.join(', ') }
+        } else {
+          const path = call.split('.')
+          let owner = window.gocoder
+          for (const key of path.slice(0, -1)) owner = owner[key]
+          try {
+            result = await owner[path[path.length - 1]].apply(owner, Array.isArray(step.args) ? step.args : [])
+          } catch (err) {
+            result = { ok: false, error: { kind: err.kind || 'internal', message: err.message }, hint: err.hint }
+          }
+        }
+        results.push(Object.assign({ call: call }, result && typeof result === 'object' && !Array.isArray(result) ? result : { value: result }))
+        if (result && result.ok === false && !options.keepGoing) break
+      }
+      const failed = results.find(function (r) { return r.ok === false })
+      return { ok: !failed, error: failed ? failed.error : null, done: results.length, of: steps.length, results: results,
+        hint: failed && results.length < steps.length ? 'It stopped at step ' + results.length + ' (' + failed.call + '); the steps after it did not run.' : undefined }
     },
     // agentRules resolves to GoCoder's own rules for an agent (AGENT_RULES in projects.js, Doug 2026-12-19).
     agentRules: async function () {

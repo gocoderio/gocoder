@@ -8,7 +8,7 @@ Open https://gocoder.io/app/ and run this JavaScript in the page:
 
 ## In short
 
-An agent that changes a person's project from GitHub, or GoCoder itself, works in a round (see Rounds), and only the person commits, with Approve & commit in its review: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call. Each call costs an agent a round trip, and its tools may add more to each one: plan what you need and get it in few calls, such as gocoder.projects.read(name, [files]) for several files. await gocoder.agentRules() gives these rules in one call.
+An agent that changes a person's project from GitHub, or GoCoder itself, works in a round (see Rounds): it shows the person its plan first, with gocoder.rounds.plan, and changes nothing until they approve it; and only the person commits, with Approve & commit in its review: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call. Each call costs an agent a round trip, and its tools may add more to each one: plan what you need and get it in few calls, with gocoder.batch(steps), which runs many calls in one, or gocoder.projects.read(name, [files]) for several files. await gocoder.agentRules() gives these rules in one call.
 
 1. await gocoder.status() says, in one call, the version, what runs, and the projects from earlier with how their last run ended. If the version differs from the one you know, await gocoder.help({ since: "the version you know" }) says what is new. The first time, read gocoder.help().
 2. await gocoder.projects.list() gives the files of each project, and rules, its files with rules for an agent, such as CLAUDE.md or AGENTS.md. Before you change a project, read them and work by them: await gocoder.projects.rules(name) gives their text. gocoder.status() and gocoder.repo.open name them too.
@@ -133,6 +133,19 @@ A mistake in one of these calls, or in a run with a project, is not thrown. The 
 
 The person sees projects in the file list, marked AI, and can open, change and run them. So read a file again before you replace it.
 
+## gocoder.batch(steps, options)
+
+Runs several calls in one, in order, and resolves to { ok, error, done, of, results }: results has what each call gave, with its call. Each call costs an agent a round trip, and its tools may add more to each one, so one batch is cheaper than many calls.
+
+    await gocoder.batch([
+      { call: "projects.read", args: ["to-do", ["src/a.ts", "src/b.ts"]] },
+      { call: "projects.edit", args: ["to-do", [{ file: "src/a.ts", old: "x", new: "y" }]] },
+      { call: "web.check", args: [{ project: "to-do" }] },
+    ])
+
+- It stops at the first call that fails, and hint says which; { keepGoing: true } runs them all. At most 50 steps.
+- The calls: status, agentRules, projects.list, rules, read, grep, outline, where, edit, write and patch, run, test, web.check, web.test, web.show, repo.status, repo.diff, repo.check, self.diff, self.build, self.try and rounds.status. Committing and deleting are not among them, and a change still needs the approved plan of a round.
+
 ## gocoder.wait(id, ms)
 
 gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, pass the id of that answer, again if running is still true:
@@ -229,14 +242,17 @@ GoCoder can build itself in the browser, so that you can try a change to it in s
 An agent that changes a project for a person works in rounds, which the person sees and steers in the page:
 
     await gocoder.rounds.start("Make the tests pass")                      // the page says that the agent works on it
+    await gocoder.rounds.plan({ files: ["calc.go"], changes: "Fix Add for negative numbers." }) // the person approves it first
+    await gocoder.rounds.answer({ wait: 25000 })                           // answer: plan_approved, or plan_changes with feedback
     // ... edit, run and test, as below ...
     await gocoder.rounds.review({ project: "name", branch: "gocoder/fix-tests", message: "...", summary: "..." })
     await gocoder.rounds.answer({ wait: 25000 })                           // the person's answer, once they give it
 
 - start(goal) shows a strip at the top of the page: the agent is working on goal. The person can Take over: then each call of gocoder that changes or runs something resolves to error.kind paused, and gocoder.rounds.status() says paused: true, until they give the controls back. Wait, then go on.
+- plan({ files, changes }) shows the person, in a panel, the files that the round will change and, in a few lines, how, with Approve plan and Send back. Until they approve it, gocoder.projects.write, edit, patch and remove, and run and test with files or edits, refuse to change a project from GitHub, or GoCoder itself, with error.kind plan, and change nothing; a project made in this browser needs no round. answer() resolves with answer plan_approved, or plan_changes and feedback: change the plan and give it again. A changed file that the approved plan does not name is named in the hint of the result: say so in the review's summary.
 - review({ project, branch, message, summary }) shows the changes in the place of the editor, with the commit message, and three buttons: Approve & commit, Send back to the agent (the answer "changes", with what the person wrote), and Discard. Without project it is GoCoder itself, on the branch test. The Approve button names the repository and the branch that it commits to, and Rounds, next to Examples, can show the rounds of one repository. The tab's title says that a review is ready.
 - answer({ wait }) resolves when the person has answered, or after wait milliseconds with answered: false: then call it again. approved has commit and url: GoCoder committed it. changes has feedback, what the person wants: change that, and review again. discarded: the files are as they were before the round.
-- Never commit yourself: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call, with error.kind round, and commit only from the person's Approve & commit. When the person says "commit it", that means: open the review. A change to a project from GitHub, or to GoCoder, made while no round is open says so in its hint. After a commit to GoCoder itself, the person's tab runs a build with it at once, as gocoder.self.use does, so that what they approved is what they use: the page loads again, so an agent that waits with answer gets its answer first, and then calls gocoder.status() again. A round's run, test and goTest results, and its diff, are kept for the person in Rounds, next to Examples. gocoder.rounds.list() gives them, and end({ note }) ends a round without a review.
+- Never commit yourself: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call, with error.kind round, and commit only from the person's Approve & commit. When the person says "commit it", that means: open the review. A change to a project from GitHub, or to GoCoder, is refused until the person approves the round's plan. After a commit to GoCoder itself, the person's tab runs a build with it at once, as gocoder.self.use does, so that what they approved is what they use: the page loads again, so an agent that waits with answer gets its answer first, and then calls gocoder.status() again. A round's run, test and goTest results, and its diff, are kept for the person in Rounds, next to Examples. gocoder.rounds.list() gives them, and end({ note }) ends a round without a review.
 
 ## GoCoder and GitHub
 
@@ -314,7 +330,8 @@ What is new for scripts, by the day in gocoder.version.
 ### 2026-12-19
 
 - Only the person commits: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call with error.kind round, and commit only from Approve & commit in a round's review. The WebMCP commit tool opens that review instead of committing.
-- gocoder.repo.open, gocoder.status() and a change to a project from GitHub, or to GoCoder, made outside a round give a hint to work in a round.
+- gocoder.rounds.plan({ files, changes }) asks the person to approve the plan of a round. Until they do, a change to a project from GitHub, or to GoCoder, is refused with error.kind plan. gocoder.repo.open and gocoder.status() say so in their hint.
+- gocoder.batch(steps, options) runs up to 50 calls in one.
 - gocoder.projects.read takes a list of up to 50 files, to read them in one call.
 - gocoder.projects.outline knows TypeScript: .ts, .tsx, .jsx, .mjs and .cjs, with interfaces, types and enums.
 - gocoder.agentRules() gives GoCoder's own rules for an agent; gocoder.projects.rules(name) gives them too, in gocoder, with the project's own.

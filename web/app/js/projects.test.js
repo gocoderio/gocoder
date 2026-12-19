@@ -48,6 +48,29 @@ test('gocoder.projects.rules gives GoCoder\'s own rules with the project\'s', as
   t.deepEqual((await gocoder.agentRules()).rules, got.gocoder)
 })
 
+test('gocoder.batch runs several calls in one, and stops at the first that fails', async function (t) {
+  const name = 'jstest-batch'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'one\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const got = await gocoder.batch([
+    { call: 'projects.read', args: [name, 'a.txt'] },
+    { call: 'projects.edit', args: [name, [{ file: 'a.txt', old: 'one', new: 'two' }]] },
+    { call: 'projects.read', args: [name, 'nope.txt'] },
+    { call: 'projects.read', args: [name, 'a.txt'] },
+  ])
+  t.equal(got.ok, false)
+  t.equal(got.done, 3)
+  t.match(got.results[0].text, /one/)
+  t.ok(got.results[1].ok, 'the edit')
+  t.equal(got.results[2].error.kind, 'missing')
+  t.match(got.hint, /stopped at step 3/)
+  const all = await gocoder.batch([{ call: 'projects.read', args: [name, 'nope.txt'] }, { call: 'projects.read', args: [name, 'a.txt'] }], { keepGoing: true })
+  t.equal(all.done, 2)
+  t.match(all.results[1].text, /two/)
+  t.equal((await gocoder.batch([{ call: 'repo.commit', args: [name] }])).results[0].error.kind, 'input', 'no commit in a batch')
+})
+
 test('outlineOf lists what JavaScript defines', function (t) {
   const found = outlineOf('x.js', [
     'const X = 1',

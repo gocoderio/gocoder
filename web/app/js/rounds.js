@@ -20,6 +20,7 @@ const rounds = (function () {
   // True only while Approve & commit commits (Doug 2026-12-19): gocoder.repo.commit and
   // gocoder.self.commit refuse every other call, so an agent never commits by itself.
   let approving = false
+  let planPanel = null // the plan that waits for the person's yes: see showPlan
 
   const load = function () {
     try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
@@ -87,6 +88,16 @@ const rounds = (function () {
     '.rvBar .rvSpin { flex: none; min-height: 0; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid rgba(127, 127, 127, .35); border-top-color: currentColor; border-radius: 50%; animation: rvSpin .7s linear infinite }',
     '@keyframes rvSpin { to { transform: rotate(360deg) } }',
     '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
+    // The plan of a round, for the person's yes before anything changes: see showPlan.
+    '#planPanel { position: fixed; top: 34px; right: 8px; width: min(440px, 92vw); max-height: 70vh; overflow-y: auto; z-index: 76; box-sizing: border-box;',
+    '  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fffbeb; border: 1px solid #f2d48a; border-radius: 6px;',
+    '  box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
+    '#planPanel .plGoal { font-weight: 600 } #planPanel .rvNote { color: #555 }',
+    '#planPanel ul { margin: 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace } #planPanel .plChanges { white-space: pre-wrap }',
+    '#planPanel textarea { font: inherit; min-height: 3em; padding: 4px 6px; box-sizing: border-box; width: 100% }',
+    '#planPanel .rvButtons { display: flex; gap: 6px }',
+    '#planPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
+    '#planPanel button.rvMain { background: #188038; border-color: #188038; color: #fff }',
   ].join('\n')
   document.head.appendChild(css)
 
@@ -97,8 +108,60 @@ const rounds = (function () {
     return (round.repo || round.project) + (round.branch ? ' · ' + round.branch : '')
   }
 
+  // The plan (Doug 2026-12-19): before an agent changes a project from GitHub, or GoCoder, the person
+  // sees which files it will change and how, and approves it or sends it back. Until they approve it,
+  // those changes are refused (planGate in projects.js).
+  function showPlan() {
+    const round = current()
+    const plan = round && round.plan
+    if (!plan || plan.state !== 'waiting') {
+      if (planPanel) planPanel.remove()
+      planPanel = null
+      return
+    }
+    if (planPanel && planPanel.dataset.at === String(plan.at)) return // shown already: keep what the person typed
+    if (planPanel) planPanel.remove()
+    planPanel = element('div')
+    planPanel.id = 'planPanel'
+    planPanel.dataset.at = String(plan.at)
+    planPanel.setAttribute('role', 'group')
+    planPanel.setAttribute('aria-label', 'The plan of the agent')
+    planPanel.appendChild(element('div', 'The agent\u2019s plan: ' + round.goal, 'plGoal'))
+    planPanel.appendChild(element('div', 'Nothing in the project changes until you approve it. It will change:', 'rvNote'))
+    const list = element('ul')
+    plan.files.forEach(function (file) { list.appendChild(element('li', file)) })
+    planPanel.appendChild(list)
+    planPanel.appendChild(element('div', plan.changes, 'plChanges'))
+    const text = element('textarea')
+    text.placeholder = 'What to change in the plan, for Send back'
+    text.setAttribute('aria-label', 'What to change in the plan')
+    planPanel.appendChild(text)
+    const buttons = element('div', undefined, 'rvButtons')
+    const approve = element('button', 'Approve plan', 'rvMain')
+    approve.type = 'button'
+    approve.onclick = function () { answerPlan(round.id, 'approved', '') }
+    const back = element('button', 'Send back')
+    back.type = 'button'
+    back.title = 'The agent gets what you wrote, and changes its plan. Nothing changes in the project.'
+    back.onclick = function () { answerPlan(round.id, 'changes', text.value.trim() || 'Change the plan.') }
+    buttons.appendChild(approve)
+    buttons.appendChild(back)
+    planPanel.appendChild(buttons)
+    document.body.appendChild(planPanel)
+  }
+
+  function answerPlan(id, answer, text) {
+    const round = current()
+    if (!round || round.id !== id || !round.plan) return
+    update(id, { plan: Object.assign({}, round.plan, { state: answer === 'approved' ? 'approved' : 'changes', feedback: answer === 'approved' ? '' : text, answered: Date.now() }) })
+    pending = answer === 'approved' ? { id: id, answer: 'plan_approved' } : { id: id, answer: 'plan_changes', feedback: text }
+    waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true }, pending)) })
+    showPlan()
+  }
+
   // The strip: who has the controls.
   function showStrip() {
+    showPlan()
     const round = current()
     if (!round || round.state !== 'working') {
       if (strip) strip.remove()
@@ -123,6 +186,7 @@ const rounds = (function () {
     strip.classList.toggle('paused', paused)
     strip.querySelector('span').textContent = paused
       ? 'You have the controls: the agent waits until you give them back.'
+      : round.plan && round.plan.state === 'waiting' ? 'The agent waits for your yes to its plan: ' + round.goal
       : (round.sentBack ? 'Sent back: nothing was committed. ' : '') + 'The agent is working: ' + round.goal
     strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
     // Not over the links of the head, which it covered, with the notice of the build among them: it
@@ -511,6 +575,23 @@ const rounds = (function () {
           showStrip()
           return { ok: true, error: null, id: round.id }
         },
+        // plan shows the person which files the round will change, and how, for their yes before any
+        // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
+        plan: async function (options) {
+          options = options || {}
+          const round = current()
+          if (!round || round.state !== 'working') return { ok: false, error: { kind: 'missing', message: 'there is no round at work', hint: 'gocoder.rounds.start(goal) starts one.' } }
+          const files = Array.isArray(options.files) ? options.files.filter(function (f) { return typeof f === 'string' && f.trim() !== '' }).map(function (f) { return f.trim() }) : []
+          const changes = typeof options.changes === 'string' ? options.changes.trim() : ''
+          if (files.length === 0 || files.length > 200 || !changes) {
+            return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.plan: give files, the files that you will change (1 to 200), and changes, in a few lines what you will change in them' } }
+          }
+          update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() } })
+          pending = null
+          showStrip()
+          after.chime()
+          return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' }
+        },
         // review shows the round's changes to the person with their three answers. For a project
         // from GitHub, give project and branch; without project it is GoCoder itself, on test.
         review: async function (options) {
@@ -542,7 +623,7 @@ const rounds = (function () {
           const wait = options && options.wait !== undefined ? options.wait : 25000
           if (pending) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, pending))
           const round = current()
-          if (!round || round.state !== 'review') return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review waits for an answer' } })
+          if (!round || (round.state !== 'review' && !(round.plan && round.plan.state === 'waiting'))) return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review or plan waits for an answer' } })
           return new Promise(function (resolve) {
             waiting.push(resolve)
             setTimeout(function () {

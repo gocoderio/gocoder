@@ -18,6 +18,32 @@ async function openReview(t, summary, hear, ownGithub) {
   return document.querySelector('.rvBar')
 }
 
+test('a plan waits for the person: Approve plan answers the agent, and Send back says what to change', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  await gocoder.rounds.start('A round of a test')
+  t.after(function () { return gocoder.rounds.end() })
+  t.equal((await gocoder.rounds.plan({ files: [], changes: 'x' })).error.kind, 'input')
+  t.ok((await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })).ok, 'plan')
+  let panel = document.querySelector('#planPanel')
+  t.ok(panel, 'shown')
+  t.match(panel.textContent, /a\.js/)
+  let waiting = gocoder.rounds.answer({ wait: 2000 })
+  panel.querySelector('textarea').value = 'Not a.js, b.js.'
+  panel.querySelectorAll('button')[1].click()
+  let got = await waiting
+  t.equal(got.answer, 'plan_changes')
+  t.equal(got.feedback, 'Not a.js, b.js.')
+  t.equal(document.querySelector('#planPanel'), null, 'gone')
+  t.ok((await gocoder.rounds.plan({ files: ['b.js'], changes: 'Change b.' })).ok, 'again')
+  panel = document.querySelector('#planPanel')
+  waiting = gocoder.rounds.answer({ wait: 2000 })
+  panel.querySelector('.rvMain').click()
+  got = await waiting
+  t.equal(got.answer, 'plan_approved')
+  t.equal((await gocoder.rounds.status()).round.plan.state, 'approved')
+  t.equal(document.querySelector('#planPanel'), null)
+})
+
 test('Approve spins, and nothing moves while it commits', async function (t) {
   const bar = await openReview(t, 'A summary long enough to take two lines in the note of the review, so that a change of its height would show in where the buttons are. '.repeat(2))
   let finish

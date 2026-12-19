@@ -59,6 +59,7 @@ test('the changes of a project from GitHub leave out new files that .gitignore i
   const sha = async function (text) { return blobSha(new TextEncoder().encode(text)) }
   const base = { '.gitignore': await sha('.env\n*.log\n'), 'kept.log': await sha('a\n'), 'main.ts': await sha('x\n') }
   easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'main', commit: 'c', base: base }))
+  t.stub(rounds, 'currentRound', function () { return { id: 'r', state: 'working', plan: { state: 'approved', files: [] } } }) // the person approved the plan
   await gocoder.projects.write(name, { '.env': 'VITE_X=1\n', 'new.ts': 'y\n', 'kept.log': 'b\n', 'debug.log': 'z\n' })
   const c = await repoChanges(name)
   t.deepEqual(c.added, ['new.ts'])
@@ -110,18 +111,34 @@ test('only the person commits: an agent\'s own gocoder.repo.commit and gocoder.s
   t.deepEqual(sent, [], 'nothing went to GitHub')
 })
 
-test('a change to a project from GitHub outside a round says so in its result', async function (t) {
-  const name = 'jstest-roundhint'
+test('a change to a project from GitHub waits for a round whose plan the person approved', async function (t) {
+  const name = 'jstest-plangate'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   t.ok((await gocoder.projects.create(name, { 'a.txt': 'a\n' })).ok, 'create')
   t.after(function () { return gocoder.projects.remove(name) })
-  t.stub(rounds, 'currentRound', function () { return null })
-  const plain = await gocoder.projects.write(name, { 'b.txt': 'b\n' })
-  t.ok(!/No round is open/.test(plain.hint || ''), 'not for a project of this browser')
+  let round = null
+  t.stub(rounds, 'currentRound', function () { return round })
+  t.ok((await gocoder.projects.write(name, { 'b.txt': 'b\n' })).ok, 'a project of this browser needs no round')
   easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'main', commit: 'c', base: {} }))
-  t.match((await gocoder.projects.edit(name, [{ file: 'a.txt', old: 'a', new: 'A' }])).hint, /No round is open/)
-  t.stub(rounds, 'currentRound', function () { return { id: 'r', state: 'working' } })
-  t.ok(!/No round is open/.test((await gocoder.projects.write(name, { 'c.txt': 'c\n' })).hint || ''), 'not in a round')
+  const edit = function () { return gocoder.projects.edit(name, [{ file: 'a.txt', old: 'a', new: 'A' }]) }
+  let got = await edit()
+  t.equal(got.error.kind, 'plan', 'no round')
+  t.match(got.hint, /gocoder\.rounds\.start/)
+  round = { id: 'r', state: 'working' }
+  got = await edit()
+  t.equal(got.error.kind, 'plan', 'no plan')
+  t.match(got.hint, /gocoder\.rounds\.plan/)
+  round.plan = { state: 'waiting', files: ['a.txt'], changes: 'A' }
+  t.match((await edit()).hint, /gocoder\.rounds\.answer/)
+  round.plan.state = 'changes'
+  round.plan.feedback = 'Not a.txt.'
+  t.match((await edit()).hint, /Not a\.txt\./)
+  t.equal(easyfs.readTextFile('/' + PROJECTS + '/' + name + '/a.txt'), 'a\n', 'nothing changed')
+  round.plan.state = 'approved'
+  got = await edit()
+  t.ok(got.ok, 'approved')
+  t.equal(got.hint, undefined)
+  t.match((await gocoder.projects.write(name, { 'c.txt': 'c\n' })).hint, /Not in the plan the person approved: c\.txt/)
 })
 
 test('gocoder.repo.check asks commit.gocoder.io whether a commit would be taken, before any work', async function (t) {
@@ -158,6 +175,7 @@ test('a project opened again from its repository keeps what never goes to GitHub
   for (const file of Object.keys(source)) { files[file] = { text: source[file] }; shas[file] = await sha(source[file]) }
   t.stub(window, 'github', async function (op, args) { return { repo: args.repo, ref: 'main', commit: 'c', files: files, shas: shas, same: [], skipped: [] } })
   t.ok((await gocoder.repo.open('o/r', { project: name })).ok, 'opened')
+  t.stub(rounds, 'currentRound', function () { return { id: 'r', state: 'working', plan: { state: 'approved', files: [] } } }) // the person approved the plan
   await gocoder.projects.write(name, { 'supabase/functions/.env': 'KEY=1\n', 'main.ts': 'changed\n', 'new.ts': 'y\n' })
   easyfs.writeFile('/' + dir + '/.gocoder/rules.md', 'mine\n')
   const again = await gocoder.repo.open('o/r', { project: name, replace: true })
