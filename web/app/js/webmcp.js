@@ -337,7 +337,7 @@
     },
     {
       name: 'commit_github_repo', title: 'Commit the changes of a GitHub project', // it changes GitHub, so it has no readOnlyHint
-      description: 'Commits all the changes of a project of open_github_repo to GitHub as one commit. Only after the person has seen diff_github_repo and said yes: committing is their decision. GoCoder commits to its own repository only on the branch test, and to others on any branch except the default branch and those that GitHub protects: use one whose name starts with gocoder/, which the person merges, unless they name another. If a changed file has changed on GitHub since, nothing is committed and error.kind is conflict.',
+      description: 'Asks the person to commit all the changes of a project of open_github_repo to GitHub as one commit: it shows them as a review in the page, with Approve & commit, and the person decides there (Doug 2026-12-19: only the person commits). Use gocoder.rounds.answer to wait for their answer. GoCoder commits to its own repository only on the branch test, and to others on any branch except the default branch and those that GitHub protects: use one whose name starts with gocoder/, which the person merges, unless they name another. If a changed file has changed on GitHub since, nothing is committed and error.kind is conflict.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -347,7 +347,10 @@
         },
         required: ['project', 'message', 'branch'],
       },
-      execute: function (input) { return gocoder.repo.commit(input.project, { message: input.message, branch: input.branch }) },
+      execute: async function (input) {
+        if (!(await gocoder.rounds.status()).round) await gocoder.rounds.start(input.message)
+        return gocoder.rounds.review({ project: input.project, branch: input.branch, message: input.message })
+      },
     },
   ]
 

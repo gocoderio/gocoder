@@ -17,6 +17,9 @@ const rounds = (function () {
   let pending = null // the person's answer to the last review, once they have given it
   let only = '' // the rounds that the drawer shows: of this project, '.' for GoCoder itself, or '' for all
   const waiting = [] // the calls of gocoder.rounds.answer that wait for it
+  // True only while Approve & commit commits (Doug 2026-12-19): gocoder.repo.commit and
+  // gocoder.self.commit refuse every other call, so an agent never commits by itself.
+  let approving = false
 
   const load = function () {
     try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
@@ -349,9 +352,15 @@ const rounds = (function () {
     let result = { answer: answer }
     if (answer === 'approved') {
       note.textContent = 'Committing \u2026'
-      const made = round.project
-        ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
-        : await gocoder.self.commit({ message: text })
+      let made
+      approving = true
+      try {
+        made = round.project
+          ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
+          : await gocoder.self.commit({ message: text })
+      } finally {
+        approving = false
+      }
       if (!made.ok) {
         const still = ' You can still discard the round, or send it back to the agent.'
         if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
@@ -485,6 +494,10 @@ const rounds = (function () {
       return { ok: false, error: { kind: 'paused', message: 'The person has taken over in the page, so ' + name + ' did not run.',
         hint: 'Wait until gocoder.rounds.status() says paused: false, then go on.' } }
     },
+    // approving is true only while the person's Approve & commit commits: see personCommits in github.js.
+    approving: function () { return approving },
+    // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
+    currentRound: function () { return current() },
     api: function () {
       return {
         start: async function (goal) {

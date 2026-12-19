@@ -10,6 +10,15 @@
 const GITHUB_PAGE = 'https://commit.gocoder.io'
 const REPO_META = '.gocoder/repo.json' // in a project from gocoder.repo.open: where its files came from
 
+// personCommits (Doug 2026-12-19): only the person commits, with Approve & commit in a round's review.
+// An agent's own gocoder.repo.commit or gocoder.self.commit is refused with error.kind round, and the
+// hint says how to ask for the commit instead. rounds.approving() is true only while that button commits.
+function personCommits(call) {
+  if (typeof rounds !== 'undefined' && rounds.approving()) return
+  throw new ApiError('round', call + ': only the person commits, with Approve & commit in a round',
+    'Start a round with gocoder.rounds.start(goal) before you change the files, and end it with gocoder.rounds.review({ project, branch, message, summary }), for GoCoder itself without project: the person sees the changes there and commits them. When the person says "commit it", open the review.')
+}
+
 let githubFrame = null
 let githubReady = null
 let githubLast = 0
@@ -549,6 +558,7 @@ function repoApi() {
       showProjectList()
       return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped, kept: kept,
         rules: rulesFilesOf(projectFiles(dir)), // for an agent to read first: gocoder.projects.rules
+        hint: 'Read its rules first: gocoder.projects.rules("' + name + '"). Before you change its files, start a round: gocoder.rounds.start(goal); end it with gocoder.rounds.review. The person commits, with Approve & commit: an agent never does.',
         timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 
@@ -651,6 +661,7 @@ function repoApi() {
     // out only where the project is on a branch of GoCoder's own, gocoder/...: it may be on somebody's
     // branch, or a tag, and a commit goes there only when the call says so.
     commit: apiCall(async function (name, options) {
+      personCommits('gocoder.repo.commit')
       options = options || {}
       const c = await repoChanges(name)
       const branch = options.branch || (String(c.meta.ref).startsWith('gocoder/') ? c.meta.ref : null)
@@ -765,6 +776,7 @@ async function diffSelf(options) {
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
 // one commit. test.gocoder.io has it when a person runs scripts/deploy-test.sh.
 async function commitSelf(options) {
+  personCommits('gocoder.self.commit')
   options = options || {}
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')

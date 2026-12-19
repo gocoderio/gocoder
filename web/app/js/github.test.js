@@ -75,6 +75,7 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
     easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: ref, commit: 'c', base: { 'a.txt': 'old' } }))
   }
   const sent = []
+  t.stub(rounds, 'approving', function () { return true }) // as Approve & commit does
   t.stub(window, 'github', async function (op, args) { sent.push(op + ' ' + args.branch); return { commit: 'n', branch: args.branch } })
   for (const ref of ['main', 'dev', 'v1.0', 'gocoder-x']) {
     openedAt(ref)
@@ -89,6 +90,38 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   openedAt('dev')
   t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'dev' })).ok, 'a branch that the call gives')
   t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
+})
+
+test('only the person commits: an agent\'s own gocoder.repo.commit and gocoder.self.commit are refused', async function (t) {
+  const name = 'jstest-commitround'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'new\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'gocoder/fix', commit: 'c', base: { 'a.txt': 'old' } }))
+  const sent = []
+  t.stub(window, 'github', async function (op, args) { sent.push(op); return { commit: 'n', branch: args.branch } })
+  const got = await gocoder.repo.commit(name, { message: 'm' })
+  t.equal(got.ok, false)
+  t.equal(got.error.kind, 'round')
+  t.match(got.hint, /gocoder\.rounds\.start/)
+  const self = await gocoder.self.commit({ message: 'm' })
+  t.equal(self.ok, false)
+  t.equal(self.error.kind, 'round')
+  t.deepEqual(sent, [], 'nothing went to GitHub')
+})
+
+test('a change to a project from GitHub outside a round says so in its result', async function (t) {
+  const name = 'jstest-roundhint'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'a\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  t.stub(rounds, 'currentRound', function () { return null })
+  const plain = await gocoder.projects.write(name, { 'b.txt': 'b\n' })
+  t.ok(!/No round is open/.test(plain.hint || ''), 'not for a project of this browser')
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'main', commit: 'c', base: {} }))
+  t.match((await gocoder.projects.edit(name, [{ file: 'a.txt', old: 'a', new: 'A' }])).hint, /No round is open/)
+  t.stub(rounds, 'currentRound', function () { return { id: 'r', state: 'working' } })
+  t.ok(!/No round is open/.test((await gocoder.projects.write(name, { 'c.txt': 'c\n' })).hint || ''), 'not in a round')
 })
 
 test('gocoder.repo.check asks commit.gocoder.io whether a commit would be taken, before any work', async function (t) {

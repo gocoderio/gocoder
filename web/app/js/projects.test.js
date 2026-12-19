@@ -21,6 +21,33 @@ test('outlineOf lists what Go defines', function (t) {
     ['4 const A', '5 const B', '8 type T', '10 method M', '12 func main', '15 var v'])
 })
 
+test('outlineOf lists what TypeScript defines', function (t) {
+  const found = outlineOf('x.tsx', ['export function A() {', 'export default function B() {', 'export const c = 1', 'interface D {', 'export type E = string', 'enum F { X }', 'class G {', '  private m(x: number): string {', '  }', '}', 'const h = () => 1'].join('\n'))
+  t.deepEqual(found.map(function (d) { return d.kind + ' ' + d.name }), ['function A', 'function B', 'const c', 'interface D', 'type E', 'enum F', 'class G', 'member m', 'const h'])
+})
+
+test('gocoder.projects.read reads several files in one call, and names one it cannot read', async function (t) {
+  const name = 'jstest-readmany'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'one\ntwo\n', 'b.txt': 'three\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const got = await gocoder.projects.read(name, ['a.txt', 'b.txt', 'c.txt'], { lines: 1 })
+  t.ok(got.ok)
+  t.deepEqual(got.files.map(function (f) { return f.ok === false ? 'missing ' + f.file : f.file + ' ' + f.text }), ['a.txt 1\tone', 'b.txt 1\tthree', 'missing c.txt'])
+  t.equal((await gocoder.projects.read(name, [])).ok, false)
+})
+
+test('gocoder.projects.rules gives GoCoder\'s own rules with the project\'s', async function (t) {
+  const name = 'jstest-agentrules'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'AGENTS.md': 'be kind\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const got = await gocoder.projects.rules(name)
+  t.equal(got.files[0].text, 'be kind\n')
+  t.match(got.gocoder.join(' '), /Only the person commits/)
+  t.deepEqual((await gocoder.agentRules()).rules, got.gocoder)
+})
+
 test('outlineOf lists what JavaScript defines', function (t) {
   const found = outlineOf('x.js', [
     'const X = 1',

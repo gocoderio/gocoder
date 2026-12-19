@@ -2447,8 +2447,14 @@ window.gocoder = (function () {
             changed: p.lastRun ? p.modified > p.lastRun.time : true, rules: p.rules }
         }),
         storage: storage,
-        hint: 'Before you change a project, read its rules for an agent, the files in rules: await gocoder.projects.rules(name) gives their text.',
+        hint: 'Before you change a project, read its rules for an agent, the files in rules: await gocoder.projects.rules(name) gives their text, with GoCoder\'s own. ' +
+          'Change a project from GitHub, or GoCoder itself, in a round (gocoder.rounds.start), and let the person commit from its review: an agent never commits. ' +
+          'Each call costs you a round trip: get what you need in few calls, such as gocoder.projects.read(name, [files]).',
       }
+    },
+    // agentRules resolves to GoCoder's own rules for an agent (AGENT_RULES in projects.js, Doug 2026-12-19).
+    agentRules: async function () {
+      return { ok: true, error: null, rules: AGENT_RULES, hint: 'gocoder.projects.rules(name) gives these with the project\'s own rules.' }
     },
     // version changes when anything on the page or in llms.txt does.
     version: GOCODER_VERSION,

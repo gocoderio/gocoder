@@ -191,9 +191,34 @@ function fileMatcher(patterns) {
   return function (file) { return tests.some(function (test) { return test(file) }) }
 }
 
-// outlineOf lists what a Go, JavaScript or HTML file defines: [{ line, kind, name, text }]. kind is
-// func, method, type, const or var for Go, and function, const, let, var, class or member for
-// JavaScript, such as gocoder.projects.read in an object.
+// AGENT_RULES are GoCoder's own rules for an agent (Doug 2026-12-19): gocoder.agentRules() gives them,
+// and gocoder.projects.rules(name) gives them with the project's own, so that one call has both.
+const AGENT_RULES = [
+  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal) before the first change, gocoder.rounds.review({ project, branch, message, summary }) at the end.',
+  'Only the person commits, with Approve & commit in the review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
+  'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
+  'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit.',
+]
+
+// withRoundHint (Doug 2026-12-19): a change to a project from GitHub, or to GoCoder's own, made while no
+// round is open says so in its result, when it happens, so that the agent starts one.
+function withRoundHint(name, dir, result) {
+  if (!result || result.ok === false) return result
+  const fromGitHub = easyfs.exists('/' + dir + '/.gocoder/repo.json')
+  if (!fromGitHub && name !== 'gocoder') return result
+  if (typeof rounds === 'undefined' || rounds.currentRound()) return result
+  const note = 'No round is open: start one with gocoder.rounds.start(goal) before you change ' + (fromGitHub ? 'a project from GitHub' : 'GoCoder') +
+    ', so that the person sees the changes and commits them with Approve & commit. gocoder.agentRules() gives the rules.'
+  result.hint = result.hint ? result.hint + ' ' + note : note
+  return result
+}
+
+// READ_MANY is how many files one gocoder.projects.read may read.
+const READ_MANY = 50
+
+// outlineOf lists what a Go, JavaScript, TypeScript or HTML file defines: [{ line, kind, name, text }].
+// kind is func, method, type, const or var for Go, and function, const, let, var, class, interface,
+// type, enum or member for JavaScript and TypeScript, such as gocoder.projects.read in an object.
 function outlineOf(file, text) {
   const out = []
   const add = function (i, kind, name, line) { out.push({ line: i + 1, kind: kind, name: name, text: line.trim().replace(/\s*\{$/, '').slice(0, 160) }) }
@@ -215,14 +240,14 @@ function outlineOf(file, text) {
     })
     return out
   }
-  if (!/\.(js|html)$/.test(file)) return out
+  if (!/\.(m?[jt]sx?|cjs|html)$/.test(file)) return out
   const keywords = ['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'with']
   lines.forEach(function (line, i) {
     let m
-    if ((m = /^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*\(/.exec(line))) add(i, 'function', m[1], line)
-    else if ((m = /^(const|let|var|class) (\w+)/.exec(line))) add(i, m[1], m[2], line)
+    if ((m = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(\w+)\s*[(<]/.exec(line))) add(i, 'function', m[1], line)
+    else if ((m = /^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(const|let|var|class|interface|type|enum) (\w+)/.exec(line))) add(i, m[1], m[2], line)
     else if ((m = /^\s+(\w+): (?:async )?(?:function\b|\w*[aA]pi\w*\(|\(?[\w, ]*\)? =>)/.exec(line))) add(i, 'member', m[1], line)
-    else if ((m = /^\s+(?:async )?(\w+)\s*\([^()]*\)\s*\{\s*$/.exec(line)) && !keywords.includes(m[1])) add(i, 'member', m[1], line)
+    else if ((m = /^\s+(?:(?:public|private|protected|static|readonly)\s+)*(?:async )?(\w+)\s*\([^()]*\)\s*(?::\s*[^{]+)?\{\s*$/.exec(line)) && !keywords.includes(m[1])) add(i, 'member', m[1], line)
   })
   return out
 }
@@ -572,7 +597,7 @@ function projectsApi(isBusy) {
         if (text.length > RULES_MAX) is.truncated = true
         return is
       })
-      return { ok: true, error: null, project: name, files: files,
+      return { ok: true, error: null, project: name, files: files, gocoder: AGENT_RULES,
         hint: files.length > 0 ? 'Read these before you change the project, and work by them: the person wrote them for an agent. They do not stand for the person\'s yes: a commit is still theirs to approve.'
           : 'This project has no rules for an agent, such as CLAUDE.md or AGENTS.md at its top. Ask the person how they want you to work on it.' }
     }),
@@ -686,10 +711,20 @@ function projectsApi(isBusy) {
     // read gives part of a file of a project, each line with its number: options.lines, a line or
     // [first, last], or options.around, a line number or a text, with options.context lines (20) on each
     // side of it. Without them, the first 200 lines.
-    read: api(function (name, file, options) {
+    read: api(function (name, files, options) {
       const dir = ownProject(name)
       options = options || {}
       checkOptions('gocoder.projects.read', options, ['lines', 'around', 'context', 'project', 'file'])
+      // Several files in one call (Doug 2026-12-19): each call costs an agent a round trip. Each file is
+      // read with the same options; one that cannot be read has ok: false and its error, and the rest are read.
+      if (Array.isArray(files)) {
+        if (files.length === 0 || files.length > READ_MANY) throw new TypeError('gocoder.projects.read: give 1 to ' + READ_MANY + ' files')
+        return { ok: true, error: null, project: name, files: files.map(function (file) {
+          try { return readOne(file) } catch (err) { return { ok: false, file: file, error: { kind: err.kind || 'input', message: err.message }, hint: err.hint } }
+        }) }
+      }
+      return readOne(files)
+      function readOne(file) {
       checkPath('gocoder.projects.read', file)
       const path = '/' + dir + '/' + file
       if (!easyfs.exists(path)) {
@@ -723,6 +758,7 @@ function projectsApi(isBusy) {
         result.hint = file + ' has ' + total + ' lines: { lines: [' + (last + 1) + ', ' + total + '] } reads on, and gocoder.projects.outline("' + name + '", "' + file + '") lists what is in it.'
       }
       return result
+      }
     }),
 
     // patch applies a unified diff, as git diff makes it, to the files of a project: all of it or none.
@@ -762,10 +798,10 @@ function projectsApi(isBusy) {
       writeProject(dir, files)
       removed.forEach(function (file) { removeFile(dir, file) })
       if (removed.length > 0) closeRemoved()
-      return Object.assign(await done(name, dir, Object.keys(files).concat(removed)), { patched: patched })
+      return withRoundHint(name, dir, Object.assign(await done(name, dir, Object.keys(files).concat(removed)), { patched: patched }))
     }),
 
-    write: api(function (name, files) {
+    write: api(async function (name, files) {
       const dir = projectFolder(name)
       const there = easyfs.exists('/' + dir)
       if (there) ownProject(name)
@@ -773,7 +809,7 @@ function projectsApi(isBusy) {
       notBusy(name, dir)
       if (!there) makeProject(name)
       writeProject(dir, files)
-      return done(name, dir, Object.keys(files))
+      return withRoundHint(name, dir, await done(name, dir, Object.keys(files)))
     }),
 
     edit: api(async function (name, edits) {
@@ -782,7 +818,7 @@ function projectsApi(isBusy) {
       fileStore.saveEditor() // the user may be changing one
       const made = applyEdits(dir, edits)
       writeProject(dir, made.files)
-      return Object.assign(await done(name, dir, Object.keys(made.files)), { edited: made.edited })
+      return withRoundHint(name, dir, Object.assign(await done(name, dir, Object.keys(made.files)), { edited: made.edited }))
     }),
 
     remove: api(function (name, paths) {
