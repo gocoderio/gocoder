@@ -237,6 +237,33 @@ test('who allowed only gocoder/ branches is asked again for another branch', asy
   isRefused(await commitTo('o/r', 'main', undefined, false), /default branch/)
 })
 
+// checkOn asks the page, as GoCoder does before a round's work, whether a commit of repo to branch would be taken.
+async function checkOn(repo, branch, { any = true, allowed = true, branches } = {}) {
+  const shared = browser()
+  signedIn(shared)
+  if (allowed) shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: [repo.toLowerCase()], any: any ? [repo.toLowerCase()] : undefined }))
+  const gh = github({ 'a.txt': 'old' }, false, branches)
+  const [result] = await Promise.allSettled([tab(shared, '/', gh.fetch, true).run('check(' + JSON.stringify({ repo, branch }) + ')')])
+  return { ok: result.value, err: result.reason, wrote: gh.asked.filter((line) => !line.startsWith('GET ')) }
+}
+
+test('check answers before any work as a commit would, and writes nothing', async () => {
+  const yes = await checkOn('o/r', 'dev')
+  assert.deepEqual(yes.ok, { repo: 'o/r', branch: 'dev', ok: true })
+  assert.deepEqual(yes.wrote, [])
+  const old = await checkOn('o/r', 'test', { any: false })
+  assert.equal(old.err?.kind, 'permission')
+  assert.match(old.err.message, /before 17 December 2026/)
+  assert.match(old.err.details.allow, /\/allow\?repo=o\/r$/)
+  assert.deepEqual(old.wrote, [])
+  assert.equal((await checkOn('o/r', 'gocoder/fix', { any: false })).ok?.ok, true, 'an old allowance still covers gocoder/ branches')
+  const never = await checkOn('o/r', 'dev', { allowed: false })
+  assert.equal(never.err?.kind, 'permission')
+  assert.match(never.err.message, /has not allowed GoCoder to use o\/r yet/)
+  isRefused({ err: (await checkOn('o/r', 'main')).err, wrote: [] }, /default branch/)
+  assert.equal((await checkOn('gocoderio/gocoder', 'test', { any: false })).ok?.ok, true)
+})
+
 test('GoCoder itself takes commits only on test', async () => {
   for (const repo of ['gocoderio/gocoder', 'GoCoderIO/GoCoder']) {
     assert.equal((await commitTo(repo, 'test')).made?.commit, 'new')

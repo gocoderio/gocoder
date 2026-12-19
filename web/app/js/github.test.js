@@ -91,6 +91,27 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
 })
 
+test('gocoder.repo.check asks commit.gocoder.io whether a commit would be taken, before any work', async function (t) {
+  const name = 'jstest-check'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'a\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'test', commit: 'c', base: {} }))
+  const sent = []
+  let answer = async function (op, args) { return { repo: args.repo, branch: args.branch, ok: true } }
+  t.stub(window, 'github', async function (op, args) { sent.push(op + ' ' + args.repo + ' ' + args.branch); return answer(op, args) })
+  const yes = await gocoder.repo.check(name, { branch: 'test' })
+  t.deepEqual([yes.ok, yes.checked, yes.repo, yes.branch], [true, true, 'o/r', 'test'])
+  t.deepEqual(sent, ['check o/r test'])
+  answer = async function (op, args) { throw new ApiError('permission', 'not yet', 'The person allows it.', { repo: args.repo, allow: 'https://commit.gocoder.io/allow?repo=o/r' }) }
+  const no = await gocoder.repo.check(name, { branch: 'test' })
+  t.deepEqual([no.ok, no.error.kind, no.error.allow], [false, 'permission', 'https://commit.gocoder.io/allow?repo=o/r'])
+  answer = async function (op) { throw new ApiError('input', 'there is no ' + JSON.stringify(op)) }
+  const older = await gocoder.repo.check(name, { branch: 'test' })
+  t.deepEqual([older.ok, older.checked], [true, false], 'an older commit page cannot check: no error')
+  t.equal((await gocoder.repo.check(name)).error.kind, 'input', 'opened at test, which is not a gocoder/ branch: give the branch')
+})
+
 test('a project opened again from its repository keeps what never goes to GitHub; another repository does not get it', async function (t) {
   const name = 'jstest-replace'
   const dir = PROJECTS + '/' + name

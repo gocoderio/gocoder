@@ -289,7 +289,35 @@ const rounds = (function () {
     bar.appendChild(buttons)
     view.querySelector('.dvHead').after(bar)
     document.title = '● Review ready — ' + document.title.replace(/^● Review ready — /, '')
-    return { ok: true }
+    return { ok: true, check: await commitCheck(round, bar) }
+  }
+
+  // commitCheck asks, as the review opens, whether its commit would be taken (Doug 2026-12-18: a
+  // permission found only at Approve cost a round), and says so in the review when not. The permission's
+  // card shows itself (js/github.js). It resolves to null when the commit would be taken, or could not be
+  // checked, else to the error.
+  // Only what the person or the branch must change is said: when commit.gocoder.io is slow or cannot be
+  // reached, the commit itself will say, and the review does not wait more than CHECK_WAIT for it.
+  const CHECK_WAIT = 8000
+  const CHECK_SAYS = ['permission', 'refused', 'signin', 'denied']
+  function commitCheck(round, bar) {
+    const asked = (async function () {
+      let got
+      try {
+        got = round.project
+          ? await gocoder.repo.check(round.project, { branch: round.branch })
+          : { ok: true, checked: await checkCommit('gocoderio/gocoder', 'test') }
+      } catch (err) {
+        got = { ok: false, error: { kind: err.kind || 'internal', message: err.message }, hint: err.hint }
+      }
+      if (got.ok || !CHECK_SAYS.includes(got.error.kind)) return null
+      const words = got.error.kind === 'permission'
+        ? 'Allow GoCoder first, in the box at the bottom of the page, or this commit will be refused: ' + got.error.message + '.'
+        : 'This commit would not be taken: ' + got.error.message + '.' + (got.hint ? ' ' + got.hint : '')
+      if (bar.isConnected) bar.querySelector('.rvNote').after(element('div', words, 'rvDeploy rvCheck'))
+      return got.error
+    })()
+    return Promise.race([asked, new Promise(function (resolve) { setTimeout(function () { resolve(null) }, CHECK_WAIT) })])
   }
 
   // busy shows on the button that the person clicked that it works, with a spinner, until done is called.
@@ -490,6 +518,10 @@ const rounds = (function () {
           const shown = await showReview(current())
           if (!shown.ok) return shown
           after.chime() // not when the page shows it again after a load
+          if (shown.check) {
+            return { ok: true, error: null, id: round.id, state: 'review', commitCheck: shown.check,
+              hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
+          }
           return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page. gocoder.rounds.answer({ wait }) waits for it.' }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.

@@ -97,7 +97,7 @@ function needAllowed(repo, otherBranch) {
   const known = allowed().includes(repo.toLowerCase())
   if (known && !(otherBranch && onlyOwnBranches(repo))) return
   const address = location.origin + '/allow?repo=' + encodeURIComponent(repo).replace('%2F', '/')
-  throw new Failure('permission', known ? 'the person has allowed GoCoder to commit to ' + repo + ' only on branches whose names start with gocoder/'
+  throw new Failure('permission', known ? 'the person allowed GoCoder to use ' + repo + ' in this browser before 17 December 2026, when that let it commit only on branches whose names start with gocoder/: they allow it once more for the other branches'
     : 'the person has not allowed GoCoder to use ' + repo + ' yet',
     'The person opens ' + address + ' and allows it, once for each repository in a browser. An agent cannot do that for them. Then try again.', { repo: repo, allow: address })
 }
@@ -358,6 +358,19 @@ async function blobSha(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
 }
 
+// check says, before any work, whether a commit of repo to branch would be taken: the same checks as
+// commit, in its order, without committing. It answers { repo, branch, ok: true }, or fails as commit would.
+async function check(args) {
+  const repo = repoName(args.repo)
+  const branch = String(args.branch || '')
+  checkName(repo, branch)
+  if (!(await token())) throw new Failure('signin', 'not signed in to GitHub', 'The person signs in at ' + location.origin + '/signin. An agent cannot do it for them.')
+  needAllowed(repo)
+  await checkBranch(repo, branch)
+  if (!branch.startsWith('gocoder/')) needAllowed(repo, true)
+  return { repo: repo, branch: branch, ok: true }
+}
+
 function status() {
   const tokens = load()
   const now = Date.now()
@@ -369,6 +382,7 @@ const OPS = {
   status: status,
   read: read,
   commit: commit,
+  check: check,
   signOut: function () { signOut(); return status() },
 }
 

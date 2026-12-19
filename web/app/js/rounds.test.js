@@ -2,8 +2,10 @@
 // of GoCoder, with storage of their own, so that their rounds are not the person's.
 
 // openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
-async function openReview(t, summary, hear) {
+async function openReview(t, summary, hear, ownGithub) {
   if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
+  // The review asks commit.gocoder.io whether its commit would be taken: a test answers for it.
+  if (!ownGithub) t.stub(window, 'checkCommit', async function () { return true })
   t.stub(gocoder.self, 'diff', async function () {
     return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n', truncated: false }
   })
@@ -37,6 +39,32 @@ test('Approve spins, and nothing moves while it commits', async function (t) {
   t.match(bar.querySelector('.rvNote').textContent, /only a test/)
 })
 
+test('the review says at once when GoCoder may not commit there yet, before the person approves', async function (t) {
+  const asked = []
+  t.stub(window, 'github', async function (op, args) {
+    asked.push(op + ' ' + args.repo + ' ' + args.branch)
+    if (op === 'check') throw new ApiError('permission', 'the person has not allowed GoCoder to use ' + args.repo + ' yet', 'The person allows it.', { repo: args.repo, allow: 'https://commit.gocoder.io/allow?repo=' + args.repo })
+    throw new Error('only check, not ' + op)
+  })
+  const bar = await openReview(t, undefined, undefined, true)
+  t.deepEqual(asked, ['check gocoderio/gocoder test'])
+  const warn = bar.querySelector('.rvCheck')
+  t.ok(warn, 'a warning in the review')
+  t.match(warn.textContent, /Allow GoCoder first/)
+  t.match(warn.textContent, /has not allowed GoCoder to use gocoderio\/gocoder yet/)
+})
+
+test('a review whose commit would be taken shows no warning, and an older commit page is no error', async function (t) {
+  t.stub(window, 'github', async function (op, args) { return { repo: args.repo, branch: args.branch, ok: true } })
+  const bar = await openReview(t, undefined, undefined, true)
+  t.equal(bar.querySelector('.rvCheck'), null)
+  await gocoder.rounds.end()
+  document.querySelector('#diffView').remove()
+  t.stub(window, 'github', async function (op) { throw new ApiError('input', 'there is no ' + JSON.stringify(op)) })
+  const again = await openReview(t, undefined, undefined, true)
+  t.equal(again.querySelector('.rvCheck'), null, 'a commit page without check: the commit itself will say')
+})
+
 test('whereTo names the repository and the branch that a round commits to', function (t) {
   t.equal(rounds.whereTo({ project: null, branch: 'test' }), 'gocoderio/gocoder · test')
   t.equal(rounds.whereTo({ project: 'app', repo: 'someone/app', branch: 'gocoder/fix' }), 'someone/app · gocoder/fix')
@@ -50,6 +78,7 @@ test('the review of a project names its repository on the button, and the list o
   const name = 'jstest-round'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false, toDeploy: { functions: ['send-mail'], migrations: [] } } })
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
   await gocoder.rounds.start('A round of a test, for a project')
@@ -113,6 +142,7 @@ test('after a commit, the page of the project shows again', async function (t) {
   const name = 'jstest-round-page'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
   t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
   // The tabs Code and Page of a project's page (js/webpage.js), as they are while the page is open.
@@ -138,6 +168,7 @@ test('after a commit, the page of the project is built and shown when it is not 
   const name = 'jstest-round-build'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'index.html': '<div id="root"></div>', 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
   t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
   const built = []

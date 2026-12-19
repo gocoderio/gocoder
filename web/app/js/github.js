@@ -177,6 +177,19 @@ function askPermission(wanted) {
   document.body.appendChild(card)
 }
 
+// checkCommit asks commit.gocoder.io whether a commit of repo to branch would be taken, and resolves to
+// true, or to false where the commit page is older than its check. A refusal or a missing permission is
+// an ApiError, as the commit's would be, and github() shows a permission's card.
+async function checkCommit(repo, branch) {
+  try {
+    await github('check', { repo: repo, branch: branch }, 20000)
+    return true
+  } catch (err) {
+    if (err && err.kind === 'input' && /^there is no "check"/.test(err.message)) return false
+    throw err
+  }
+}
+
 const COMMIT_WAIT = 600000 // milliseconds: each file of a commit is a request, and one that goes on after this is not known here
 
 // blobSha is the name that git gives a file with these bytes.
@@ -616,6 +629,22 @@ function repoApi() {
       const result = { ok: true, error: null, project: name, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(), timing: timing() }
       if (conflicts.length) result.hint = 'These files changed here and on GitHub, so they stay as they are here: ' + conflicts.join(', ') + '. A commit of them is refused until they are made again on GitHub\'s version: gocoder.repo.diff shows them.'
       return savedTo(result)
+    }),
+
+    // check asks commit.gocoder.io whether a commit of the project to options.branch would be taken: the
+    // same checks as commit, without committing, before any work is done (Doug 2026-12-18: a permission
+    // found only at Approve cost a round). Where the person must allow GoCoder first, github() shows them
+    // the card now. An older commit page that cannot check is no error: checked is false, and the commit
+    // itself will say.
+    check: apiCall(async function (name, options) {
+      options = options || {}
+      let meta = null
+      try { meta = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + name + '/' + REPO_META)) } catch (err) {}
+      if (!meta || !meta.repo) throw new ApiError('input', 'gocoder.repo.check: ' + name + ' is not a project from GitHub', 'gocoder.repo.open makes one.')
+      const branch = options.branch || (String(meta.ref).startsWith('gocoder/') ? meta.ref : null)
+      if (!branch) throw new ApiError('input', 'gocoder.repo.check: give the branch to commit to, such as "gocoder/fix-tests"', 'The project was opened at "' + meta.ref + '".')
+      const checked = await checkCommit(meta.repo, branch)
+      return { ok: true, error: null, project: name, repo: meta.repo, branch: branch, checked: checked }
     }),
 
     // commit commits what has changed in such a project as one commit, on options.branch. That can be left
