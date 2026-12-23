@@ -152,6 +152,7 @@ const reviewer = (function () {
   function whyNot(round, diff) {
     if (!round || round.state !== 'review') return 'no round waits for a review'
     if (round.project || round.branch !== 'test') return 'the person reviews this one: a second chat reviews only GoCoder itself, for the branch test'
+    if (typeof round.forPerson === 'string') return round.forPerson
     if (round.forPerson) return 'the person keeps this round for themselves'
     if ((round.reviews || []).filter(function (r) { return r.answer === 'send_back' }).length >= MAX_BACK) return 'the round was sent back ' + MAX_BACK + ' times, so the person decides'
     if (!round.plan || round.plan.state !== 'approved') return 'the person has not approved a plan of this round'
@@ -203,7 +204,7 @@ const reviewer = (function () {
     if (!state || !round || round.state !== 'review') return
     const first = !begun(round)
     keep({ activity: { key: keyOf(round), words: words } })
-    if (first) rounds.tell('start', 'The second chat has started on this review: ' + round.goal)
+    if (first && rounds.secondHas(round.id)) rounds.tell('start', 'The second chat has started on this review: ' + round.goal)
   }
   const clock = function (at) { return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }
   const inMinutes = function (at) {
@@ -226,7 +227,7 @@ const reviewer = (function () {
     const ago = Date.now() - state.heard
     if (begun(round) && ago < 5 * MINUTE) return state.activity.words + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '')
     if (late(round)) return 'It was last here at ' + clock(state.heard) + ', and is late. Look in its chat: it may wait for a yes from you. Or answer here.'
-    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It comes soon.')
+    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It has not said when it looks next.')
   }
   let lastAnswer = null // { round, result } of the last approval
 

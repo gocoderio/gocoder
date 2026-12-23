@@ -1,0 +1,80 @@
+// Tests of web/app/js/deploys.js: gocoder.self.jsTest() runs them in a preview of GoCoder. No test deploys, or
+// asks GitHub anything.
+
+test('a workflow says where a project can be deployed, and from which branch', function (t) {
+  const of = function (text) { return deploys.targetsOf([text], 'dev').map(function (x) { return [x.name, x.to, x.from, x.site] }) }
+  t.deepEqual(of('on:\n  push:\n    branches: [deploy/test, "deploy/production"]\n'), [['test', 'deploy/test', 'dev', ''], ['production', 'deploy/production', 'dev', '']])
+  t.deepEqual(of('# deploy/test  https://test.example.com, from the branch next\n# deploy/live https://example.com, from main.\non:\n  push:\n    branches:\n      - deploy/*\n'),
+    [['test', 'deploy/test', 'next', 'https://test.example.com'], ['live', 'deploy/live', 'main', 'https://example.com']])
+  t.deepEqual(of("on:\n  push:\n    branches: ['deploy/**']\n"), [['production', 'deploy/production', 'dev', '']])
+  t.deepEqual(of('on:\n  push:\n    branches: [main] # not deploy/test\njobs: { a: { uses: x/deploy/y } }\n'), [])
+  t.deepEqual(of('on: workflow_dispatch\nrun: git switch deploy/test\n'), [])
+})
+
+test('the button Deploy shows for a project with such a workflow, says how it is, and opens the page where the person says yes', async function (t) {
+  const name = 'jstest-deploys'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const title = document.querySelector('#fileName').title
+  t.after(function () { document.querySelector('#fileName').title = title; return gocoder.projects.remove(name) })
+  await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "main", "commit": "c1" }' })
+  document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
+  await deploys.refresh()
+  t.equal(document.querySelector('#deployButton'), null, 'not without a workflow')
+  easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
+  easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('# deploy/test https://t.example.com\non: { push: { branches: [deploy/test] } }\n'))
+  t.stub(window, 'github', async function (op, args) { return { commit: args.ref === 'main' ? 'aaaaaaa1' : 'bbbbbbb1' } })
+  t.stub(window, 'fetch', async function (url) {
+    return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 2 } : { workflow_runs: [{ head_sha: 'bbbbbbb1', html_url: 'https://github.com/o/r/actions/runs/1', created_at: '2026-12-23T12:00:00Z', status: 'completed', conclusion: 'success' }] } } }
+  })
+  const opened = []
+  t.stub(window, 'open', function (to) { opened.push(to); return {} })
+  await deploys.refresh()
+  document.querySelector('#deployButton').click()
+  await t.wait(100)
+  const panel = document.querySelector('#deployPanel')
+  t.match(panel.textContent, /o\/r.*test.*https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
+  panel.querySelector('.dpGo').click()
+  t.deepEqual(opened, ['https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest'])
+  document.querySelector('#deployButton').click()
+  t.equal(document.querySelector('#deployPanel'), null)
+})
+
+test('the words for a deploy that runs, that failed, that is the newest, or that GitHub does not tell', function (t) {
+  const target = { from: 'main' }
+  const say = function (state) { return deploys.sayState(target, state) }
+  const run = { commit: 'aaaaaaa1', at: Date.now(), running: false, ok: true }
+  t.match(say({ live: null }), /Not deployed/)
+  t.match(say({ live: 'aaaaaaa1', head: 'aaaaaaa1', run: Object.assign({}, run, { running: true }) }), /being deployed/)
+  t.match(say({ live: 'aaaaaaa1', head: 'aaaaaaa1', run: Object.assign({}, run, { ok: false }) }), /failed.*live before/)
+  t.match(say({ live: 'aaaaaaa1', head: 'aaaaaaa1', run: run }), /^Live since .*newest commit of main/)
+  t.match(say({ live: 'aaaaaaa1', head: 'b', waiting: null, run: null }), /^Last sent: aaaaaaa\. It is not the newest/)
+})
+
+test('a deploy that the person started is followed until it is live, failed, or cannot be seen', async function (t) {
+  const told = []
+  t.stub(rounds, 'tell', function (kind, words, more) { told.push([kind, words + ' ' + more]) })
+  t.after(function () { return deploys.watch(null) })
+  let runs = []
+  let ok = true
+  t.stub(window, 'fetch', async function () { return { ok: ok, json: async function () { return { workflow_runs: runs } } } })
+  const run = function (status, conclusion) { return { head_sha: 'abcdef1', html_url: 'https://github.com/o/r/actions/runs/2', created_at: new Date().toISOString(), status: status, conclusion: conclusion } }
+  const start = function () { return deploys.watch({ repo: 'o/r', to: 'deploy/test', commit: 'abcdef1', at: Date.now(), site: '' }) }
+  await start()
+  t.match(document.querySelector('#deployButton').textContent, /Deploying test/)
+  await deploys.look()
+  runs = [run('in_progress', null)]
+  await deploys.look()
+  t.equal(told.length, 0)
+  runs = [run('completed', 'success')]
+  await deploys.look()
+  t.deepEqual([told[0][0], /o\/r is live on test/.test(told[0][1])], ['live', true])
+  await start()
+  runs = [run('completed', 'failure')]
+  await deploys.look()
+  t.deepEqual([told[1][0], /failed.*runs\/2/.test(told[1][1])], ['failed', true])
+  await start()
+  ok = false
+  await deploys.look()
+  t.deepEqual([told[2][0], /cannot see how it goes.*o\/r\/actions/.test(told[2][1])], ['needed', true])
+})

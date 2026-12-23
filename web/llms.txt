@@ -273,6 +273,8 @@ An agent that changes a project for a person works in rounds, which the person s
 - answer({ wait }) resolves when the person has answered, or after wait milliseconds with answered: false: then call it again. approved has commit and url: GoCoder committed it. changes has feedback, what the person wants: change that, and review again. discarded: the files are as they were before the round.
 - Never commit yourself: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call, with error.kind round, and commit only from the person's Approve & commit. When the person says "commit it", that means: open the review. A change to a project from GitHub, or to GoCoder, is refused until the person approves the round's plan. After a commit to GoCoder itself, the person's tab runs a build with it at once, as gocoder.self.use does, so that what they approved is what they use: the page loads again, so an agent that waits with answer gets its answer first, and then calls gocoder.status() again. A round's run, test and goTest results, and its diff, are kept for the person in Rounds, next to Examples. gocoder.rounds.list() gives them, and end({ note }) ends a round without a review.
 
+### Deploy
+A project from GitHub gets the button Deploy when it has a GitHub Actions workflow, in .github/workflows, that starts at push to branches deploy/<name>, such as deploy/test or deploy/production. It works for any host: the workflow does the deploy, with keys in the repository's settings on GitHub. The person clicks Deploy, sees which commits go out in a window of commit.gocoder.io, and says yes there: that moves the branch. An agent cannot do that, and a commit to a branch deploy/... is refused: tell the person that it is ready. A comment in the workflow such as "# deploy/test https://test.example.com, from the branch dev" says the site, and which branch goes out: without it, that is the branch that the project was opened from. The GitHub App may not change workflows, so the person adds that file on GitHub. An example is in commit/README.md of github.com/gocoderio/gocoder.
 ### A second chat that reviews
 
 The person can let another chat review the rounds of GoCoder itself: Rounds, Let a second chat review, gives a text to paste there. gocoder.rounds.status() then has reviewer: { on: true, heard }. For the agent that makes the changes nothing is different: review, then answer. An answer of the second chat has by: "reviewer" and its note.
@@ -360,6 +362,8 @@ What is new for scripts, by the day in gocoder.version.
 
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
+- The button Deploy puts a project live through its own GitHub workflow. Only the person can press it.
+- gocoder.rounds.review takes forPerson: "why", for a review that a second chat cannot do.
 - The page shows what a second chat does with a review, with notices and sounds, and rounds.review says when to start its reminder.
 - The person can let a second chat review the rounds of GoCoder itself. An answer to a review can have by: "reviewer" and a note.
 - gocoder.self.goTest runs all tests, also when the project has only those that were added or changed.

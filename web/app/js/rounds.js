@@ -104,6 +104,7 @@ const rounds = (function () {
     // The notices, which stay until the person closes them: see tell.
     '#roundNotices { position: fixed; right: 8px; bottom: 48px; width: min(380px, 92vw); z-index: 77; display: flex; flex-direction: column; gap: 6px; font: 13px/1.45 system-ui, sans-serif }',
     '#roundNotices .rnOne { box-sizing: border-box; padding: 8px 10px; background: #fff; border: 1px solid #ccc; border-left: 5px solid #1a73e8; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18) }',
+    '#roundNotices .rnOne.failed { border-left-color: #c5221f } #roundNotices .rnOne.live { border-left-color: #188038 }',
     '#roundNotices .rnOne.back { border-left-color: #f9ab00 } #roundNotices .rnOne.commit { border-left-color: #188038 } #roundNotices .rnOne.needed { border-left-color: #c5221f }',
     '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; max-height: 9em; overflow-y: auto; color: #444 }',
     '#roundNotices .rnFoot { display: flex; gap: 6px; align-items: center; margin-top: 6px; color: #555; font-size: 12px }',
@@ -130,7 +131,7 @@ const rounds = (function () {
   const NOTICES = 'gocoder.notices' // in sessionStorage: this tab's
   const SOUND = 'gocoder.sound'     // in localStorage: 'off', or nothing
   const MOST_NOTICES = 3
-  const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed' }
+  const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed', live: 'Deployed', failed: 'Deploy failed' }
   const ownTab = window.top === window // a frame, such as that of the tests, has the same sessionStorage
   let notices = []
   if (ownTab) try { notices = JSON.parse(sessionStorage.getItem(NOTICES)) || [] } catch (err) {}
@@ -139,9 +140,11 @@ const rounds = (function () {
     if (ownTab) try { sessionStorage.setItem(NOTICES, JSON.stringify(notices)) } catch (err) {}
     showNotices()
   }
-  // tell shows a notice: kind is start, back, commit or needed, more is the note, if any, and title is for the tab.
+  // What only said that a review waits, or runs, is over once it is answered.
+  const lasting = function (n) { return n.kind !== 'start' && n.kind !== 'needed' }
+  // tell shows a notice: kind is start, back, commit, needed, live or failed, more is the note, if any, and title is for the tab.
   function tell(kind, words, more, title) {
-    setNotices(notices.filter(function (n) { return n.kind !== 'start' }).concat([{ kind: kind, words: words, more: more || '', at: Date.now() }]))
+    setNotices(notices.filter(lasting).concat([{ kind: kind, words: words, more: more || '', at: Date.now() }]))
     titled(title || TITLES[kind])
     after.chime(kind)
   }
@@ -230,6 +233,29 @@ const rounds = (function () {
         tell('needed', 'The second chat is late with this review: ' + round.goal, words)
       }
     }, 1000)
+  }
+
+  // deployFirst says that a review is the person's when its tests cannot be built before a deploy: the
+  // browser compiles GoCoder with the packages that the deployed one has, and the change adds another.
+  const DEPLOY_FIRST = 'its tests cannot run before a deploy, as the deployed GoCoder does not have '
+  async function deployFirst(round, diff) {
+    const now = current()
+    if (!now || now.forPerson && !String(now.forPerson).startsWith(DEPLOY_FIRST)) return
+    try {
+      const names = diff.files.map(function (f) { return f.file }).filter(function (f) { return /^[^/]+\.go$/.test(f) })
+      const missing = new Set()
+      if (names.length > 0) {
+        const have = (await compiledStd()).all
+        const base = await selfBase()
+        const files = selfFiles()
+        names.forEach(function (name) {
+          const before = goImports(base[name] || '')
+          goImports(files[name] || '').forEach(function (path) { if (path !== 'unsafe' && !have.has(path) && !before.includes(path)) missing.add(path) })
+        })
+      }
+      const why = missing.size > 0 ? DEPLOY_FIRST + Array.from(missing).sort().join(', ') : false
+      if (why !== (now.forPerson || false)) update(round.id, { forPerson: why })
+    } catch (err) {} // it cannot be told: as before
   }
 
   // rulesBox warns that a plan or a review changes who may approve and commit, or gives null.
@@ -524,7 +550,7 @@ const rounds = (function () {
       b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
-    const ruled = round.project ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.diff)
+    const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.diff)
     add((ruled ? 'Approve this change to the rules, and commit to ' : 'Approve & commit to ') + whereTo(round), 'approved', true)
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
@@ -533,6 +559,7 @@ const rounds = (function () {
     const before = past(round)
     if (before) bar.querySelector('.rvNote').after(before)
     const second = typeof reviewer !== 'undefined' && reviewer.info().on
+    if (self) await deployFirst(round, diff)
     theirs = ''
     const may = second && reviewer.may(current(), diff)
     if (ruled) {
@@ -640,6 +667,7 @@ const rounds = (function () {
       update(round.id, { state: 'discarded', ended: Date.now() })
     }
     if (review) Object.assign(result, { by: 'reviewer', note: review.note })
+    setNotices(notices.filter(lasting))
     titled('')
     const view = document.querySelector('#diffView')
     if (view) view.remove()
@@ -698,7 +726,7 @@ const rounds = (function () {
     },
     // chime is a few short soft tones, so that a person who looks elsewhere hears it: two up when
     // something waits for them, and others for what a second chat does, unless they turned the sound off.
-    TONES: { start: [[660, 0]], back: [[660, 0], [494, 0.16]], commit: [[660, 0], [880, 0.16], [1109, 0.32]], needed: [[660, 0], [880, 0.16], [660, 0.5], [880, 0.66]] },
+    TONES: { live: [[660, 0], [880, 0.16], [1109, 0.32]], failed: [[494, 0], [392, 0.2]], start: [[660, 0]], back: [[660, 0], [494, 0.16]], commit: [[660, 0], [880, 0.16], [1109, 0.32]], needed: [[660, 0], [880, 0.16], [660, 0.5], [880, 0.66]] },
     chime: function (kind) { if (!silent()) after.play(after.TONES[kind] || [[660, 0], [880, 0.16]]) },
     play: function (tones) {
       try {
@@ -778,6 +806,8 @@ const rounds = (function () {
     restore: restore,
     tell: tell,
     soundButton: soundButton,
+    // secondHas is whether a second chat has the review of a round, and not only the person.
+    secondHas: function (id) { return theirs === id },
     showNotices: showNotices,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
     gate: function (name) {
@@ -835,7 +865,9 @@ const rounds = (function () {
             try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
           }
           update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now() })
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(),
+            // What the person chose for themselves stays so. A reason is of this review.
+            forPerson: round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
           pending = null
           const shown = await showReview(current())
           if (!shown.ok) return shown

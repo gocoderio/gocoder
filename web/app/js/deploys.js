@@ -1,0 +1,217 @@
+// The button Deploy, for a project from GitHub that says itself how it is deployed: it has a GitHub
+// Actions workflow that starts when a branch deploy/<name> is pushed, such as deploy/test. The button shows
+// how things are, and opens commit.gocoder.io/deploy, where the person moves that branch with a click:
+// GoCoder cannot do it, and so no program or agent in it can. GitHub does the rest, for any host. How a
+// project sets it up is in commit/README.md and web/llms.txt.
+const deploys = (function () {
+  const WATCH = 'gocoder.deploy' // in sessionStorage: the deploy that runs, as this tab can load again
+  const EVERY = 40000            // milliseconds between two questions to GitHub, which takes 60 an hour from a page
+  const LONGEST = 45 * 60000     // then nothing more is asked
+  const ownTab = window.top === window
+  let groups = [] // { repo, targets } of the open project, and of GoCoder itself
+  let panel = null
+  let watched = null
+  let timer = null
+  let selfTexts = null // the promise of GoCoder's own workflow: its project here does not have it
+
+  // targetsOf reads from the texts of workflows where a project can be deployed: { name, to, from, site }. A
+  // workflow can say more in a comment, "# deploy/test https://test.example.com, from the branch dev". Without
+  // one, what goes out is the branch ref.
+  function targetsOf(texts, ref) {
+    const targets = new Map()
+    texts.forEach(function (text) {
+      const code = text.replace(/(^|\s)#.*$/gm, '')
+      if (!/\bpush\b/.test(code)) return
+      const names = Array.from(code.matchAll(/(?:^|[\s'"[,]|heads\/)deploy\/([A-Za-z0-9][A-Za-z0-9_-]*|\*{1,2})(?![\w/])/gm), function (m) { return m[1] })
+      const said = new Map()
+      for (const m of text.matchAll(/^\s*#\s*deploy\/([A-Za-z0-9][A-Za-z0-9_-]*)\b(.*)$/gm)) {
+        const from = /\bfrom (?:the )?(?:branch )?([A-Za-z0-9][\w./-]*[\w])/.exec(m[2])
+        const site = /https:\/\/[^\s,;)]*[^\s,;).]/.exec(m[2])
+        said.set(m[1], { from: from && from[1], site: site && site[0] })
+      }
+      const all = names.filter(function (name) { return !name.startsWith('*') })
+      if (all.length < names.length) all.push.apply(all, said.size > 0 ? Array.from(said.keys()) : ['production']) // deploy/*
+      all.forEach(function (name) {
+        const more = said.get(name) || {}
+        targets.set(name, { name: name, to: 'deploy/' + name, from: more.from || ref, site: more.site || '' })
+      })
+    })
+    return Array.from(targets.values())
+  }
+
+  function workflowsOf(dir) {
+    const folder = '/' + dir + '/.github/workflows'
+    if (!easyfs.exists(folder)) return []
+    return easyfs.readdir(folder).map(function (e) { return e.name || e }).filter(function (name) { return /\.ya?ml$/.test(name) })
+      .map(function (name) { return easyfs.readTextFile(folder + '/' + name) })
+  }
+
+  async function groupsNow() {
+    const list = []
+    const el = document.querySelector('#fileName')
+    const m = new RegExp('^' + PROJECTS + '/([^/]+)/').exec(el ? trimSlashes(el.title) : '')
+    const meta = m && '/' + PROJECTS + '/' + m[1] + '/' + REPO_META
+    if (meta && easyfs.exists(meta)) {
+      const is = JSON.parse(easyfs.readTextFile(meta))
+      list.push({ repo: is.repo, targets: targetsOf(workflowsOf(PROJECTS + '/' + m[1]), is.ref) })
+    }
+    if (ownTab && isSelf(SELF) && !list.some(function (g) { return g.repo === 'gocoderio/gocoder' })) {
+      const file = '.github/workflows/deploy.yml'
+      if (!selfTexts) {
+        selfTexts = github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: [file] }, 60000)
+          .then(function (got) { return got.files[file] && got.files[file].text ? [got.files[file].text] : [] })
+        selfTexts.catch(function () { selfTexts = null }) // the next time asks again
+      }
+      list.push({ repo: 'gocoderio/gocoder', targets: targetsOf(await selfTexts.catch(function () { return [] }), 'test') })
+    }
+    return list.filter(function (g) { return g.targets.length > 0 })
+  }
+
+  const asked = async function (path) {
+    try {
+      const response = await fetch('https://api.github.com/repos/' + path, { cache: 'no-store' })
+      return response.ok ? await response.json() : null
+    } catch (err) { return null }
+  }
+  const commitOf = function (repo, branch) {
+    return github('read', { repo: repo, ref: branch, only: ['.none'] }, 30000).then(function (got) { return got.commit }, function () { return null })
+  }
+
+  // stateOf asks GitHub how a target is: { live, head, waiting, run }, with null for what it does not say. Of a
+  // private repository it tells the runs of workflows only to an app with a permission that GoCoder's has not.
+  async function stateOf(repo, target) {
+    const [live, head, runs] = await Promise.all([commitOf(repo, target.to), commitOf(repo, target.from), asked(repo + '/actions/runs?per_page=1&branch=' + encodeURIComponent(target.to))])
+    const between = live && head && live !== head ? await asked(repo + '/compare/' + live + '...' + head) : null
+    const run = runs && runs.workflow_runs && runs.workflow_runs[0]
+    return { live: live, head: head, waiting: between ? between.ahead_by : null, run: run ? runOf(run) : null }
+  }
+  const runOf = function (run) {
+    return { commit: run.head_sha, url: run.html_url, at: Date.parse(run.run_started_at || run.created_at), running: run.status !== 'completed', ok: run.conclusion === 'success' }
+  }
+
+  // sayState is stateOf in words.
+  function sayState(target, state) {
+    const time = function (at) { return new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }
+    if (!state.live) return 'Not deployed with this button yet.'
+    const run = state.run && state.run.commit === state.live ? state.run : null
+    if (run && run.running) return 'It is being deployed, since ' + time(run.at) + '.'
+    if (run && !run.ok) return 'The last deploy failed, ' + time(run.at) + '. What was live before is live still.'
+    const newer = state.live === state.head ? 'That is the newest commit of ' + target.from + '.'
+      : state.waiting ? state.waiting + (state.waiting === 1 ? ' commit' : ' commits') + ' of ' + target.from + ' wait.' : 'It is not the newest commit of ' + target.from + '.'
+    return (run ? 'Live since ' + time(run.at) : 'Last sent') + ': ' + state.live.slice(0, 7) + '. ' + newer
+  }
+
+  function make(tag, text, parent, attributes) {
+    const e = Object.assign(document.createElement(tag), attributes)
+    if (text) e.textContent = text
+    if (parent) parent.appendChild(e)
+    return e
+  }
+  const css = make('style')
+  css.textContent = [
+    '#deployButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
+    '#deployButton.running { background: #e8f0fe; border-color: #aecbfa; color: #174ea6 }',
+    '#deployPanel { position: fixed; top: 48px; right: 8px; z-index: 78; width: min(380px, 92vw); max-height: 70vh; overflow-y: auto; box-sizing: border-box; padding: 10px 12px; background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
+    '#deployPanel .dpHead { display: flex; justify-content: space-between; font-weight: 600 } #deployPanel .dpRepo { margin-top: 8px; color: #555 }',
+    '#deployPanel .dpOne { margin-top: 6px; padding: 8px 10px; border: 1px solid #e3e3e3; border-radius: 4px } #deployPanel .dpName { font-weight: 600 }',
+    '#deployPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer } #deployPanel .dpGo { margin-top: 6px; background: #1a73e8; border-color: #1a73e8; color: #fff }',
+  ].join('\n')
+  document.head.appendChild(css)
+
+  const address = function (repo, target) {
+    return GITHUB_PAGE + '/deploy?repo=' + encodeURIComponent(repo) + '&from=' + encodeURIComponent(target.from) + '&to=' + encodeURIComponent(target.to)
+  }
+  function open(repo, target) {
+    const to = address(repo, target)
+    if (!window.open(to, 'gocoder-deploy', 'popup,width=560,height=620')) location.href = to // as for Allow, in github.js
+  }
+
+  function show() {
+    if (panel) { panel.remove(); panel = null; return }
+    panel = make('div', '', document.body, { id: 'deployPanel' })
+    panel.setAttribute('role', 'region')
+    panel.setAttribute('aria-label', 'Deploy')
+    const head = make('div', '', panel, { className: 'dpHead' })
+    make('span', 'Deploy', head)
+    make('button', '×', head, { type: 'button', onclick: show }).setAttribute('aria-label', 'close')
+    groups.forEach(function (group) {
+      make('div', group.repo, panel, { className: 'dpRepo' })
+      group.targets.forEach(function (target) {
+        const one = make('div', '', panel, { className: 'dpOne' })
+        make('div', target.name, one, { className: 'dpName' })
+        if (target.site) make('a', target.site, one, { href: target.site, target: '_blank', rel: 'noopener' })
+        const says = make('div', 'Asking GitHub …', one)
+        const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
+        make('br', '', one)
+        make('button', 'Deploy ' + target.from + ' to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, in a window where you say yes', onclick: function () { open(group.repo, target) } })
+        stateOf(group.repo, target).then(function (state) {
+          says.textContent = sayState(target, state)
+          if (state.run) log.href = state.run.url
+        })
+      })
+    })
+  }
+
+  async function refresh() {
+    try { groups = await groupsNow() } catch (err) { groups = [] }
+    let button = document.querySelector('#deployButton')
+    if (groups.length === 0 && !watched) {
+      if (button) button.remove()
+      return
+    }
+    if (!button) {
+      const links = document.querySelector('#headLinks')
+      if (!links) return
+      button = make('button', '', links, { id: 'deployButton', type: 'button', title: 'Put this project live, or see how a deploy goes', onclick: show })
+    }
+    button.classList.toggle('running', !!watched)
+    button.textContent = watched ? 'Deploying ' + watched.to.slice(7) + ' …' : 'Deploy'
+  }
+
+  // watch follows a deploy that the person started, and says how it ended.
+  function watch(deploy) {
+    watched = deploy
+    if (ownTab) try { if (deploy) sessionStorage.setItem(WATCH, JSON.stringify(deploy)); else sessionStorage.removeItem(WATCH) } catch (err) {}
+    clearTimeout(timer)
+    if (deploy) timer = setTimeout(look, self.first)
+    return refresh()
+  }
+  async function look() {
+    const deploy = watched
+    if (!deploy) return
+    const answer = await asked(deploy.repo + '/actions/runs?per_page=5&branch=' + encodeURIComponent(deploy.to))
+    if (watched !== deploy) return
+    const name = deploy.to.slice(7)
+    const page = 'https://github.com/' + deploy.repo + '/actions'
+    const found = answer && (answer.workflow_runs || []).map(runOf).find(function (run) { return run.commit === deploy.commit && run.at > deploy.at - 120000 })
+    if (found && !found.running) {
+      if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''))
+      else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url)
+      return watch(null)
+    }
+    if (!answer || Date.now() - deploy.at > LONGEST) {
+      rounds.tell('needed', 'The deploy of ' + deploy.repo + ' to ' + name + ' was started, and GoCoder cannot see how it goes.', 'GitHub shows it: ' + page)
+      return watch(null)
+    }
+    timer = setTimeout(look, EVERY)
+  }
+
+  window.addEventListener('message', function (event) {
+    const told = event.origin === GITHUB_PAGE && event.data && event.data.gocoderDeploy
+    if (!told || typeof told.repo !== 'string' || !/^deploy\/[\w-]+$/.test(told.to) || !/^[0-9a-f]{7,64}$/.test(told.commit)) return
+    const target = groups.filter(function (g) { return g.repo === told.repo }).flatMap(function (g) { return g.targets }).find(function (t) { return t.to === told.to })
+    if (panel) show()
+    watch({ repo: told.repo, to: told.to, commit: told.commit, at: Date.now(), site: target ? target.site : '' })
+  })
+  document.addEventListener('DOMContentLoaded', function () {
+    const name = document.querySelector('#fileName')
+    if (name) new MutationObserver(function () { refresh() }).observe(name, { attributes: true, attributeFilter: ['title'] })
+    let kept = null
+    if (ownTab) try { kept = JSON.parse(sessionStorage.getItem(WATCH)) } catch (err) {}
+    if (kept) watch(kept)
+    else setTimeout(refresh, 3000) // after what the page needs first
+  })
+
+  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, refresh: refresh, show: show, watch: watch, look: look, address: address }
+  return self
+})()
