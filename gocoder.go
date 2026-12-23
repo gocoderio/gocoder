@@ -410,6 +410,7 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		Stdout:    programStdout,
 		Stderr:    stderr,
 		UseUnsafe: true,
+		Modes:     packageModes,
 		Exec:      vm.ExecMock, // packages that import os/exec load; nothing is run
 		// The program is the user's own code, not a plugin to be kept in a box: let it
 		// use everything Go has (os.Chdir, the real environment). os.Exit still only ends the program.

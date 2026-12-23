@@ -365,6 +365,7 @@ What is new for scripts, by the day in gocoder.version.
 - gocoder.self.goTest runs all tests, also when the project has only those that were added or changed.
 - A Go module that the browser may not download from proxy.golang.org, as happens with large ones, is downloaded through GoCoder's proxy.
 - A zip that lists its folders, as those of GitHub do, unpacks with its folders when it is uploaded.
+- encoding/json calls the methods of a program's own types, such as UnmarshalJSON and MarshalJSON, as in compiled Go. It refused such programs before.
 - Wails v2 apps run: gocoder.run and Run show the window of the app, with its Go program behind it.
 - go-git keeps a repository in GoCoder's files, not in memory that is gone when the program ends.
 
