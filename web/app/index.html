@@ -986,6 +986,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/webpage.js"></script>
 <script charset="utf-8" src="js/wails.js"></script>
 <script charset="utf-8" src="js/tscheck.js"></script>
+<script charset="utf-8" src="js/tscode.js"></script>
 <script charset="utf-8" src="js/tstest.js"></script>
 <script>
 
@@ -2418,7 +2419,7 @@ window.gocoder = (function () {
     projects: projectsApi(function (dir) {
       return calls.some(function (call) { return call.dir === dir && !call.dropped })
     }),
-    // code says what uses what in a project's Go code. See js/gocode.js.
+    // code says what uses what in a project's Go and TypeScript. See js/gocode.js.
     code: { uses: apiCall(codeUses) },
     // self is GoCoder's own source: open, build, wait, commit. See js/self.js and js/github.js.
     self: Object.assign(selfApi(), { goTest: apiCall(selfLater('goTest', goTestSelf)), use: apiCall(useSelf), restore: apiCall(restoreSelf), try: apiCall(selfLater('try', trySelf)), diff: apiCall(diffSelf), commit: apiCall(commitSelf), sync: apiCall(syncSelf), jsTest: apiCall(selfLater('jsTest', jsTestSelf)) }),
