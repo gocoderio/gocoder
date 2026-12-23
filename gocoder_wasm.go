@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
@@ -145,6 +146,7 @@ func setup() {
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
 	// See web/app/js/wails.js.
 	js.Global().Set("goNoTimeLimit", js.FuncOf(func(this js.Value, args []js.Value) any { return liftTimeLimit() }))
+	js.Global().Set("goWhoUses", js.FuncOf(goWhoUses))
 	js.Global().Set("goLs", goLsWrapper())
 	js.Global().Set("goMkdir", goMkdirWrapper())
 	js.Global().Set("goIsdir", goIsdirWrapper())
@@ -392,6 +394,38 @@ func goOriginal(this js.Value, args []js.Value) any {
 				resolve.Invoke(nil)
 				return
 			}
+			resolve.Invoke(string(data))
+		}()
+		return nil
+	})
+	return js.Global().Get("Promise").New(handler)
+}
+
+// goWhoUses(folder, name) returns a promise of what whoUses finds, as JSON: { found, unsure } or { error }.
+func goWhoUses(this js.Value, args []js.Value) any {
+	dir, name := strings.Trim(args[0].String(), "/"), args[1].String()
+	var handler js.Func
+	handler = js.FuncOf(func(this js.Value, args []js.Value) any {
+		resolve := args[0]
+		go func() {
+			defer handler.Release()
+			places := func(uses []codeUse) []map[string]any {
+				list := make([]map[string]any, len(uses))
+				for i, u := range uses {
+					list[i] = map[string]any{"file": u.File, "line": u.Line, "in": u.In, "call": u.Call, "text": u.Text}
+				}
+				return list
+			}
+			found, unsure, err := whoUses(dir, name, buildContext())
+			things := make([]map[string]any, len(found))
+			for i, f := range found {
+				things[i] = map[string]any{"name": f.Name, "kind": f.Kind, "file": f.File, "line": f.Line, "text": f.Text, "uses": places(f.Uses)}
+			}
+			answer := map[string]any{"found": things, "unsure": places(unsure)}
+			if err != nil {
+				answer = map[string]any{"error": err.Error()}
+			}
+			data, _ := json.Marshal(answer)
 			resolve.Invoke(string(data))
 		}()
 		return nil

@@ -146,6 +146,15 @@ Runs several calls in one, in order, and resolves to { ok, error, done, of, resu
 - It stops at the first call that fails, and hint says which; { keepGoing: true } runs them all. At most 50 steps.
 - The calls: status, agentRules, projects.list, rules, read, grep, outline, where, edit, write and patch, run, test, web.check, web.test, web.show, repo.status, repo.diff, repo.check, self.diff, self.build, self.try and rounds.status. Committing and deleting are not among them, and a change still needs the approved plan of a round.
 
+## gocoder.code: what uses what in Go code
+
+    await gocoder.code.uses("lru", "Cache.Add")   // { found: [{ name, kind, file, line, text, count, uses }], unsure, ms }
+
+- gocoder.code.uses(project, name, { max }) finds where a function, method, type, field, variable or constant of the project's Go code is defined, and every place that uses it, with Go's own parser and types. uses is a list of { file, line, in, call, text }: in is the function that the use is in, such as "Cache.Get", and call whether it is called there. Ask it before you change what a function does or takes.
+- A name alone finds each thing with that name, apart from each other: "Add" gives Cache.Add and list.Add. "Cache.Add" is that of a type, and "lru.New" that of a package.
+- It leaves out comments, strings, vendor and testdata. Files for other systems and tests count. A call through an interface is a use of the interface's method.
+- unsure are places with the same name on something whose type comes from another module, which it does not read. For JavaScript and TypeScript, use gocoder.projects.where, which searches the text.
+
 ## gocoder.wait(id, ms)
 
 gocoder.run returns after 25 seconds even when the program has not ended, so that your tool does not give up on the call. The result then has running: true, ok: null and what was printed so far. The program goes on. To get its result, pass the id of that answer, again if running is still true:
@@ -346,6 +355,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-23
 
+- gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
 - The person can let a second chat review the rounds of GoCoder itself. An answer to a review can have by: "reviewer" and a note.
 - gocoder.self.goTest runs all tests, also when the project has only those that were added or changed.
 - A Go module that the browser may not download from proxy.golang.org, as happens with large ones, is downloaded through GoCoder's proxy.

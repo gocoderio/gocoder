@@ -1642,7 +1642,10 @@ const webPage = (function () {
       }
     }
     if (bundled.size > 0) result.bundled = Array.from(bundled).sort()
-    result.text = (await ask(page, 'return document.body.innerText', 5000)).value
+    // While the panel is not in front, the browser draws it about once a second. A page that is not drawn
+    // yet has no boxes, and its text then is all that is in it, with its scripts: so wait for its boxes.
+    result.text = (await ask(page, 'const drawn = function () { return document.body.getClientRects().length > 0 || getComputedStyle(document.body).display === "none" }\n' +
+      'for (let i = 0; i < 60 && !drawn(); i++) await new Promise(function (resolve) { setTimeout(resolve, 50) })\nreturn document.body.innerText', 5000)).value
     if (options.check !== undefined) {
       const body = typeof options.check === 'function' ? 'return (' + options.check + ')()' : options.check
       const answer = await ask(page, body, options.timeout === undefined ? 10000 : options.timeout)
