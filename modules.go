@@ -80,6 +80,11 @@ func fetchImports(ctx context.Context, dir string, tests, keep bool) (packages i
 		f.want(mod)
 	}
 	defer showProgress("")
+	for mod := range f.have { // those that an earlier GoCoder downloaded do not have them
+		if err := addParts(mod); err != nil {
+			return 0, err
+		}
+	}
 	seen := map[string]bool{dir: true} // folders
 	// One level of imports at a time: so the go.mod files of all the program's own imports
 	// have been read when the packages that those have in common are downloaded.
@@ -242,7 +247,7 @@ func (f *fetcher) install(mod, version, pkgPath string) error {
 	}
 	f.have[mod] = version
 	noteModule(mod, version)
-	return nil
+	return addParts(mod)
 }
 
 // changedFile returns the first file in the folder of a downloaded module that is not as it was
@@ -267,8 +272,9 @@ func (f *fetcher) changedFile(modDir string) (string, error) {
 		if err != nil {
 			return err
 		}
-		original, err := fileInArchive(archives[mod], mod+"@"+f.have[mod]+strings.TrimPrefix(name, srcDir+"/"+mod))
-		if err == nil && bytes.Equal(original, now) {
+		inMod := strings.TrimPrefix(name, srcDir+"/"+mod+"/")
+		original, err := fileInArchive(archives[mod], mod+"@"+f.have[mod]+"/"+inMod)
+		if isPart(mod, inMod) || err == nil && bytes.Equal(changedByGoCoder(mod, inMod, original), now) {
 			return nil
 		}
 		changed = name

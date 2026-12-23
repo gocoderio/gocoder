@@ -143,6 +143,8 @@ func setup() {
 	js.Global().Set("goInfo", js.ValueOf(map[string]any{"go": runtime.Version(), "os": runtime.GOOS, "arch": runtime.GOARCH}))
 	js.Global().Set("goOriginal", js.FuncOf(goOriginal))
 	js.Global().Set("goStop", js.FuncOf(func(this js.Value, args []js.Value) any { return stopRun() }))
+	// See web/app/js/wails.js.
+	js.Global().Set("goNoTimeLimit", js.FuncOf(func(this js.Value, args []js.Value) any { return liftTimeLimit() }))
 	js.Global().Set("goLs", goLsWrapper())
 	js.Global().Set("goMkdir", goMkdirWrapper())
 	js.Global().Set("goIsdir", goIsdirWrapper())

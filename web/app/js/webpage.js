@@ -845,8 +845,8 @@ function lockFits(range, version) {
 
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
-// names and lines of the files in an error of the page.
-async function buildPage(files, env, bundled, path, remote) {
+// names and lines of the files in an error of the page. first is a script that runs before the page's own.
+async function buildPage(files, env, bundled, path, remote, first) {
   path = path || '/'
   let router = false // whether the page has React Router, which then runs in memory
   if (files['index.html'] === undefined) {
@@ -1011,7 +1011,7 @@ async function buildPage(files, env, bundled, path, remote) {
   const edgeNames = edgeWhere.here
   if (edgeWhere.away.length > 0) warnings.push({ file: null, line: null, column: null, message: edgeNoteOf(edgeWhere.here, edgeWhere.away) })
   const edge = edgeNames.length > 0 ? { env: edgeEnv, base: edgeBaseOf(files), names: edgeNames } : null
-  const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names } } : {})
+  const html = pageText(page, output('.js'), styles, tailwind, site, edge ? { edge: { base: edge.base, names: edge.names }, wails: !!first } : { wails: !!first }, first)
   const before = html.slice(0, html.indexOf(PAGE_SCRIPT)).split('\n').length // the line of the script's first line
   const place = readMap(output('.js.map') || '{"mappings":"","sources":[]}')
   const find = function (text) {
@@ -1051,12 +1051,13 @@ function problemText(p) {
 const PAGE_SCRIPT = '/* the scripts of the page, by GoCoder */'
 
 // pageText puts the script and the styles in the page, and before them what GoCoder needs there.
-function pageText(page, script, styles, tailwind, site, config) {
+function pageText(page, script, styles, tailwind, site, config, before) {
   const add = function (parent, tag, set, first) {
     const element = Object.assign(page.createElement(tag), set)
     if (first) parent.prepend(element)
     else parent.append(element)
   }
+  if (before) add(page.head, 'script', { textContent: before.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') }, true)
   add(page.head, 'script', { textContent: '(' + giveLocks + ')();\n(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
@@ -1265,6 +1266,13 @@ function inPage(config) {
     tell({ hello: true })
   })
   window.gocoderPageReady = Promise.all([givenStorage, givenIndexedDB]).then(function () {})
+  // The page of a Wails app, for its Go program: see wails.js.
+  if (config.wails) {
+    window.webkit = { messageHandlers: { external: { postMessage: function (text) { tell({ wails: String(text) }) } } } }
+    addEventListener('message', function (event) {
+      if (event.source === parent && event.data && typeof event.data.exec === 'string') (0, eval)(event.data.exec)
+    })
+  }
   addEventListener('load', function () { gocoderPageReady.then(function () { setTimeout(function () { tell({ loaded: true }) }, 100) }) })
 }
 
@@ -1315,11 +1323,12 @@ const webPage = (function () {
     open: function () {
       let dir = null
       try { dir = sessionStorage.getItem(REOPEN); sessionStorage.removeItem(REOPEN) } catch (err) {}
-      if (!dir || !easyfs.exists('/' + dir + '/index.html')) return ''
+      if (!dir || wailsAppOf(dir) || !easyfs.exists('/' + dir + '/index.html')) return '' // the program of a Wails app has ended
       runPage(dir)
       return dir
     },
   }
+  const windows = new Map() // the windows of Wails apps, by the folder of their page: { title, script, receive }
   let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
 
   const style = document.createElement('style')
@@ -1425,6 +1434,10 @@ const webPage = (function () {
       if (shown.onNote) shown.onNote(line.text, line.level)
     }
     if (data.loaded) shown.loaded()
+    if (shown.window && !shown.left) {
+      if (data.loaded) shown.window.receive('DomReady')
+      if (typeof data.wails === 'string') shown.window.receive(data.wails)
+    }
     // The page starts, and gets the storage that GoCoder kept for it: once for each time GoCoder puts
     // the page in the frame, so that another site, should the frame get there, is not given it.
     if (data.hello && !shown.greeted && !shown.left) {
@@ -1484,7 +1497,7 @@ const webPage = (function () {
       window.addEventListener('resize', place)
     }
     panel.dataset.dir = dir
-    tabs.querySelector('b').textContent = dir.split('/').pop()
+    tabs.querySelector('b').textContent = windows.has(dir) ? windows.get(dir).title : dir.split('/').pop()
     showPage(true)
   }
 
@@ -1520,9 +1533,41 @@ const webPage = (function () {
     window.removeEventListener('resize', place)
     tabs.remove()
     panel.remove()
+    const win = shown && shown.window
     panel = tabs = shown = null
+    if (win) leaveWindow(win)
     document.body.classList.remove('wpPageShown')
     editor.refresh()
+  }
+
+  // leaveWindow tells a Wails app that its window is closed, which ends its program.
+  function leaveWindow(win) {
+    for (const [dir, w] of windows) if (w === win) windows.delete(dir)
+    win.receive('Close')
+  }
+
+  // What wails.js does with the window of an app, whose page is in the folder dir.
+  const isShown = function (dir) { return shown !== null && shown.window !== null && shown.window === windows.get(dir) }
+  const appWindow = {
+    open: async function (dir, win) {
+      if (isShown(dir)) leaveWindow(shown.window)
+      windows.set(dir, win)
+      try {
+        return await showFolder(dir, {})
+      } catch (err) {
+        if (windows.get(dir) === win) windows.delete(dir)
+        throw err
+      }
+    },
+    exec: function (dir, script) { if (isShown(dir) && !shown.left) shown.frame.contentWindow.postMessage({ exec: script }, '*') },
+    reload: function (dir) { if (isShown(dir)) showFolder(dir, {}).catch(function (err) { console.error(err) }) },
+    title: function (dir, text) {
+      if (!windows.has(dir)) return
+      windows.get(dir).title = text
+      if (isShown(dir)) tabs.querySelector('b').textContent = text
+    },
+    size: function (dir) { return isShown(dir) ? [shown.frame.clientWidth, shown.frame.clientHeight] : [0, 0] },
+    close: function (dir) { if (isShown(dir)) { shown.window = null; windows.delete(dir); close() } },
   }
 
   // ask runs the text of a function's body in the page, and resolves to its answer.
@@ -1558,16 +1603,18 @@ const webPage = (function () {
     if (!bundledPackages.has(dir)) bundledPackages.set(dir, new Set())
     const bundled = bundledPackages.get(dir)
     const files = readFiles(dir)
+    const win = windows.get(dir)
     // The project's Secrets from Supabase setting, when it has one: asked once while this page is open.
     const remote = typeof supaSecretsOf === 'function' ? await supaSecretsOf(dir, !!options.freshSecrets) : null
-    const built = await buildPage(files, options.env, bundled, options.path, remote) // when it fails, the page of the last good build stays
+    const built = await buildPage(files, options.env, bundled, options.path, remote, win && win.script) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
+    if (shown && shown.window && shown.window !== win) leaveWindow(shown.window)
     openPanel(dir)
     const frame = document.createElement('iframe')
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
-    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote,
+    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote, window: win || null,
       edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map(), parts: new Map() }, built.edge) : null }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
@@ -1621,7 +1668,10 @@ const webPage = (function () {
     if (options.timeout !== undefined && !(options.timeout > 0 && options.timeout <= 600000)) throw new TypeError('gocoder.web.show: timeout is a number of milliseconds, at most 600000')
     const changed = await changeProject(options)
     if (changed) return changed
-    return showFolder(ownProject(options.project), options)
+    const dir = ownProject(options.project)
+    const appPage = easyfs.exists('/' + dir + '/index.html') ? '' : wailsFolder(dir)
+    if (appPage && !windows.has(appPage)) throw new ApiError('input', 'the project is a Wails app, and its program does not run', 'gocoder.run({ project: "' + options.project + '" }) runs it and shows its window. gocoder.web.show then builds its page again, such as with a check.')
+    return showFolder(appPage || dir, options)
   }
 
   // folderOf gives the folder of the page that the file path belongs to: the nearest one with an
@@ -1663,7 +1713,7 @@ const webPage = (function () {
     if (Object.keys(projectTexts(dir, /\.(tsx?|mts|cts)$/)).length > 0) await typeCheck.report(dir, line)
   }
 
-  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage, reopen: reopen,
+  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
     storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 

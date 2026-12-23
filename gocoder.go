@@ -269,8 +269,26 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 			return "?   \t" + pkgPath + "\t[no test files]\n", ""
 		}
 		pkgPath, sources = tests.loadPath(), tests.sources()
+	} else {
+		for name, source := range wailsSources(buildContext(), dir) {
+			sources[name] = source
+		}
 	}
 	timing.end() // prepare
+	// The files of GoCoder's own that import a module are there for fetchImports to see.
+	removeSources := func() {
+		for name := range sources {
+			os.Remove(rooted(name))
+			for d := pathpkg.Dir(name); d != dir && within(d, dir) && os.Remove(rooted(d)) == nil; d = pathpkg.Dir(d) {
+			} // the folders that it made: another one is not empty
+		}
+	}
+	defer removeSources()
+	for name, source := range sources {
+		if err := dfs.WriteFile(name, []byte(source), 0o666); err != nil {
+			return "", err.Error()
+		}
+	}
 	packages, err := fetchImports(stopCtx, dir, isTest, own != "") // before the clock of timeout starts
 	timing.end() // download
 	if err != nil {
@@ -377,11 +395,6 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	}
 	defer startCallbacks(onGoPanic)()
 
-	for name, source := range sources {
-		if err := dfs.WriteFile(name, []byte(source), 0o666); err != nil {
-			return "", err.Error()
-		}
-	}
 	if own != "" {
 		limitWrites(own) // from here, as its init functions run while it loads
 		defer limitWrites("")
@@ -414,9 +427,7 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	timing.end() // load
 	unhide()
 	unhide = func() {}
-	for name := range sources {
-		os.Remove(rooted(name))
-	}
+	removeSources()
 	os.Remove(rooted(dir + "/" + externalDir))
 	showPreparing(0)
 	if err != nil {
@@ -440,9 +451,13 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	if isTest {
 		run.began = began
 	}
-	ctx, ended := context.WithDeadline(programCtx, began.Add(timeout))
+	ctx, ended := newTimeLimit(programCtx, time.Until(began.Add(timeout)))
 	limitMu.Unlock()
 	defer ended()
+	defer setTimeLimit(nil)
+	if !isTest {
+		setTimeLimit(ctx)
+	}
 	// The program runs in its own folder, as with go run: there the user sees the files it
 	// makes, and the browser saves them. Not earlier, as loading uses relative paths.
 	if err := os.Chdir(rooted(dir)); err != nil {
@@ -498,7 +513,7 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		default:
 		}
 		waitForEnd()
-	case <-time.After(timeout + time.Second):
+	case <-ctx.late():
 		failure = context.DeadlineExceeded
 	}
 	stack := ""
@@ -525,6 +540,62 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 		checkAnswer(pathName, out)
 	}
 	return out, errOut + text
+}
+
+// timeLimit is a context that ends after a time, as that of context.WithTimeout, unless lift is
+// called first: a program with a window runs until the user closes it.
+type timeLimit struct {
+	context.Context
+	cancel context.CancelFunc
+	timer  *time.Timer
+	mu     sync.Mutex
+	over   bool          // whether the time was up
+	gone   chan struct{} // closed a second after that, for a program that does not end by itself
+}
+
+func newTimeLimit(parent context.Context, d time.Duration) (*timeLimit, context.CancelFunc) {
+	t := &timeLimit{gone: make(chan struct{})}
+	t.Context, t.cancel = context.WithCancel(parent)
+	t.timer = time.AfterFunc(d, func() {
+		t.mu.Lock()
+		t.over = true
+		t.mu.Unlock()
+		t.cancel()
+		time.AfterFunc(time.Second, func() { close(t.gone) })
+	})
+	return t, func() { t.timer.Stop(); t.cancel() }
+}
+
+func (t *timeLimit) Err() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over {
+		return context.DeadlineExceeded
+	}
+	return t.Context.Err()
+}
+
+func (t *timeLimit) late() <-chan struct{} { return t.gone }
+func (t *timeLimit) lift()                 { t.timer.Stop() }
+
+// currentLimit is that of the program that runs now, or nil. stopMu guards it.
+var currentLimit *timeLimit
+
+func setTimeLimit(t *timeLimit) {
+	stopMu.Lock()
+	currentLimit = t
+	stopMu.Unlock()
+}
+
+// liftTimeLimit lets the program that runs now go on for as long as it wants.
+func liftTimeLimit() bool {
+	stopMu.Lock()
+	defer stopMu.Unlock()
+	if currentLimit == nil {
+		return false
+	}
+	currentLimit.lift()
+	return true
 }
 
 // startCallbacks is called when a program starts, and returns what to call when it has ended.

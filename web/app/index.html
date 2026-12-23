@@ -982,6 +982,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/gotest.js"></script>
 <script charset="utf-8" src="js/npm.js"></script>
 <script charset="utf-8" src="js/webpage.js"></script>
+<script charset="utf-8" src="js/wails.js"></script>
 <script charset="utf-8" src="js/tscheck.js"></script>
 <script charset="utf-8" src="js/tstest.js"></script>
 <script>
@@ -1827,6 +1828,7 @@ async function runProgram(dir, buttonName, args, timeout, live, input, own) {
   } finally {
     clearInterval(clock)
     preparing = 0 // also after a crash
+    goWails.ended(dir)
     status.innerHTML = before
     running--
     if (running === 0) {
@@ -1865,6 +1867,7 @@ function runTests() {
   setTimeout(function () { runner('test') }, 0)
 }
 
+// goRunner runs the program in a folder, fileName, for the person.
 async function goRunner(fileName,buttonName) {
   localNetwork.running(fileName)
   const timeout = runTimeout
@@ -1874,9 +1877,9 @@ async function goRunner(fileName,buttonName) {
     try {
         argString=document.querySelector('#argString').value
         debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
-        const response = await runProgram(currentPath,buttonName, argString, timeout, true, document.querySelector('#stdinText').value)
+        const response = await runProgram(fileName,buttonName, argString, timeout, true, document.querySelector('#stdinText').value)
         debugLog("javascript->go goRunner response=",response)
-        goRunnerCallback(currentPath,response,timeout,buttonName);
+        goRunnerCallback(fileName,response,timeout,buttonName);
     } catch (err) {
         console.error('Caught exception', err)
     }
@@ -2607,6 +2610,10 @@ function runner(buttonName) {
   if (!empty) saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
   const page = buttonName !== 'test' && webPage.folderOf(fileName)
+  if (page && wailsAppOf(page)) { // the page of a Wails app: js/wails.js
+    goRunner(wailsAppOf(page), buttonName)
+    return
+  }
   if (page) { // a web page: js/webpage.js builds it and shows it
     webPage.run(page)
     return

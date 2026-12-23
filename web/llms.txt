@@ -185,6 +185,15 @@ All that a program printed is kept, also what a result leaves out. gocoder.outpu
 
 With grep, it resolves to { id, stream, length, found, lines }, where lines is a list of { line, text }, with the line numbers of what was printed. With from and to, to { id, stream, length, from, to, text }. One answer has at most 100000 characters: more: true says there is more. Without an id it is about the last program.
 
+## Wails apps
+
+A project that imports github.com/wailsapp/wails/v2, with a wails.json, is a desktop app: a Go program whose window is a web page. gocoder.run({ project: "app" }), or Run, runs it with Wails itself and shows its window beside the editor, without changes to the app. The result has running: true while the window is open, however long: timeout ends when the window opens. Closing the window, gocoder.stop() or runtime.Quit ends the program.
+
+- The page is that of the folder frontend, or frontend:dir of wails.json, built as gocoder.web.show builds a page, with its limits: React and plain TypeScript or JavaScript, not Vue or Svelte. wailsjs has to be in the project: GoCoder does not make it. frontend/dist need not be there.
+- The page can call the exported methods of the structs that the app binds, when they are of the program or of a package of its own module that main imports, but not those of an embedded struct. Events, logs and the clipboard work. Notifications, menus and the size and place of the window do nothing.
+- Dialogs show the project's folders, and begin in its folder documents. A file that the user saves is also downloaded. While the app runs, gocoder.web.show({ project: "app", check }) builds its page again and runs a check in it, which can call window.go.main.App.
+- go-git, and other programs that use go-billy's osfs, keep their files in GoCoder's files.
+
 ## gocoder.web: pages in TypeScript and React
 
 A project with an index.html is a web page. GoCoder builds it in the browser with esbuild, without npm install or a server, and shows it beside the editor, as Run does for the person:
@@ -331,6 +340,8 @@ What is new for scripts, by the day in gocoder.version.
 
 - A Go module that the browser may not download from proxy.golang.org, as happens with large ones, is downloaded through GoCoder's proxy.
 - A zip that lists its folders, as those of GitHub do, unpacks with its folders when it is uploaded.
+- Wails v2 apps run: gocoder.run and Run show the window of the app, with its Go program behind it.
+- go-git keeps a repository in GoCoder's files, not in memory that is gone when the program ends.
 
 ### 2026-12-19
 
