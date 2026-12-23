@@ -249,7 +249,7 @@ async function checkOn(repo, branch, { any = true, allowed = true, branches } = 
 
 test('check answers before any work as a commit would, and writes nothing', async () => {
   const yes = await checkOn('o/r', 'dev')
-  assert.deepEqual(yes.ok, { repo: 'o/r', branch: 'dev', ok: true })
+  assert.deepEqual({ ...yes.ok }, { repo: 'o/r', branch: 'dev', ok: true })
   assert.deepEqual(yes.wrote, [])
   const old = await checkOn('o/r', 'test', { any: false })
   assert.equal(old.err?.kind, 'permission')
@@ -328,4 +328,84 @@ test('read waits when GitHub wants fewer requests, and then goes on', async () =
 
 test('read gives up when GitHub keeps refusing, and says why', async () => {
   await assert.rejects(reading(large(5, () => true)), (err) => err.kind === 'limit' && /fewer requests/.test(err.message))
+})
+
+// deployPage opens /deploy, with a repository whose branches and workflow are given.
+async function deployPage(o = {}) {
+  const shared = o.shared || browser()
+  if (!o.signedOut) signedIn(shared)
+  if (!o.notAllowed) shared.local.set('gocoder-github-allowed', JSON.stringify({ login: 'me', repos: ['o/r'] }))
+  const refs = { test: 'aaaaaaa1', ...o.refs }
+  const workflow = o.workflow === undefined ? 'on:\n  push:\n    branches: [deploy/test]\n' : o.workflow
+  const wrote = []
+  const fetch = async (url, options = {}) => {
+    const path = new URL(url).pathname.replace('/repos/o/r', '')
+    if (options.method !== 'GET') { wrote.push([options.method, path, JSON.parse(options.body)]); return o.fails ? answer(422, { message: 'Update is not a fast forward' }) : answer(200, {}) }
+    if (path.startsWith('/git/ref/heads/')) { const at = refs[path.slice(15)]; return at ? answer(200, { object: { sha: at } }) : answer(404, {}) }
+    if (path === '/contents/.github/workflows') return workflow === null ? answer(404, {}) : answer(200, [{ name: 'notes.txt', sha: 'no' }, { name: 'd.yml', sha: 'w' }])
+    if (path === '/git/blobs/w') return answer(200, { content: btoa(workflow) })
+    if (path.startsWith('/compare/')) return answer(200, { ahead_by: 2, behind_by: o.behind || 0, commits: ['one', 'two\n\nmore'].map((message, i) => ({ sha: 'c00000' + i, commit: { message } })) })
+    if (path.startsWith('/commits/')) return answer(200, { sha: 'aaaaaaa1', commit: { message: 'all' } })
+    assert.fail(url)
+  }
+  const t = tab(shared, o.address || '/deploy?repo=o/r&from=test&to=deploy/test', fetch, o.framed)
+  await settle()
+  return { t, wrote, says: () => t.elements.state.textContent, shows: () => t.elements.deploy?.hidden === false }
+}
+
+test('a deploy moves the branch to the commit that the page shows, once the person clicks', async () => {
+  const p = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' } })
+  assert.ok(p.shows())
+  assert.match(p.t.elements.deployWhat.textContent, /puts out 2 commits of the branch test, up to aaaaaaa\./)
+  assert.deepEqual(p.wrote, [])
+  await p.t.elements.deployYes.onclick()
+  assert.deepEqual(p.wrote, [['PATCH', '/git/refs/heads/deploy/test', { sha: 'aaaaaaa1', force: false }]])
+  assert.match(p.says(), /^Started/)
+})
+
+test('the first deploy makes the branch, and one that takes commits back says so', async () => {
+  const first = await deployPage()
+  assert.match(first.t.elements.deployWhat.textContent, /first deploy/)
+  await first.t.elements.deployYes.onclick()
+  assert.deepEqual(first.wrote, [['POST', '/git/refs', { ref: 'refs/heads/deploy/test', sha: 'aaaaaaa1' }]])
+  const back = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' }, behind: 1 })
+  assert.match(back.t.elements.deployWhat.textContent, /takes back 1 commit that is live now/)
+  await back.t.elements.deployYes.onclick()
+  assert.equal(back.wrote[0][2].force, true)
+})
+
+test('nothing is deployed when it cannot be, and the page says why', async () => {
+  for (const [o, why] of [
+    [{ framed: true }, null],
+    [{ signedOut: true }, /Sign in to GitHub first/],
+    [{ notAllowed: true }, /may not use o\/r yet/],
+    [{ workflow: null }, /Nothing in o\/r deploys the branch deploy\/test/],
+    [{ workflow: 'on:\n  push:\n    branches: [main] # not deploy/test\n' }, /Nothing in o\/r deploys/],
+    [{ workflow: 'on:\n  push:\n    branches: [deploy/testing]\n' }, /Nothing in o\/r deploys/],
+    [{ refs: { test: undefined } }, /There is no branch "test"/],
+    [{ refs: { 'deploy/test': 'aaaaaaa1' } }, /has the newest commit of test already/],
+    [{ address: '/deploy?repo=o/r&from=test&to=main' }, /does not say where to deploy/],
+    [{ address: '/deploy?repo=o/r&from=test&to=deploy/../main' }, /does not say where to deploy/],
+    [{ address: '/deploy?repo=o/r&from=../x&to=deploy/test' }, /which branch/],
+    [{ address: '/deploy?repo=o&from=test&to=deploy/test' }, /no repository/],
+  ]) {
+    const p = await deployPage(o)
+    assert.ok(!p.shows(), JSON.stringify(o))
+    assert.deepEqual(p.wrote, [])
+    if (why) assert.match(p.says(), why)
+  }
+  const failed = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' }, fails: true })
+  await failed.t.elements.deployYes.onclick()
+  assert.match(failed.says(), /It was not deployed: Update is not a fast forward/)
+  assert.ok((await deployPage({ workflow: "on:\n  push:\n    branches:\n      - 'deploy/*'\n" })).shows())
+})
+
+test('a sign-in on the way to a deploy comes back to it', async () => {
+  const p = await deployPage({ signedOut: true })
+  assert.equal(p.t.session.get('gocoder-github-then'), '/deploy?repo=o/r&from=test&to=deploy/test')
+})
+
+test('a program cannot commit to a branch that deploys', async () => {
+  for (const branch of ['deploy/test', 'deploy/production', 'Deploy/test', 'deploy']) isRefused(await commitTo('o/r', branch), /only a person moves it/)
+  assert.ok((await commitTo('o/r', 'deployment')).made)
 })

@@ -15,6 +15,7 @@ storage, and does the calls to GitHub itself.
   it is private (`needAllowed`): a program on a GoCoder page can ask this page for all that GoCoder can.
   Who allowed a repository when the page asked only for `gocoder/...` is asked again at the first commit to
   another branch.
+  At `/deploy` the person puts a branch live: see Deploy, below.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
   GitHub App's client secret. It keeps nothing and logs nothing.
 
@@ -51,6 +52,41 @@ only commit where they have write access and the app is installed.
 
 Then on `https://test.gocoder.io/app/`: `await gocoder.github.signIn()` gives the address to sign in at,
 and `await gocoder.github.status()` says `signedIn: true` after that.
+
+## Deploy
+
+Any project on GitHub can have the button Deploy, for any host. The project says itself how it is deployed,
+with a GitHub Actions workflow that starts when a branch `deploy/<name>` is pushed, such as `deploy/test` or
+`deploy/production`. `/deploy?repo=owner/name&from=main&to=deploy/production` shows the commits that would go
+out, and its button moves that branch to them. GitHub does the rest, so GoCoder has no keys of the host, and
+the GitHub App needs no more than Contents. Only a person can do it: a commit to a branch `deploy/...` is
+refused, and the button is on this page, where no program in GoCoder can click.
+
+To set it up, put a workflow like this in the project, as `.github/workflows/deploy.yml`, with GitHub's own
+editor or git: the GitHub App may not change workflows. Put the keys that it needs in the repository's
+Settings, Secrets and variables, Actions.
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: ['deploy/*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm test && npm run build
+      # The step of your host. This one is of Cloudflare Pages.
+      - run: npx --yes wrangler@4 pages deploy dist --project-name=my-project --branch=${GITHUB_REF_NAME#deploy/}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+```
 
 ## Test it
 

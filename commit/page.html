@@ -7,8 +7,8 @@
   body { font: 15px/1.5 system-ui, sans-serif; max-width: 40em; margin: 3em auto; padding: 0 1em; color: #222 }
   button { font: inherit; padding: .4em 1em; cursor: pointer }
   .small { color: #666; font-size: 13px }
-  #allowYes { background: #1a73e8; border: 1px solid #1a73e8; border-radius: 4px; color: #fff; font-weight: 600 }
-  #allowYes:disabled { opacity: .6; cursor: default }
+  #allowYes, #deployYes { background: #1a73e8; border: 1px solid #1a73e8; border-radius: 4px; color: #fff; font-weight: 600 }
+  #allowYes:disabled, #deployYes:disabled { opacity: .6; cursor: default }
 </style>
 <h1>GoCoder and GitHub</h1>
 <!-- The question first, with its buttons, and what it means under them. -->
@@ -18,13 +18,19 @@
 <p>It can then read its files, also when the repository is private, and commit <span id="allowWhere"></span>.
 That goes for each program that runs in GoCoder, so run programs of others only when you trust them.</p>
 </div>
+<div id="deploy" hidden>
+<p><b>Deploy <span id="deployRepo"></span> to <span id="deployTo"></span>?</b></p>
+<p><button id="deployYes" disabled>Deploy</button> <button id="deployNo">Not now</button></p>
+<p id="deployWhat"></p>
+<ul id="deployList"></ul>
+</div>
 <p id="state">Loading ...</p>
 <p><button id="signin" hidden>Sign in with GitHub</button> <button id="signout" hidden>Sign out</button></p>
 <div id="allowedList" hidden><p>GoCoder may use these repositories:</p><ul></ul></div>
 <p class="small">GoCoder reads and commits to GitHub through this page. Your GitHub sign-in stays in this
 browser, on this page only: programs that run in GoCoder cannot read it. GoCoder commits to
 gocoderio/gocoder only on the branch test, and to other repositories on any branch except the default
-branch and those that GitHub protects.</p>
+branch and those that GitHub protects. Only you deploy, with a click on this page.</p>
 <script nonce="{{NONCE}}">
 'use strict'
 // This page is served by worker.js, which fills in these three.
@@ -52,6 +58,7 @@ function checkName(repo, branch) {
   const good = branch !== '' && branch !== '@' && !/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\.$/.test(branch) &&
     branch.split('/').every(function (part) { return part !== '' && !part.startsWith('.') && !part.endsWith('.lock') })
   if (!good) throw refused(repo, branch, 'that is not a name for a branch', OTHER_BRANCH)
+  if (/^deploy(\/|$)/i.test(branch)) throw refused(repo, branch, 'a branch deploy/... puts a site live, and only a person moves it, at ' + location.origin + '/deploy', OTHER_BRANCH)
 }
 async function checkBranch(repo, branch) {
   if (repo.toLowerCase() === 'gocoderio/gocoder' || branch.startsWith('gocoder/')) return
@@ -477,6 +484,96 @@ function allow() {
   }
 }
 
+// deploy moves the branch deploy/<name> of a repository to a commit, with a click of the person. That is
+// all: a workflow of the repository starts when its branch moves, and does the rest, for any host.
+// Only in a tab of its own, as for allow: no program in GoCoder can click here. The address has repo,
+// from, the branch whose commits go out, and to, the branch deploy/<name>.
+async function deploy() {
+  show()
+  const say = function (text) { document.getElementById('state').textContent = text }
+  if (window.parent !== window) return say('Open this page in a tab of its own.')
+  const params = new URLSearchParams(location.search)
+  const from = params.get('from') || ''
+  const to = params.get('to') || ''
+  let repo
+  try { repo = repoName(params.get('repo')) } catch (err) { return say('This address has no repository in it.') }
+  if (!/^deploy\/[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(to)) return say('This address does not say where to deploy: to is a branch such as deploy/test.')
+  if (!/^[A-Za-z0-9][A-Za-z0-9_./#+-]*$/.test(from) || from.includes('..')) return say('This address does not say which branch to deploy.')
+  if (!status().signedIn) {
+    sessionStorage.setItem('gocoder-github-then', '/deploy' + location.search) // callback comes back to it
+    return say('Sign in to GitHub first. Then this page asks whether to deploy ' + repo + '.')
+  }
+  if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it at ' + location.origin + '/allow?repo=' + repo + ', and open this page again.')
+  say('Looking at what goes out ...')
+  try {
+    const at = '/repos/' + repo
+    const [source, target] = await Promise.all([from, to].map(function (branch) { return gh(at + '/git/ref/heads/' + inAddress(branch), { missingOk: true }) }))
+    if (!source) return say('There is no branch "' + from + '" in ' + repo + '.')
+    const sha = source.object.sha
+    if (!(await deploysFrom(at, sha, to))) {
+      return say('Nothing in ' + repo + ' deploys the branch ' + to + ' yet: it needs a workflow in .github/workflows that starts when that branch is pushed. Nothing was changed.')
+    }
+    if (target && target.object.sha === sha) return say(to + ' has the newest commit of ' + from + ' already. If that deploy failed, run it again at https://github.com/' + repo + '/actions')
+    const between = target ? await gh(at + '/compare/' + target.object.sha + '...' + sha) : null
+    const commits = between ? between.commits.slice().reverse() : [await gh(at + '/commits/' + sha)]
+    const back = between ? between.behind_by : 0 // commits that are there and not in from
+    const many = between ? between.ahead_by : 0
+    document.getElementById('deployRepo').textContent = repo
+    document.getElementById('deployTo').textContent = to.slice('deploy/'.length)
+    document.getElementById('deployWhat').textContent = (between ? 'This puts out ' + many + (many === 1 ? ' commit' : ' commits') + ' of the branch ' + from
+      : 'This is its first deploy, with all of the branch ' + from) + ', up to ' + sha.slice(0, 7) + '.' +
+      (back > 0 ? ' It also takes back ' + back + (back === 1 ? ' commit that is' : ' commits that are') + ' live now and not in ' + from + '.' : '') + (commits.length > 20 ? ' The newest 20:' : '')
+    document.getElementById('deployList').replaceChildren(...commits.slice(0, 20).map(function (commit) {
+      const item = document.createElement('li')
+      item.textContent = commit.sha.slice(0, 7) + ' ' + commit.commit.message.split('\n')[0]
+      return item
+    }))
+    const box = document.getElementById('deploy')
+    const yes = document.getElementById('deployYes')
+    box.hidden = false
+    say('')
+    setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
+    yes.onclick = async function () {
+      yes.disabled = true
+      say('Starting ...')
+      try {
+        // Exactly the commit that this page shows. Forced only to take commits back, which it says.
+        if (target) await gh(at + '/git/refs/heads/' + inAddress(to), { method: 'PATCH', body: { sha: sha, force: back > 0 } })
+        else await gh(at + '/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + to, sha: sha } })
+      } catch (err) {
+        return say('It was not deployed: ' + err.message + '. Open this page again to see how things are now.')
+      }
+      box.hidden = true
+      say('Started. GoCoder shows how it goes, and so does https://github.com/' + repo + '/actions')
+      if (window.opener) {
+        for (const parent of PARENTS) window.opener.postMessage({ gocoderDeploy: { repo: repo, to: to, commit: sha } }, parent)
+        setTimeout(function () { window.close() }, 1500)
+      }
+    }
+    document.getElementById('deployNo').onclick = function () {
+      box.hidden = true
+      say('Nothing was deployed.')
+      if (window.opener) setTimeout(function () { window.close() }, 800)
+    }
+  } catch (err) {
+    say('It cannot be deployed now: ' + err.message + '.' + (err.hint ? ' ' + err.hint : ''))
+  }
+}
+
+// deploysFrom tells whether a workflow of the repository, as it is at the commit sha, starts when the
+// branch to is pushed: it has push, and names the branch, or a pattern such as deploy/*.
+async function deploysFrom(at, sha, to) {
+  const list = await gh(at + '/contents/.github/workflows?ref=' + sha, { missingOk: true })
+  for (const file of Array.isArray(list) ? list : []) {
+    if (!/\.ya?ml$/.test(file.name)) continue
+    const blob = await gh(at + '/git/blobs/' + file.sha)
+    const text = new TextDecoder().decode(fromBase64(blob.content)).replace(/(^|\s)#.*$/gm, '')
+    if (!/\bpush\b/.test(text)) continue
+    if ((text.match(/deploy\/[A-Za-z0-9_*-]+/g) || []).some(function (name) { return name === to || name === 'deploy/*' || name === 'deploy/**' })) return true
+  }
+  return false
+}
+
 function signIn() {
   const state = crypto.randomUUID()
   sessionStorage.setItem('gocoder-github-state', state)
@@ -504,7 +601,7 @@ async function callback() {
   } catch (err) {} // the name is only to show
   const then = sessionStorage.getItem('gocoder-github-then')
   sessionStorage.removeItem('gocoder-github-then')
-  if (then) return location.replace('/allow?repo=' + encodeURIComponent(then))
+  if (then) return location.replace(then.startsWith('/deploy?') ? then : '/allow?repo=' + encodeURIComponent(then))
   show()
   document.getElementById('state').textContent += ' You can close this page and go back to GoCoder.'
 }
@@ -512,6 +609,7 @@ async function callback() {
 if (location.pathname === '/signin') signIn()
 else if (location.pathname === '/callback') callback()
 else if (location.pathname === '/allow') allow()
+else if (location.pathname === '/deploy') deploy()
 else if (window.parent !== window) serve()
 else show()
 </script>
