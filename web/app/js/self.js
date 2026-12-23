@@ -851,10 +851,14 @@ async function goTestSelf(options) {
   const files = selfFiles()
   let tests = Object.fromEntries(Object.entries(files).filter(function ([name]) { return /^[^/]+_test\.go$/.test(name) }))
   let testsFrom = 'project'
-  if (Object.keys(tests).length === 0) {
+  // The project has only the tests that were changed or added here, as they are not for the browser: the
+  // others come from GitHub, and need each other to compile.
+  {
+    const mine = tests
     const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test' }, 120000)
     tests = {}
     for (const [name, file] of Object.entries(got.files)) if (/^[^/]+_test\.go$/.test(name) && file.text !== undefined) tests[name] = file.text
+    Object.assign(tests, mine)
     testsFrom = 'github ' + got.commit.slice(0, 7)
     timing.github = Math.round(performance.now() - began)
   }

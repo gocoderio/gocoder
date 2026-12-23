@@ -20,6 +20,7 @@ const rounds = (function () {
   // True only while Approve & commit commits (Doug 2026-12-19): gocoder.repo.commit and
   // gocoder.self.commit refuse every other call, so an agent never commits by itself.
   let approving = false
+  let answering = false // while an answer to a review is carried out
   let planPanel = null // the plan that waits for the person's yes: see showPlan
 
   const load = function () {
@@ -204,6 +205,7 @@ const rounds = (function () {
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
+    if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
     const names = new Map()
@@ -231,7 +233,10 @@ const rounds = (function () {
       if (round.tests) checks.push('tests: ' + round.tests.passed + ' passed' + (round.tests.failed ? ', ' + round.tests.failed + ' failed' : ''))
       if (round.check) checks.push(round.check.ok ? 'check ok' : 'check failed')
       if (checks.length) card.appendChild(element('div', checks.join(' · '), 'rdMeta'))
-      if (round.feedback) card.appendChild(element('div', 'You asked: ' + round.feedback, 'rdMeta'))
+      if (round.feedback && !(round.reviews || []).some(function (r) { return r.note === round.feedback })) card.appendChild(element('div', 'You asked: ' + round.feedback, 'rdMeta'))
+      ;(round.reviews || []).forEach(function (r) {
+        card.appendChild(element('div', (r.answer === 'approve' ? 'A second chat approved it: ' : 'A second chat sent it back: ') + r.note, 'rdMeta'))
+      })
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
       if (round.diff) {
@@ -354,6 +359,14 @@ const rounds = (function () {
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
     bar.appendChild(buttons)
+    if (typeof reviewer !== 'undefined' && reviewer.may(current(), diff)) {
+      const line = element('div', 'A second chat reviews this too, and commits it if it approves. You can answer first. ', 'rvNote')
+      const mine = element('button', 'Leave this one to me')
+      mine.type = 'button'
+      mine.onclick = function () { update(round.id, { forPerson: true }); line.remove() }
+      line.appendChild(mine)
+      bar.appendChild(line)
+    }
     view.querySelector('.dvHead').after(bar)
     document.title = '● Review ready — ' + document.title.replace(/^● Review ready — /, '')
     return { ok: true, check: await commitCheck(round, bar) }
@@ -406,7 +419,14 @@ const rounds = (function () {
     }
   }
 
-  async function answerReview(round, answer, text, bar, button) {
+  // answerReview carries out an answer. review is that of a second chat (js/reviewer.js), when it is not the
+  // person's: { answer, note, at }.
+  async function answerReview(round, answer, text, bar, button, review) {
+    if (answering) return { ok: false, error: { kind: 'busy', message: 'the round is being answered' } }
+    answering = true
+    try { return await carryOut(round, answer, text, bar, button, review) } finally { answering = false }
+  }
+  async function carryOut(round, answer, text, bar, button, review) {
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
     // The note keeps its height when its text changes, such as to Committing, so that nothing under it moves.
@@ -432,18 +452,21 @@ const rounds = (function () {
         else note.textContent = 'The commit did not work: ' + made.error.message + (made.hint ? ' ' + made.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
         done()
-        return
+        return made
       }
       result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
+      if (review) keepReview(round.id, review)
       update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now() })
     } else if (answer === 'changes') {
       result = { answer: 'changes', feedback: text }
+      if (review) keepReview(round.id, review)
       // sentBack: the review goes away, and the strip says why, until the next one shows.
       update(round.id, { state: 'working', feedback: text, sentBack: true })
     } else {
       await undo(round)
       update(round.id, { state: 'discarded', ended: Date.now() })
     }
+    if (review) Object.assign(result, { by: 'reviewer', note: review.note })
     document.title = document.title.replace(/^● Review ready — /, '')
     const view = document.querySelector('#diffView')
     if (view) view.remove()
@@ -460,7 +483,26 @@ const rounds = (function () {
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
     // A commit to GoCoder itself shows at once, a moment after the agent has its answer.
-    if (answer === 'approved' && !round.project) setTimeout(function () { after.useNewBuild() }, 300)
+    if (answer === 'approved' && !round.project) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300) // the second chat gets its answer first
+    return Object.assign({ ok: true, error: null }, result)
+  }
+
+  const keepReview = function (id, review) {
+    const round = load().find(function (r) { return r.id === id })
+    update(id, { reviews: (round && round.reviews || []).concat([review]) })
+  }
+
+  // answerFor carries out the answer of a second chat. reviewer.js has checked that it may give it.
+  async function answerFor(id, answer, note) {
+    let round = current()
+    if (!round || round.id !== id || round.state !== 'review') return { ok: false, error: { kind: 'missing', message: 'the round was answered already' } }
+    if (!document.querySelector('.rvBar')) await showReview(round)
+    round = current()
+    const bar = document.querySelector('.rvBar')
+    if (!round || round.id !== id || !bar) return { ok: false, error: { kind: 'missing', message: 'the review does not show' } }
+    const review = { answer: answer, note: note, at: Date.now() }
+    if (answer === 'approve') return answerReview(round, 'approved', unwrap(round.message || round.goal) + '\n\nApproved by a second chat that reviewed it: ' + note, bar, bar.querySelector('.rvMain'), review)
+    return answerReview(round, 'changes', note, bar, null, review)
   }
 
   // after is what happens once the person has answered. useNewBuild: after a commit to GoCoder itself,
@@ -560,6 +602,7 @@ const rounds = (function () {
     },
     // approving is true only while the person's Approve & commit commits: see personCommits in github.js.
     approving: function () { return approving },
+    answerFor: answerFor,
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
     currentRound: function () { return current() },
     api: function () {
@@ -616,7 +659,7 @@ const rounds = (function () {
             return { ok: true, error: null, id: round.id, state: 'review', commitCheck: shown.check,
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
-          return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page. gocoder.rounds.answer({ wait }) waits for it.' }
+          return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page' + (typeof reviewer !== 'undefined' && reviewer.info().on ? ', or the second chat that they let review' : '') + '. gocoder.rounds.answer({ wait }) waits for it.' }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
         answer: function (options) {
@@ -643,7 +686,7 @@ const rounds = (function () {
           return { ok: true, error: null, id: round.id }
         },
         status: async function () {
-          return { ok: true, error: null, paused: paused, round: current() }
+          return { ok: true, error: null, paused: paused, round: current(), reviewer: typeof reviewer === 'undefined' ? { on: false } : reviewer.info() }
         },
         list: async function () {
           return { ok: true, error: null, rounds: load().map(function (r) { const copy = Object.assign({}, r); delete copy.diff; return copy }) }

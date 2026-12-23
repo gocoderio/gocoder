@@ -12,7 +12,8 @@ const REPO_META = '.gocoder/repo.json' // in a project from gocoder.repo.open: w
 
 // personCommits (Doug 2026-12-19): only the person commits, with Approve & commit in a round's review.
 // An agent's own gocoder.repo.commit or gocoder.self.commit is refused with error.kind round, and the
-// hint says how to ask for the commit instead. rounds.approving() is true only while that button commits.
+// hint says how to ask for the commit instead. rounds.approving() is true only while that button commits, or
+// a second chat that the person let review approves (Doug 2026-12-23): see reviewer.js.
 function personCommits(call) {
   if (typeof rounds !== 'undefined' && rounds.approving()) return
   throw new ApiError('round', call + ': only the person commits, with Approve & commit in a round',
