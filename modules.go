@@ -346,11 +346,13 @@ func fileInArchive(archive *zip.Reader, name string) ([]byte, error) {
 
 // get reads a file of the module proxy.
 func (f *fetcher) get(name string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(f.ctx, "GET", moduleProxy+name, nil)
-	if err != nil {
-		return nil, err
+	resp, err := f.request(moduleProxy + name)
+	if err != nil && PROXY != "" && f.ctx.Err() == nil {
+		// proxy.golang.org sends some files, such as large ones, from an address that does not
+		// allow requests from a web page. GoCoder's proxy can get those.
+		debugln("get", name, "error:", err.Error(), "so now with the proxy")
+		resp, err = f.request(PROXY + moduleProxy + name)
 	}
-	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		debugln("get", name, "error:", err.Error())
 		return nil, errors.New("could not download it. Are you online?")
@@ -368,6 +370,15 @@ func (f *fetcher) get(name string) ([]byte, error) {
 		return nil, errors.New("the download was cut off. Are you online?")
 	}
 	return data, nil
+}
+
+// request asks for an address, until f.ctx ends.
+func (f *fetcher) request(address string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(f.ctx, "GET", address, nil)
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(req)
 }
 
 // modulePaths returns the modules that may have a package, the most likely one first. An

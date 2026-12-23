@@ -327,6 +327,11 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 
 What is new for scripts, by the day in gocoder.version.
 
+### 2026-12-23
+
+- A Go module that the browser may not download from proxy.golang.org, as happens with large ones, is downloaded through GoCoder's proxy.
+- A zip that lists its folders, as those of GitHub do, unpacks with its folders when it is uploaded.
+
 ### 2026-12-19
 
 - Only the person commits: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call with error.kind round, and commit only from Approve & commit in a round's review. The WebMCP commit tool opens that review instead of committing.

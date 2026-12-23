@@ -895,7 +895,11 @@ func unzip(content_zipped []byte, dest string, getMods bool) error {
 			}
 		}
 
-		dfs.WriteFile(dest+"/"+fname, body, 0666)
+		if f.FileInfo().IsDir() {
+			dfs.Mkdir(dest+"/"+fname, 0777) // as a file it would be in the way of the files in it
+		} else {
+			dfs.WriteFile(dest+"/"+fname, body, 0666)
+		}
 	outer:
 	}
 	return nil
