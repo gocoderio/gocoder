@@ -276,6 +276,8 @@ An agent that changes a project for a person works in rounds, which the person s
 ### A second chat that reviews
 
 The person can let another chat review the rounds of GoCoder itself: Rounds, Let a second chat review, gives a text to paste there. gocoder.rounds.status() then has reviewer: { on: true, heard }. For the agent that makes the changes nothing is different: review, then answer. An answer of the second chat has by: "reviewer" and its note.
+- A page cannot wake a chat. When rounds.review says in its hint that the second chat is not here, start that chat's reminder, the scheduled task "Check for a GoCoder review round", at once, if you can. It only makes the second chat look: never answer in its place, and never change its reminder. After a round is sent back, it listens for up to 10 minutes: correct the round and open the review again.
+- The person sees what the second chat does, above the review and in notices with a sound. In rounds.status, reviewer.next is when it looks again.
 
 - It commits only to the branch test, only when it has read all changes and all tests that a browser can run pass, and only a round whose plan the person approved and that changed no other files. Its note goes in the commit message and in Rounds.
 - The person answers the others: a round of another project, one that changes the rules of approval (reviewer.js, rounds.js, github.js, projects.js and self.js in web/app/js, and commit/) or code about them, one that was sent back 3 times, and one that they keep with Leave this one to me.
@@ -358,6 +360,7 @@ What is new for scripts, by the day in gocoder.version.
 
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
+- The page shows what a second chat does with a review, with notices and sounds, and rounds.review says when to start its reminder.
 - The person can let a second chat review the rounds of GoCoder itself. An answer to a review can have by: "reviewer" and a note.
 - gocoder.self.goTest runs all tests, also when the project has only those that were added or changed.
 - A Go module that the browser may not download from proxy.golang.org, as happens with large ones, is downloaded through GoCoder's proxy.

@@ -148,3 +148,91 @@ test('Rounds offers the reviewer, and a click of a script does not turn it on', 
   box.querySelector('button').click()
   t.equal(reviewer.info().on, false)
 })
+
+test('the person sees what the second chat does, and gets a notice when it starts and sends back', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const box = function () { return document.querySelector('.rvSecond').textContent }
+  t.match(box(), /You do not need to do anything/)
+  t.match(box(), /has not come yet/)
+  t.ok(document.querySelector('.rvBar').classList.contains('rvTheirs'))
+  t.match(document.querySelector('#roundStrip').textContent, /^Waiting for the reviewer/)
+  await window.review.status()
+  t.match(document.querySelector('#roundNotices').textContent, /has started on this review: A round of a test/)
+  await window.review.diff('a.js')
+  await t.wait(1200)
+  t.match(box(), /It reads the changes of a\.js: 1 of 1 file/)
+  t.match(document.querySelector('#roundStrip').textContent, /^The reviewer is working: It reads the changes/)
+  t.ok(document.querySelector('#roundStrip button').hidden, 'there is nothing to take over')
+  t.ok((await window.review.sendBack('The b should be a c.\nLook at line 1.')).ok)
+  const notice = document.querySelector('#roundNotices').textContent
+  t.match(notice, /sent this back.*Look at line 1/s)
+  t.ok(!/has started/.test(notice), 'the newer notice takes the place of the start')
+  t.match(document.title, /Sent back/)
+  // It stays after a reload, which draws it again, and until the person closes it.
+  document.querySelector('#roundNotices').remove()
+  rounds.showNotices()
+  t.match(document.querySelector('#roundNotices').textContent, /sent this back/)
+  // The next try says what was wrong with the one before.
+  await gocoder.rounds.review({ message: 'Again' })
+  t.match(document.querySelector('.rvPast').textContent, /^Try 2 of this round.*Sent back at .*Look at line 1/s)
+  clearNotices()
+  t.equal(document.querySelector('#roundNotices'), null)
+  t.equal(o.commits.length, 0)
+})
+
+function clearNotices() {
+  for (let close = document.querySelector('.rnFoot button'); close; close = document.querySelector('.rnFoot button')) close.click()
+}
+
+test('the second chat says when it looks again, and a long note is refused, not cut', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  t.equal((await window.review.next(0)).error.kind, 'input')
+  t.ok((await window.review.next(30)).ok)
+  t.ok(reviewer.info().next > Date.now() + 29 * 60000)
+  const round = (await gocoder.rounds.status()).round
+  t.match(reviewer.words(round), /looks again at .*, in 30 min/)
+  t.equal(reviewer.late(round), false)
+  t.equal((await window.review.sendBack('x'.repeat(8001))).error.kind, 'input')
+  t.equal((await gocoder.rounds.status()).round.state, 'review', 'nothing was answered')
+  const long = 'y'.repeat(7000) + ' the end'
+  t.ok((await window.review.sendBack(long)).ok)
+  t.equal((await gocoder.rounds.status()).round.reviews[0].note, long)
+})
+
+test('a review that only the person can answer says why, and their button is as before', async function (t) {
+  await openRound(t, 'web/app/js/rounds.js')
+  t.after(clearNotices)
+  const box = document.querySelector('.rvRules')
+  t.match(box.textContent, /Stop and look: this changes the reviewer.*Only you can approve it.*web\/app\/js\/rounds\.js/s)
+  t.match(document.querySelector('.rvBar .rvMain').textContent, /^Approve this change to the rules/)
+  t.match(document.title, /CHANGES THE REVIEWER/)
+  t.ok(!document.querySelector('.rvBar').classList.contains('rvTheirs'))
+  t.match(document.querySelector('#roundNotices').textContent, /changes the reviewer/)
+  t.deepEqual(reviewer.rules(['a.js'], '+++ b/a.js\n+x'), [], 'any other change has no such warning')
+  t.equal(reviewer.rules(['a.js'], '+rounds.approving()').length, 1)
+  t.equal(document.querySelector('#roundStrip'), null)
+})
+
+test('a review that is the person\'s for another reason says which', async function (t) {
+  await openRound(t, 'b.js', { files: ['a.js'] })
+  t.after(clearNotices)
+  t.match(document.querySelector('.rvSecond').textContent, /This one is for you to answer.*not in the plan: b\.js/s)
+  t.equal(document.querySelector('.rvRules'), null)
+})
+
+test('each notice has a sound, which the person can turn off', async function (t) {
+  const played = []
+  t.stub(rounds.after, 'play', function (tones) { played.push(tones.length) })
+  const box = document.body.appendChild(rounds.soundButton())
+  t.after(function () { box.remove(); clearNotices(); localStorage.removeItem('gocoder.sound') })
+  localStorage.removeItem('gocoder.sound')
+  ;['start', 'back', 'commit', 'needed'].forEach(function (kind) { rounds.tell(kind, 'A notice') })
+  t.deepEqual(played, [1, 2, 3, 4])
+  t.equal(document.querySelectorAll('#roundNotices .rnOne').length, 3, 'the newest three')
+  box.click()
+  t.match(box.textContent, /Turn the sound on/)
+  rounds.tell('back', 'A notice')
+  t.equal(played.length, 4)
+})

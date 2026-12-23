@@ -21,6 +21,7 @@ const rounds = (function () {
   // gocoder.self.commit refuse every other call, so an agent never commits by itself.
   let approving = false
   let answering = false // while an answer to a review is carried out
+  let theirs = '' // the id of the round whose review a second chat has: see showSecond
   let planPanel = null // the plan that waits for the person's yes: see showPlan
 
   const load = function () {
@@ -64,6 +65,7 @@ const rounds = (function () {
     '  max-width: 92vw; padding: 4px 12px; background: #e8f0fe; border: 1px solid #aecbfa; border-top: none; border-radius: 0 0 8px 8px;',
     '  font: 13px system-ui, sans-serif; color: #174ea6 }',
     '#roundStrip.paused { background: #fef7e0; border-color: #f9d977; color: #7a5b00 }',
+    '#roundStrip.reviewing { background: #e6f4ea; border-color: #a8dab5; color: #0d652d } #roundStrip [hidden] { display: none }',
     '#roundStrip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
     '#roundStrip button { flex: none; white-space: nowrap }',
     '#roundStrip button, #roundsDrawer button, .rvBar button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
@@ -89,6 +91,23 @@ const rounds = (function () {
     '.rvBar .rvSpin { flex: none; min-height: 0; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid rgba(127, 127, 127, .35); border-top-color: currentColor; border-radius: 50%; animation: rvSpin .7s linear infinite }',
     '@keyframes rvSpin { to { transform: rotate(360deg) } }',
     '@media (prefers-reduced-motion: reduce) { .rvBar .rvSpin { animation-duration: 2.4s } }',
+    // What a second chat does with the review (js/reviewer.js). While it has it, the person's own answer is less loud.
+    '.rvSecond { padding: 6px 8px; background: #e8f0fe; border: 1px solid #aecbfa; border-radius: 4px; color: #174ea6 }',
+    '.rvSecond .rvHead { font-weight: 600 }',
+    '.rvBar.rvTheirs button.rvMain { background: #fff; border-color: #999; color: #333 } .rvBar.rvTheirs .rvButtons button { font-size: 11px; padding: 1px 7px }',
+    // A change to the rules of approval must not look like any other (Doug 2026-12-23): see rulesBox.
+    '.rvRules { padding: 10px 12px; background: #fce8e6; border: 2px solid #c5221f; border-radius: 6px; color: #7a1410 }',
+    '.rvRules .rvHead { font-size: 15px; font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
+    '.rvBar.rvRuled { background: #fff5f4; border-bottom: 2px solid #c5221f } .rvBar.rvRuled button.rvMain, #planPanel.rvRuled button.rvMain { background: #c5221f; border-color: #c5221f }',
+    '#planPanel.rvRuled { border: 2px solid #c5221f }',
+    '.rvPast { color: #555 } .rvPast summary { cursor: pointer } .rvPast div { white-space: pre-wrap; max-height: 40vh; overflow-y: auto; padding: 4px 0 4px 14px }',
+    // The notices, which stay until the person closes them: see tell.
+    '#roundNotices { position: fixed; right: 8px; bottom: 48px; width: min(380px, 92vw); z-index: 77; display: flex; flex-direction: column; gap: 6px; font: 13px/1.45 system-ui, sans-serif }',
+    '#roundNotices .rnOne { box-sizing: border-box; padding: 8px 10px; background: #fff; border: 1px solid #ccc; border-left: 5px solid #1a73e8; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18) }',
+    '#roundNotices .rnOne.back { border-left-color: #f9ab00 } #roundNotices .rnOne.commit { border-left-color: #188038 } #roundNotices .rnOne.needed { border-left-color: #c5221f }',
+    '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; max-height: 9em; overflow-y: auto; color: #444 }',
+    '#roundNotices .rnFoot { display: flex; gap: 6px; align-items: center; margin-top: 6px; color: #555; font-size: 12px }',
+    '#roundNotices button, .rdReviewer .rnSound { font: inherit; padding: 1px 8px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     // The plan of a round, for the person's yes before anything changes: see showPlan.
     '#planPanel { position: fixed; top: 34px; right: 8px; width: min(440px, 92vw); max-height: 70vh; overflow-y: auto; z-index: 76; box-sizing: border-box;',
     '  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fffbeb; border: 1px solid #f2d48a; border-radius: 6px;',
@@ -101,6 +120,143 @@ const rounds = (function () {
     '#planPanel button.rvMain { background: #188038; border-color: #188038; color: #fff }',
   ].join('\n')
   document.head.appendChild(css)
+
+  // titled puts words in front of the title of the tab, or takes them away with ''.
+  const titled = function (words) { document.title = (words ? '\u25cf ' + words + ' \u2014 ' : '') + document.title.replace(/^\u25cf .*? \u2014 /, '') }
+
+  // The notices (Doug 2026-12-23): what a second chat did, and when the person is needed. They stay until
+  // the person closes them, also after a reload, such as that of each commit to GoCoder. The browser
+  // pane of the Claude app has no notifications of the system, so they are in the page, with a sound.
+  const NOTICES = 'gocoder.notices' // in sessionStorage: this tab's
+  const SOUND = 'gocoder.sound'     // in localStorage: 'off', or nothing
+  const MOST_NOTICES = 3
+  const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed' }
+  const ownTab = window.top === window // a frame, such as that of the tests, has the same sessionStorage
+  let notices = []
+  if (ownTab) try { notices = JSON.parse(sessionStorage.getItem(NOTICES)) || [] } catch (err) {}
+  function setNotices(list) {
+    notices = list.slice(-MOST_NOTICES)
+    if (ownTab) try { sessionStorage.setItem(NOTICES, JSON.stringify(notices)) } catch (err) {}
+    showNotices()
+  }
+  // tell shows a notice: kind is start, back, commit or needed, more is the note, if any, and title is for the tab.
+  function tell(kind, words, more, title) {
+    setNotices(notices.filter(function (n) { return n.kind !== 'start' }).concat([{ kind: kind, words: words, more: more || '', at: Date.now() }]))
+    titled(title || TITLES[kind])
+    after.chime(kind)
+  }
+  function showNotices() {
+    let box = document.querySelector('#roundNotices')
+    if (notices.length === 0) {
+      if (box) box.remove()
+      return
+    }
+    if (!box) {
+      box = document.body.appendChild(element('div'))
+      box.id = 'roundNotices'
+      box.setAttribute('role', 'status')
+    }
+    box.textContent = ''
+    notices.forEach(function (notice) {
+      const one = box.appendChild(element('div', undefined, 'rnOne ' + notice.kind))
+      one.appendChild(element('div', notice.words, 'rnWords'))
+      if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
+      const foot = one.appendChild(element('div', undefined, 'rnFoot'))
+      const close = element('button', 'Close')
+      close.type = 'button'
+      close.onclick = function () {
+        setNotices(notices.filter(function (n) { return n !== notice }))
+        const round = current()
+        if (notices.length === 0) titled(round && round.state === 'review' ? 'Review ready' : '')
+      }
+      foot.appendChild(close)
+      if (notice === notices[notices.length - 1]) foot.appendChild(soundButton())
+      foot.appendChild(element('div', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
+    })
+  }
+  const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
+  function soundButton() {
+    const button = element('button', undefined, 'rnSound')
+    const show = function () { button.textContent = silent() ? 'Turn the sound on' : 'Turn the sound off' }
+    button.type = 'button'
+    button.onclick = function () {
+      try { if (silent()) localStorage.removeItem(SOUND); else localStorage.setItem(SOUND, 'off') } catch (err) {}
+      document.querySelectorAll('.rnSound').forEach(function (b) { b.textContent = silent() ? 'Turn the sound on' : 'Turn the sound off' })
+      show()
+    }
+    show()
+    return button
+  }
+
+  // showSecond puts above a review what a second chat does with it, second by second. why is why only
+  // the person can answer it, or ''.
+  function showSecond(bar, round, why) {
+    const box = element('div', undefined, 'rvSecond')
+    if (why) {
+      box.appendChild(element('div', 'This one is for you to answer.', 'rvHead'))
+      box.appendChild(element('div', 'The second chat leaves it to you: ' + why + '.'))
+      bar.prepend(box)
+      return
+    }
+    theirs = round.id
+    bar.classList.add('rvTheirs')
+    box.appendChild(element('div', 'The second chat reviews this. You do not need to do anything.', 'rvHead'))
+    const now = box.appendChild(element('div', reviewer.words(round), 'rvNow'))
+    const line = box.appendChild(element('div', 'It commits the changes if it approves. You can still answer first. '))
+    const mine = element('button', 'Leave this one to me')
+    mine.type = 'button'
+    const yours = function () {
+      theirs = ''
+      bar.classList.remove('rvTheirs')
+      box.remove()
+      showStrip()
+      titled('Review ready')
+    }
+    mine.onclick = function () { update(round.id, { forPerson: true }); yours() }
+    line.appendChild(mine)
+    bar.prepend(box)
+    showStrip()
+    let told = false
+    const timer = setInterval(function () {
+      if (!box.isConnected) return clearInterval(timer)
+      if (!reviewer.info().on) return yours()
+      const words = reviewer.words(round)
+      if (now.textContent !== words) {
+        now.textContent = words
+        showStrip()
+      }
+      if (!told && reviewer.late(round)) {
+        told = true
+        tell('needed', 'The second chat is late with this review: ' + round.goal, words)
+      }
+    }, 1000)
+  }
+
+  // rulesBox warns that a plan or a review changes who may approve and commit, or gives null.
+  function rulesBox(files, diff, plan) {
+    const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, diff)
+    if (rules.length === 0) return null
+    const box = element('div', undefined, 'rvRules')
+    box.setAttribute('role', 'alert')
+    box.appendChild(element('div', '\u26a0 Stop and look: this changes the reviewer, or how commits are approved', 'rvHead'))
+    box.appendChild(element('div', plan ? 'Only you can approve its commit, too. It will change:' : 'Only you can approve it: the second chat cannot. Before you do, see what it changes about who may commit, in:'))
+    const list = box.appendChild(element('ul'))
+    rules.forEach(function (rule) { list.appendChild(element('li', rule)) })
+    return box
+  }
+
+  // past gives the earlier answers of second chats to a round, each with its note to read.
+  function past(round) {
+    const back = (round.reviews || []).filter(function (r) { return r.answer === 'send_back' })
+    if (back.length === 0) return null
+    const box = element('div', 'Try ' + (back.length + 1) + ' of this round. ', 'rvPast')
+    back.forEach(function (r) {
+      const one = box.appendChild(element('details'))
+      one.appendChild(element('summary', 'Sent back at ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ': read why'))
+      one.appendChild(element('div', r.note))
+    })
+    return box
+  }
 
   // whereTo names where the commit of a round goes: the repository and the branch, as far as they are
   // known. A person with projects from several repositories must see which one a review commits to.
@@ -116,7 +272,10 @@ const rounds = (function () {
     const round = current()
     const plan = round && round.plan
     if (!plan || plan.state !== 'waiting') {
-      if (planPanel) planPanel.remove()
+      if (planPanel) {
+        planPanel.remove()
+        titled('')
+      }
       planPanel = null
       return
     }
@@ -128,6 +287,11 @@ const rounds = (function () {
     planPanel.setAttribute('role', 'group')
     planPanel.setAttribute('aria-label', 'The plan of the agent')
     planPanel.appendChild(element('div', 'The agent\u2019s plan: ' + round.goal, 'plGoal'))
+    const ruled = plan.files.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(plan.files, '', true) : null
+    if (ruled) {
+      planPanel.classList.add('rvRuled')
+      planPanel.appendChild(ruled)
+    }
     planPanel.appendChild(element('div', 'Nothing in the project changes until you approve it. It will change:', 'rvNote'))
     const list = element('ul')
     plan.files.forEach(function (file) { list.appendChild(element('li', file)) })
@@ -149,6 +313,7 @@ const rounds = (function () {
     buttons.appendChild(back)
     planPanel.appendChild(buttons)
     document.body.appendChild(planPanel)
+    titled('Plan ready')
   }
 
   function answerPlan(id, answer, text) {
@@ -164,7 +329,8 @@ const rounds = (function () {
   function showStrip() {
     showPlan()
     const round = current()
-    if (!round || round.state !== 'working') {
+    const reviewing = !!round && round.state === 'review' && theirs === round.id // a second chat has it
+    if (!round || round.state !== 'working' && !reviewing) {
       if (strip) strip.remove()
       strip = null
       return
@@ -184,8 +350,12 @@ const rounds = (function () {
       document.body.appendChild(strip)
       window.addEventListener('resize', function () { if (strip) showStrip() })
     }
-    strip.classList.toggle('paused', paused)
-    strip.querySelector('span').textContent = paused
+    strip.classList.toggle('paused', paused && !reviewing)
+    strip.classList.toggle('reviewing', reviewing)
+    strip.querySelector('button').hidden = reviewing
+    strip.querySelector('span').textContent = reviewing
+      ? (reviewer.busy(round) ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + reviewer.words(round)
+      : paused
       ? 'You have the controls: the agent waits until you give them back.'
       : round.plan && round.plan.state === 'waiting' ? 'The agent waits for your yes to its plan: ' + round.goal
       : (round.sentBack ? 'Sent back: nothing was committed. ' : '') + 'The agent is working: ' + round.goal
@@ -354,22 +524,24 @@ const rounds = (function () {
       b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
-    add('Approve & commit to ' + whereTo(round), 'approved', true)
+    const ruled = round.project ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.diff)
+    add((ruled ? 'Approve this change to the rules, and commit to ' : 'Approve & commit to ') + whereTo(round), 'approved', true)
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
     bar.appendChild(buttons)
-    if (typeof reviewer !== 'undefined' && reviewer.may(current(), diff)) {
-      const line = element('div', 'A second chat reviews this too, and commits it if it approves. You can answer first. ', 'rvNote')
-      const mine = element('button', 'Leave this one to me')
-      mine.type = 'button'
-      mine.onclick = function () { update(round.id, { forPerson: true }); line.remove() }
-      line.appendChild(mine)
-      bar.appendChild(line)
-    }
+    const before = past(round)
+    if (before) bar.querySelector('.rvNote').after(before)
+    const second = typeof reviewer !== 'undefined' && reviewer.info().on
+    theirs = ''
+    const may = second && reviewer.may(current(), diff)
+    if (ruled) {
+      bar.classList.add('rvRuled')
+      bar.prepend(ruled)
+    } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
     view.querySelector('.dvHead').after(bar)
-    document.title = '● Review ready — ' + document.title.replace(/^● Review ready — /, '')
-    return { ok: true, check: await commitCheck(round, bar) }
+    titled(may ? 'Second chat reviews' : ruled ? 'CHANGES THE REVIEWER' : 'Review ready')
+    return { ok: true, theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
   }
 
   // commitCheck asks, as the review opens, whether its commit would be taken (Doug 2026-12-18: a
@@ -452,6 +624,7 @@ const rounds = (function () {
         else note.textContent = 'The commit did not work: ' + made.error.message + (made.hint ? ' ' + made.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
         done()
+        if (review) tell('needed', 'The second chat approved this, but it could not be committed: ' + round.goal, note.textContent)
         return made
       }
       result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
@@ -467,7 +640,7 @@ const rounds = (function () {
       update(round.id, { state: 'discarded', ended: Date.now() })
     }
     if (review) Object.assign(result, { by: 'reviewer', note: review.note })
-    document.title = document.title.replace(/^● Review ready — /, '')
+    titled('')
     const view = document.querySelector('#diffView')
     if (view) view.remove()
     // A project with a page (js/webpage.js): once committed, the page shows again, where the person tries
@@ -482,6 +655,10 @@ const rounds = (function () {
     showStrip()
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
+    if (review) {
+      if (answer === 'approved') tell('commit', 'The second chat approved this, and it is committed to ' + whereTo(round) + ': ' + round.goal, review.note)
+      else tell('back', 'The second chat sent this back, to be corrected: ' + round.goal, review.note)
+    }
     // A commit to GoCoder itself shows at once, a moment after the agent has its answer.
     if (answer === 'approved' && !round.project) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300) // the second chat gets its answer first
     return Object.assign({ ok: true, error: null }, result)
@@ -519,12 +696,15 @@ const rounds = (function () {
         if (after.audio.state === 'suspended') after.audio.resume()
       } catch (err) {}
     },
-    // chime is two short soft tones, when a review is ready, so that a person who looks elsewhere hears it.
-    chime: function () {
+    // chime is a few short soft tones, so that a person who looks elsewhere hears it: two up when
+    // something waits for them, and others for what a second chat does, unless they turned the sound off.
+    TONES: { start: [[660, 0]], back: [[660, 0], [494, 0.16]], commit: [[660, 0], [880, 0.16], [1109, 0.32]], needed: [[660, 0], [880, 0.16], [660, 0.5], [880, 0.66]] },
+    chime: function (kind) { if (!silent()) after.play(after.TONES[kind] || [[660, 0], [880, 0.16]]) },
+    play: function (tones) {
       try {
         after.ready()
         const audio = after.audio
-        ;[[660, 0], [880, 0.16]].forEach(function (tone) {
+        tones.forEach(function (tone) {
           const sound = audio.createOscillator()
           const volume = audio.createGain()
           sound.frequency.value = tone[0]
@@ -577,6 +757,8 @@ const rounds = (function () {
     }
     showDrawer()
     showStrip()
+    showNotices()
+    if (notices.length) titled(TITLES[notices[notices.length - 1].kind])
     // A review that waits for the person is shown again after the page loads again.
     setTimeout(restore, 1000)
   })
@@ -594,6 +776,9 @@ const rounds = (function () {
     whereTo: whereTo,
     note: note,
     restore: restore,
+    tell: tell,
+    soundButton: soundButton,
+    showNotices: showNotices,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
     gate: function (name) {
       if (!paused) return null
@@ -650,16 +835,20 @@ const rounds = (function () {
             try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
           }
           update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '' })
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now() })
           pending = null
           const shown = await showReview(current())
           if (!shown.ok) return shown
-          after.chime() // not when the page shows it again after a load
+          // Not when the page shows it again after a load. A second chat that has it tells the person itself.
+          if (shown.ruled) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'CHANGES THE REVIEWER')
+          else if (shown.second && !shown.theirs) tell('needed', 'This review is for you to answer: ' + round.goal)
+          else if (!shown.theirs) after.chime()
           if (shown.check) {
             return { ok: true, error: null, id: round.id, state: 'review', commitCheck: shown.check,
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
-          return { ok: true, error: null, id: round.id, state: 'review', hint: 'The person answers in the page' + (typeof reviewer !== 'undefined' && reviewer.info().on ? ', or the second chat that they let review' : '') + '. gocoder.rounds.answer({ wait }) waits for it.' }
+          const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
+          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page') + '. gocoder.rounds.answer({ wait }) waits for it.' + wake }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
         answer: function (options) {
