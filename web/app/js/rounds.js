@@ -700,6 +700,7 @@ const rounds = (function () {
     else if (self && typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
     view.querySelector('.dvHead').after(bar)
     titled(may ? 'Second chat reviews' : ruled ? 'CHANGES THE REVIEWER' : 'Review ready')
+    if (may && !ruled) reviewer.prepare()
     return { ok: true, theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
   }
 

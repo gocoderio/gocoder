@@ -261,17 +261,27 @@ const reviewer = (function () {
     return { ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems }
   }
 
+  // covers is whether one, tests that ran or run, has those that the second chat picks. Without a pick any do.
+  const covers = function (one, pick) {
+    if (!pick || one.key === JSON.stringify(pick)) return true
+    if (!one.plan || pick.go && !one.plan.go) return false
+    return one.plan.only === null || pick.run.every(function (name) { return one.plan.only.names.includes(name) })
+  }
   // testsOf gives the result of the tests for the changes now, and starts them when there is none yet, or when the
-  // second chat picks others.
+  // second chat picks others. Those wait until the ones that run are done.
   function testsOf(now, pick) {
-    const key = pick ? JSON.stringify(pick) : ''
-    if (tested && tested.version === now && (!key || tested.key === key)) return Promise.resolve(tested.result)
-    if (testing && testing.version === now) return testing.promise
-    const mine = { version: now }
-    mine.promise = planTests(now, pick).then(function (plan) { return self.runTests(plan) }).catch(function (err) { return { ok: false, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
+    if (tested && tested.version === now && covers(tested, pick)) return Promise.resolve(tested.result)
+    if (testing && testing.version === now) {
+      const one = testing
+      return one.planned.then(function () { return covers(one, pick) ? one.promise : one.promise.then(function () { return testsOf(now, pick) }) })
+    }
+    const mine = { version: now, key: pick ? JSON.stringify(pick) : '', plan: null }
+    const plan = planTests(now, pick).then(function (plan) { mine.plan = plan })
+    mine.planned = plan.catch(function () {})
+    mine.promise = plan.then(function () { return self.runTests(mine.plan) }).catch(function (err) { return { ok: false, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
       if (testing === mine) testing = null
       if (await self.version() !== now) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
-      tested = { version: now, key: key, result: result }
+      tested = { version: now, key: mine.key, plan: result.all && mine.plan ? { only: null, go: mine.plan.go } : mine.plan, result: result }
       return result
     })
     testing = mine
@@ -305,18 +315,26 @@ const reviewer = (function () {
     return Date.now() > Math.max(state.next || 0, state.heard, round.shownAt || 0) + (state.next ? 3 : 35) * MINUTE
   }
   // busy is whether it works on the round now.
-  const busy = function (round) { return !!state && (!!answering || !!testing || begun(round) && Date.now() - state.heard < 5 * MINUTE) }
-  // words says what the second chat does with the round, or when it comes.
+  const busy = function (round) { return !!state && (!!answering || begun(round) && Date.now() - state.heard < 5 * MINUTE) }
+  // prepare starts the tests that the change can touch, once its review is open for the second chat: they are done, or
+  // nearly, when it has read the change. When they fail, they run again as it asks.
+  function prepare() {
+    if (!state) return
+    self.version().then(function (now) { return testsOf(now) }).then(forgetFailed).catch(function () {})
+  }
+  // words says what the second chat does with the round, or when it comes, and how long the review is open.
   function words(round) {
     if (!state) return ''
+    const open = Date.now() - (round.shownAt || Date.now())
+    const time = ' ' + (open < 2 * MINUTE ? Math.max(0, Math.round(open / 1000)) + ' s' : Math.round(open / MINUTE) + ' min') + ' so far.'
     const far = testing && testsSay() ? ': ' + testsSay() : ''
-    if (answering) return 'It approved the changes. They are committed once all tests have passed' + far + '.'
-    if (testing) return 'It is running all the tests' + far + '.'
+    if (answering) return 'It approved the changes. They are committed once the tests have passed' + far + '.' + time
     if (!state.heard) return 'It has not come yet: its text is in Rounds, to paste in another chat.'
     const ago = Date.now() - state.heard
-    if (begun(round) && ago < 5 * MINUTE) return state.activity.words + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '')
+    if (begun(round) && ago < 5 * MINUTE) return (testing ? state.activity.words + ' The tests run' + far + '.' : state.activity.words) + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '') + time
     if (late(round)) return 'It was last here at ' + clock(state.heard) + ', and is late. Look in its chat: it may wait for a yes from you. Or answer here.'
-    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It is told when a change is ready, and usually comes within half a minute.')
+    if (state.heard < round.shownAt && open < 90000) return 'It is called now.' + (testing ? ' The tests run meanwhile' + far + '.' : '') + time
+    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It comes when it is told.')
   }
   // rules: start
   let lastAnswer = null // { round, result } of the last approval
@@ -338,6 +356,7 @@ const reviewer = (function () {
         else if (why) result.why = why
         else {
           result.ready = true
+          result.hint = 'GoCoder has started the tests that touched() finds: review.test() gives their result. Pick more with run only when they leave out one that could notice a mistake.'
           if (!begun(round)) step(round, 'It has the review, and starts to read.')
         }
       } else result.why = round ? 'the other chat is still working on it' : 'no round waits for a review'
@@ -387,9 +406,10 @@ const reviewer = (function () {
     if (op === 'test') {
       if (args.run !== undefined && !(Array.isArray(args.run) && args.run.every(function (name) { return typeof name === 'string' }))) return fail('input', 'run is a list of the names of tests')
       const pick = args.run || args.go ? { run: args.run || [], go: !!args.go } : null
-      step(round, 'It has the results of the tests, and decides.')
+      step(round, 'It has read the changes, and waits for the tests.')
       const result = await within(testsOf(now, pick), 20000)
       forgetFailed(result)
+      if (result) step(rounds.currentRound(), 'It has the results of the tests, and decides.')
       return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
     }
     if (op !== 'answer') return fail('input', 'there is no "' + op + '"')
@@ -538,7 +558,7 @@ const reviewer = (function () {
   }
 
   const self = {
-    panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, runTests: runTests, planTests: planTests, owes: owes,
+    panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
     // info is what gocoder.rounds.status says: never the code.
     info: function () { return state ? { on: true, heard: state.heard || null, next: state.next || null, small: self.small() } : { on: false } },
     // may says whether the reviewer can answer the round of the review that shows.

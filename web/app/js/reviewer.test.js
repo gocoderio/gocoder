@@ -12,6 +12,7 @@ async function openRound(t, file, more) {
   })
   t.stub(gocoder.self, 'commit', async function (options) { o.commits.push(options.message); return { ok: true, error: null, commit: 'abc1234', url: 'https://example.com/' } })
   t.stub(reviewer, 'version', async function () { return o.version })
+  if (!o.ahead) t.stub(reviewer, 'prepare', function () {}) // a test counts the runs
   t.stub(reviewer, 'runTests', async function (plan) { o.ran++; o.plan = plan; if (o.during) await o.during(); return o.tests })
   t.after(function () {
     reviewer.turnOff()
@@ -64,13 +65,14 @@ test('the person sees how far the tests are', async function (t) {
   await t.until(function () { return go }, 3000, 'the tests start')
   const round = rounds.currentRound()
   testsNow = null
-  t.equal(reviewer.words(round), 'It is running all the tests.')
+  t.match(reviewer.words(round), /^It has read the changes, and waits for the tests\. The tests run\. \d+ s so far\.$/)
   testsNow = { what: 'page', done: 120, total: 213 }
-  t.equal(reviewer.words(round), 'It is running all the tests: 120 of 213 page tests are done.')
+  t.match(reviewer.words(round), /The tests run: 120 of 213 page tests are done\./)
   testsNow = { what: 'Go' }
   t.match(reviewer.words(round), /now the Go tests run/)
   go()
   await run
+  t.match(reviewer.words(round), /^It has the results of the tests, and decides\. \d+ s so far\.$/)
 })
 
 test('a second chat sends a round back with what is wrong, and after 3 times the person decides', async function (t) {
@@ -499,4 +501,40 @@ test('after a commit the second chat goes on listening for 10 minutes', async fu
   localStorage.setItem('gocoder.rounds', JSON.stringify(list))
   t.ok((await window.review.next(30)).ok)
   t.ok(reviewer.info().next > Date.now())
+})
+
+test('the tests run ahead once a review is open, and a second question gets its own answer', async function (t) {
+  const waits = []
+  t.stub(gocoder.self, 'touched', async function () { return { ok: true, functions: [], tests: [{ name: 'near', steps: 1 }], loose: [], more: false } })
+  const o = await openRound(t, 'web/app/js/agentview.js', { ahead: true, during: function () { return new Promise(function (resolve) { waits.push(resolve) }) } })
+  t.after(clearNotices)
+  await t.until(function () { return waits.length === 1 }, 2000)
+  t.deepEqual([o.ran, o.plan.only.names], [1, ['near']], 'nobody asked yet')
+  const status = await window.review.status()
+  t.match(status.hint, /has started the tests/)
+  const near = window.review.test({ run: ['near'] })
+  const other = window.review.test({ run: ['other'] })
+  await t.wait(50)
+  t.equal(o.ran, 1, 'the other one waits')
+  o.tests = { ok: true, all: false, page: 1, go: 0, skipped: 0, problems: [] }
+  waits[0]()
+  t.equal((await near).tests.page, 1)
+  await t.until(function () { return waits.length === 2 }, 2000)
+  t.deepEqual(o.plan.only.names, ['other'])
+  o.tests = { ok: true, all: false, page: 2, go: 0, skipped: 0, problems: [] }
+  waits[1]()
+  t.equal((await other).tests.page, 2)
+  t.equal(o.ran, 2)
+})
+
+test('the person sees that the second chat is called, and for how long', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await window.review.status()
+  await gocoder.rounds.review({ message: 'Again' })
+  const round = (await gocoder.rounds.status()).round
+  const words = function (more) { return reviewer.words(Object.assign({}, round, { id: 'another' }, more)) }
+  t.match(words({ shownAt: Date.now() + 5 }), /^It is called now\. 0 s so far\.$/)
+  t.match(words({ shownAt: Date.now() - 200000 }), /^It was last here at .*It comes when it is told\.$/)
+  t.equal(reviewer.busy(Object.assign({}, round, { id: 'another' })), false)
 })
