@@ -121,6 +121,16 @@ const deploys = (function () {
   // A target that everybody uses must not look like the one for trying things (Doug 2026-12-23).
   const forAll = function (target) { return /^(production|prod|live|release)$/i.test(target.name) }
 
+  // mergeLink puts into the box of a target for everybody the way to bring to its branch what the branch before it,
+  // which is tried first, has more: the page of GitHub for a pull request. GoCoder itself does not merge.
+  async function mergeLink(repo, target, before, link) {
+    const between = await asked(repo + '/compare/' + encodeURIComponent(target.from) + '...' + encodeURIComponent(before))
+    if (between && !between.ahead_by) return // it has all
+    const many = between ? between.ahead_by : 0
+    link.textContent = 'Merge ' + before + ' into ' + target.from + (many ? ' (' + many + (many === 1 ? ' commit waits)' : ' commits wait)') : '')
+    link.hidden = false
+  }
+
   // sayState is stateOf in words.
   function sayState(target, state) {
     const time = function (at) { return new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }
@@ -149,6 +159,7 @@ const deploys = (function () {
     '#deployPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer } #deployPanel .dpGo { margin-top: 6px; background: #1a73e8; border-color: #1a73e8; color: #fff }',
     '#deployPanel .dpAll { border-color: #e6a19b; background: #fff8f7 } #deployPanel .dpAll .dpGo { background: #c5221f; border-color: #c5221f } #deployPanel .dpWarn { color: #a50e0e; font-weight: 600 }',
     '#deployPanel .dpGo.dpOpen, #deployPanel .dpAll .dpGo.dpOpen { background: #fff; color: #444; border-color: #999; box-shadow: inset 0 1px 3px rgba(0,0,0,.25) }', // the button to click is in the question now
+    '#deployPanel .dpMerge:not([hidden]) { display: block; margin-top: 4px }',
     '#deployPanel .dpGo:disabled { background: #e8eaed; border-color: #dadce0; color: #5f6368; cursor: default }',
     '#deployPanel iframe { display: block; box-sizing: border-box; width: 100%; height: 200px; margin-top: 8px; border: 1px solid #dadce0; border-radius: 6px; background: #fff } #deployPanel .dpOther { font-size: 12px }',
   ].join('\n')
@@ -205,6 +216,11 @@ const deploys = (function () {
         const says = make('div', 'Asking GitHub …', one)
         const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
         make('br', '', one)
+        const before = forAll(target) && group.targets.find(function (t) { return !forAll(t) && t.from !== target.from })
+        if (before) {
+          mergeLink(group.repo, target, before.from, make('a', '', one, { hidden: true, className: 'dpMerge', target: '_blank', rel: 'noopener', title: 'Opens GitHub, where you look at it and merge it',
+            href: 'https://github.com/' + group.repo + '/compare/' + encodeURIComponent(target.from) + '...' + encodeURIComponent(before.from) + '?expand=1' }))
+        }
         const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(group.repo, target, one) } })
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)

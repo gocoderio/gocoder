@@ -72,11 +72,19 @@ test('production looks like nothing else, and is off while there is nothing to d
   await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "test", "commit": "c1" }', '.github/workflows/d.yml': flow })
   document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
   t.stub(window, 'github', async function (op, args) { return { commit: args.ref + '1', files: args.ref === 'test' ? { '.github/workflows/d.yml': { text: flow } } : {} } })
-  t.stub(window, 'fetch', async function () { return { ok: false } })
+  let ahead = 7
+  t.stub(window, 'fetch', async function (url) { return /compare\/main\.\.\.test$/.test(url) ? { ok: true, json: async function () { return { ahead_by: ahead } } } : { ok: false } })
   await deploys.refresh()
   document.querySelector('#deployButton').click()
   t.after(function () { if (document.querySelector('#deployPanel')) deploys.show() })
   await t.wait(100)
+  const merges = document.querySelectorAll('#deployPanel .dpMerge')
+  t.deepEqual([merges.length, merges[0].hidden, merges[0].textContent, merges[0].href], [1, false, 'Merge test into main (7 commits wait)', 'https://github.com/o/r/compare/main...test?expand=1'])
+  ahead = 0
+  deploys.show()
+  deploys.show()
+  await t.wait(100)
+  t.equal(document.querySelector('#deployPanel .dpMerge').hidden, true, 'main has all')
   const ones = Array.from(document.querySelectorAll('#deployPanel .dpOne')).slice(0, 2)
   const buttons = ones.map(function (one) { return one.querySelector('.dpGo') })
   t.deepEqual(buttons.map(function (b) { return [b.textContent, b.disabled] }), [['Deploy to test …', false], ['Deploy to production …', true]])
