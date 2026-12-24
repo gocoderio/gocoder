@@ -156,12 +156,15 @@ const deploys = (function () {
   }
 
   // mergeLink puts into the box of a target for everybody the way to bring to its branch what the branch before it,
-  // which is tried first, has more: the page of GitHub for a pull request. GoCoder itself does not merge.
+  // which is tried first, has more: a button that shows the question of commit.gocoder.io, where the person merges.
+  let merged = null // { key, at }: a merge of a moment ago, which GitHub may not say yet
+  const mergeKey = function (repo, from, to) { return repo + ' ' + from + ' ' + to }
   async function mergeLink(repo, target, before, link) {
+    if (merged && merged.key === mergeKey(repo, before, target.from) && Date.now() - merged.at < 120000) return
     const between = await asked(repo + '/compare/' + encodeURIComponent(target.from) + '...' + encodeURIComponent(before))
     if (between && !between.ahead_by) return // it has all
     const many = between ? between.ahead_by : 0
-    link.textContent = 'Merge ' + before + ' into ' + target.from + (many ? ' (' + many + (many === 1 ? ' commit waits)' : ' commits wait)') : '')
+    link.textContent = 'Merge ' + before + ' into ' + target.from + (many ? ' (' + many + (many === 1 ? ' commit waits)' : ' commits wait)') : '') + ' …'
     link.hidden = false
   }
 
@@ -193,34 +196,36 @@ const deploys = (function () {
     '#deployPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer } #deployPanel .dpGo { margin-top: 6px; background: #1a73e8; border-color: #1a73e8; color: #fff }',
     '#deployPanel .dpAll { border-color: #e6a19b; background: #fff8f7 } #deployPanel .dpAll .dpGo { background: #c5221f; border-color: #c5221f } #deployPanel .dpWarn { color: #a50e0e; font-weight: 600 }',
     '#deployPanel .dpGo.dpOpen, #deployPanel .dpAll .dpGo.dpOpen { background: #fff; color: #444; border-color: #999; box-shadow: inset 0 1px 3px rgba(0,0,0,.25) }', // the button to click is in the question now
-    '#deployPanel .dpMerge:not([hidden]) { display: block; margin-top: 4px }',
+    '#deployPanel .dpMerge:not([hidden]) { display: block; margin-top: 6px } #deployPanel .dpMerge.dpOpen { box-shadow: inset 0 1px 3px rgba(0,0,0,.25) }',
     '#deployPanel .dpGo:disabled { background: #e8eaed; border-color: #dadce0; color: #5f6368; cursor: default }',
     '#deployPanel iframe { display: block; box-sizing: border-box; width: 100%; height: 200px; margin-top: 8px; border: 1px solid #dadce0; border-radius: 6px; background: #fff } #deployPanel .dpOther { font-size: 12px }',
   ].join('\n')
   document.head.appendChild(css)
 
-  const address = function (repo, target) {
-    return GITHUB_PAGE + '/deploy?repo=' + encodeURIComponent(repo) + '&from=' + encodeURIComponent(target.from) + '&to=' + encodeURIComponent(target.to)
+  const address = function (repo, target, page) {
+    return GITHUB_PAGE + (page || '/deploy') + '?repo=' + encodeURIComponent(repo) + '&from=' + encodeURIComponent(target.from) + '&to=' + encodeURIComponent(target.to)
   }
   // ask shows in the panel the page where the person says yes. It is of another site, so no script here can click in
   // it, and it takes a click only while all of its button is in sight. It was a window, which could get behind
   // others, and once stayed open for the app around the browser when it was closed (Doug 2026-12-23).
-  function ask(repo, target, one) {
-    const open = asking && one.contains(asking)
+  function ask(go, question, src) {
+    const open = asking && asking.go === go
     done()
     if (open) return // a second click closes it
-    asking = make('div', '', one)
-    const go = one.querySelector('.dpGo')
+    asking = make('div', '')
+    go.after(asking)
+    asking.go = go
+    const words = go.textContent.replace(/ …$/, '')
     go.classList.add('dpOpen')
-    go.textContent = 'Deploy to ' + target.name + ' ▾'
+    go.textContent = words + ' ▾'
     go.setAttribute('aria-expanded', 'true')
     asking.close = function () {
       go.classList.remove('dpOpen')
-      go.textContent = 'Deploy to ' + target.name + ' …'
+      go.textContent = words + ' …'
       go.setAttribute('aria-expanded', 'false')
     }
-    make('iframe', '', asking, { src: address(repo, target), title: 'Deploy to ' + target.name })
-    make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: address(repo, target), target: '_blank', rel: 'noopener' })
+    make('iframe', '', asking, { src: src, title: question })
+    make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener' })
   }
   function done() {
     if (asking) {
@@ -253,10 +258,11 @@ const deploys = (function () {
         make('br', '', one)
         const before = forAll(target) && group.targets.find(function (t) { return !forAll(t) && t.from !== target.from })
         if (before) {
-          mergeLink(group.repo, target, before.from, make('a', '', one, { hidden: true, className: 'dpMerge', target: '_blank', rel: 'noopener', title: 'Opens GitHub, where you look at it and merge it',
-            href: 'https://github.com/' + group.repo + '/compare/' + encodeURIComponent(target.from) + '...' + encodeURIComponent(before.from) + '?expand=1' }))
+          const merge = make('button', '', one, { type: 'button', hidden: true, className: 'dpMerge', title: 'Shows what goes in, and asks you',
+            onclick: function () { ask(merge, 'Merge ' + before.from + ' into ' + target.from, address(group.repo, { from: before.from, to: target.from }, '/merge')) } })
+          mergeLink(group.repo, target, before.from, merge)
         }
-        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(group.repo, target, one) } })
+        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target)) } })
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)
           says.textContent = sayState(target, state) + (no ? ' ' + no : '')
@@ -369,6 +375,13 @@ const deploys = (function () {
     if (frame && event.source === frame.contentWindow) {
       if (Number.isFinite(event.data.gocoderDeployHeight)) frame.style.height = Math.min(420, Math.max(120, event.data.gocoderDeployHeight)) + 'px'
       if (event.data.gocoderDeployNot) return done()
+    }
+    const merge = event.data.gocoderMerge
+    if (merge && frame && event.source === frame.contentWindow && typeof merge.repo === 'string' && typeof merge.from === 'string' && typeof merge.to === 'string') {
+      merged = { key: mergeKey(merge.repo, merge.from, merge.to), at: Date.now() }
+      if (panel) { show(); show() } // as things are now: what was merged can be deployed
+      rounds.tell('commit', merge.from + ' is merged into ' + merge.to + '.', 'Nothing went live. Deploy puts it live.', 'Merged')
+      return
     }
     const told = event.data.gocoderDeploy
     if (!told || typeof told.repo !== 'string' || !/^deploy\/[\w-]+$/.test(told.to) || !/^[0-9a-f]{7,64}$/.test(told.commit)) return
