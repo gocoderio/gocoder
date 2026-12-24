@@ -519,6 +519,7 @@ test('a merge moves the branch up to the commit that the page shows, once the pe
   const p = await deployPage({ address, refs: { main: 'bbbbbbb1' }, workflow: null })
   assert.ok(p.shows())
   assert.equal(p.t.elements.deployVerb.textContent + ' ' + p.t.elements.deployTo.textContent, 'Merge test into main')
+  assert.equal(p.t.elements.deployHead.textContent, 'What goes in', 'nothing goes live')
   assert.match(p.t.elements.deployWhat.textContent, /^2 commits of test go into main\. This puts nothing live\.$/)
   assert.equal(p.t.elements.deployYes.textContent, 'Merge')
   assert.deepEqual(p.wrote, [])

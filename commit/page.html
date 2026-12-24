@@ -36,7 +36,7 @@ the page / only, so that it does not stand between them and the answer. -->
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
 <div id="deployCheck" hidden></div>
 <div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
-<h2>What goes live</h2>
+<h2 id="deployHead">What goes live</h2>
 <ul id="deployList" class="list"></ul>
 </div>
 <div id="allow" hidden>
@@ -593,6 +593,7 @@ async function deploy() {
     if (merging && many === 0) return say(to + ' has all of ' + from + ' already.')
     document.getElementById('deployRepo').textContent = repo
     document.getElementById('deployVerb').textContent = merging ? 'Merge ' + from + ' into' : 'Deploy to'
+    document.getElementById('deployHead').textContent = merging ? 'What goes in' : 'What goes live'
     document.getElementById('deployTo').textContent = merging ? to : to.slice('deploy/'.length)
     document.getElementById('deployWhat').textContent = merging ? many + (many === 1 ? ' commit of ' : ' commits of ') + from + (many === 1 ? ' goes' : ' go') + ' into ' + to + '. This puts nothing live.' +
       (back > 0 ? ' ' + to + ' also has ' + back + (back === 1 ? ' commit of its own, which stays.' : ' commits of its own, which stay.') : '') + (commits.length > 20 ? ' The newest 20 are below.' : '') : (between ? many + (many === 1 ? ' new commit' : ' new commits') + ' from the branch ' + from + '.'
