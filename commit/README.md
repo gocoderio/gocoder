@@ -65,6 +65,10 @@ panel. There the button works only while the browser says that all of it is in s
 (whileSeen in page.html), so that nobody clicks it without knowing, and `deploy/production` needs a tick as well. An
 agent that moves the person's own mouse is not kept out by this, nor was it by a window.
 
+With a Cloudflare Turnstile widget the page also asks Cloudflare whether the visitor is a person, before the
+button works. That is optional: make a widget for the domain, put its site key in `TURNSTILE_SITE_KEY` in
+`wrangler.jsonc`, and its secret key in the Worker's secret `TURNSTILE_SECRET`. An empty site key leaves it out.
+
 To set it up, put a workflow like this in the project, as `.github/workflows/deploy.yml`, with GitHub's own
 editor or git: the GitHub App may not change workflows. Put the keys that it needs in the repository's
 Settings, Secrets and variables, Actions.

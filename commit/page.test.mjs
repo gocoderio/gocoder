@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 const script = /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(readFileSync(new URL('page.html', import.meta.url), 'utf8'))[1]
-  .replace('{{CLIENT_ID}}', 'client').replace('{{APP_URL}}', 'https://github.com/apps/x').replace('{{PARENTS}}', '["https://gocoder.io"]')
+  .replace('{{CHECK}}', '').replace('{{CLIENT_ID}}', 'client').replace('{{APP_URL}}', 'https://github.com/apps/x').replace('{{PARENTS}}', '["https://gocoder.io"]')
 
 const sha = function (text) { return createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0' + text).digest('hex') }
 const storage = function (map) {
@@ -29,10 +29,10 @@ function tab(shared, address, fetch, framed, more) {
   Object.defineProperty(location, 'href', { get: () => url.href, set: (to) => went.push(to) })
   const window = { addEventListener() {} }
   window.parent = framed ? { postMessage() {} } : window
-  const context = vm.createContext({ window, location, document: { getElementById: (id) => (elements[id] ||= element()), createElement: element },
+  const context = vm.createContext({ window, location, document: { getElementById: (id) => (elements[id] ||= element()), createElement: element, head: { append: (script) => setTimeout(() => script.onload()) } },
     history: { replaceState() {} }, localStorage: storage(shared.local), sessionStorage: storage(session), navigator: { locks: shared.locks },
     crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50)), clearTimeout, ...more })
-  vm.runInContext(script, context)
+  vm.runInContext(more && more.check ? script.replace("const CHECK = ''", "const CHECK = '" + more.check + "'") : script, context)
   return { run: (code) => vm.runInContext(code, context), elements, went, session }
 }
 const answer = (status, data) => ({ ok: status < 300, status, headers: new Map(), json: async () => data })
@@ -339,6 +339,7 @@ async function deployPage(o = {}) {
   const workflow = o.workflow === undefined ? 'on:\n  push:\n    branches: [deploy/test]\n' : o.workflow
   const wrote = []
   const fetch = async (url, options = {}) => {
+    if (url === '/api/check') return o.check(JSON.parse(options.body))
     const path = new URL(url).pathname.replace('/repos/o/r', '')
     if (options.method !== 'GET') { wrote.push([options.method, path, JSON.parse(options.body)]); return o.fails ? answer(422, { message: 'Update is not a fast forward' }) : answer(200, {}) }
     if (path.startsWith('/git/ref/heads/')) { const at = refs[path.slice(15)]; return at ? answer(200, { object: { sha: at } }) : answer(404, {}) }
@@ -432,6 +433,60 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   const old = await deployPage({ framed: true })
   assert.ok(!old.shows())
   assert.match(old.says(), /cannot ask here/)
+})
+
+test('with a Turnstile key a deploy waits for the check of Cloudflare, and the server confirms it', async () => {
+  let widget
+  let resets = 0
+  let server = [403, { error: 'not_passed' }]
+  const asked = []
+  const turnstile = { render(where, options) { widget = options }, reset() { resets++ } }
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 80))
+  const p = await deployPage({ more: { check: 'site-key', turnstile }, check: async (body) => { asked.push(body.token); return answer(...server) } })
+  await wait()
+  const yes = p.t.elements.deployYes
+  assert.deepEqual([widget.sitekey, widget.action, yes.disabled], ['site-key', 'deploy', true])
+  widget.callback('t1')
+  assert.equal(yes.disabled, false)
+  widget['expired-callback']()
+  assert.equal(yes.disabled, true)
+  widget.callback('t2')
+  await yes.onclick()
+  assert.deepEqual([p.wrote, resets, yes.disabled], [[], 1, true])
+  assert.match(p.says(), /Nothing was deployed/)
+  server = [503, { error: 'no_secret' }]
+  widget.callback('t3')
+  await yes.onclick()
+  assert.match(p.says(), /TURNSTILE_SECRET/)
+  server = [200, { ok: true }]
+  widget.callback('t4')
+  await yes.onclick()
+  assert.deepEqual([asked, p.wrote.length], [['t2', 't3', 't4'], 1])
+})
+
+test('the server asks Cloudflare about the check, for this site and a deploy only', async () => {
+  const source = readFileSync(new URL('worker.js', import.meta.url), 'utf8').replace("import page from './page.html'", "const page = '{{CHECK}}'")
+  const worker = (await import('data:text/javascript,' + encodeURIComponent(source))).default
+  const env = { TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET: 'x', PARENTS: 'https://gocoder.io' }
+  const good = { success: true, hostname: 'commit.gocoder.io', action: 'deploy' }
+  const real = globalThis.fetch
+  let says = good
+  globalThis.fetch = async (url, options) => { assert.equal(JSON.parse(options.body).secret, 'x'); return Response.json(says) }
+  const post = async (more, body, origin) => (await worker.fetch(new Request('https://commit.gocoder.io/api/check', { method: 'POST', headers: { Origin: origin || 'https://commit.gocoder.io' }, body: JSON.stringify(body || { token: 't' }) }), { ...env, ...more })).status
+  try {
+    assert.equal(await post(), 200)
+    assert.equal(await post({}, null, 'https://gocoder.io'), 403)
+    assert.equal(await post({}, { token: 1 }), 400)
+    assert.equal(await post({ TURNSTILE_SECRET: '' }), 503)
+    for (const bad of [{ success: false }, { hostname: 'example.com' }, { action: 'other' }]) {
+      says = { ...good, ...bad }
+      assert.equal(await post(), 403, JSON.stringify(bad))
+    }
+  } finally { globalThis.fetch = real }
+  const page = async (more) => (await worker.fetch(new Request('https://commit.gocoder.io/deploy'), { ...env, ...more }))
+  assert.match((await page()).headers.get('Content-Security-Policy'), /script-src 'nonce-\w+' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges/)
+  assert.doesNotMatch((await page({ TURNSTILE_SITE_KEY: '' })).headers.get('Content-Security-Policy'), /cloudflare/)
+  assert.equal(await (await page()).text(), 'site-key')
 })
 
 test('a deploy to production takes one click more', async () => {

@@ -34,6 +34,7 @@ the page / only, so that it does not stand between them and the answer. -->
 <p class="repo" id="deployRepo"></p>
 <p id="deployWhat"></p>
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
+<div id="deployCheck" hidden></div>
 <div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
 <h2>What goes live</h2>
 <ul id="deployList" class="list"></ul>
@@ -63,7 +64,8 @@ the page / only, so that it does not stand between them and the answer. -->
 </footer>
 <script nonce="{{NONCE}}">
 'use strict'
-// This page is served by worker.js, which fills in these three.
+// This page is served by worker.js, which fills in these four.
+const CHECK = '{{CHECK}}' // the site key of the Cloudflare Turnstile widget that a deploy asks for, or ''
 const CLIENT_ID = '{{CLIENT_ID}}'
 const APP_URL = '{{APP_URL}}' // where a person installs the GitHub App on a repository
 const PARENTS = JSON.parse('{{PARENTS}}') // the GoCoder sites that may ask this page to work for them
@@ -599,7 +601,10 @@ async function deploy() {
     document.getElementById('deploySure').hidden = !forAll
     let seen = false
     let started = false
-    const set = function () { yes.disabled = started || !seen || forAll && !sure.checked }
+    let passed = '' // what Cloudflare's widget gives when it takes the visitor for a person
+    const set = function () { yes.disabled = started || !seen || forAll && !sure.checked || CHECK !== '' && !passed }
+    if (framed && typeof ResizeObserver === 'function') new ResizeObserver(fits).observe(main)
+    if (CHECK) askCloudflare(function (token) { passed = token; set() }, function (why) { say('Cloudflare could not check that you are a person (' + why + ').', location.href, 'Try it in a tab of its own') })
     sure.onchange = set
     box.hidden = false
     say('')
@@ -611,6 +616,16 @@ async function deploy() {
       started = true
       set()
       say('Starting ...')
+      if (CHECK) {
+        const no = await notPassed(passed)
+        if (no) {
+          started = false
+          passed = ''
+          set()
+          turnstile.reset()
+          return say(no)
+        }
+      }
       try {
         // Exactly the commit that this page shows. Forced only to take commits back, which it says.
         if (target) await gh(at + '/git/refs/heads/' + inAddress(to), { method: 'PATCH', body: { sha: sha, force: back > 0 } })
@@ -632,6 +647,33 @@ async function deploy() {
   } catch (err) {
     say('It cannot be deployed now: ' + err.message + '.' + (err.hint ? ' ' + err.hint : ''))
   }
+}
+
+// askCloudflare shows the check "are you a person?" of Cloudflare, and calls fn(token) when it is passed, and
+// fn('') when that ran out. worker.js asks Cloudflare whether the token is good (notPassed).
+function askCloudflare(fn, failed) {
+  document.getElementById('deployCheck').hidden = false
+  const script = document.createElement('script')
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+  script.onerror = function () { failed('its script did not load') }
+  script.onload = function () {
+    turnstile.render('#deployCheck', { sitekey: CHECK, action: 'deploy', theme: 'light', callback: fn,
+      'expired-callback': function () { fn('') },
+      'error-callback': function (code) { fn(''); failed('error ' + code); return true } })
+  }
+  document.head.append(script)
+}
+async function notPassed(token) {
+  let error = 'unavailable'
+  try {
+    const response = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token }) })
+    if (response.ok) return ''
+    error = (await response.json()).error
+  } catch (err) {}
+  if (error === 'no_secret') return 'Nothing was deployed: this server does not have the secret TURNSTILE_SECRET yet.'
+  if (error === 'wrong_secret') return 'Nothing was deployed: Cloudflare does not know the secret TURNSTILE_SECRET of this server.'
+  if (error === 'not_passed') return 'Nothing was deployed: Cloudflare did not accept the check. Do it once more.'
+  return 'Nothing was deployed: Cloudflare could not be asked. Try it again.'
 }
 
 // canSee tells whether this browser can say that nothing lies over an element, in all the frames around it.

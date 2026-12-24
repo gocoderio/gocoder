@@ -432,6 +432,9 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	os.Remove(rooted(dir + "/" + externalDir))
 	showPreparing(0)
 	if err != nil {
+		if stopCtx.Err() != nil {
+			err = errStopped // the error of a load that was stopped does not always say so
+		}
 		out, errOut := output()
 		limitMu.Lock()
 		defer limitMu.Unlock()
