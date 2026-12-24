@@ -405,3 +405,22 @@ test('only the person answers a plan or a review: a click of a script does nothi
   t.equal((await gocoder.rounds.status()).round.state, 'review')
   t.ok(bar.isConnected)
 })
+
+test('a review that is answered in another window closes here, and an agent that waits here gets the answer', async function (t) {
+  await openReview(t)
+  const waits = gocoder.rounds.answer({ wait: 3000 })
+  const change = function (more) {
+    const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+    Object.assign(list[list.length - 1], more)
+    localStorage.setItem('gocoder.rounds', JSON.stringify(list))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'gocoder.rounds' }))
+  }
+  change({ summary: 'Still open' })
+  t.ok(document.querySelector('.rvBar'), 'it stays while it waits')
+  change({ state: 'committed', commit: 'abc1234', url: 'https://example.com/' })
+  const got = await waits
+  t.deepEqual([got.answer, got.commit], ['approved', 'abc1234'])
+  t.ok(!document.querySelector('.rvBar'), 'the review is gone')
+  change({ unheard: true })
+  t.equal((await gocoder.rounds.list()).rounds.pop().unheard, false, 'the agent has heard it')
+})

@@ -466,6 +466,24 @@ const reviewer = (function () {
   document.head.appendChild(css)
   // rules: start
 
+  // The windows of GoCoder tell each other whether a second chat is connected to them, and nothing else: elsewhere
+  // resolves to whether one is, in another window. The tests have a channel of their own.
+  const WINDOWS = 'gocoder-windows' + (ownTab ? '' : '-' + Math.random())
+  const windows = new BroadcastChannel(WINDOWS)
+  windows.onmessage = function (event) {
+    if (event.data && event.data.ask && state && state.heard) windows.postMessage({ here: event.data.ask })
+  }
+  function elsewhere() {
+    return new Promise(function (resolve) {
+      const ask = String(Math.random())
+      const asking = new BroadcastChannel(WINDOWS)
+      const end = function (is) { asking.close(); resolve(is) }
+      const timer = setTimeout(end, 500, false)
+      asking.onmessage = function (event) { if (event.data && event.data.here === ask) { clearTimeout(timer); end(true) } }
+      asking.postMessage({ ask: ask })
+    })
+  }
+
   // panel puts the part of the reviewer at the top of the drawer of Rounds. again draws it once more.
   function panel(body, again) {
     const box = body.appendChild(Object.assign(document.createElement('div'), { className: 'rdReviewer' }))
@@ -482,6 +500,11 @@ const reviewer = (function () {
     if (!state) {
       add('div', 'A second chat can review the changes to GoCoder, and commit those that it approves to the branch test. Small fixes then go ahead without asking you, which you can turn off here. You still approve the other plans, and do each deploy.')
       button('Let a second chat review', function () { turnOn(); again() })
+      elsewhere().then(function (is) {
+        if (!is || state) return
+        box.textContent = ''
+        add('div', 'A second chat reviews already, through another window of GoCoder. It also reviews what is changed here. To have it here, turn it off there first.')
+      })
       return
     }
     add('div', state.heard ? 'A second chat reviews the changes to GoCoder. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Paste this text in a new chat of the Claude app. It works for one chat.')
@@ -524,7 +547,7 @@ const reviewer = (function () {
     rules: function (files, found) { return Array.isArray(found) ? found : files.filter(function (f) { return FILES.test(f) }) },
     // here is whether it asked for something in the last minute. words and late: see above.
     here: function () { return !!state && !!state.heard && Date.now() - state.heard < MINUTE },
-    words: words, late: late, busy: busy, REMINDER: REMINDER,
+    words: words, late: late, busy: busy, REMINDER: REMINDER, WINDOWS: WINDOWS,
   }
   if (ownTab) { // it goes on after a reload
     state = read()

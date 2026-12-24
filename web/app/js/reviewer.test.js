@@ -469,3 +469,18 @@ test('a review that a second chat may not answer does not offer one', async func
   await gocoder.rounds.review({ message: 'Again', forPerson: 'it asks for a click' })
   t.ok(document.querySelector('.rvBar') && !document.querySelector('.rvOffer'))
 })
+
+test('a window says that a second chat is connected to another one, in place of a new code', async function (t) {
+  reviewer.turnOff()
+  const box = document.body.appendChild(document.createElement('div'))
+  const other = new BroadcastChannel(reviewer.WINDOWS)
+  t.after(function () { box.remove(); other.close() })
+  reviewer.panel(box, function () {})
+  await t.wait(700)
+  t.match(box.textContent, /Let a second chat review/)
+  other.onmessage = function (event) { if (event.data.ask) other.postMessage({ here: event.data.ask }) }
+  box.textContent = ''
+  reviewer.panel(box, function () {})
+  await t.until(function () { return /through another window/.test(box.textContent) }, 2000)
+  t.equal(box.querySelector('button'), null)
+})

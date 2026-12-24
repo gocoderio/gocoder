@@ -189,8 +189,8 @@ const rounds = (function () {
     })
   }
   // An answer that the person gave while no agent waited for it (Doug 2026-12-24: he approved, and the agent did
-  // not see it). A page cannot wake a chat, so the person gets a few words to paste there, unless the agent comes
-  // first. unheard is kept with the round, as the page loads again after a commit to GoCoder.
+  // not see it). A page cannot wake a chat, so the person is asked to tell it, unless the agent comes first.
+  // unheard is kept with the round, as the page loads again after a commit to GoCoder.
   function alone(id) {
     update(id, { unheard: true })
     askToTell()
@@ -653,6 +653,7 @@ const rounds = (function () {
     const bar = element('div', undefined, 'rvBar')
     bar.setAttribute('role', 'group')
     bar.shownVersion = diff.version // Approve commits only these changes
+    bar.roundId = round.id // see fromElsewhere
     bar.setAttribute('aria-label', 'Your answer to this round')
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
     if (toDeploy) bar.appendChild(Object.assign(element('div', toDeploy, 'rvDeploy'), { title: allToDeploy }))
@@ -946,6 +947,32 @@ const rounds = (function () {
     setTimeout(restore, 1000)
     if (ownTab) askToTell()
   })
+
+  // fromElsewhere is for a change of the rounds in another window of GoCoder: a review or plan that was answered
+  // there goes away here, and an agent that waits here gets the answer (Doug 2026-12-24).
+  let gave = '' // the answer that an agent got so: its window may say later that nobody heard it
+  function fromElsewhere() {
+    if (answering) return
+    const round = current()
+    const bar = document.querySelector('.rvBar')
+    if (bar && bar.roundId && !(round && round.id === bar.roundId && round.state === 'review')) {
+      const view = document.querySelector('#diffView')
+      if (view) view.remove()
+      setNotices(notices.filter(lasting))
+      titled('')
+    }
+    showPlan()
+    showDrawer()
+    showStrip()
+    const got = saved()
+    pending = got
+    if (!got) return
+    const key = JSON.stringify(got)
+    if (waiting.length > 0) gave = key
+    waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true }, got)) })
+    if (gave === key) heard()
+  }
+  window.addEventListener('storage', function (event) { if (event.key === KEY) fromElsewhere() })
 
   // restore shows the review that waits for the person, as the round is now, when none is shown: an agent
   // may have shown it again, with another message, since the page loaded.
