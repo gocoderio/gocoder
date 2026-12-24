@@ -18,9 +18,14 @@
   .list code { flex: none; color: #59636e; font-size: 12px } .list button { padding: 2px 10px; font-size: 13px }
   #state:empty { display: none } #state { margin: 0 0 12px } h2 { margin: 20px 0 8px; font-size: 14px }
   footer { max-width: 480px; margin: 12px auto 0; padding: 0 4px; color: #59636e; font-size: 13px } footer p { margin: 8px 0 } summary { cursor: pointer } a { color: #0969da }
+  /* In the panel of GoCoder: see deploy. */
+  main.framed { max-width: none; padding: 10px 12px; border: none; box-shadow: none; font-size: 13px } body:has(main.framed) { padding: 0; min-height: 0; background: #fff }
+  main.framed .brand, main.framed .repo { display: none } main.framed h1 { font-size: 16px } main.framed p { margin-bottom: 6px } main.framed .buttons { margin: 8px 0 } main.framed button { padding: 5px 12px }
+  main.framed .list { max-height: 120px; overflow-y: auto } main.framed .list li { padding: 4px 0; font-size: 12px } main.framed h2 { margin: 8px 0 4px; font-size: 12px }
+  .all { color: #a50e0e } .all #deployYes { background: #c5221f; border-color: #c5221f } #deploySure { display: block; margin: 8px 0; font-weight: 600 }
   [hidden] { display: none !important }
 </style>
-<main>
+<main id="main">
 <p class="brand"><b>GoCoder</b> and GitHub</p>
 <!-- One question at a time: the question, its buttons, and then what it means. The person's account is on
 the page / only, so that it does not stand between them and the answer. -->
@@ -28,7 +33,8 @@ the page / only, so that it does not stand between them and the answer. -->
 <h1>Deploy to <span id="deployTo"></span>?</h1>
 <p class="repo" id="deployRepo"></p>
 <p id="deployWhat"></p>
-<div class="buttons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
+<label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
+<div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
 <h2>What goes live</h2>
 <ul id="deployList" class="list"></ul>
 </div>
@@ -47,12 +53,12 @@ the page / only, so that it does not stand between them and the answer. -->
 <div id="allowedList" hidden><h2>Repositories that GoCoder may use</h2><ul class="list"></ul></div>
 </div>
 </main>
-<footer>
+<footer id="foot">
 <p id="who" hidden></p>
 <details><summary>What GoCoder can and cannot do</summary>
 <p>Your GitHub sign-in stays in this browser, on this page only: programs that run in GoCoder cannot read it.</p>
 <p>GoCoder commits to your repositories on any branch except the default branch and those that GitHub protects, and to its own, gocoderio/gocoder, only on the branch test.</p>
-<p>Only you deploy, with a click on this page.</p>
+<p>Only you deploy, with a click on this page, which GoCoder can show in its panel.</p>
 </details>
 </footer>
 <script nonce="{{NONCE}}">
@@ -465,7 +471,8 @@ function show() {
     link.textContent = 'Your account'
     who.replaceChildren('Signed in' + (now.login ? ' as ' + now.login : '') + '. ', link)
   }
-  signin.onclick = function () { location.href = '/signin' }
+  // GitHub does not show its sign-in in a frame.
+  signin.onclick = function () { if (window.parent !== window) window.open('/signin', '_blank', 'noopener'); else location.href = '/signin' }
   signout.onclick = function () { signOut(); show() }
   const list = document.getElementById('allowedList')
   list.hidden = !now.signedIn || allowed().length === 0
@@ -530,12 +537,22 @@ function allow() {
 
 // deploy moves the branch deploy/<name> of a repository to a commit, with a click of the person. That is
 // all: a workflow of the repository starts when its branch moves, and does the rest, for any host.
-// Only in a tab of its own, as for allow: no program in GoCoder can click here. The address has repo,
-// from, the branch whose commits go out, and to, the branch deploy/<name>.
+// It also shows in the panel of GoCoder, as a frame. No program there can click in it, as it is of another site.
+// What is left is to lay it under something else, so that the person clicks here without knowing: so the button
+// works only while the browser says that all of it is in sight, with nothing over it (whileSeen). A browser that
+// cannot say so gets a link to a tab of its own. The address has repo, from, the branch whose commits go out, and to, the branch deploy/<name>.
 async function deploy() {
   show()
-  const say = tell
-  if (window.parent !== window) return say('Open this page in a tab of its own.')
+  const framed = window.parent !== window
+  const told = function (data) { for (const parent of PARENTS) { const to = framed ? window.parent : window.opener; if (to) to.postMessage(data, parent) } }
+  const main = document.getElementById('main')
+  if (framed) {
+    main.className = 'framed'
+    document.getElementById('foot').hidden = true
+  }
+  const fits = function () { if (framed) told({ gocoderDeployHeight: main.offsetHeight }) }
+  const say = function (text, address, words) { tell(text, address, words); fits() }
+  if (framed && !canSee()) return say('This browser cannot ask here.', location.href, 'Open it in a tab of its own')
   const params = new URLSearchParams(location.search)
   const from = params.get('from') || ''
   const to = params.get('to') || ''
@@ -545,7 +562,7 @@ async function deploy() {
   if (!/^[A-Za-z0-9][A-Za-z0-9_./#+-]*$/.test(from) || from.includes('..')) return say('This address does not say which branch to deploy.')
   if (!status().signedIn) {
     sessionStorage.setItem('gocoder-github-then', '/deploy' + location.search) // callback comes back to it
-    return say('Sign in to GitHub first. Then this page asks whether to deploy ' + repo + '.')
+    return say('Sign in to GitHub first. ' + (framed ? 'Then click Deploy in GoCoder again.' : 'Then this page asks whether to deploy ' + repo + '.'))
   }
   if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it first, and then deploy again.', '/allow?repo=' + repo, 'Allow GoCoder to use it')
   say('Looking at what is new ...')
@@ -576,11 +593,23 @@ async function deploy() {
     }))
     const box = document.getElementById('deploy')
     const yes = document.getElementById('deployYes')
+    const sure = document.getElementById('deploySureBox')
+    const forAll = /^deploy\/(production|prod|live|release)$/i.test(to) // what everybody uses takes one click more
+    if (forAll) box.className = 'all'
+    document.getElementById('deploySure').hidden = !forAll
+    let seen = false
+    let started = false
+    const set = function () { yes.disabled = started || !seen || forAll && !sure.checked }
+    sure.onchange = set
     box.hidden = false
     say('')
-    setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
+    // The row of the button: the button itself is pale while it is off, and the browser says so of it.
+    if (framed) whileSeen(document.getElementById('deployButtons'), function (is) { seen = is; set() })
+    else setTimeout(function () { seen = true; set() }, 1000) // not with a click that was for what was here before
     yes.onclick = async function () {
-      yes.disabled = true
+      if (yes.disabled) return
+      started = true
+      set()
       say('Starting ...')
       try {
         // Exactly the commit that this page shows. Forced only to take commits back, which it says.
@@ -590,20 +619,34 @@ async function deploy() {
         return say('It was not deployed: ' + err.message + '. Open this page again to see how things are now.')
       }
       box.hidden = true
-      say('Started. GoCoder tells you when it is live. You can close this window.', 'https://github.com/' + repo + '/actions', 'Watch it on GitHub')
-      if (window.opener) {
-        for (const parent of PARENTS) window.opener.postMessage({ gocoderDeploy: { repo: repo, to: to, commit: sha } }, parent)
-        setTimeout(function () { window.close() }, 1500)
-      }
+      say('Started. GoCoder tells you when it is live.' + (framed ? '' : ' You can close this window.'), 'https://github.com/' + repo + '/actions', 'Watch it on GitHub')
+      told({ gocoderDeploy: { repo: repo, to: to, commit: sha } })
+      if (!framed && window.opener) setTimeout(function () { window.close() }, 1500)
     }
     document.getElementById('deployNo').onclick = function () {
       box.hidden = true
       say('Nothing was deployed.')
+      if (framed) return told({ gocoderDeployNot: true })
       if (window.opener) setTimeout(function () { window.close() }, 800)
     }
   } catch (err) {
     say('It cannot be deployed now: ' + err.message + '.' + (err.hint ? ' ' + err.hint : ''))
   }
+}
+
+// canSee tells whether this browser can say that nothing lies over an element, in all the frames around it.
+function canSee() { return typeof IntersectionObserver === 'function' && typeof IntersectionObserverEntry === 'function' && 'isVisible' in IntersectionObserverEntry.prototype }
+
+// whileSeen calls fn(true) once all of element has been in sight for a second, with nothing over it, and
+// fn(false) at once when it is not.
+function whileSeen(element, fn) {
+  let timer = null
+  new IntersectionObserver(function (entries) {
+    const now = entries[entries.length - 1]
+    clearTimeout(timer)
+    if (now.isVisible && now.intersectionRatio >= 0.99) timer = setTimeout(function () { fn(true) }, 1000)
+    else fn(false)
+  }, { threshold: [0, 0.99, 1], trackVisibility: true, delay: 100 }).observe(element)
 }
 
 // deploysFrom tells whether a workflow of the repository, as it is at the commit sha, starts when the

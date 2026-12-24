@@ -54,6 +54,25 @@ test('a second chat reads a round, and its approval commits once the tests pass,
   t.deepEqual([last.state, last.reviews.length], ['committed', 1])
 })
 
+test('the person sees how far the tests are', async function (t) {
+  let go = null
+  const o = await openRound(t, 'a.js', { during: function () { return new Promise(function (resolve) { go = resolve }) } })
+  const before = testsNow
+  t.after(function () { testsNow = before })
+  await window.review.diff()
+  const run = window.review.test()
+  await t.until(function () { return go }, 3000, 'the tests start')
+  const round = rounds.currentRound()
+  testsNow = null
+  t.equal(reviewer.words(round), 'It is running all the tests.')
+  testsNow = { what: 'page', done: 120, total: 213 }
+  t.equal(reviewer.words(round), 'It is running all the tests: 120 of 213 page tests are done.')
+  testsNow = { what: 'Go' }
+  t.match(reviewer.words(round), /now the Go tests run/)
+  go()
+  await run
+})
+
 test('a second chat sends a round back with what is wrong, and after 3 times the person decides', async function (t) {
   const o = await openRound(t, 'a.js')
   for (let i = 0; i < 3; i++) {

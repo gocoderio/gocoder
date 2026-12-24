@@ -27,15 +27,22 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.stub(window, 'fetch', async function (url) {
     return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 2 } : { workflow_runs: [{ head_sha: 'bbbbbbb1', html_url: 'https://github.com/o/r/actions/runs/1', created_at: '2026-12-23T12:00:00Z', status: 'completed', conclusion: 'success' }] } } }
   })
-  const opened = []
-  t.stub(window, 'open', function (to) { opened.push(to); return {} })
   await deploys.refresh()
   document.querySelector('#deployButton').click()
   await t.wait(100)
   const panel = document.querySelector('#deployPanel')
   t.match(panel.textContent, /o\/r.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
   panel.querySelector('.dpGo').click()
-  t.deepEqual(opened, ['https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest'])
+  const frame = panel.querySelector('iframe')
+  t.equal(frame.src, 'https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest')
+  t.equal(panel.querySelector('.dpOther').rel, 'noopener')
+  const says = function (data, source) { window.dispatchEvent(new MessageEvent('message', { data: data, origin: 'https://commit.gocoder.io', source: source })) }
+  says({ gocoderDeployHeight: 9999 }, frame.contentWindow)
+  t.equal(frame.style.height, '420px', 'not taller than the panel can be')
+  says({ gocoderDeployNot: true }, window)
+  t.ok(panel.querySelector('iframe'), 'only its own frame counts')
+  says({ gocoderDeployNot: true }, frame.contentWindow)
+  t.equal(panel.querySelector('iframe'), null, 'Not now')
   document.querySelector('#deployButton').click()
   t.equal(document.querySelector('#deployPanel'), null)
 })
@@ -49,6 +56,31 @@ test('the words for a deploy that runs, that failed, that is the newest, or that
   t.match(say({ live: 'aaaaaaa1', head: 'aaaaaaa1', run: Object.assign({}, run, { ok: false }) }), /failed.*live before/)
   t.match(say({ live: 'aaaaaaa1', head: 'aaaaaaa1', run: run }), /^Live since .*newest commit of main/)
   t.match(say({ live: 'aaaaaaa1', head: 'b', waiting: null, run: null }), /^Last sent: aaaaaaa\. It is not the newest/)
+})
+
+test('production looks like nothing else, and is off while there is nothing to deploy', async function (t) {
+  const name = 'jstest-deploys2'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const title = document.querySelector('#fileName').title
+  t.after(function () { document.querySelector('#fileName').title = title; return gocoder.projects.remove(name) })
+  const flow = '# deploy/test https://t.example.com, from the branch test\n# deploy/production https://example.com, from the branch main\non: { push: { branches: [deploy/test, deploy/production] } }\n'
+  await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "test", "commit": "c1" }', '.github/workflows/d.yml': flow })
+  document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
+  t.stub(window, 'github', async function (op, args) { return { commit: args.ref + '1', files: args.ref === 'test' ? { '.github/workflows/d.yml': { text: flow } } : {} } })
+  t.stub(window, 'fetch', async function () { return { ok: false } })
+  await deploys.refresh()
+  document.querySelector('#deployButton').click()
+  t.after(function () { if (document.querySelector('#deployPanel')) deploys.show() })
+  await t.wait(100)
+  const ones = Array.from(document.querySelectorAll('#deployPanel .dpOne')).slice(0, 2)
+  const buttons = ones.map(function (one) { return one.querySelector('.dpGo') })
+  t.deepEqual(buttons.map(function (b) { return [b.textContent, b.disabled] }), [['Deploy to test …', false], ['Deploy to production …', true]])
+  t.match(ones[1].textContent, /This changes example\.com for everyone\..*branch main does not have the workflow/)
+  t.ok(!/for everyone/.test(ones[0].textContent))
+  const same = { live: 'a', head: 'a', ready: true, run: { commit: 'a', ok: true } }
+  t.equal(deploys.whyNot({ from: 'main' }, same), 'Nothing new to deploy.')
+  t.equal(deploys.whyNot({ from: 'main' }, Object.assign({}, same, { run: { commit: 'a', ok: false } })), '', 'a deploy that failed can be done again')
+  t.equal(deploys.whyNot({ from: 'main' }, { live: null, head: null, ready: null, run: null }), '', 'GitHub does not say')
 })
 
 test('a deploy that the person started is followed until it is live, failed, or cannot be seen', async function (t) {

@@ -60,7 +60,10 @@ with a GitHub Actions workflow that starts when a branch `deploy/<name>` is push
 `deploy/production`. `/deploy?repo=owner/name&from=main&to=deploy/production` shows the commits that would go
 out, and its button moves that branch to them. GitHub does the rest, so GoCoder has no keys of the host, and
 the GitHub App needs no more than Contents. Only a person can do it: a commit to a branch `deploy/...` is
-refused, and the button is on this page, where no program in GoCoder can click.
+refused, and the button is on this page, where no program in GoCoder can click. GoCoder shows the page in its
+panel. There the button works only while the browser says that all of it is in sight with nothing over it
+(whileSeen in page.html), so that nobody clicks it without knowing, and `deploy/production` needs a tick as well. An
+agent that moves the person's own mouse is not kept out by this, nor was it by a window.
 
 To set it up, put a workflow like this in the project, as `.github/workflows/deploy.yml`, with GitHub's own
 editor or git: the GitHub App may not change workflows. Put the keys that it needs in the repository's

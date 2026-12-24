@@ -568,6 +568,14 @@ async function trySelf(options) {
   return end(result.check && !result.check.ok ? result.check.error : result.goTest && !result.goTest.ok ? result.goTest.error : result.jsTest && !result.jsTest.ok ? result.jsTest.error : null)
 }
 
+// testsNow is how far the tests of GoCoder are, and testsSay says it, for the person (js/reviewer.js).
+let testsNow = null // { what: 'page' or 'Go', done, total }
+function testsSay() {
+  if (!testsNow) return ''
+  if (testsNow.what === 'Go') return 'the page tests are done, and now the Go tests run, which takes about half a minute'
+  return testsNow.total ? testsNow.done + ' of ' + testsNow.total + ' page tests are done' : 'the page tests start'
+}
+
 // jsTestSelf runs GoCoder's JavaScript tests: the files web/app/js/*.test.js of the project "gocoder".
 // They run in a preview of a build of the project, in a frame, where they see the page's own functions.
 // Each file calls test(name, function (t) { ... }), which may be async, with t.equal, t.deepEqual, t.ok,
@@ -580,6 +588,7 @@ async function jsTestSelf(options) {
   const began = performance.now()
   const timing = {}
   const files = selfFiles()
+  testsNow = { what: 'page', done: 0, total: 0 }
   const names = Object.keys(files).filter(function (f) { return /^web\/app\/js\/[^/]+\.test\.js$/.test(f) }).sort()
   if (names.length === 0) throw new ApiError('missing', 'there are no JavaScript tests', 'They are files web/app/js/name.test.js in the project "gocoder": see jsTestSelf in web/app/js/self.js.')
   const run = options.run === undefined ? null : new RegExp(options.run)
@@ -688,8 +697,9 @@ async function jsTestSelf(options) {
       },
     }
     let undo = []
-    for (const test of tests) {
-      if (run && !run.test(test.name)) continue
+    const chosen = tests.filter(function (test) { return !run || run.test(test.name) })
+    for (const test of chosen) {
+      testsNow = { what: 'page', done: results.length, total: chosen.length }
       const start = performance.now()
       try {
         await Promise.race([Promise.resolve().then(function () { return test.fn(t) }),
@@ -882,6 +892,7 @@ async function goTestSelf(options) {
   const began = performance.now()
   const timing = {}
   const files = selfFiles()
+  testsNow = { what: 'Go' }
   let tests = Object.fromEntries(Object.entries(files).filter(function ([name]) { return /^[^/]+_test\.go$/.test(name) }))
   let testsFrom = 'project'
   // The project has only the tests that were changed or added here, as they are not for the browser: the

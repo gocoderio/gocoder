@@ -12,14 +12,16 @@ const deploys = (function () {
   let panel = null
   let watched = null
   let timer = null
+  let asking = null // the frame of commit.gocoder.io that asks the person, while it shows
   let selfTexts = null // the promise of GoCoder's own workflow: its project here does not have it
 
-  // targetsOf reads from the texts of workflows where a project can be deployed: { name, to, from, site }. A
+  // targetsOf reads from the texts of workflows where a project can be deployed: { name, to, from, site, file }. A
   // workflow can say more in a comment, "# deploy/test https://test.example.com, from the branch dev". Without
   // one, what goes out is the branch ref.
   function targetsOf(texts, ref) {
     const targets = new Map()
-    texts.forEach(function (text) {
+    texts.forEach(function (one) {
+      const text = typeof one === 'string' ? one : one.text
       const code = text.replace(/(^|\s)#.*$/gm, '')
       if (!/\bpush\b/.test(code)) return
       const names = Array.from(code.matchAll(/(?:^|[\s'"[,]|heads\/)deploy\/([A-Za-z0-9][A-Za-z0-9_-]*|\*{1,2})(?![\w/])/gm), function (m) { return m[1] })
@@ -33,7 +35,7 @@ const deploys = (function () {
       if (all.length < names.length) all.push.apply(all, said.size > 0 ? Array.from(said.keys()) : ['production']) // deploy/*
       all.forEach(function (name) {
         const more = said.get(name) || {}
-        targets.set(name, { name: name, to: 'deploy/' + name, from: more.from || ref, site: more.site || '' })
+        targets.set(name, { name: name, to: 'deploy/' + name, from: more.from || ref, site: more.site || '', file: one.file || '' })
       })
     })
     return Array.from(targets.values())
@@ -43,7 +45,7 @@ const deploys = (function () {
     const folder = '/' + dir + '/.github/workflows'
     if (!easyfs.exists(folder)) return []
     return easyfs.readdir(folder).map(function (e) { return e.name || e }).filter(function (name) { return /\.ya?ml$/.test(name) })
-      .map(function (name) { return easyfs.readTextFile(folder + '/' + name) })
+      .map(function (name) { return { file: '.github/workflows/' + name, text: easyfs.readTextFile(folder + '/' + name) } })
   }
 
   async function groupsNow() {
@@ -59,7 +61,7 @@ const deploys = (function () {
       const file = '.github/workflows/deploy.yml'
       if (!selfTexts) {
         selfTexts = github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: [file] }, 60000)
-          .then(function (got) { return got.files[file] && got.files[file].text ? [got.files[file].text] : [] })
+          .then(function (got) { return got.files[file] && got.files[file].text ? [{ file: file, text: got.files[file].text }] : [] })
         selfTexts.catch(function () { selfTexts = null }) // the next time asks again
       }
       list.push({ repo: 'gocoderio/gocoder', targets: targetsOf(await selfTexts.catch(function () { return [] }), 'test') })
@@ -77,12 +79,23 @@ const deploys = (function () {
     return github('read', { repo: repo, ref: branch, only: ['.none'] }, 30000).then(function (got) { return got.commit }, function () { return null })
   }
 
-  // stateOf asks GitHub how a target is: { live, head, waiting, run }, with null for what it does not say. Of a
+  // sourceOf gives the newest commit of the branch that goes out, and whether that has the workflow: without it the
+  // deploy does nothing.
+  function sourceOf(repo, target) {
+    return github('read', { repo: repo, ref: target.from, only: [target.file || '.none'] }, 30000).then(function (got) {
+      const file = target.file && got.files ? got.files[target.file] : null
+      const ready = !target.file || !got.files ? null : !!file && targetsOf([file.text || ''], target.from).some(function (t) { return t.to === target.to })
+      return { commit: got.commit, ready: ready }
+    }, function () { return { commit: null, ready: null } })
+  }
+
+  // stateOf asks GitHub how a target is: { live, head, ready, waiting, run }, with null for what it does not say. Of a
   // private repository it tells the runs of workflows only to an app with a permission that GoCoder's has not.
   async function stateOf(repo, target) {
-    const [live, head, runs] = await Promise.all([commitOf(repo, target.to), commitOf(repo, target.from), asked(repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(target.to))])
+    const [live, source, runs] = await Promise.all([commitOf(repo, target.to), sourceOf(repo, target), asked(repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(target.to))])
+    const head = source.commit
     const between = live && head && live !== head ? await asked(repo + '/compare/' + live + '...' + head) : null
-    return { live: live, head: head, waiting: between ? between.ahead_by : null, run: together(runs, live) }
+    return { live: live, head: head, ready: source.ready, waiting: between ? between.ahead_by : null, run: together(runs, live) }
   }
   // together is how a deploy of a commit goes, when more than one workflow has a part in it: it runs while one of
   // them runs, and is good when all are. Of a workflow that ran more than once, the newest run counts.
@@ -97,6 +110,16 @@ const deploys = (function () {
   const runOf = function (run) {
     return { commit: run.head_sha, url: run.html_url, at: Date.parse(run.run_started_at || run.created_at), running: run.status !== 'completed', ok: run.conclusion === 'success' }
   }
+
+  // whyNot says why there is nothing to deploy, or ''. A deploy that failed can be done again.
+  function whyNot(target, state) {
+    if (state.ready === false) return 'Nothing to deploy yet: the branch ' + target.from + ' does not have the workflow for it. Merge that first.'
+    const run = state.run && state.run.commit === state.live ? state.run : null
+    if (state.live && state.live === state.head && run && (run.running || run.ok)) return 'Nothing new to deploy.'
+    return ''
+  }
+  // A target that everybody uses must not look like the one for trying things (Doug 2026-12-23).
+  const forAll = function (target) { return /^(production|prod|live|release)$/i.test(target.name) }
 
   // sayState is stateOf in words.
   function sayState(target, state) {
@@ -124,18 +147,31 @@ const deploys = (function () {
     '#deployPanel .dpHead { display: flex; justify-content: space-between; font-weight: 600 } #deployPanel .dpRepo { margin-top: 8px; color: #555 }',
     '#deployPanel .dpOne { margin-top: 6px; padding: 8px 10px; border: 1px solid #e3e3e3; border-radius: 4px } #deployPanel .dpName { font-weight: 600 }',
     '#deployPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer } #deployPanel .dpGo { margin-top: 6px; background: #1a73e8; border-color: #1a73e8; color: #fff }',
+    '#deployPanel .dpAll { border-color: #e6a19b; background: #fff8f7 } #deployPanel .dpAll .dpGo { background: #c5221f; border-color: #c5221f } #deployPanel .dpWarn { color: #a50e0e; font-weight: 600 }',
+    '#deployPanel .dpGo:disabled { background: #e8eaed; border-color: #dadce0; color: #5f6368; cursor: default }',
+    '#deployPanel iframe { display: block; box-sizing: border-box; width: 100%; height: 200px; margin-top: 8px; border: 1px solid #dadce0; border-radius: 6px; background: #fff } #deployPanel .dpOther { font-size: 12px }',
   ].join('\n')
   document.head.appendChild(css)
 
   const address = function (repo, target) {
     return GITHUB_PAGE + '/deploy?repo=' + encodeURIComponent(repo) + '&from=' + encodeURIComponent(target.from) + '&to=' + encodeURIComponent(target.to)
   }
-  function open(repo, target) {
-    const to = address(repo, target)
-    if (!window.open(to, 'gocoder-deploy', 'popup,width=560,height=620')) location.href = to // as for Allow, in github.js
+  // ask shows in the panel the page where the person says yes. It is of another site, so no script here can click in
+  // it, and it takes a click only while all of its button is in sight. It was a window, which could get behind
+  // others, and once stayed open for the app around the browser when it was closed (Doug 2026-12-23).
+  function ask(repo, target, one) {
+    done()
+    asking = make('div', '', one)
+    make('iframe', '', asking, { src: address(repo, target), title: 'Deploy to ' + target.name })
+    make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: address(repo, target), target: '_blank', rel: 'noopener' })
+  }
+  function done() {
+    if (asking) asking.remove()
+    asking = null
   }
 
   function show() {
+    done()
     if (panel) { panel.remove(); panel = null; return }
     panel = make('div', '', document.body, { id: 'deployPanel' })
     panel.setAttribute('role', 'region')
@@ -146,16 +182,19 @@ const deploys = (function () {
     groups.forEach(function (group) {
       make('div', group.repo, panel, { className: 'dpRepo' })
       group.targets.forEach(function (target) {
-        const one = make('div', '', panel, { className: 'dpOne' })
+        const one = make('div', '', panel, { className: forAll(target) ? 'dpOne dpAll' : 'dpOne' })
         make('div', target.name, one, { className: 'dpName' })
         const where = make('div', 'The branch ' + target.from + ' goes to ' + (target.site ? '' : target.name + '.'), one)
         if (target.site) make('a', target.site, where, { href: target.site, target: '_blank', rel: 'noopener' })
+        if (forAll(target)) make('div', 'This changes ' + (target.site ? target.site.replace(/^https:\/\//, '') : target.name) + ' for everyone.', one, { className: 'dpWarn' })
         const says = make('div', 'Asking GitHub …', one)
         const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
         make('br', '', one)
-        make('button', 'Deploy …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, in a window where you say yes', onclick: function () { open(group.repo, target) } })
+        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(group.repo, target, one) } })
         stateOf(group.repo, target).then(function (state) {
-          says.textContent = sayState(target, state)
+          const no = whyNot(target, state)
+          says.textContent = sayState(target, state) + (no ? ' ' + no : '')
+          go.disabled = no !== ''
           if (state.run) log.href = state.run.url
         })
       })
@@ -207,7 +246,13 @@ const deploys = (function () {
   }
 
   window.addEventListener('message', function (event) {
-    const told = event.origin === GITHUB_PAGE && event.data && event.data.gocoderDeploy
+    if (event.origin !== GITHUB_PAGE || !event.data) return
+    const frame = asking && asking.querySelector('iframe')
+    if (frame && event.source === frame.contentWindow) {
+      if (Number.isFinite(event.data.gocoderDeployHeight)) frame.style.height = Math.min(420, Math.max(120, event.data.gocoderDeployHeight)) + 'px'
+      if (event.data.gocoderDeployNot) return done()
+    }
+    const told = event.data.gocoderDeploy
     if (!told || typeof told.repo !== 'string' || !/^deploy\/[\w-]+$/.test(told.to) || !/^[0-9a-f]{7,64}$/.test(told.commit)) return
     const target = groups.filter(function (g) { return g.repo === told.repo }).flatMap(function (g) { return g.targets }).find(function (t) { return t.to === told.to })
     if (panel) show()
@@ -222,6 +267,6 @@ const deploys = (function () {
     else setTimeout(refresh, 3000) // after what the page needs first
   })
 
-  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, refresh: refresh, show: show, watch: watch, look: look, address: address }
+  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, refresh: refresh, show: show, watch: watch, look: look, address: address }
   return self
 })()

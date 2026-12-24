@@ -19,7 +19,7 @@ function browser() {
   return { local: new Map(), locks: { request: (name, fn) => (last = last.catch(() => {}).then(fn)) } }
 }
 // tab opens the page. fetch stands for GitHub and for the Worker.
-function tab(shared, address, fetch, framed) {
+function tab(shared, address, fetch, framed, more) {
   const elements = {}
   const element = () => ({ textContent: '', hidden: true, replaceChildren() {}, append() {}, querySelector: () => element() })
   const url = new URL(address, 'https://commit.gocoder.io')
@@ -31,7 +31,7 @@ function tab(shared, address, fetch, framed) {
   window.parent = framed ? { postMessage() {} } : window
   const context = vm.createContext({ window, location, document: { getElementById: (id) => (elements[id] ||= element()), createElement: element },
     history: { replaceState() {} }, localStorage: storage(shared.local), sessionStorage: storage(session), navigator: { locks: shared.locks },
-    crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50)) })
+    crypto: webcrypto, fetch, URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50)), clearTimeout, ...more })
   vm.runInContext(script, context)
   return { run: (code) => vm.runInContext(code, context), elements, went, session }
 }
@@ -348,7 +348,7 @@ async function deployPage(o = {}) {
     if (path.startsWith('/commits/')) return answer(200, { sha: 'aaaaaaa1', commit: { message: 'all' } })
     assert.fail(url)
   }
-  const t = tab(shared, o.address || '/deploy?repo=o/r&from=test&to=deploy/test', fetch, o.framed)
+  const t = tab(shared, o.address || '/deploy?repo=o/r&from=test&to=deploy/test', fetch, o.framed, o.more)
   await settle()
   return { t, wrote, says: () => t.elements.state.textContent, shows: () => t.elements.deploy?.hidden === false }
 }
@@ -398,6 +398,55 @@ test('nothing is deployed when it cannot be, and the page says why', async () =>
   await failed.t.elements.deployYes.onclick()
   assert.match(failed.says(), /It was not deployed: Update is not a fast forward/)
   assert.ok((await deployPage({ workflow: "on:\n  push:\n    branches:\n      - 'deploy/*'\n" })).shows())
+})
+
+test('in the panel of GoCoder the button works only while all of it is in sight', async () => {
+  let see
+  class IntersectionObserver { constructor(fn, options) { assert.ok(options.trackVisibility); see = (isVisible, ratio = 1) => fn([{ isVisible, intersectionRatio: ratio }]) } observe() {} }
+  class IntersectionObserverEntry { get isVisible() { return false } }
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 80))
+  const p = await deployPage({ framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
+  const yes = p.t.elements.deployYes
+  assert.ok(p.shows())
+  yes.disabled = true // as in the page
+  see(false)
+  await wait()
+  assert.equal(yes.disabled, true, 'something lies over it')
+  see(true, 0.5)
+  await wait()
+  assert.equal(yes.disabled, true, 'half of it')
+  see(true)
+  assert.equal(yes.disabled, true, 'not at once')
+  await wait()
+  assert.equal(yes.disabled, false)
+  see(false)
+  await yes.onclick()
+  assert.deepEqual([yes.disabled, p.wrote], [true, []], 'covered again')
+  see(true)
+  await wait()
+  await yes.onclick()
+  assert.equal(p.wrote.length, 1)
+  await yes.onclick()
+  assert.equal(p.wrote.length, 1, 'once')
+  // A browser that cannot tell gives a link.
+  const old = await deployPage({ framed: true })
+  assert.ok(!old.shows())
+  assert.match(old.says(), /cannot ask here/)
+})
+
+test('a deploy to production takes one click more', async () => {
+  const p = await deployPage({ address: '/deploy?repo=o/r&from=test&to=deploy/production', workflow: 'on: { push: { branches: [deploy/production] } }' })
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  const { deployYes: yes, deploySure: sure, deploySureBox: box } = p.t.elements
+  assert.deepEqual([sure.hidden, yes.disabled], [false, true])
+  await yes.onclick()
+  assert.deepEqual(p.wrote, [])
+  box.checked = true
+  box.onchange()
+  assert.equal(yes.disabled, false)
+  await yes.onclick()
+  assert.equal(p.wrote.length, 1)
+  assert.equal((await deployPage()).t.elements.deploySure.hidden, true)
 })
 
 test('a sign-in on the way to a deploy comes back to it', async () => {

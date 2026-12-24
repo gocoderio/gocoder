@@ -265,8 +265,9 @@ const reviewer = (function () {
   // words says what the second chat does with the round, or when it comes.
   function words(round) {
     if (!state) return ''
-    if (answering) return 'It approved the changes. All tests run once more, and then they are committed.'
-    if (testing) return 'It runs all the tests.'
+    const far = testing && testsSay() ? ': ' + testsSay() : ''
+    if (answering) return 'It approved the changes. They are committed once all tests have passed' + far + '.'
+    if (testing) return 'It is running all the tests' + far + '.'
     if (!state.heard) return 'It has not come yet: its text is in Rounds, to paste in another chat.'
     const ago = Date.now() - state.heard
     if (begun(round) && ago < 5 * MINUTE) return state.activity.words + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '')
