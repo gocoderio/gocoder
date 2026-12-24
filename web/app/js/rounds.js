@@ -371,7 +371,7 @@ const rounds = (function () {
     if (round.state === 'review') return 'A second chat reviews this: ' + round.goal + '\n\n' + reviewer.words(round)
     if (round.plan && round.plan.state === 'waiting') return 'The agent has a plan, and changes nothing before you approve it: ' + round.goal
     if (round.sentBack) return 'This was sent back, so nothing was committed. The agent corrects it now: ' + round.goal + (round.feedback ? '\n\nWhy it was sent back:\n' + round.feedback : '')
-    return 'The agent works on this: ' + round.goal + '\n\nTake over stops it until you give the controls back.'
+    return 'The agent works on this: ' + round.goal + '\n\nTake over, in the bar above, stops it until you give the controls back.'
   }
   function showMore(text) {
     let more = document.querySelector('#roundStripMore')
@@ -402,7 +402,10 @@ const rounds = (function () {
       words.title = 'Click to read all of it'
       words.tabIndex = 0
       words.setAttribute('role', 'button')
-      words.onclick = function () { showMore(document.querySelector('#roundStripMore') ? '' : wholeStory()) }
+      words.onclick = function () {
+        showMore(document.querySelector('#roundStripMore') ? '' : wholeStory())
+        showStrip()
+      }
       words.onkeydown = function (event) { if (event.key === 'Enter') words.onclick() }
       const button = element('button')
       button.type = 'button'
@@ -416,7 +419,8 @@ const rounds = (function () {
     }
     strip.classList.toggle('paused', paused && !reviewing)
     strip.classList.toggle('reviewing', reviewing)
-    strip.querySelector('button').hidden = reviewing
+    // Take over is there only once the person opened the whole story: it was in the way (Doug 2026-12-24).
+    strip.querySelector('button').hidden = reviewing || !paused && !document.querySelector('#roundStripMore')
     strip.querySelector('span').textContent = reviewing
       ? (reviewer.busy(round) ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + reviewer.words(round)
       : paused
