@@ -28,6 +28,8 @@ test('the button Deploy shows for a project with such a workflow, says how it is
     return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 2 } : { workflow_runs: [{ head_sha: 'bbbbbbb1', html_url: 'https://github.com/o/r/actions/runs/1', created_at: '2026-12-23T12:00:00Z', status: 'completed', conclusion: 'success' }] } } }
   })
   await deploys.refresh()
+  await t.until(function () { return document.querySelector('#deployButton').textContent === 'Deploy · 2' }, 2000)
+  t.match(document.querySelector('#deployButton').title, /2 commits of o\/r not yet on test/)
   document.querySelector('#deployButton').click()
   await t.wait(100)
   const panel = document.querySelector('#deployPanel')
@@ -173,4 +175,54 @@ test('a deploy that the person started is followed until it is live, failed, or 
   ok = null
   for (let i = 0; i < 10; i++) await deploys.look()
   t.equal(told[4][0], 'needed', 'not for ever')
+})
+
+test('the number on Deploy stays when GitHub does not answer, is of the open project, and is asked again after a commit or a deploy', async function (t) {
+  const place = document.querySelector('#fileName')
+  const title = place.title
+  const names = ['jstest-count-a', 'jstest-count-b']
+  t.after(async function () { await deploys.watch(null); place.title = title; for (const name of names) await gocoder.projects.remove(name) })
+  for (const name of names) {
+    if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+    await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': JSON.stringify({ repo: 'o/' + name, ref: 'main', commit: 'c1' }) })
+    easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
+    easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
+    easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('on: { push: { branches: [deploy/test] } }\n'))
+  }
+  let ahead = 3 // or null, when there is no answer
+  let asks = 0
+  t.stub(window, 'fetch', async function () { asks++; return ahead === null ? { ok: false, status: 403 } : { ok: true, json: async function () { return { ahead_by: ahead } } } })
+  const says = function (words) { return t.until(function () { const b = document.querySelector('#deployButton'); return b && b.textContent === words }, 2000, words) }
+  const open = function (name) { place.title = '/' + PROJECTS + '/' + name + '/main.go'; return deploys.refresh() }
+  await open(names[0])
+  await says('Deploy \u00b7 3')
+  ahead = null
+  await deploys.count(true)
+  await says('Deploy \u00b7 3')
+  await open(names[1])
+  await says('Deploy')
+  await deploys.count(true)
+  t.match(document.querySelector('#deployButton').title, /commits of o\/jstest-count-b wait for test is not known/)
+  await open(names[0])
+  await says('Deploy \u00b7 3')
+  ahead = 0
+  await deploys.count(true)
+  await says('Deploy')
+  t.ok(!/not/.test(document.querySelector('#deployButton').title), 'none wait')
+  const before = asks
+  await open(names[0])
+  await t.wait(50)
+  t.equal(asks, before, 'an answer is good for some minutes')
+  let commit = 'aaa1'
+  t.stub(rounds, 'saved', function () { return { answer: 'approved', commit: commit } })
+  await deploys.seeCommit()
+  ahead = 1
+  commit = 'aaa2'
+  await deploys.seeCommit()
+  await says('Deploy \u00b7 1')
+  await deploys.watch({ repo: 'o/' + names[0], to: 'deploy/test', commit: 'aaa2', at: Date.now() })
+  await says('Deploying test \u2026')
+  ahead = 0
+  await deploys.watch(null)
+  await says('Deploy')
 })

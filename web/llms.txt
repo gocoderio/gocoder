@@ -369,6 +369,7 @@ What is new for scripts, by the day in gocoder.version.
 - gocoder.projects.grep and gocoder.projects.where say in hint, once for each name, when gocoder.code.uses can tell better what uses it. WebMCP has find_code_uses, which is gocoder.code.uses.
 - A review of GoCoder itself that waits for the person offers to let a second chat review, when that may answer it.
 - gocoder.rounds.answer() gives the person's last answer also after the page loaded again, as it does after a commit to GoCoder. When no agent comes for an answer in 6 minutes, the person is asked to tell it.
+- The button Deploy says how many commits wait for test, such as "Deploy · 5".
 - A review or plan that is answered in another window of GoCoder closes in this one, and gocoder.rounds.answer() that waits here gives that answer.
 - Approve plan, Approve & commit, Send back, Discard and Leave this one to me take only the click of the person: click() of a script does nothing.
 

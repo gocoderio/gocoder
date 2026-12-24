@@ -267,6 +267,54 @@ const deploys = (function () {
     })
   }
 
+  // The button says how many commits wait to go out (Doug 2026-12-24: he did not see that some did). It counts for
+  // the place where things are tried, or for the only one. An answer of GitHub is good for some minutes, as a page has
+  // few questions, which look needs too: a commit, and the end of a deploy, ask at once.
+  const FRESH = 5 * 60000
+  const AGAIN = 60000 // after no answer
+  const counts = new Map() // of each repo and target: { at, commits }, with null for what is not known
+  const counted = function () {
+    return groups.map(function (g) {
+      const target = g.targets.find(function (t) { return !forAll(t) }) || g.targets[0]
+      return target && { repo: g.repo, target: target, key: g.repo + ' ' + target.to + ' ' + target.from }
+    }).filter(Boolean)
+  }
+  async function count(again) {
+    await Promise.all(counted().map(async function (one) {
+      const had = counts.get(one.key) || { at: 0, commits: null }
+      if (!again && Date.now() - had.at < FRESH) return
+      const mine = { at: Date.now(), commits: had.commits }
+      counts.set(one.key, mine)
+      const found = await asked(one.repo + '/compare/' + encodeURIComponent(one.target.to) + '...' + encodeURIComponent(one.target.from))
+      if (counts.get(one.key) !== mine) return // asked again meanwhile
+      if (found && Number.isFinite(found.ahead_by)) mine.commits = found.ahead_by
+      else mine.at = Date.now() - FRESH + AGAIN // the number of before stays
+    }))
+    label()
+  }
+  function label() {
+    const button = document.querySelector('#deployButton')
+    if (!button) return
+    let all = 0
+    const tips = counted().map(function (one) {
+      const commits = counts.has(one.key) ? counts.get(one.key).commits : null
+      if (commits === null) return 'How many commits of ' + one.repo + ' wait for ' + one.target.name + ' is not known'
+      all += commits
+      return commits === 0 ? '' : commits + (commits === 1 ? ' commit' : ' commits') + ' of ' + one.repo + ' not yet on ' + one.target.name
+    }).filter(Boolean)
+    button.textContent = watched ? 'Deploying ' + watched.to.slice(7) + ' \u2026' : 'Deploy' + (all ? ' \u00b7 ' + all : '')
+    button.title = ['Put this project live, or see how a deploy goes'].concat(tips).join('\n')
+  }
+  // seeCommit counts again after a commit, also one of another window: the rounds have it, so it asks nobody.
+  let newest = null
+  function seeCommit() {
+    const got = rounds.saved()
+    const commit = got && got.commit || ''
+    const is = newest !== null && commit !== '' && commit !== newest
+    if (commit !== '' || newest === null) newest = commit
+    return is ? count(true).catch(function () {}) : Promise.resolve()
+  }
+
   async function refresh() {
     try { groups = await groupsNow() } catch (err) { groups = [] }
     let button = document.querySelector('#deployButton')
@@ -280,7 +328,8 @@ const deploys = (function () {
       button = make('button', '', links, { id: 'deployButton', type: 'button', title: 'Put this project live, or see how a deploy goes', onclick: show })
     }
     button.classList.toggle('running', !!watched)
-    button.textContent = watched ? 'Deploying ' + watched.to.slice(7) + ' …' : 'Deploy'
+    label()
+    count().catch(function () {})
   }
 
   // watch follows a deploy that the person started, and says how it ended.
@@ -290,6 +339,7 @@ const deploys = (function () {
     if (ownTab) try { if (deploy) sessionStorage.setItem(WATCH, JSON.stringify(deploy)); else sessionStorage.removeItem(WATCH) } catch (err) {}
     clearTimeout(timer)
     if (deploy) timer = setTimeout(look, self.first)
+    else counts.forEach(function (one) { one.at = 0 }) // what waited may be live now
     return refresh()
   }
   async function look() {
@@ -333,8 +383,10 @@ const deploys = (function () {
     if (ownTab) try { kept = JSON.parse(sessionStorage.getItem(WATCH)) } catch (err) {}
     if (kept) watch(kept)
     else setTimeout(refresh, 3000) // after what the page needs first
+    seeCommit()
+    if (ownTab) setInterval(seeCommit, 3000)
   })
 
-  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, show: show, watch: watch, look: look, address: address }
+  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, count: count, seeCommit: seeCommit, show: show, watch: watch, look: look, address: address }
   return self
 })()
