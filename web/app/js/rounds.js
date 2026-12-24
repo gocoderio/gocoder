@@ -17,10 +17,13 @@ const rounds = (function () {
   let pending = null // the person's answer to the last review, once they have given it
   let only = '' // the rounds that the drawer shows: of this project, '.' for GoCoder itself, or '' for all
   const waiting = [] // the calls of gocoder.rounds.answer that wait for it
+  // The marks rules: start and rules: end are around what decides who approves: see reviewer.js.
+  // rules: start
   // True only while Approve & commit commits (Doug 2026-12-19): gocoder.repo.commit and
   // gocoder.self.commit refuse every other call, so an agent never commits by itself.
   let approving = false
   let answering = false // while an answer to a review is carried out
+  // rules: end
   let theirs = '' // the id of the round whose review a second chat has: see showSecond
   let planPanel = null // the plan that waits for the person's yes: see showPlan
 
@@ -261,9 +264,12 @@ const rounds = (function () {
     } catch (err) {} // it cannot be told: as before
   }
 
-  // rulesBox warns that a plan or a review changes who may approve and commit, or gives null.
-  function rulesBox(files, diff, plan) {
-    const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, diff)
+  // rules: start
+  // rulesBox warns that a plan or a review changes who may approve and commit, or gives null. found is what the
+  // diff says of it. A plan has no diff: then it warns of what is nothing but rules, and showPlan says the rest.
+  const ALL_RULES = /^(commit\/.*|web\/app\/js\/reviewer\.js)$/
+  function rulesBox(files, found, plan) {
+    const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, plan ? files.filter(function (f) { return ALL_RULES.test(f) }) : found)
     if (rules.length === 0) return null
     const box = element('div', undefined, 'rvRules')
     box.setAttribute('role', 'alert')
@@ -273,6 +279,7 @@ const rounds = (function () {
     rules.forEach(function (rule) { list.appendChild(element('li', rule)) })
     return box
   }
+  // rules: end
 
   // past gives the earlier answers of second chats to a round, each with its note to read.
   function past(round) {
@@ -316,7 +323,7 @@ const rounds = (function () {
     planPanel.setAttribute('role', 'group')
     planPanel.setAttribute('aria-label', 'The plan of the agent')
     planPanel.appendChild(element('div', 'The agent\u2019s plan: ' + round.goal, 'plGoal'))
-    const ruled = plan.files.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(plan.files, '', true) : null
+    const ruled = plan.files.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(plan.files, null, true) : null
     if (ruled) {
       planPanel.classList.add('rvRuled')
       planPanel.appendChild(ruled)
@@ -325,6 +332,7 @@ const rounds = (function () {
     const list = element('ul')
     plan.files.forEach(function (file) { list.appendChild(element('li', file)) })
     planPanel.appendChild(list)
+    if (!ruled && typeof reviewer !== 'undefined' && plan.files.some(function (f) { return f.startsWith('web/') }) && reviewer.rules(plan.files).length > 0) planPanel.appendChild(element('div', 'Some of these files have rules of who approves in them. If one of those changes, the review is red, and only you can answer it.', 'rvNote'))
     planPanel.appendChild(element('div', plan.changes, 'plChanges'))
     const text = element('textarea')
     text.placeholder = 'What to change in the plan, for Send back'
@@ -345,6 +353,7 @@ const rounds = (function () {
     titled('Plan ready')
   }
 
+  // rules: start
   function answerPlan(id, answer, text) {
     const round = current()
     if (!round || round.id !== id || !round.plan) return
@@ -353,6 +362,7 @@ const rounds = (function () {
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true }, pending)) })
     showPlan()
   }
+  // rules: end
 
   // wholeStory is what the strip says, in full, and showMore shows it under the strip, or takes it away with ''.
   function wholeStory() {
@@ -577,7 +587,7 @@ const rounds = (function () {
       b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
       buttons.appendChild(b)
     }
-    const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.diff)
+    const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.rules)
     add((ruled ? 'Approve this change to the rules, and commit to ' : 'Approve & commit to ') + whereTo(round), 'approved', true)
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
@@ -645,6 +655,7 @@ const rounds = (function () {
     }
   }
 
+  // rules: start
   // answerReview carries out an answer. review is that of a second chat (js/reviewer.js), when it is not the
   // person's: { answer, note, at }.
   async function answerReview(round, answer, text, bar, button, review) {
@@ -671,6 +682,7 @@ const rounds = (function () {
       } finally {
         approving = false
       }
+      // rules: end
       if (!made.ok) {
         const still = ' You can still discard the round, or send it back to the agent.'
         if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
@@ -724,6 +736,7 @@ const rounds = (function () {
     update(id, { reviews: (round && round.reviews || []).concat([review]) })
   }
 
+  // rules: start
   // answerFor carries out the answer of a second chat. reviewer.js has checked that it may give it.
   async function answerFor(id, answer, note) {
     let round = current()
@@ -736,6 +749,7 @@ const rounds = (function () {
     if (answer === 'approve') return answerReview(round, 'approved', unwrap(round.message || round.goal) + '\n\nApproved by a second chat that reviewed it: ' + note, bar, bar.querySelector('.rvMain'), review)
     return answerReview(round, 'changes', note, bar, null, review)
   }
+  // rules: end
 
   // after is what happens once the person has answered. useNewBuild: after a commit to GoCoder itself,
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
@@ -842,9 +856,11 @@ const rounds = (function () {
       return { ok: false, error: { kind: 'paused', message: 'The person has taken over in the page, so ' + name + ' did not run.',
         hint: 'Wait until gocoder.rounds.status() says paused: false, then go on.' } }
     },
+    // rules: start
     // approving is true only while the person's Approve & commit commits: see personCommits in github.js.
     approving: function () { return approving },
     answerFor: answerFor,
+    // rules: end
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
     currentRound: function () { return current() },
     api: function () {
@@ -860,8 +876,11 @@ const rounds = (function () {
           showStrip()
           return { ok: true, error: null, id: round.id }
         },
+        // rules: start
         // plan shows the person which files the round will change, and how, for their yes before any
         // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
+        // With small it is a small fix to GoCoder itself: it goes ahead at once when the person lets those (see
+        // reviewer.js), and not in place of a plan that they have before them, or sent back.
         plan: async function (options) {
           options = options || {}
           const round = current()
@@ -871,12 +890,21 @@ const rounds = (function () {
           if (files.length === 0 || files.length > 200 || !changes) {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.plan: give files, the files that you will change (1 to 200), and changes, in a few lines what you will change in them' } }
           }
+          const mayGo = typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && !files.some(function (f) { return ALL_RULES.test(f) }) && (!round.plan || !!round.plan.small)
+          if (options.small === true && mayGo) {
+            update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'approved', small: true, at: Date.now() } })
+            pending = { id: round.id, answer: 'plan_approved', small: true }
+            showStrip()
+            tell('start', 'A small fix goes ahead: ' + round.goal, changes.slice(0, 500), 'Small fix')
+            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets small fixes to GoCoder go ahead: change the files now, only those of the plan. A second chat reviews them. With more than ' + reviewer.mostSmall + ' files, or many lines, the review is the person\'s.' }
+          }
           update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() } })
           pending = null
           showStrip()
           after.chime()
           return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' }
         },
+        // rules: end
         // review shows the round's changes to the person with their three answers. For a project
         // from GitHub, give project and branch; without project it is GoCoder itself, on test.
         review: async function (options) {
@@ -893,8 +921,10 @@ const rounds = (function () {
           }
           update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(),
+            // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
             forPerson: round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
+          // rules: end
           pending = null
           const shown = await showReview(current())
           if (!shown.ok) return shown

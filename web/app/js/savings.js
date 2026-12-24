@@ -157,7 +157,7 @@ const savings = (function () {
       return
     }
     if (!box) {
-      box = make('button', '', head, { id: 'savings', type: 'button', title: 'How much less code an AI read here, and how that is counted', onclick: open })
+      box = make('button', '', head, { id: 'savings', type: 'button', title: 'How much less code an AI read here with the calls of gocoder, and how that is counted', onclick: open })
       make('b', '', box)
       make('span', '', box)
     }
@@ -191,7 +191,7 @@ const savings = (function () {
       })
       if (n.runs.calls > 0) make('p', n.runs.calls + ' builds, runs and tests here in the browser, ' + Math.round(n.runs.ms / n.runs.calls / 100) / 10 + ' seconds each.', panel, { className: 'svSmall' })
     })
-    make('p', 'An estimate, for code only: an AI has other tokens in its session, which GoCoder cannot see. It compares with reading the files whole, at 4 characters to a token. A file counts once until it changes, a search counts at most ' + MOST_FILES + ' of the files that it found, and a call that costs more than it saves counts against the total. Some tools for AI read parts of files too. It is counted in this browser, and nothing is sent.', panel, { className: 'svSmall' })
+    make('p', 'An estimate, for code only: an AI has other tokens in its session, which GoCoder cannot see. It compares with reading the files whole, at 4 characters to a token. A file counts once until it changes, a search counts at most ' + MOST_FILES + ' of the files that it found, and a call that costs more than it saves counts against the total. Some tools for AI read parts of files too. What an AI reads past the calls of gocoder, such as with easyfs, is not counted, as GoCoder cannot tell it from its own reading: then it saved less than this. It is counted in this browser, and nothing is sent.', panel, { className: 'svSmall' })
     make('button', 'Start again from zero', panel, { type: 'button', onclick: function () { reset(); panel.remove() } })
   }
   function reset() {

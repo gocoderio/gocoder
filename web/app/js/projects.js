@@ -194,12 +194,13 @@ function fileMatcher(patterns) {
 // AGENT_RULES are GoCoder's own rules for an agent (Doug 2026-12-19): gocoder.agentRules() gives them,
 // and gocoder.projects.rules(name) gives them with the project's own, so that one call has both.
 const AGENT_RULES = [
-  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. End with gocoder.rounds.review({ project, branch, message, summary }).',
+  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. End with gocoder.rounds.review({ project, branch, message, summary }).',
   'Only the person commits, with Approve & commit in the review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
 ]
 
+// rules: start
 // planGate (Doug 2026-12-19: "Block it"): a change to a project from GitHub, or to GoCoder's own, is
 // refused with error.kind plan until a round is open and the person has approved its plan
 // (gocoder.rounds.plan). A project made in this browser needs neither.
@@ -210,13 +211,16 @@ function planGate(name, dir, call) {
   const how = 'give the person your plan with gocoder.rounds.plan({ files, changes }) and wait for their yes with gocoder.rounds.answer()'
   if (!round) throw new ApiError('plan', call + ': no round is open, so nothing was changed', 'Start one with gocoder.rounds.start(goal), then ' + how + '. gocoder.agentRules() gives the rules.')
   const plan = round.plan
-  if (plan && plan.state === 'approved') return
+  const elsewhere = !!plan && !!plan.small && name !== 'gocoder' // without the person's yes: only for GoCoder itself
+  if (plan && plan.state === 'approved' && !elsewhere) return
   throw new ApiError('plan', call + ': the person has not approved the plan of this round, so nothing was changed',
     !plan ? 'First ' + how + '.'
+      : elsewhere ? 'A small fix without their yes is for GoCoder itself only. Give the plan again, without small.'
       : plan.state === 'changes' ? 'They sent it back: ' + plan.feedback + ' Change the plan, give it again with gocoder.rounds.plan, and wait for their yes.'
       : 'It waits for their answer: gocoder.rounds.answer({ wait }).')
 }
 
+// rules: end
 // planNote says in a result which changed files the approved plan did not name, so that the agent tells the person.
 function planNote(name, dir, files, result) {
   if (!result || result.ok === false || typeof rounds === 'undefined') return result

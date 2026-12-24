@@ -25,6 +25,7 @@ async function siteSource() {
   return response.json()
 }
 
+// rules: start
 // selfBase returns the source that the project was made from, which changes are relative to.
 async function selfBase() {
   const kept = await (await caches.open('gocoder-self')).match('/self/source.json')
@@ -72,6 +73,7 @@ function changedFrom(base, files) {
   return Array.from(new Set(Object.keys(base).concat(Object.keys(files)))).filter(function (name) { return base[name] !== files[name] }).sort()
 }
 
+// rules: end
 // openSelf makes the project "gocoder", or leaves it as it is when it is there. With fresh it has
 // the source of this site again, without the changes.
 async function openSelf(fresh) {

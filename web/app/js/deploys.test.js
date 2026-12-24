@@ -66,6 +66,10 @@ test('a deploy that the person started is followed until it is live, failed, or 
   runs = [run('in_progress', null)]
   await deploys.look()
   t.equal(told.length, 0)
+  // Two workflows: it is live when both are done.
+  runs = [Object.assign(run('completed', 'success'), { workflow_id: 1 }), Object.assign(run('in_progress', null), { workflow_id: 2 })]
+  await deploys.look()
+  t.equal(told.length, 0, 'one of the two still runs')
   runs = [run('completed', 'success')]
   await deploys.look()
   t.deepEqual([told[0][0], /o\/r is live on test/.test(told[0][1])], ['live', true])

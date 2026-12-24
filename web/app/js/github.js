@@ -10,6 +10,7 @@
 const GITHUB_PAGE = 'https://commit.gocoder.io'
 const REPO_META = '.gocoder/repo.json' // in a project from gocoder.repo.open: where its files came from
 
+// rules: start
 // personCommits (Doug 2026-12-19): only the person commits, with Approve & commit in a round's review.
 // An agent's own gocoder.repo.commit or gocoder.self.commit is refused with error.kind round, and the
 // hint says how to ask for the commit instead. rounds.approving() is true only while that button commits, or
@@ -20,6 +21,7 @@ function personCommits(call) {
     'Start a round with gocoder.rounds.start(goal) before you change the files, and end it with gocoder.rounds.review({ project, branch, message, summary }), for GoCoder itself without project: the person sees the changes there and commits them. When the person says "commit it", open the review.')
 }
 
+// rules: end
 let githubFrame = null
 let githubReady = null
 let githubLast = 0
@@ -759,7 +761,9 @@ function projectToDeploy(dir, changed) {
   return toDeployOf(changed, texts)
 }
 
-// diffSelf shows what has changed in the project "gocoder", line by line, before self.commit.
+// rules: start
+// diffSelf shows what has changed in the project "gocoder", line by line, before self.commit. rules are the
+// files whose change is to who approves and commits: see ruleFiles in reviewer.js.
 async function diffSelf(options) {
   options = diffOptions(options)
   notInPreview()
@@ -771,7 +775,7 @@ async function diffSelf(options) {
     function (file) { return base[file] === undefined ? null : base[file] },
     function (file) { return files[file] === undefined ? null : files[file] }, options)
   if (options.show) made.shown = window.showDiff('GoCoder', made)
-  return Object.assign({ ok: true, error: null, project: SELF }, made)
+  return Object.assign({ ok: true, error: null, project: SELF }, made, { rules: reviewer.ruleFiles(names, base, files) })
 }
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
@@ -803,6 +807,7 @@ async function commitSelf(options) {
     hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
 }
 
+// rules: end
 // newSelfFiles lists the files of GoCoder's source at commit that are not in names. build.json has
 // which files of the repository scripts/selfbuild.go takes.
 async function newSelfFiles(commit, names) {

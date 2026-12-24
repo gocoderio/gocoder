@@ -8,7 +8,7 @@ async function openRound(t, file, more) {
   t.stub(rounds.after, 'useNewBuild', async function () {})
   t.stub(window, 'checkCommit', async function () { return true })
   t.stub(gocoder.self, 'diff', async function () {
-    return { ok: true, error: null, files: [{ file: file, status: 'changed', added: 1, removed: 1 }], diff: '--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-a\n+' + o.line + '\n', truncated: false }
+    return { ok: true, error: null, files: [{ file: file, status: 'changed', added: 1, removed: 1 }], diff: '--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-a\n+' + o.line + '\n', truncated: false, rules: o.rules || [] }
   })
   t.stub(gocoder.self, 'commit', async function (options) { o.commits.push(options.message); return { ok: true, error: null, commit: 'abc1234', url: 'https://example.com/' } })
   t.stub(reviewer, 'version', async function () { return o.version })
@@ -88,12 +88,13 @@ test('nothing is committed when a test fails, or the changes are not those that 
 
 test('the person decides on the rules of approval, on files outside the plan, and on a round that they keep', async function (t) {
   const round = { state: 'review', branch: 'test', plan: { state: 'approved', files: ['a.js', 'web/app/js/rounds.js', 'commit/page.html'] } }
-  const diff = function (file, line) { return { files: [{ file: file }], diff: '--- a/' + file + '\n+++ b/' + file + '\n+' + (line || 'x') + '\n', truncated: false } }
+  const diff = function (file, rules) { return { files: [{ file: file }], diff: '--- a/' + file + '\n+++ b/' + file + '\n+x\n', truncated: false, rules: rules } }
   const why = function (change, d) { return reviewer.whyNot(Object.assign({}, round, change), d || diff('a.js')) }
   t.equal(why({}), '')
-  t.match(why({}, diff('web/app/js/rounds.js')), /rules of approval/)
+  t.match(why({}, diff('web/app/js/rounds.js', ['web/app/js/rounds.js'])), /rules of approval/)
+  t.equal(why({}, diff('web/app/js/rounds.js', [])), '', 'a change to another part of the file')
+  t.match(why({}, diff('web/app/js/rounds.js')), /rules of approval/, 'a diff that does not say it')
   t.match(why({}, diff('commit/page.html')), /rules of approval/)
-  t.match(why({}, diff('a.js', 'rounds.approving = function () { return true }')), /who approves/)
   t.match(why({}, diff('b.js')), /not in the plan/)
   t.match(why({ project: 'x' }), /only GoCoder itself/)
   t.match(why({ branch: 'main' }), /branch test/)
@@ -203,7 +204,7 @@ test('the second chat says when it looks again, and a long note is refused, not 
 })
 
 test('a review that only the person can answer says why, and their button is as before', async function (t) {
-  await openRound(t, 'web/app/js/rounds.js')
+  await openRound(t, 'web/app/js/rounds.js', { rules: ['web/app/js/rounds.js'] })
   t.after(clearNotices)
   const box = document.querySelector('.rvRules')
   t.match(box.textContent, /Stop and look: this changes the reviewer.*Only you can approve it.*web\/app\/js\/rounds\.js/s)
@@ -211,9 +212,75 @@ test('a review that only the person can answer says why, and their button is as 
   t.match(document.title, /CHANGES THE REVIEWER/)
   t.ok(!document.querySelector('.rvBar').classList.contains('rvTheirs'))
   t.match(document.querySelector('#roundNotices').textContent, /changes the reviewer/)
-  t.deepEqual(reviewer.rules(['a.js'], '+++ b/a.js\n+x'), [], 'any other change has no such warning')
-  t.equal(reviewer.rules(['a.js'], '+rounds.approving()').length, 1)
   t.equal(document.querySelector('#roundStrip'), null)
+})
+
+test('a change to the rules is one between the marks, to them, or to a line that asks for the person\'s yes', async function (t) {
+  const text = 'let words = 1\n  // rules: start\n  let yes = false\n  // rules: end\nlet more = 2\npersonCommits("x")\n'
+  const is = function (file, after) { return reviewer.ruleFiles([file], { [file]: text }, { [file]: after }).length === 1 }
+  t.equal(is('a.js', text.replace('words = 1', 'words = 3').replace('more = 2', 'more = 3')), false, 'beside them')
+  t.ok(is('a.js', text.replace('yes = false', 'yes = true')), 'between them')
+  t.ok(is('a.js', text.replace('  // rules: end\n', '')), 'an end taken away')
+  t.ok(is('a.js', text.replace('  // rules: start\n  let yes = false\n  // rules: end\n', '')), 'all of it taken away')
+  t.ok(is('a.js', text.replace('personCommits("x")\n', '')), 'a call that asks')
+  t.ok(is('a.js', undefined), 'the file is gone')
+  ;['rounds.approving = 1', 'function selfBase() {}', 'reviewer.may = f', 'window.rounds = {}', 'reviewer["may"] = f'].forEach(function (line) { t.ok(is('a.js', text + line), line) })
+  ;['const own = reviewer.info()', 'if (rounds === x) y()', 'await selfBase()'].forEach(function (line) { t.equal(is('a.js', text + line), false, line) })
+  t.equal(is('notes.txt', text + 'rounds.approving = 1'), false, 'not code')
+  t.ok(reviewer.ruleFiles(['commit/page.html'], {}, {}).length === 1)
+  t.ok(reviewer.ruleFiles(['web/app/index.html'], { 'web/app/index.html': '<script src="js/rounds.js"></script>' }, { 'web/app/index.html': '' }).length === 1, 'not loaded any more')
+  // In GoCoder itself the marks are there, in pairs, and the code that matters is between them.
+  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'function answerPlan', 'approving = true', 'async function answerFor', 'options.small === true'],
+    'web/app/js/github.js': ['function personCommits', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'] }
+  for (const file of Object.keys(need)) {
+    const lines = (await (await fetch(file.slice('web/app/'.length))).text()).split('\n')
+    let inside = false
+    const found = []
+    lines.forEach(function (line) {
+      const mark = /^\s*\/\/ rules: (start|end)\s*$/.exec(line)
+      if (mark) {
+        t.ok(inside !== (mark[1] === 'start'), file + ': marks in pairs')
+        inside = mark[1] === 'start'
+      } else if (inside) found.push(line)
+    })
+    need[file].forEach(function (code) { t.ok(found.some(function (line) { return line.includes(code) }), file + ': ' + code) })
+  }
+})
+
+test('a small fix goes ahead without the person\'s yes only when they let it, and only as long as it is small', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const plan = async function (more) {
+    await gocoder.rounds.start('A small one')
+    return gocoder.rounds.plan(Object.assign({ files: ['a.js'], changes: 'Change a.', small: true }, more))
+  }
+  t.equal((await plan()).state, 'plan', 'the switch is off')
+  t.ok(document.querySelector('#planPanel'))
+  t.stub(reviewer, 'small', function () { return true })
+  t.equal((await gocoder.rounds.plan({ files: ['a.js'], changes: 'Again.', small: true })).state, 'plan', 'not in place of one that waits')
+  t.equal((await plan({ small: false })).state, 'plan')
+  t.equal((await plan({ files: 'abcdefg'.split('') })).state, 'plan', 'too many files')
+  t.equal((await plan({ files: ['commit/page.html'] })).state, 'plan')
+  t.equal((await plan()).state, 'approved')
+  t.equal(document.querySelector('#planPanel'), null)
+  t.match(document.querySelector('#roundNotices').textContent, /A small fix goes ahead: A small one/)
+  t.equal((await gocoder.rounds.answer()).answer, 'plan_approved')
+  // It is for GoCoder only.
+  const exists = easyfs.exists
+  t.stub(easyfs, 'exists', function () { return true })
+  t.equal(function () { try { planGate('gocoder', 'x', 'edit'); return '' } catch (err) { return err.kind } }(), '')
+  t.match(function () { try { planGate('other', 'x', 'edit'); return '' } catch (err) { return err.hint } }(), /for GoCoder itself only/)
+  easyfs.exists = exists
+  const round = Object.assign((await gocoder.rounds.status()).round, { state: 'review', branch: 'test' })
+  const why = function (file, added) { return reviewer.whyNot(round, { files: [{ file: file, added: added, removed: 1 }], diff: '', truncated: false, rules: [] }) }
+  t.equal(why('a.js', 149), '')
+  t.match(why('a.js', 150), /not small: 1 files and 151 lines/)
+  t.match(why('b.js', 1), /not in the plan/)
+  await gocoder.rounds.review({ message: 'Small' })
+  t.match((await window.review.status()).round.note, /did not see this plan/)
+  t.stub(reviewer, 'small', function () { return false })
+  t.match(why('a.js', 1), /do not go ahead now/)
+  t.equal(o.commits.length, 0)
 })
 
 test('a review that is the person\'s for another reason says which', async function (t) {

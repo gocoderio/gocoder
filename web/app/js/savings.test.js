@@ -57,7 +57,7 @@ test('a click says how it is counted, and can start again from zero', async func
   await gocoder.projects.outline(name, { files: ['big.go'] })
   document.querySelector('#savings').click()
   const panel = document.querySelector('#savingsPanel')
-  t.match(panel.textContent, /longer sessions.*Today: 9\d% less code read.*Finding code1.*An estimate, for code only.*nothing is sent/s)
+  t.match(panel.textContent, /longer sessions.*Today: 9\d% less code read.*Finding code1.*An estimate, for code only.*past the calls of gocoder.*is not counted.*nothing is sent/s)
   Array.from(panel.querySelectorAll('button')).find(function (b) { return /zero/.test(b.textContent) }).click()
   t.equal(document.querySelector('#savings'), null)
   t.equal(document.querySelector('#savingsPanel'), null)

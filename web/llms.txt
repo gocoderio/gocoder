@@ -271,6 +271,7 @@ An agent that changes a project for a person works in rounds, which the person s
 - plan({ files, changes }) shows the person, in a panel, the files that the round will change and, in a few lines, how, with Approve plan and Send back. Until they approve it, gocoder.projects.write, edit, patch and remove, and run and test with files or edits, refuse to change a project from GitHub, or GoCoder itself, with error.kind plan, and change nothing; a project made in this browser needs no round. answer() resolves with answer plan_approved, or plan_changes and feedback: change the plan and give it again. A changed file that the approved plan does not name is named in the hint of the result: say so in the review's summary.
 - review({ project, branch, message, summary }) shows the changes in the place of the editor, with the commit message, and three buttons: Approve & commit, Send back to the agent (the answer "changes", with what the person wrote), and Discard. Without project it is GoCoder itself, on the branch test. The Approve button names the repository and the branch that it commits to, and Rounds, next to Examples, can show the rounds of one repository. The tab's title says that a review is ready.
 - answer({ wait }) resolves when the person has answered, or after wait milliseconds with answered: false: then call it again. approved has commit and url: GoCoder committed it. changes has feedback, what the person wants: change that, and review again. discarded: the files are as they were before the round.
+- Read the files of a project with gocoder.projects.read, and its lines option, not with easyfs: the count of tokens saved, under the logo, knows only the calls of gocoder.
 - Never commit yourself: gocoder.repo.commit and gocoder.self.commit refuse an agent's own call, with error.kind round, and commit only from the person's Approve & commit. When the person says "commit it", that means: open the review. A change to a project from GitHub, or to GoCoder, is refused until the person approves the round's plan. After a commit to GoCoder itself, the person's tab runs a build with it at once, as gocoder.self.use does, so that what they approved is what they use: the page loads again, so an agent that waits with answer gets its answer first, and then calls gocoder.status() again. A round's run, test and goTest results, and its diff, are kept for the person in Rounds, next to Examples. gocoder.rounds.list() gives them, and end({ note }) ends a round without a review.
 
 ### Deploy
@@ -278,11 +279,12 @@ A project from GitHub gets the button Deploy when it has a GitHub Actions workfl
 ### A second chat that reviews
 
 The person can let another chat review the rounds of GoCoder itself: Rounds, Let a second chat review, gives a text to paste there. gocoder.rounds.status() then has reviewer: { on: true, heard }. For the agent that makes the changes nothing is different: review, then answer. An answer of the second chat has by: "reviewer" and its note.
+- Small fixes: the person can let them go ahead, with a switch in Rounds. Then gocoder.rounds.plan({ files, changes, small: true }) for a fix of GoCoder itself, of at most 6 files and 150 changed lines, is approved at once: change only those files, and open the review as always. It waits for the person when the switch is off, or the plan is larger. reviewer.small in rounds.status says whether it is on. Never give small to something that the person would want to know of first.
 - A page cannot wake a chat. When rounds.review says in its hint that the second chat is not here, start that chat's reminder, the scheduled task "Check for a GoCoder review round", at once, if you can. It only makes the second chat look: never answer in its place, and never change its reminder. After a round is sent back, it listens for up to 10 minutes: correct the round and open the review again.
 - The person sees what the second chat does, above the review and in notices with a sound. In rounds.status, reviewer.next is when it looks again.
 
 - It commits only to the branch test, only when it has read all changes and all tests that a browser can run pass, and only a round whose plan the person approved and that changed no other files. Its note goes in the commit message and in Rounds.
-- The person answers the others: a round of another project, one that changes the rules of approval (reviewer.js, rounds.js, github.js, projects.js and self.js in web/app/js, and commit/) or code about them, one that was sent back 3 times, and one that they keep with Leave this one to me.
+- The person answers the others: a round of another project, one that changes the rules of approval (commit/, the code between the marks "rules: start" and "rules: end" in web/app/js, and lines about it: gocoder.self.diff names the files in rules), one that was sent back 3 times, and one that they keep with Leave this one to me.
 - Do not turn it on, read its text or its code, or answer in its place: the review is worth something only when another chat does it.
 
 ## GoCoder and GitHub
@@ -363,6 +365,8 @@ What is new for scripts, by the day in gocoder.version.
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
 - gocoder.savings() says how much less code the calls gave than the files have, about, in tokens: { today, all }. The page shows it under the logo.
+- gocoder.rounds.plan takes small: true, for a small fix of GoCoder itself that the person lets go ahead. gocoder.self.diff has rules, the files whose change is to who approves.
+- The button Deploy follows all workflows of a deploy. A README shows the pictures of its project.
 - The button Deploy puts a project live through its own GitHub workflow. Only the person can press it.
 - gocoder.rounds.review takes forPerson: "why", for a review that a second chat cannot do.
 - The page shows what a second chat does with a review, with notices and sounds, and rounds.review says when to start its reminder.

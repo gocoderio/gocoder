@@ -80,10 +80,19 @@ const deploys = (function () {
   // stateOf asks GitHub how a target is: { live, head, waiting, run }, with null for what it does not say. Of a
   // private repository it tells the runs of workflows only to an app with a permission that GoCoder's has not.
   async function stateOf(repo, target) {
-    const [live, head, runs] = await Promise.all([commitOf(repo, target.to), commitOf(repo, target.from), asked(repo + '/actions/runs?per_page=1&branch=' + encodeURIComponent(target.to))])
+    const [live, head, runs] = await Promise.all([commitOf(repo, target.to), commitOf(repo, target.from), asked(repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(target.to))])
     const between = live && head && live !== head ? await asked(repo + '/compare/' + live + '...' + head) : null
-    const run = runs && runs.workflow_runs && runs.workflow_runs[0]
-    return { live: live, head: head, waiting: between ? between.ahead_by : null, run: run ? runOf(run) : null }
+    return { live: live, head: head, waiting: between ? between.ahead_by : null, run: together(runs, live) }
+  }
+  // together is how a deploy of a commit goes, when more than one workflow has a part in it: it runs while one of
+  // them runs, and is good when all are. Of a workflow that ran more than once, the newest run counts.
+  function together(answer, commit, since) {
+    const newest = new Map()
+    ;(answer && answer.workflow_runs || []).forEach(function (run) {
+      if (run.head_sha === commit && !newest.has(run.workflow_id) && !(runOf(run).at < since)) newest.set(run.workflow_id, runOf(run))
+    })
+    const all = Array.from(newest.values())
+    return all.find(function (run) { return run.running }) || all.find(function (run) { return !run.ok }) || all[0] || null
   }
   const runOf = function (run) {
     return { commit: run.head_sha, url: run.html_url, at: Date.parse(run.run_started_at || run.created_at), running: run.status !== 'completed', ok: run.conclusion === 'success' }
@@ -180,11 +189,11 @@ const deploys = (function () {
   async function look() {
     const deploy = watched
     if (!deploy) return
-    const answer = await asked(deploy.repo + '/actions/runs?per_page=5&branch=' + encodeURIComponent(deploy.to))
+    const answer = await asked(deploy.repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(deploy.to))
     if (watched !== deploy) return
     const name = deploy.to.slice(7)
     const page = 'https://github.com/' + deploy.repo + '/actions'
-    const found = answer && (answer.workflow_runs || []).map(runOf).find(function (run) { return run.commit === deploy.commit && run.at > deploy.at - 120000 })
+    const found = together(answer, deploy.commit, deploy.at - 120000)
     if (found && !found.running) {
       if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''))
       else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url)
