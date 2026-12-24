@@ -812,40 +812,30 @@ function compareSite(madeOn, site, built) {
   return { files: files, newer: newer }
 }
 
-// buildNotice puts the notice of a build that is not deployed in the head, with the links there: a
-// small label, which opens to say what this is, with the way back to the deployed GoCoder and to the
-// backup of the files. It was a bar over the bottom of the window, which covered what was there, such
+// buildNotice puts a notice in the head, with the links there, once the live GoCoder is newer than the build
+// that this tab uses: a small label, which opens to say so, with the way to the live one and to the
+// backup of the files. That the tab has changes that are not live is not said there: it was of no use to the
+// person (Doug 2026-12-24). The way back from such a build is in the list of rounds. It was a bar over the bottom of the window, which covered what was there, such
 // as the end of the output and of a page (Doug 2026-12-14). differences resolves to what
 // compareSite gives, or null when that cannot be told.
-// "Not deployed" said both, also right after a deploy, when it was the tab that was old (Doug 2026-12-23).
 function buildNotice(differences) {
   const bar = document.createElement('details')
   bar.id = 'buildBanner'
   // On the line of the text beside it, as the Rounds button is, which it looks like.
-  bar.style.cssText = 'display: inline-block; position: relative; margin-left: 8px; vertical-align: baseline; font: 12px system-ui, sans-serif'
-  bar.innerHTML = '<summary role="status" style="cursor: pointer; list-style: none; padding: 1px 8px; border-radius: 10px; border: 1px solid; white-space: nowrap">Trial version</summary>' +
+  bar.style.cssText = 'display: none; position: relative; margin-left: 8px; vertical-align: baseline; font: 12px system-ui, sans-serif'
+  bar.innerHTML = '<summary role="status" style="cursor: pointer; list-style: none; padding: 1px 8px; border-radius: 10px; border: 1px solid #e0c060; background: #fff4ce; white-space: nowrap">New version is live</summary>' +
     '<div class="bbMore" style="position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; width: min(340px, 86vw); box-sizing: border-box; padding: 8px 10px; display: none;' +
-    ' flex-direction: column; gap: 8px; align-items: flex-start; border: 1px solid; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.4; text-align: left; white-space: normal">' +
+    ' flex-direction: column; gap: 8px; align-items: flex-start; border: 1px solid #e0c060; background: #fff4ce; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.4; text-align: left; white-space: normal">' +
     // The way back is the button and the backup a plain link that asks first: the bigger button drew the eye to the
     // choice that loses work (Doug 2026-12-16).
-    '<span></span><a class="bbMain" href="/app/" style="display: inline-block; padding: 5px 12px; border-radius: 6px; background: #1a73e8; color: #fff; text-decoration: none; font-weight: 600">Use the live version instead</a>' +
+    '<span>This tab still runs an older GoCoder. Switching keeps all your files.</span><a class="bbMain" href="/app/" style="display: inline-block; padding: 5px 12px; border-radius: 6px; background: #1a73e8; color: #fff; text-decoration: none; font-weight: 600">Switch to the new version</a>' +
     '<button type="button" class="bbPlain" style="background: none; border: none; padding: 0; font: inherit; font-size: 11px; color: #555; text-decoration: underline; cursor: pointer; text-align: left"></button></div>'
-  const label = bar.querySelector('summary')
   const more = bar.querySelector('.bbMore')
   const text = more.querySelector('span')
-  const link = more.querySelector('a')
-  const colors = function (deployed) {
-    for (const part of [label, more]) {
-      part.style.background = deployed ? '#e6f4ea' : '#fff4ce'
-      part.style.borderColor = deployed ? '#81c995' : '#e0c060'
-    }
-  }
-  colors(false)
   // What is more shows only while it is open: its own display would show it closed too.
   bar.addEventListener('toggle', function () { more.style.display = bar.open ? 'flex' : 'none' })
   const at = localStorage.getItem('gocoder-backup')
   const when = at ? new Date(at).toLocaleString() : 'the last backup'
-  text.textContent = 'This tab tries out changes to GoCoder that are not live yet. Your files are the same in both versions.'
   const button = more.querySelector('button')
   button.textContent = 'Undo my file changes since ' + when + ' …'
   button.onclick = function () {
@@ -865,37 +855,15 @@ function buildNotice(differences) {
   ;(document.querySelector('#headLinks') || document.body).appendChild(bar)
   const check = async function () {
     const found = await differences()
-    if (found === null) return
-    const deployed = found.newer === ''
-    const count = found.files.length + (found.files.length === 1 ? ' file' : ' files')
-    colors(deployed)
-    button.hidden = deployed
-    if (deployed) {
-      label.textContent = 'Up to date'
-      text.textContent = 'This tab has the same GoCoder as the live site.'
-      link.textContent = 'Go to the live site'
-    } else if (found.newer === 'both') {
-      label.textContent = 'Differs from the live version · ' + count
-      text.textContent = 'The live GoCoder has changed since this tab got its version, and this tab has changes of its own that may not be live. Your files are the same in both versions.'
-      link.textContent = 'Use the live version instead'
-    } else if (found.newer === 'site') {
-      label.textContent = 'New version is live'
-      text.textContent = 'This tab still runs an older GoCoder. Switching keeps all your files.'
-      link.textContent = 'Switch to the new version'
-    } else {
-      label.textContent = 'Trial version · ' + count
-      text.textContent = 'This tab tries out changes to GoCoder that are not live yet, in ' + count + '. Deploy makes them live. Your files are the same in both versions.'
-      link.textContent = 'Use the live version instead'
-    }
+    if (found !== null) bar.style.display = found.newer === 'site' ? 'inline-block' : 'none'
   }
   check()
   const timer = setInterval(function () { if (bar.isConnected) check(); else clearInterval(timer) }, 60000)
   return bar
 }
 
-// A build that is used with the person's files says so, with the ways back. Once GoCoder is deployed
-// with the same source, the build has nothing of its own: on loading, the page goes to /app/ by
-// itself, and while it is open, the notice says so and offers to go.
+// A build that is used with the person's files says so in the title of the tab. Once GoCoder is deployed
+// with the same source, the build has nothing of its own: on loading, the page goes to /app/ by itself.
 if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
   document.title = 'GoCoder: trial version'
   // differences: see buildNotice.

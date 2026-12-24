@@ -450,6 +450,11 @@ const rounds = (function () {
     pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
     names.forEach(function (label, key) { pick.appendChild(Object.assign(element('option', label), { value: key })) })
     pick.value = only
+    // The way out of a build that turns out bad: see buildNotice in self.js.
+    if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
+      const back = body.appendChild(element('p', 'This tab runs a GoCoder with changes that may not be live yet. ', 'rdMeta'))
+      back.appendChild(Object.assign(element('a', 'Go to the live version'), { href: '/app/' }))
+    }
     list.slice().reverse().filter(function (round) { return only === '' || (round.project || '.') === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       card.appendChild(element('span', round.state === 'review' ? 'waits for you' : round.state, 'rdState'))

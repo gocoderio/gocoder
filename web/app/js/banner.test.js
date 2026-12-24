@@ -1,20 +1,20 @@
-// Tests of the notice of a build that is not deployed (web/app/js/self.js): gocoder.self.jsTest() runs
+// Tests of the notice that the live GoCoder is newer than the build in this tab (web/app/js/self.js): gocoder.self.jsTest() runs
 // them in a preview of GoCoder, which is such a build.
 
-test('the notice of a build that is not deployed is in the head, closed, and covers nothing', async function (t) {
+test('the notice that a new version is live is in the head, closed, and covers nothing', async function (t) {
   // The preview of the tests has its head hidden, as in full screen mode: it shows for this test.
   const head = document.querySelector('#head')
   const was = head.style.display
   head.style.display = 'block'
   t.after(function () { head.style.display = was })
-  const bar = buildNotice(async function () { return { files: ['a.js', 'b.js'], newer: 'tab' } })
+  const bar = buildNotice(async function () { return { files: ['a.js', 'b.js'], newer: 'site' } })
   t.after(function () { bar.remove() })
   await t.wait(20)
   t.equal(document.querySelector('#buildBanner'), bar)
   t.equal(bar.tagName, 'DETAILS')
   t.ok(document.querySelector('#headLinks').contains(bar), 'with the links of the head')
   t.ok(!bar.open, 'closed until the person opens it')
-  t.equal(bar.querySelector('summary').textContent, 'Trial version · 2 files')
+  t.equal(bar.querySelector('summary').textContent, 'New version is live')
   // It was a bar over the bottom of the window, which covered the end of the output and of a page.
   t.ok(getComputedStyle(bar).position !== 'fixed', 'not over the window')
   t.ok(bar.getBoundingClientRect().bottom < 120, 'at the top: ' + bar.getBoundingClientRect().bottom)
@@ -26,7 +26,7 @@ test('the notice of a build that is not deployed is in the head, closed, and cov
   t.equal(more.getBoundingClientRect().height, 0, 'nothing more shows while it is closed')
   bar.open = true
   await t.wait(20) // it shows a moment after it opens
-  t.match(more.textContent, /not live yet, in 2 files\. Deploy makes them live.*Use the live version instead/)
+  t.match(more.textContent, /older GoCoder\. Switching keeps all your files\.Switch to the new version/)
   t.ok(more.querySelector('a[href="/app/"]'), 'the way back to the deployed GoCoder')
   t.ok(more.querySelector('button'), 'and to the backup of the files')
   const box = more.getBoundingClientRect()
@@ -48,7 +48,7 @@ test('in the notice, the way back is the button, and the backup a plain link tha
   t.after(function () { if (before === null) localStorage.removeItem('gocoder-backup'); else localStorage.setItem('gocoder-backup', before) })
   let restored = 0
   t.stub(fileStore, 'restore', async function () { restored++ })
-  const bar = buildNotice(async function () { return { files: ['a.js'], newer: 'tab' } })
+  const bar = buildNotice(async function () { return { files: ['a.js'], newer: 'site' } })
   t.after(function () { bar.remove() })
   bar.open = true
   await t.wait(20)
@@ -64,22 +64,17 @@ test('in the notice, the way back is the button, and the backup a plain link tha
   t.match(backup.textContent, /lost/)
 })
 
-test('the notice says when it is the tab that is old, and when both are the same', async function (t) {
+test('the notice shows only when it is the tab that is old', async function (t) {
   const says = async function (found) {
     const bar = buildNotice(async function () { return found })
     t.after(function () { bar.remove() })
     await t.wait(20)
     return bar
   }
-  const old = await says({ files: ['a.js'], newer: 'site' })
-  t.equal(old.querySelector('summary').textContent, 'New version is live')
-  t.match(old.querySelector('.bbMore').textContent, /older GoCoder\. Switching keeps all your files\.Switch to the new version/)
-  const same = await says({ files: [], newer: '' })
-  t.equal(same.querySelector('summary').textContent, 'Up to date')
-  t.ok(same.querySelector('button').hidden)
-  const both = await says({ files: ['a.js'], newer: 'both' })
-  t.equal(both.querySelector('summary').textContent, 'Differs from the live version · 1 file')
-  t.match(both.querySelector('.bbMore').textContent, /changes of its own/)
+  t.equal((await says({ files: ['a.js'], newer: 'site' })).style.display, 'inline-block')
+  for (const found of [{ files: ['a.js'], newer: 'tab' }, { files: ['a.js'], newer: 'both' }, { files: [], newer: '' }, null]) {
+    t.equal((await says(found)).style.display, 'none', JSON.stringify(found))
+  }
 })
 
 test('who changed since a build was made is told file by file', function (t) {
