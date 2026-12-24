@@ -309,6 +309,18 @@ const reviewer = (function () {
     return { ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems }
   }
 
+  // goTests runs the Go tests of one folder as go test does, compiled. yaegi, which is many times slower, runs those
+  // that the compiler cannot take here. A run of yaegi that takes long answers before its end: see gocoder.wait.
+  const GO_TIME = 2 * MINUTE
+  async function goTests(options) {
+    const compiled = await gocoder.test(Object.assign({ compiled: true }, options))
+    if (compiled.ok || !compiled.error || !['unsupported', 'internal'].includes(compiled.error.kind)) return compiled
+    let result = await gocoder.test(Object.assign({ compiled: false }, options))
+    const end = Date.now() + GO_TIME + MINUTE
+    while (result.running && Date.now() < end) result = await gocoder.wait(result.id)
+    return result
+  }
+
   // projectTests runs the tests of another project: those of Go, folder by folder, and those of Vitest. notes has what
   // GoCoder cannot run, for the second chat to judge, and words is what the commit says of it all.
   async function projectTests(project) {
@@ -321,13 +333,13 @@ const reviewer = (function () {
     let skipped = 0
     const note = function (what, result) {
       const error = result.error || { kind: '', message: result.running ? 'they did not end' : 'they did not pass' }
-      const list = ['skipped', 'unsupported'].includes(error.kind) ? notes : problems
+      const list = ['skipped', 'unsupported', 'missing'].includes(error.kind) ? notes : problems // missing: tests for another system
       list.push(what + ': ' + String(error.message).slice(0, 500))
     }
     const folders = Array.from(new Set(files.filter(function (f) { return /_test\.go$/.test(f) }).map(function (f) { return f.slice(0, Math.max(0, f.lastIndexOf('/'))) }))).sort()
     for (const folder of folders) {
-      const result = await gocoder.test(folder ? { project: project, folder: folder } : { project: project })
-      go += ((result.stdout || '').match(/^--- PASS: /gm) || []).length
+      const result = await goTests(Object.assign({ project: project, timeout: GO_TIME }, folder ? { folder: folder } : {}))
+      go += result.tests ? result.tests.filter(function (one) { return one.result === 'pass' && !one.name.includes('/') }).length : ((result.stdout || '').match(/^--- PASS: /gm) || []).length
       if (!result.ok) note('Go tests' + (folder ? ' in ' + folder : ''), result)
     }
     const text = function (f) { return easyfs.readTextFile('/' + dir + '/' + f) }

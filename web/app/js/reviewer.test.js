@@ -425,7 +425,7 @@ test('the tests of another project are those of its Go folders and of Vitest', a
   const name = await otherProject(t, o, { 'a_test.go': go, 'sub/b_test.go': go, 'vendor/v/v_test.go': go, 'c.test.ts': 'import { test } from "vitest"\n' })
   const ran = []
   const answers = {}
-  t.stub(gocoder, 'test', async function (options) { ran.push(options.folder || '.'); return answers[options.folder || '.'] || { ok: true, error: null, stdout: '=== RUN   TestA\n--- PASS: TestA (0.00s)\n    --- PASS: TestA/x (0.00s)\n' } })
+  t.stub(gocoder, 'test', async function (options) { if (options.compiled) return { ok: false, error: { kind: 'unsupported', message: 'a module' } }; ran.push(options.folder || '.'); t.equal(options.timeout, 120000); return answers[options.folder || '.'] || { ok: true, error: null, stdout: '=== RUN   TestA\n--- PASS: TestA (0.00s)\n    --- PASS: TestA/x (0.00s)\n' } })
   t.stub(gocoder.web, 'test', async function () { return answers.web || { ok: true, error: null, passed: 5, skipped: 1 } })
   const run = function () { return reviewer.runTests({ only: null, go: true, project: name }) }
   let result = await run()
@@ -438,6 +438,14 @@ test('the tests of another project are those of its Go folders and of Vitest', a
   answers.web = { ok: false, passed: 4, error: { kind: 'test', message: 'c: 1 is not 2' } }
   result = await run()
   t.deepEqual([result.ok, result.problems], [false, ['Go tests in sub: undefined: y', 'Vitest: c: 1 is not 2']])
+  // Compiled when the compiler can, and else a long run is waited for.
+  answers.sub = { ok: null, running: true, id: 7 }
+  answers.web = null
+  t.stub(gocoder, 'wait', async function (id) { t.equal(id, 7); return { ok: true, error: null, stdout: '--- PASS: TestB (9.00s)\n' } })
+  t.equal((await run()).words, '2 of Go and 5 of Vitest passed here')
+  ran.length = 0
+  gocoder.test = async function (options) { ran.push(options.compiled); return { ok: true, error: null, tests: [{ name: 'TestA', result: 'pass' }, { name: 'TestA/x', result: 'pass' }, { name: 'TestB', result: 'skip' }] } }
+  t.deepEqual([(await run()).words, ran], ['2 of Go and 5 of Vitest passed here', [true, true]])
   t.stub(window, 'projectFiles', function () { return ['a.js'] })
   result = await run()
   t.deepEqual([result.ok, result.words], [true, 'none ran, as this project has none that GoCoder can run'])
