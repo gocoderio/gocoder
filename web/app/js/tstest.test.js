@@ -66,6 +66,13 @@ test('tests cannot reach GoCoder or the network, and can encrypt and read files'
   t.equal(got.passed, 2)
 })
 
+test('Buffer in tests knows base64url, as in Node', async function (t) {
+  const project = await tsProject(t, { 'a.test.ts': 'import { Buffer as same } from "node:buffer"\nimport { expect, it } from "vitest"\nit("writes and reads it", () => {\n  const bytes = Buffer.from([251, 255, 254, 1])\n  expect(bytes.toString("base64url")).toBe("-__-AQ")\n  expect(bytes.toString("base64")).toBe("+//+AQ==")\n  expect(Array.from(Buffer.from("-__-AQ", "base64url"))).toEqual([251, 255, 254, 1])\n  expect([Buffer.byteLength("-__-AQ", "base64url"), Buffer.isEncoding("base64url"), Buffer.isEncoding("x")]).toEqual([4, true, false])\n  const to = Buffer.alloc(4)\n  expect([to.write("-__-AQ", "base64url"), to.toString("hex")]).toEqual([4, "fbfffe01"])\n  expect([Buffer.from("h\u00e9").toString(), String(Buffer.from("base64url")), same.from("a", "utf8").length]).toEqual(["h\u00e9", "base64url", 1])\n})\n' })
+  const got = await gocoder.web.test({ project: project })
+  t.deepEqual(got.failures, [])
+  t.equal(got.passed, 1)
+})
+
 test('a file that does not end is stopped, and one that cannot load fails by itself', async function (t) {
   const project = await tsProject(t, { 'loop.test.ts': 'test("x", () => { for (;;); })\n', 'bad.test.ts': 'import "./nothere"\ntest("x", () => {})\n', 'good.test.ts': 'test("x", () => {})\n' })
   const got = await gocoder.web.test({ project: project, timeout: 1500 })

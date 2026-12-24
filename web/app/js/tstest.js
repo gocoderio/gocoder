@@ -62,6 +62,24 @@ const tsTest = (function () {
   }
   const NODE = /^(node:.*|fs|path|url|buffer|module|util|timers|tty|os|crypto|worker_threads|perf_hooks|assert|child_process|v8|vm|stream|events|http|https|zlib|fs\/promises|process|net|tls|dns|readline|async_hooks|string_decoder|querystring)$/
 
+  // withBase64url gives Buffer the encoding base64url, which Node has and the package buffer has not. It reads - and _
+  // in base64 already, so only what is written differs. Its text goes in the script with Vitest.
+  function withBase64url(Buffer) {
+    const is = function (encoding) { return typeof encoding === 'string' && encoding.toLowerCase() === 'base64url' }
+    const plain = function (args) { return Array.from(args, function (arg, i) { return i > 0 && is(arg) ? 'base64' : arg }) }
+    const from = Buffer.from, byteLength = Buffer.byteLength, isEncoding = Buffer.isEncoding
+    const toString = Buffer.prototype.toString, write = Buffer.prototype.write
+    Buffer.from = function () { return from.apply(this, plain(arguments)) }
+    Buffer.byteLength = function () { return byteLength.apply(this, plain(arguments)) }
+    Buffer.isEncoding = function (encoding) { return is(encoding) || isEncoding(encoding) }
+    Buffer.prototype.write = function () { return write.apply(this, plain(arguments)) }
+    Buffer.prototype.toString = function (encoding, start, end) {
+      if (!is(encoding)) return toString.apply(this, arguments)
+      return toString.call(this, 'base64', start, end).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    }
+    return Buffer
+  }
+
   // loadVitest builds the script with Vitest, once. It sets gocoderVitest in the place where tests run.
   function loadVitest() {
     if (!runtime) {
@@ -72,7 +90,7 @@ const tsTest = (function () {
         const store = npmStore({ 'package-lock.json': JSON.stringify({ packages: lock }) }, function (name) { return /\.(m?js|cjs|json)$/.test(name) })
         const made = await tool.build({
           stdin: { sourcefile: 'vitest', contents: 'import { Buffer } from "buffer/"\nimport * as vitest from "vitest"\nimport { startTests } from "@vitest/runner"\nimport { setSafeTimers } from "@vitest/utils/timers"\nimport * as path from "pathe"\n' +
-            'globalThis.Buffer = Buffer\nglobalThis.gocoderVitest = { vitest, startTests, setSafeTimers, path }\n' },
+            'globalThis.Buffer = (' + withBase64url + ')(Buffer)\nglobalThis.gocoderVitest = { vitest, startTests, setSafeTimers, path }\n' },
           bundle: true, write: false, format: 'iife', target: 'es2022', logLevel: 'silent', charset: 'utf8', define: { 'process.env.NODE_ENV': '"test"' },
           plugins: [{ name: 'vitest', setup: function (build) {
             build.onResolve({ filter: /.*/ }, async function (args) {
