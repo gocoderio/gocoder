@@ -846,7 +846,7 @@ function lockFits(range, version) {
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page. first is a script that runs before the page's own.
-async function buildPage(files, env, bundled, path, remote, first) {
+async function buildPage(files, env, bundled, path, remote, first, app) {
   path = path || '/'
   let router = false // whether the page has React Router, which then runs in memory
   if (files['index.html'] === undefined) {
@@ -871,19 +871,23 @@ async function buildPage(files, env, bundled, path, remote, first) {
   versions = locked.versions
   const aliases = aliasesOf(files)
   const packages = new Set()
+  // outside is what is not in the project: the page gets it from its address, and that of an app has it in itself.
+  const outside = function (address) { return app ? { path: address, namespace: 'web' } : { path: address, external: true } }
   const plugin = {
     name: 'project',
     setup: function (build) {
       build.onResolve({ filter: /.*/ }, async function (args) {
         if (args.path.startsWith('gocoder-default:')) return { path: args.path.slice('gocoder-default:'.length), namespace: 'package-default' }
         // React Router comes through routerModule, which imports the package itself with gocoder-real:.
+        if (app && args.namespace === 'web' && !/^data:/.test(args.path)) return { path: new URL(args.path, args.importer).href, namespace: 'web' }
         const real = args.path.startsWith('gocoder-real:')
         if (real) args = Object.assign({}, args, { path: args.path.slice('gocoder-real:'.length) })
-        else if (ROUTER_PACKAGES.has(args.path) && args.kind !== 'import-rule') {
+        else if (!app && ROUTER_PACKAGES.has(args.path) && args.kind !== 'import-rule') {
           router = true
           return { path: args.path, namespace: 'router-memory' }
         }
-        if (/^(https?|data):/.test(args.path)) return { path: args.path, external: true }
+        if (/^data:/.test(args.path)) return { path: args.path, external: true }
+        if (/^https?:/.test(args.path)) return outside(args.path)
         // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
         // address, here a data: one, and ?inline of a stylesheet its text.
         const ending = (/\?(raw|url|inline)$/.exec(args.path) || [])[1]
@@ -902,11 +906,11 @@ async function buildPage(files, env, bundled, path, remote, first) {
             return { path: address, namespace: 'package-require' }
           }
           if (address === null) return { errors: [{ text: 'the package "' + args.path + '" is not in package.json' }] }
-          if (args.kind === 'import-rule') return { path: address, external: true } // of a stylesheet
+          if (args.kind === 'import-rule') return outside(address) // of a stylesheet
           // A stylesheet of a package that a script imports, such as "katex/dist/katex.min.css": a link to it.
-          if (/\.css$/.test(wanted)) return { path: address, namespace: 'package-css' }
+          if (/\.css$/.test(wanted)) return app ? outside(address) : { path: address, namespace: 'package-css' }
           packages.add(address)
-          return { path: address, external: true }
+          return outside(address)
         }
         const path = alias ? joinPath(alias.folder, wanted.slice(alias.start.length)) : joinPath(getPath(args.importer), wanted)
         const found = findModule(files, path)
@@ -915,6 +919,7 @@ async function buildPage(files, env, bundled, path, remote, first) {
         if (ending) return { path: found, namespace: 'asset' }
         return { path: found, namespace: 'project' }
       })
+      build.onLoad({ filter: /.*/, namespace: 'web' }, function (args) { return webFile(args.path) })
       build.onLoad({ filter: /.*/, namespace: 'raw' }, function (args) { return { contents: files[args.path], loader: 'text' } })
       build.onLoad({ filter: /.*/, namespace: 'package-require' }, function (args) {
         return { contents: 'module.exports = require(' + JSON.stringify('gocoder-default:' + args.path) + ').default\n', loader: 'js' }
@@ -939,8 +944,8 @@ async function buildPage(files, env, bundled, path, remote, first) {
   try {
     made = await tool.build({
       stdin: { contents: entries.map(function (path) { return 'import ' + JSON.stringify(path) }).join('\n'), sourcefile: 'index.html', loader: 'js' },
-      bundle: true, write: false, outdir: '/', sourcemap: 'external', format: 'esm', target: 'es2022', jsx: 'automatic', logLevel: 'silent', charset: 'utf8',
-      define: { 'import.meta.env': JSON.stringify(Object.assign({ MODE: 'development', DEV: true, PROD: false, BASE_URL: '/' }, envOf(files), env)), 'process.env.NODE_ENV': '"development"' },
+      bundle: true, write: false, outdir: '/', sourcemap: app ? false : 'external', minify: !!app, format: 'esm', target: 'es2022', jsx: 'automatic', logLevel: 'silent', charset: 'utf8',
+      define: { 'import.meta.env': JSON.stringify(Object.assign({ MODE: app ? 'production' : 'development', DEV: !app, PROD: !!app, BASE_URL: '/' }, envOf(files), env)), 'process.env.NODE_ENV': app ? '"production"' : '"development"' },
       plugins: [plugin],
     })
   } catch (err) {
@@ -977,6 +982,7 @@ async function buildPage(files, env, bundled, path, remote, first) {
     const major = /^[\^~]?(\d+)/.exec(versions.tailwindcss || '')
     warnings.push({ file: null, line: null, column: null, message: 'the styles use Tailwind' + (major ? ' ' + major[1] : '') + ', which GoCoder does not make, only Tailwind 3: the page shows without them' })
   }
+  if (app) return { files: await appPage(page, output('.js'), styles, tailwind), packages: Array.from(packages), warnings: warnings }
   if (router) {
     warnings.push({ file: null, line: null, column: null, message: 'React Router runs in memory here, from "' + path + '": the page has no address of its own, so code that reads location, or moves the page with it, does not see the route' })
   }
@@ -1022,6 +1028,36 @@ async function buildPage(files, env, bundled, path, remote, first) {
     })
   }
   return { html: html, packages: Array.from(packages), warnings: warnings, find: find, edge: edge }
+}
+
+// webFile gives esbuild a file from the web, which goes into the page of an app: a Mac app has to work offline.
+async function webFile(address) {
+  const response = await fetch(address).catch(function () { return null })
+  if (!response || !response.ok) return { errors: [{ text: 'could not get ' + address + (response ? ': the server answered ' + response.status : '. Are you online?') }] }
+  const type = response.headers.get('Content-Type') || ''
+  const loader = /javascript|typescript/.test(type) ? 'js' : /css/.test(type) ? 'css' : /json/.test(type) ? 'json' : 'dataurl'
+  return { contents: new Uint8Array(await response.arrayBuffer()), loader: loader }
+}
+
+// appPage makes the files of the page of an app, as npm run build does: { name: text }.
+async function appPage(page, script, styles, tailwind) {
+  const made = {}
+  const add = function (tag, set) { page.head.append(Object.assign(page.createElement(tag), set)) }
+  if (tailwind) {
+    const got = await webFile(tailwind.address)
+    if (got.errors) throw new ApiError('network', got.errors[0].text)
+    made['assets/tailwind.js'] = new TextDecoder().decode(got.contents)
+    add('script', { src: '/assets/tailwind.js' })
+    if (tailwind.script) add('script', { type: 'module', textContent: tailwind.script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') })
+    if (styles) add('style', { type: 'text/tailwindcss', textContent: styles.replace(/<\/style/gi, '<\\/style') })
+  } else if (styles) {
+    made['assets/index.css'] = styles
+    page.head.append(Object.assign(page.createElement('link'), { rel: 'stylesheet', href: '/assets/index.css' }))
+  }
+  made['assets/index.js'] = script
+  add('script', { type: 'module', src: '/assets/index.js' })
+  made['index.html'] = '<!DOCTYPE html>\n' + page.documentElement.outerHTML
+  return made
 }
 
 // ROUTER_PACKAGES are those of React Router. Its browser routers need the address of the page, and a
@@ -1716,7 +1752,14 @@ const webPage = (function () {
     if (Object.keys(projectTexts(dir, /\.(tsx?|mts|cts)$/)).length > 0) await typeCheck.report(dir, line)
   }
 
-  return { api: function () { return { show: apiCall(show), close: close } }, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
+  // forApp builds the page of the folder dir for an app: { files, warnings }. What is in its folder public goes along.
+  async function forApp(dir) {
+    const built = await buildPage(readFiles(dir), {}, bundledPackages.get(dir) || new Set(), '/', null, null, true)
+    projectFiles(dir).forEach(function (name) { if (name.startsWith('public/')) built.files[name.slice('public/'.length)] = easyfs.readFile('/' + dir + '/' + name) })
+    return { files: built.files, warnings: built.warnings }
+  }
+
+  return { api: function () { return { show: apiCall(show), close: close } }, forApp: forApp, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
     storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 

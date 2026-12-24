@@ -203,6 +203,9 @@ A project that imports github.com/wailsapp/wails/v2, with a wails.json, is a des
 - The page can call the exported methods of the structs that the app binds, when they are of the program or of a package of its own module that main imports, but not those of an embedded struct. Events, logs and the clipboard work. Notifications, menus and the size and place of the window do nothing.
 - Dialogs show the project's folders, and begin in its folder documents. A file that the user saves is also downloaded. While the app runs, gocoder.web.show({ project: "app", check }) builds its page again and runs a check in it, which can call window.go.main.App.
 - go-git, and other programs that use go-billy's osfs, keep their files in GoCoder's files.
+- gocoder.mac.build({ project: "app" }) makes an app for Macs with an Apple chip, here in the browser, with Go's own compiler and linker. The person downloads it in the panel Mac app, which has a button beside Rounds too. It takes a minute or more the first time, and then seconds: with running: true in the result, call gocoder.mac.wait() until it is gone. The app has Wails 3 (mac/wails in GoCoder's repository lets an app for Wails 2 run on it), and not all of Wails 2: what is missing does not compile.
+- C code (import "C") is left out of a Mac app, and leftOut names those files. Each needs a version in Go, in a file that starts with //go:build darwin && !cgo. github.com/ebitengine/purego calls the Mac's own functions from Go. go.mod has to name all modules, as go mod tidy makes it.
+- The Mac app is not signed by Apple, so macOS asks before it opens it the first time: Privacy & Security, Open Anyway. For a release, the app's maker signs it on a Mac.
 
 ## gocoder.web: pages in TypeScript and React
 
@@ -362,6 +365,7 @@ What is new for scripts, by the day in gocoder.version.
 
 ### 2026-12-23
 
+- gocoder.mac.build({ project }) makes a Mac app of a Wails app, in the browser, and the person downloads it.
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
 - gocoder.savings() says how much less code the calls gave than the files have, about, in tokens: { today, all }. The page shows it under the logo.

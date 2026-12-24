@@ -127,6 +127,7 @@ To only use GoCoder on your own computer, there is no need to build it: `go run 
 | How programs are run | `gocoder.go`, `gocoder_wasm.go` | `./scripts/build.sh`, and test with the command below |
 | The tour lessons | the [gocoderio/tour](https://github.com/gocoderio/tour) submodule | `./scripts/build.sh` |
 | How files are saved in the browser | `web/app/wasm/filestore.js` | `./scripts/build.sh` |
+| How GoCoder makes Mac apps | `web/app/js/macapp.js`, `web/app/wasm/macbuild.js`, `mac/`, `scripts/macbuild.go` | `./scripts/build.sh` |
 | How GoCoder builds itself | `web/app/js/self.js`, `web/app/wasm/gobuild.js`, `web/preview/sw.js`, `scripts/selfbuild.go` | `./scripts/build.sh` |
 | GitHub: the sign-in, and where GoCoder may commit | `commit/` | `node --test commit/page.test.mjs`, and deploy it as its README says |
 | Web pages in TypeScript | `web/app/js/webpage.js`; `scripts/esbuild.sh` has the version of esbuild | `./scripts/build.sh` |

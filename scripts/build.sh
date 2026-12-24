@@ -56,6 +56,16 @@ wait
 "$GO" build -o .goroot/selfbuild scripts/selfbuild.go
 go_js .goroot/selfbuild "$GO_COMMAND" "${FLAGS[@]}"
 
+# What makes Mac apps in the browser: Go's assembler, the command in mac/, and the packages of Go and Wails for the
+# Mac, compiled. See scripts/macbuild.go. The page gets these files only when somebody uses that.
+"$GO" test -count=1 ./mac
+(cd mac/wails && CGO_ENABLED=0 "$GO" test -count=1 -tags purego .)
+mkdir -p site/mac
+go_js "$GO_COMMAND" build -trimpath -ldflags "-s -w" -o site/mac/asm cmd/asm
+go_js "$GO_COMMAND" build "${FLAGS[@]}" -o site/mac/mac ./mac
+gzip -9 -n site/mac/asm site/mac/mac
+"$GO" run scripts/macbuild.go "$GO_COMMAND"
+
 # What compiles pages in TypeScript, which the page also gets only when somebody uses it.
 ./scripts/esbuild.sh
 
