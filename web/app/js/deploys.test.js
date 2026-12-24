@@ -96,6 +96,36 @@ test('production looks like nothing else, and is off while there is nothing to d
   t.equal(deploys.whyNot({ from: 'main' }, { live: null, head: null, ready: null, run: null }), '', 'GitHub does not say')
 })
 
+test('Deploy runs all page tests once after commits that had only some', async function (t) {
+  let owes = true
+  let ran = 0
+  let end = null
+  let changed = [{ file: 'a.js' }]
+  t.stub(reviewer, 'owes', function (now) { if (now !== undefined) owes = now; return owes })
+  t.stub(gocoder.self, 'diff', async function () { return { ok: true, files: changed } })
+  t.stub(deploys, 'runAll', function () { ran++; return new Promise(function (resolve) { end = resolve }) })
+  const line = document.createElement('div')
+  await deploys.testAll(line)
+  t.match(line.textContent, /once the open change is committed/)
+  changed = []
+  const first = deploys.testAll(line)
+  await t.wait(20)
+  const again = document.createElement('div')
+  const second = deploys.testAll(again) // the panel was closed and opened
+  await t.wait(20)
+  t.match(again.textContent, /^All tests run now, and you need not wait/)
+  end({ ok: false, error: { message: '1 of 9 JavaScript tests failed: x' } })
+  await Promise.all([first, second])
+  t.deepEqual([ran, owes, again.textContent], [1, true, '✗ 1 of 9 JavaScript tests failed: x'])
+  const third = deploys.testAll(line)
+  await t.wait(20)
+  end({ ok: true, passed: 9 })
+  await third
+  t.deepEqual([ran, owes, line.textContent], [2, false, '✓ All 9 page tests pass.'])
+  await deploys.testAll(again)
+  t.equal(ran, 2, 'not again without a new commit')
+})
+
 test('a deploy that the person started is followed until it is live, failed, or cannot be seen', async function (t) {
   const told = []
   t.stub(rounds, 'tell', function (kind, words, more) { told.push([kind, words + ' ' + more]) })

@@ -121,6 +121,29 @@ const deploys = (function () {
   // A target that everybody uses must not look like the one for trying things (Doug 2026-12-23).
   const forAll = function (target) { return /^(production|prod|live|release)$/i.test(target.name) }
 
+  // testAll runs all page tests of GoCoder when commits were made with only some of them (reviewer.owes), and says
+  // in line how that goes. The person can deploy meanwhile: GitHub runs the Go tests in each deploy.
+  let testRun = null // the promise of the result, while the tests run
+  let testSaid = ''
+  async function testAll(line) {
+    if (!testRun) {
+      if (!reviewer.owes()) { line.textContent = testSaid; return }
+      if ((await gocoder.self.diff()).files.length > 0) { line.textContent = 'All page tests run here once the open change is committed.'; return }
+      if (!testRun) testRun = self.runAll().catch(function (err) { return { ok: false, error: { message: err.message } } })
+    }
+    const mine = testRun
+    const say = function () { line.textContent = 'All tests run now, and you need not wait: ' + (testsSay() || 'they start') + '.' }
+    say()
+    const ticking = setInterval(say, 500)
+    const result = await mine
+    clearInterval(ticking)
+    if (testRun === mine) testRun = null
+    if (result.ok) reviewer.owes(false)
+    testSaid = result.ok ? '✓ All ' + result.passed + ' page tests pass.' : '✗ ' + (result.error && result.error.message || 'The page tests did not run.')
+    line.textContent = testSaid
+    line.style.color = result.ok ? '#188038' : '#c5221f'
+  }
+
   // mergeLink puts into the box of a target for everybody the way to bring to its branch what the branch before it,
   // which is tried first, has more: the page of GitHub for a pull request. GoCoder itself does not merge.
   async function mergeLink(repo, target, before, link) {
@@ -214,6 +237,7 @@ const deploys = (function () {
         if (target.site) make('a', target.site, where, { href: target.site, target: '_blank', rel: 'noopener' })
         if (forAll(target)) make('div', 'This changes ' + (target.site ? target.site.replace(/^https:\/\//, '') : target.name) + ' for everyone.', one, { className: 'dpWarn' })
         const says = make('div', 'Asking GitHub …', one)
+        if (group.repo === 'gocoderio/gocoder' && !forAll(target)) testAll(make('div', '', one, { className: 'dpTests' })).catch(function () {})
         const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
         make('br', '', one)
         const before = forAll(target) && group.targets.find(function (t) { return !forAll(t) && t.from !== target.from })
@@ -298,6 +322,6 @@ const deploys = (function () {
     else setTimeout(refresh, 3000) // after what the page needs first
   })
 
-  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, refresh: refresh, show: show, watch: watch, look: look, address: address }
+  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, show: show, watch: watch, look: look, address: address }
   return self
 })()

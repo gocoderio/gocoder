@@ -371,7 +371,7 @@ test('a review that the second chat cannot do is the person\'s, with the reason'
 
 test('the second chat asks the code what a change touches, and picks the tests', async function (t) {
   const file = 'web/app/js/agentview.js'
-  let found = { ok: true, functions: [{ name: 'say' }], tests: [{ name: 'the steps' }], loose: [], more: false }
+  let found = { ok: true, functions: [{ name: 'say' }], tests: [{ name: 'the steps', steps: 2 }, { name: 'far away', steps: 3 }], loose: [], more: false }
   let asked = 0
   t.stub(gocoder.self, 'touched', async function () { asked++; return found })
   t.stub(gocoder.code, 'uses', async function (project, name) { return { ok: true, found: [project, name] } })
@@ -386,7 +386,7 @@ test('the second chat asks the code what a change touches, and picks the tests',
   await window.review.test({ run: ['one', 'two'] })
   t.equal(o.ran, 1, 'the same ones once')
   await window.review.test({ all: true, go: true })
-  t.deepEqual(o.plan, { only: null, go: true })
+  t.deepEqual(o.plan, { only: { files: ['web/app/js/agentview.test.js'], names: [] }, go: true }, 'not all for a change to a script')
   // Without a choice it is what the code says, and all when it cannot say.
   t.deepEqual((await reviewer.planTests('v1', null)).only.names, ['the steps'])
   t.equal(asked, 1, 'once for the same changes')
@@ -415,7 +415,7 @@ test('a change to more than scripts of the page runs all tests, and Go tests run
   t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
-test('Rounds shows the text for the second chat again only when the person asks, and the tests after a commit run once', async function (t) {
+test('Rounds shows the text for the second chat again only when the person asks', async function (t) {
   await openRound(t, 'a.js')
   await window.review.status()
   const shown = function () {
@@ -424,10 +424,6 @@ test('Rounds shows the text for the second chat again only when the person asks,
     return [!!box.querySelector('textarea'), Array.from(box.querySelectorAll('button')).map(function (b) { return b.textContent }).find(function (words) { return /reviewer text/.test(words) })]
   }
   t.deepEqual(shown(), [true, 'Hide the reviewer text'], 'just turned on')
-  const first = reviewer.runLater()
-  t.equal(reviewer.runLater(), first, 'not a second one meanwhile')
-  await first
-  t.ok(reviewer.runLater() !== first)
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
