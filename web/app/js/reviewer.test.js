@@ -117,8 +117,22 @@ test('the person decides on the rules of approval, on files outside the plan, an
   t.match(why({}, diff('web/app/js/rounds.js')), /rules of approval/, 'a diff that does not say it')
   t.match(why({}, diff('commit/page.html')), /rules of approval/)
   t.match(why({}, diff('b.js')), /not in the plan/)
-  t.match(why({ project: 'x' }), /only GoCoder itself/)
   t.match(why({ branch: 'main' }), /branch test/)
+  const other = function (change, d) { return why(Object.assign({ project: 'x', repo: 'o/r' }, change), d) }
+  const ahead = function (more) { return Object.assign({ state: 'approved', ahead: true, project: 'x', files: ['a.js'] }, more) }
+  t.equal(other({}), '', 'another project')
+  t.equal(other({ branch: 'fix/a' }), '')
+  for (const branch of ['main', 'Master', 'deploy/production', 'gh-pages', '']) t.match(other({ branch: branch }), /only they commit to the branch/)
+  t.match(other({ repo: 'GoCoderIO/gocoder' }), /page that commits/)
+  t.match(other({ repo: null }), /not known/)
+  for (const file of ['.github/workflows/a.yml', 'CLAUDE.md', 'web/AGENTS.md', '.claude/settings.json']) t.match(other({ plan: { state: 'approved', files: [file] } }, diff(file)), /stay theirs/)
+  t.match(other({ plan: ahead({ project: 'y' }) }), /its plan is for y/)
+  t.match(why({ plan: ahead() }), /its plan is for x/)
+  t.match(other({ plan: { state: 'approved', small: true, files: ['a.js'] } }), /its plan is for GoCoder itself/)
+  t.match(other({ plan: ahead() }), /plans do not go ahead now/, 'no second chat is on')
+  const back = function (n) { return Array.from({ length: n }, function () { return { answer: 'send_back' } }) }
+  t.equal(other({ reviews: back(9) }), '')
+  t.match(other({ reviews: back(10) }), /10 times/)
   t.match(why({ forPerson: true }), /keeps this round/)
   t.equal(why({ forPerson: 'it needs a deploy' }), 'it needs a deploy')
   t.match(why({ plan: null }), /approved a plan/)
@@ -304,7 +318,7 @@ test('a small fix goes ahead without the person\'s yes only when they let it, an
   const exists = easyfs.exists
   t.stub(easyfs, 'exists', function () { return true })
   t.equal(function () { try { planGate('gocoder', 'x', 'edit'); return '' } catch (err) { return err.kind } }(), '')
-  t.match(function () { try { planGate('other', 'x', 'edit'); return '' } catch (err) { return err.hint } }(), /for GoCoder itself only/)
+  t.match(function () { try { planGate('other', 'x', 'edit'); return '' } catch (err) { return err.hint } }(), /for GoCoder itself only.*project: "other"/)
   easyfs.exists = exists
   const round = Object.assign((await gocoder.rounds.status()).round, { state: 'review', branch: 'test' })
   const why = function (file, added) { return reviewer.whyNot(round, { files: [{ file: file, added: added, removed: 1 }], diff: '', truncated: false, rules: [] }) }
@@ -319,6 +333,114 @@ test('a small fix goes ahead without the person\'s yes only when they let it, an
   localStorage.removeItem('gocoder.askSmall')
   t.equal(reviewer.small(), false, 'without a second chat')
   t.equal(o.commits.length, 0)
+})
+
+// otherProject makes a project from GitHub, whose file a.js is changed. GitHub answers nothing: o.commits has what was
+// to be committed.
+async function otherProject(t, o, files) {
+  const name = 'jstest-other'
+  const dir = '/' + PROJECTS + '/' + name
+  if (easyfs.exists(dir)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, Object.assign({ 'a.js': 'new\n' }, files))).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  const base = { 'a.js': 'old' }
+  for (const file of Object.keys(files || {})) base[file] = await blobSha(easyfs.readFile(dir + '/' + file))
+  easyfs.writeFile(dir + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'test', commit: 'c', base: base }))
+  o.reads = 0
+  o.sent = []
+  t.stub(window, 'github', async function (op, args) {
+    if (op === 'commit') { o.sent.push(args); return { commit: 'def5678', url: 'https://example.com/' } }
+    o.reads++
+    return { files: { 'a.js': { text: 'old\n' } } }
+  })
+  return name
+}
+
+test('a plan for another project goes ahead, and a second chat reviews and commits it', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  t.after(function () { localStorage.removeItem('gocoder.askSmall') })
+  const version = reviewer.version
+  t.stub(reviewer, 'version', async function (project) { return project ? repoVersion(await repoChanges(project)) : version() })
+  const name = await otherProject(t, o)
+  const plan = async function (more) {
+    await gocoder.rounds.start('Another project')
+    return gocoder.rounds.plan(Object.assign({ project: name, files: 'abcdefgh'.split('').map(function (f) { return f + '.js' }), changes: 'Change a.' }, more))
+  }
+  localStorage.setItem('gocoder.askSmall', 'yes')
+  t.match((await plan()).hint, /did not go ahead by itself: the person wants to be asked/)
+  localStorage.removeItem('gocoder.askSmall')
+  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Again.' })).state, 'plan', 'not in place of one that waits')
+  t.match((await plan({ files: ['.github/workflows/a.yml'] })).hint, /only the person lets these change/)
+  t.match((await plan({ project: undefined })).hint, /give project/)
+  t.equal((await plan({ project: 'jstest-not-there' })).error.kind, 'missing')
+  t.equal((await plan({ files: ['b.js'] })).state, 'approved')
+  const gate = function (project) { try { planGate(project, PROJECTS + '/' + project, 'edit'); return '' } catch (err) { return err.hint } }
+  t.equal(gate(name), '')
+  t.match(gate('gocoder'), /for jstest-other only/)
+  const early = await gocoder.rounds.review({ project: name, branch: 'test', message: 'Other' })
+  t.deepEqual([early.error && early.error.kind, (await gocoder.rounds.status()).round.state], ['plan', 'working'], 'a.js is not in the plan')
+  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'And a.' })).state, 'approved', 'the plan again, with it')
+  const main = await gocoder.rounds.review({ project: name, branch: 'main', message: 'Other' })
+  t.match(main.hint, /only they commit to the branch main/)
+  t.ok(!(await window.review.status()).ready)
+  t.ok((await gocoder.rounds.review({ project: name, branch: 'test', message: 'Other' })).ok)
+
+  o.tests = { ok: true, all: true, page: 0, go: 2, skipped: 0, problems: [], notes: [], words: '2 of Go passed here' }
+  const status = await window.review.wait(1000)
+  t.ok(status.ready, JSON.stringify(status))
+  t.deepEqual([status.round.project, status.round.branch], [name, 'test'])
+  t.match(status.round.note, /Judge the plan too/)
+  t.equal((await window.review.read('a.js')).text.includes('new'), true)
+  t.equal((await window.review.touched()).error.kind, 'input')
+  t.match((await window.review.diff()).diff, /-old\n\+new/)
+  const reads = o.reads
+  await window.review.status()
+  t.equal(o.reads, reads, 'GitHub is not asked again for the same changes')
+  await window.review.test({ run: ['x'] })
+  t.deepEqual(o.plan, { only: null, go: true, project: name }, 'all tests of that project')
+  const done = await window.review.approve('It does what the plan says.')
+  t.ok(done.ok, JSON.stringify(done))
+  t.deepEqual([o.sent.length, o.sent[0].branch, o.sent[0].repo, o.commits.length], [1, 'test', 'o/r', 0])
+  t.match(o.sent[0].message, /Approved by a second chat[^]*Tests: 2 of Go passed here\.$/)
+})
+
+test('a change to another project after it was read is not committed', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  t.stub(reviewer, 'version', async function (project) { return project ? repoVersion(await repoChanges(project)) : 'v1' })
+  const name = await otherProject(t, o)
+  await gocoder.rounds.start('Another project')
+  await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })
+  await gocoder.rounds.review({ project: name, branch: 'test', message: 'Other' })
+  await window.review.diff()
+  o.during = async function () { easyfs.writeFile('/' + PROJECTS + '/' + name + '/a.js', 'newer\n') }
+  t.ok(!(await window.review.approve('It does what the plan says.')).ok)
+  t.equal(o.sent.length, 0)
+})
+
+test('the tests of another project are those of its Go folders and of Vitest', async function (t) {
+  const o = {}
+  const go = 'package x\n'
+  const name = await otherProject(t, o, { 'a_test.go': go, 'sub/b_test.go': go, 'vendor/v/v_test.go': go, 'c.test.ts': 'import { test } from "vitest"\n' })
+  const ran = []
+  const answers = {}
+  t.stub(gocoder, 'test', async function (options) { ran.push(options.folder || '.'); return answers[options.folder || '.'] || { ok: true, error: null, stdout: '=== RUN   TestA\n--- PASS: TestA (0.00s)\n    --- PASS: TestA/x (0.00s)\n' } })
+  t.stub(gocoder.web, 'test', async function () { return answers.web || { ok: true, error: null, passed: 5, skipped: 1 } })
+  const run = function () { return reviewer.runTests({ only: null, go: true, project: name }) }
+  let result = await run()
+  t.deepEqual(ran, ['.', 'sub'])
+  t.deepEqual([result.ok, result.words], [true, '2 of Go and 5 of Vitest passed here'])
+  answers.sub = { ok: false, stdout: '', error: { kind: 'unsupported', message: 'cgo' } }
+  result = await run()
+  t.deepEqual([result.ok, result.words], [true, '1 of Go and 5 of Vitest passed here. Not run: Go tests in sub: cgo'])
+  answers.sub = { ok: false, stdout: '', error: { kind: 'compile', message: 'undefined: y' } }
+  answers.web = { ok: false, passed: 4, error: { kind: 'test', message: 'c: 1 is not 2' } }
+  result = await run()
+  t.deepEqual([result.ok, result.problems], [false, ['Go tests in sub: undefined: y', 'Vitest: c: 1 is not 2']])
+  t.stub(window, 'projectFiles', function () { return ['a.js'] })
+  result = await run()
+  t.deepEqual([result.ok, result.words], [true, 'none ran, as this project has none that GoCoder can run'])
 })
 
 test('a review that is the person\'s for another reason says which', async function (t) {

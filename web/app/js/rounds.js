@@ -697,11 +697,11 @@ const rounds = (function () {
       bar.classList.add('rvRuled')
       bar.prepend(ruled)
     } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
-    else if (self && typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
+    else if (typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
     view.querySelector('.dvHead').after(bar)
     titled(may ? 'Second chat reviews' : ruled ? 'CHANGES THE REVIEWER' : 'Review ready')
     if (may && !ruled) reviewer.prepare()
-    return { ok: true, theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
+    return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
   }
 
   // commitCheck asks, as the review opens, whether its commit would be taken (Doug 2026-12-18: a
@@ -1030,7 +1030,8 @@ const rounds = (function () {
         // plan shows the person which files the round will change, and how, for their yes before any
         // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
         // With small it is a small fix to GoCoder itself: it goes ahead at once when the person lets those (see
-        // reviewer.js), and not in place of a plan that they have before them, or sent back.
+        // reviewer.js), and not in place of a plan that they have before them, or sent back. With project it is for that
+        // project, and goes ahead in the same way, of any size, when reviewer.whyAsk has no reason to ask.
         plan: async function (options) {
           options = options || {}
           const round = current()
@@ -1040,7 +1041,24 @@ const rounds = (function () {
           if (files.length === 0 || files.length > 200 || !changes) {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.plan: give files, the files that you will change (1 to 200), and changes, in a few lines what you will change in them' } }
           }
-          const mayGo = typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && !files.some(function (f) { return ALL_RULES.test(f) }) && (!round.plan || !!round.plan.small)
+          let project = null
+          let repo = null
+          if (options.project !== undefined && options.project !== 'gocoder') {
+            try {
+              project = ownProject(options.project).split('/').pop()
+              const from = '/' + PROJECTS + '/' + project + '/.gocoder/repo.json'
+              if (easyfs.exists(from)) repo = JSON.parse(easyfs.readTextFile(from)).repo || null
+            } catch (err) { return failure(err) }
+          }
+          const ask = typeof reviewer === 'undefined' ? 'no second chat reviews' : project ? reviewer.whyAsk(repo, files) : ''
+          if (project && !ask && (!round.plan || round.plan.state === 'approved')) {
+            update(round.id, { plan: { project: project, files: files, changes: changes.slice(0, 4000), state: 'approved', ahead: true, at: Date.now() } })
+            pending = { id: round.id, answer: 'plan_approved', ahead: true }
+            showStrip()
+            tell('start', 'A plan goes ahead in ' + project + ': ' + round.goal, changes.slice(0, 500), 'Plan')
+            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets plans for this project go ahead: change the files now, only those of the plan. When you need others, give the plan again with them. A second chat reviews the changes: open the review for the branch test, or another one to work on, not for main or a deploy branch.' }
+          }
+          const mayGo = !project && typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && !files.some(function (f) { return ALL_RULES.test(f) }) && (!round.plan || !!round.plan.small)
           if (options.small === true && mayGo) {
             update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'approved', small: true, at: Date.now() } })
             pending = { id: round.id, answer: 'plan_approved', small: true }
@@ -1048,11 +1066,12 @@ const rounds = (function () {
             tell('start', 'A small fix goes ahead: ' + round.goal, changes.slice(0, 500), 'Small fix')
             return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets small fixes to GoCoder go ahead: change the files now, only those of the plan. A second chat reviews them. With more than ' + reviewer.mostSmall + ' files, or many lines, the review is the person\'s.' }
           }
-          update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() } })
+          update(round.id, { plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() }) })
           pending = null
           showStrip()
           after.chime()
-          return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' }
+          return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' +
+            (ask ? ' It did not go ahead by itself: ' + ask + '.' : !project && typeof reviewer !== 'undefined' && reviewer.small() ? ' For another project than GoCoder itself give project: "its-name" too: the person lets those plans go ahead.' : '') }
         },
         // rules: end
         // review shows the round's changes to the person with their three answers. For a project
@@ -1069,6 +1088,13 @@ const rounds = (function () {
           let repo = null
           if (options.project) {
             try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
+          }
+          // A plan that went ahead can be given again with more files, so the agent does that, and the person is not asked.
+          if (options.project && round.plan && round.plan.ahead) {
+            const now = await gocoder.repo.status(options.project)
+            if (!now.ok) return now
+            const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })
+            if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
           }
           update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(),
@@ -1088,7 +1114,7 @@ const rounds = (function () {
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
           const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
-          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page') + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
+          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '')) + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
         answer: function (options) {

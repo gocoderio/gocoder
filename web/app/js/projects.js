@@ -194,8 +194,8 @@ function fileMatcher(patterns) {
 // AGENT_RULES are GoCoder's own rules for an agent (Doug 2026-12-19): gocoder.agentRules() gives them,
 // and gocoder.projects.rules(name) gives them with the project's own, so that one call has both.
 const AGENT_RULES = [
-  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. End with gocoder.rounds.review({ project, branch, message, summary }).',
-  'Only the person commits, with Approve & commit in the review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
+  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. For another project always give project: "its-name" to the plan: while a second chat reviews and the person lets it, plans of any size go ahead there. End with gocoder.rounds.review({ project, branch, message, summary }), with a branch to work on, such as test.',
+  'Only the person commits, with Approve & commit in the review, or a second chat that they let review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
   'Find what defines and uses a name with gocoder.code.uses(project, name), which asks the parser, and read code with gocoder.projects.read. A text search is for words. Do not work on a copy of the project elsewhere, such as a clone in the cloud: find, write, build and test it here, once.',
@@ -231,11 +231,12 @@ function planGate(name, dir, call) {
   const how = 'give the person your plan with gocoder.rounds.plan({ files, changes }) and wait for their yes with gocoder.rounds.answer()'
   if (!round) throw new ApiError('plan', call + ': no round is open, so nothing was changed', 'Start one with gocoder.rounds.start(goal), then ' + how + '. gocoder.agentRules() gives the rules.')
   const plan = round.plan
-  const elsewhere = !!plan && !!plan.small && name !== 'gocoder' // without the person's yes: only for GoCoder itself
+  // A plan without the person's yes is good for one project only: a small fix for GoCoder itself, another for its own.
+  const elsewhere = !!plan && (plan.small ? name !== 'gocoder' : !!plan.ahead && dir.split('/').pop() !== plan.project)
   if (plan && plan.state === 'approved' && !elsewhere) return
   throw new ApiError('plan', call + ': the person has not approved the plan of this round, so nothing was changed',
     !plan ? 'First ' + how + '.'
-      : elsewhere ? 'A small fix without their yes is for GoCoder itself only. Give the plan again, without small.'
+      : elsewhere ? 'This plan went ahead without their yes, for ' + (plan.small ? 'GoCoder itself' : plan.project) + ' only. Give one for this project: gocoder.rounds.plan({ project: "' + name + '", files, changes }).'
       : plan.state === 'changes' ? 'They sent it back: ' + plan.feedback + ' Change the plan, give it again with gocoder.rounds.plan, and wait for their yes.'
       : 'It waits for their answer: gocoder.rounds.answer({ wait }).')
 }
