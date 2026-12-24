@@ -279,7 +279,7 @@ A project from GitHub gets the button Deploy when it has a GitHub Actions workfl
 ### A second chat that reviews
 
 The person can let another chat review the rounds of GoCoder itself: Rounds, Let a second chat review, gives a text to paste there. gocoder.rounds.status() then has reviewer: { on: true, heard }. For the agent that makes the changes nothing is different: review, then answer. An answer of the second chat has by: "reviewer" and its note.
-- Small fixes: the person can let them go ahead, with a switch in Rounds. Then gocoder.rounds.plan({ files, changes, small: true }) for a fix of GoCoder itself, of at most 6 files and 150 changed lines, is approved at once: change only those files, and open the review as always. It waits for the person when the switch is off, or the plan is larger. reviewer.small in rounds.status says whether it is on. Never give small to something that the person would want to know of first.
+- Small fixes go ahead without the person's yes to the plan once a second chat reviews, unless they turned that off in Rounds: gocoder.rounds.plan({ files, changes, small: true }) for a fix of GoCoder itself, of at most 6 files and 150 changed lines, is approved at once: change only those files, and open the review as always. It waits for the person when they want to be asked, no second chat reviews, or the plan is larger. reviewer.small in rounds.status says whether it is on. Never give small to something that the person would want to know of first.
 - A page cannot wake a chat. When rounds.review says in its hint that the second chat is not here, start that chat's reminder, the scheduled task "Check for a GoCoder review round", at once, if you can. It only makes the second chat look: never answer in its place, and never change its reminder. After a round is sent back, it listens for up to 10 minutes: correct the round and open the review again.
 - The person sees what the second chat does, above the review and in notices with a sound. In rounds.status, reviewer.next is when it looks again.
 
@@ -365,7 +365,7 @@ What is new for scripts, by the day in gocoder.version.
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
 - gocoder.savings() says how much less code the calls gave than the files have, about, in tokens: { today, all }. The page shows it under the logo.
-- gocoder.rounds.plan takes small: true, for a small fix of GoCoder itself that the person lets go ahead. gocoder.self.diff has rules, the files whose change is to who approves.
+- gocoder.rounds.plan takes small: true, for a small fix of GoCoder itself, which goes ahead at once when a second chat reviews. gocoder.self.diff has rules, the files whose change is to who approves.
 - The button Deploy follows all workflows of a deploy. A README shows the pictures of its project.
 - The button Deploy puts a project live through its own GitHub workflow. Only the person can press it.
 - gocoder.rounds.review takes forPerson: "why", for a review that a second chat cannot do.
