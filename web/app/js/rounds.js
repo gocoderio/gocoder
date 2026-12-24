@@ -137,7 +137,7 @@ const rounds = (function () {
   const NOTICES = 'gocoder.notices' // in sessionStorage: this tab's
   const SOUND = 'gocoder.sound'     // in localStorage: 'off', or nothing
   const MOST_NOTICES = 3
-  const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed', live: 'Deployed', failed: 'Deploy failed' }
+  const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed', live: 'Deployed', failed: 'Deploy failed', alone: 'Tell the agent' }
   const ownTab = window.top === window // a frame, such as that of the tests, has the same sessionStorage
   let notices = []
   if (ownTab) try { notices = JSON.parse(sessionStorage.getItem(NOTICES)) || [] } catch (err) {}
@@ -171,6 +171,14 @@ const rounds = (function () {
       one.appendChild(element('div', notice.words, 'rnWords'))
       if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
       const foot = one.appendChild(element('div', undefined, 'rnFoot'))
+      if (notice.copy) {
+        const copy = element('button', 'Copy it')
+        copy.type = 'button'
+        copy.onclick = async function () {
+          try { await navigator.clipboard.writeText(notice.copy); copy.textContent = 'Copied' } catch (err) { copy.textContent = 'Select it above, and copy it' }
+        }
+        foot.appendChild(copy)
+      }
       const close = element('button', 'Close')
       close.type = 'button'
       close.onclick = function () {
@@ -183,6 +191,52 @@ const rounds = (function () {
       foot.appendChild(element('div', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
     })
   }
+  // An answer that the person gave while no agent waited for it (Doug 2026-12-24: he approved, and the agent did
+  // not see it). A page cannot wake a chat, so the person gets a few words to paste there, unless the agent comes
+  // first. unheard is kept with the round, as the page loads again after a commit to GoCoder.
+  function alone(id) {
+    update(id, { unheard: true })
+    askToTell()
+  }
+  let telling = null
+  function askToTell() {
+    clearTimeout(telling)
+    telling = setTimeout(function () {
+      const round = load().pop()
+      const got = round && round.unheard && saved()
+      if (!got) return
+      const words = { approved: 'I approved it in GoCoder, and it is committed' + (got.commit ? ' as ' + got.commit.slice(0, 7) : '') + '.', plan_approved: 'I approved the plan in GoCoder. Go on.',
+        changes: 'I sent it back in GoCoder. Read my answer there.', plan_changes: 'I sent the plan back in GoCoder. Read my answer there.', discarded: 'I discarded the changes in GoCoder.' }[got.answer]
+      setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved, but no agent waits for it now.', more: 'If the agent does not go on by itself, paste this in its chat:\n' + words, copy: words, at: Date.now() }]))
+      titled(TITLES.alone)
+    }, after.patience)
+  }
+  // heard is for each call with which an agent learns of the answer, or goes on.
+  function heard() {
+    clearTimeout(telling)
+    const round = load().pop()
+    if (round && round.unheard) update(round.id, { unheard: false })
+    if (!notices.some(function (n) { return n.kind === 'alone' })) return
+    setNotices(notices.filter(function (n) { return n.kind !== 'alone' }))
+    if (notices.length === 0) titled('')
+  }
+  // saved is the person's last answer as the newest round has it, or null: pending is gone after a load, such as
+  // the one after each commit to GoCoder itself.
+  function saved() {
+    const round = load().pop()
+    if (!round) return null
+    const last = (round.reviews || []).slice(-1)[0]
+    if (round.state === 'committed' && round.commit) return Object.assign({ id: round.id, answer: 'approved', commit: round.commit, url: round.url }, last && last.answer === 'approve' ? { by: 'reviewer', note: last.note } : {})
+    if (round.state === 'discarded') return { id: round.id, answer: 'discarded' }
+    if (round.state !== 'working') return null
+    const plan = round.plan
+    if (round.sentBack && !(plan && plan.answered > round.sentBackAt)) return { id: round.id, answer: 'changes', feedback: round.feedback }
+    if (plan && plan.state === 'approved') return Object.assign({ id: round.id, answer: 'plan_approved' }, plan.small ? { small: true } : {})
+    return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
+  }
+  // What an agent has to know before it stops waiting.
+  const NO_WAKE = ' A page cannot wake a chat: before you stop waiting, schedule a check of gocoder.rounds.answer() for yourself in 5 minutes, if you can, and tell the person so.'
+
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
     const button = element('button', undefined, 'rnSound')
@@ -341,11 +395,16 @@ const rounds = (function () {
     const buttons = element('div', undefined, 'rvButtons')
     const approve = element('button', 'Approve plan', 'rvMain')
     approve.type = 'button'
-    approve.onclick = function () { answerPlan(round.id, 'approved', '') }
+    const answers = function (answer, words) {
+      const there = waiting.length > 0
+      answerPlan(round.id, answer, words)
+      if (!there) alone(round.id)
+    }
+    approve.onclick = function () { answers('approved', '') }
     const back = element('button', 'Send back')
     back.type = 'button'
     back.title = 'The agent gets what you wrote, and changes its plan. Nothing changes in the project.'
-    back.onclick = function () { answerPlan(round.id, 'changes', text.value.trim() || 'Change the plan.') }
+    back.onclick = function () { answers('changes', text.value.trim() || 'Change the plan.') }
     buttons.appendChild(approve)
     buttons.appendChild(back)
     planPanel.appendChild(buttons)
@@ -556,6 +615,28 @@ const rounds = (function () {
     return out.join('\n')
   }
 
+  // offerSecond puts under a review that waits for the person the way to let a second chat review: that is when they
+  // need it (Doug 2026-12-24). The list of rounds has it too. The second chat has the review once it is there, as
+  // the person first pastes the text in it.
+  function offerSecond(bar, round) {
+    const place = bar.appendChild(element('div', undefined, 'rvOffer'))
+    const draw = function () {
+      place.textContent = ''
+      reviewer.panel(place, draw)
+    }
+    draw()
+    const timer = setInterval(function () {
+      if (!place.isConnected) return clearInterval(timer)
+      if (!reviewer.info().heard) return
+      clearInterval(timer)
+      place.remove()
+      const now = current()
+      if (!now || now.id !== round.id || now.state !== 'review' || now.forPerson) return
+      showSecond(bar, now, '')
+      titled('Second chat reviews')
+    }, 1000)
+  }
+
   // The review: the diff, with the person's three answers under its head.
   async function showReview(round) {
     const self = !round.project
@@ -613,6 +694,7 @@ const rounds = (function () {
       bar.classList.add('rvRuled')
       bar.prepend(ruled)
     } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
+    else if (self && typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
     view.querySelector('.dvHead').after(bar)
     titled(may ? 'Second chat reviews' : ruled ? 'CHANGES THE REVIEWER' : 'Review ready')
     return { ok: true, theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
@@ -720,7 +802,7 @@ const rounds = (function () {
       result = { answer: 'changes', feedback: text }
       if (review) keepReview(round.id, review)
       // sentBack: the review goes away, and the strip says why, until the next one shows.
-      update(round.id, { state: 'working', feedback: text, sentBack: true })
+      update(round.id, { state: 'working', feedback: text, sentBack: true, sentBackAt: Date.now() })
     } else {
       try {
         await undo(round)
@@ -747,6 +829,7 @@ const rounds = (function () {
       if (page) webPage.run(page)
     }
     showStrip()
+    if (!review && waiting.length === 0) alone(round.id)
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
     if (review) {
@@ -783,6 +866,7 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
+    patience: 8000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
     // also one that comes long after. Before the first click after a load, there is none.
@@ -858,6 +942,7 @@ const rounds = (function () {
     if (notices.length) titled(TITLES[notices[notices.length - 1].kind])
     // A review that waits for the person is shown again after the page loads again.
     setTimeout(restore, 1000)
+    if (ownTab) askToTell()
   })
 
   // restore shows the review that waits for the person, as the round is now, when none is shown: an agent
@@ -874,6 +959,7 @@ const rounds = (function () {
     note: note,
     restore: restore,
     tell: tell,
+    saved: saved,
     soundButton: soundButton,
     // secondHas is whether a second chat has the review of a round, and not only the person.
     secondHas: function (id) { return theirs === id },
@@ -900,6 +986,7 @@ const rounds = (function () {
       return {
         start: async function (goal) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
+          heard()
           const open = current()
           if (open) update(open.id, { state: 'failed', ended: Date.now(), note: 'a new round started' })
           const round = { id: 'round-' + Date.now().toString(36), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working' }
@@ -942,6 +1029,7 @@ const rounds = (function () {
         // from GitHub, give project and branch; without project it is GoCoder itself, on test.
         review: async function (options) {
           options = options || {}
+          heard()
           const round = current()
           if (!round) return { ok: false, error: { kind: 'missing', message: 'there is no round', hint: 'gocoder.rounds.start(goal) starts one.' } }
           if (options.project !== undefined && typeof options.branch !== 'string') {
@@ -970,21 +1058,25 @@ const rounds = (function () {
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
           const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
-          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page') + '. gocoder.rounds.answer({ wait }) waits for it.' + wake }
+          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page') + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
         answer: function (options) {
           const wait = options && options.wait !== undefined ? options.wait : 25000
+          heard()
           if (pending) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, pending))
           const round = current()
-          if (!round || (round.state !== 'review' && !(round.plan && round.plan.state === 'waiting'))) return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review or plan waits for an answer' } })
+          const waits = round && (round.state === 'review' || round.plan && round.plan.state === 'waiting')
+          const before = waits ? null : saved()
+          if (before) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, before))
+          if (!waits) return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review or plan waits for an answer' } })
           return new Promise(function (resolve) {
             waiting.push(resolve)
             setTimeout(function () {
               const i = waiting.indexOf(resolve)
               if (i !== -1) {
                 waiting.splice(i, 1)
-                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'The person has not answered yet: call gocoder.rounds.answer() again.' })
+                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'The person has not answered yet: call gocoder.rounds.answer() again.' + NO_WAKE })
               }
             }, wait)
           })
@@ -997,6 +1089,7 @@ const rounds = (function () {
           return { ok: true, error: null, id: round.id }
         },
         status: async function () {
+          heard()
           return { ok: true, error: null, paused: paused, round: current(), reviewer: typeof reviewer === 'undefined' ? { on: false } : reviewer.info() }
         },
         list: async function () {

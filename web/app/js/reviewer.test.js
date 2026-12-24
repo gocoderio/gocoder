@@ -440,3 +440,29 @@ test('tests that failed can run again on the same changes, and still nothing is 
   t.ok((await window.review.approve('It does what the plan says.')).ok)
   t.deepEqual([o.ran, o.commits.length], [3, 1])
 })
+
+test('a review that waits for the person offers a second chat, which has it once it is there', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.ok(!document.querySelector('.rvOffer'), 'not while a second chat reviews')
+  reviewer.turnOff()
+  await gocoder.rounds.review({ message: 'Again' })
+  t.match(document.querySelector('.rvBar .rvOffer').textContent, /Let a second chat review/)
+  document.querySelector('.rvOffer button').click()
+  t.equal(reviewer.info().on, false, 'a click of a script does not turn it on')
+  document.querySelector('.rvBar textarea').value = 'What the person wrote'
+  reviewer.turnOn(o.name + '-2')
+  await t.wait(1200)
+  t.ok(document.querySelector('.rvOffer'), 'the second chat is not there yet')
+  reviewer.client(/\("([0-9a-f]{32})"/.exec(reviewer.text())[1], o.name + '-2')
+  await window.review.status()
+  await t.until(function () { return document.querySelector('.rvSecond') }, 3000)
+  t.ok(!document.querySelector('.rvOffer'))
+  t.equal(document.querySelector('.rvBar textarea').value, 'What the person wrote')
+})
+
+test('a review that a second chat may not answer does not offer one', async function (t) {
+  await openRound(t, 'a.js')
+  reviewer.turnOff()
+  await gocoder.rounds.review({ message: 'Again', forPerson: 'it asks for a click' })
+  t.ok(document.querySelector('.rvBar') && !document.querySelector('.rvOffer'))
+})

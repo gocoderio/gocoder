@@ -459,9 +459,9 @@ const reviewer = (function () {
 
   const css = document.createElement('style')
   css.textContent = [
-    '#roundsDrawer .rdReviewer { margin: 8px; padding: 8px 10px; background: #f6f8fa; border: 1px solid #ddd; border-radius: 4px }',
-    '#roundsDrawer .rdReviewer textarea { box-sizing: border-box; width: 100%; height: 7em; margin: 6px 0; font: 11px/1.4 ui-monospace, monospace }',
-    '#roundsDrawer .rdReviewer button { margin: 6px 6px 0 0 }',
+    '#roundsDrawer .rdReviewer, .rvOffer .rdReviewer { margin: 8px; padding: 8px 10px; background: #f6f8fa; border: 1px solid #ddd; border-radius: 4px }',
+    '#roundsDrawer .rdReviewer textarea, .rvOffer .rdReviewer textarea { box-sizing: border-box; width: 100%; height: 7em; margin: 6px 0; font: 11px/1.4 ui-monospace, monospace }',
+    '#roundsDrawer .rdReviewer button, .rvOffer .rdReviewer button { margin: 6px 6px 0 0 }',
   ].join('\n')
   document.head.appendChild(css)
   // rules: start
