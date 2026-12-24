@@ -11,6 +11,7 @@ importScripts('gobuild.js') // the files in memory, and get's unpacking
 const MADE = 'gocoder-mac-packages' // compiled packages of apps, by their keys
 const GOT = 'gocoder-mac-files'     // what comes from GoCoder's site, by its hash, and zips of modules
 const MODULES = 'https://proxy.golang.org/'
+const SITE = self.origin // a trial version runs this from a blob: address, which means nothing to a cache
 const MOST_KEPT = 1500 // compiled packages, of all apps
 
 // Go asks for the names in a folder, which building GoCoder does not need.
@@ -47,7 +48,7 @@ async function kept(cache, address, make) {
   return data
 }
 const ofSite = async function (file) {
-  return unpack(await kept(GOT, '/' + file.file + '?v=' + file.hash, async function () {
+  return unpack(await kept(GOT, SITE + '/' + file.file + '?v=' + file.hash, async function () {
     const response = await fetch('/' + file.file + '?v=' + file.hash)
     if (!response.ok) throw new Error('/' + file.file + ': the server answered ' + response.status)
     return new Uint8Array(await response.arrayBuffer())
@@ -134,7 +135,7 @@ async function compileAll(steps, packages, modules, config, told) {
   const waiting = new Set(steps)
   const todo = new Set(steps.map(function (s) { return s.path }))
   const count = Math.min(steps.length, 4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2))
-  const helpers = Array.from({ length: count }, function () { return { worker: new Worker('macbuild.js'), had: new Set(), busy: false } })
+  const helpers = Array.from({ length: count }, function () { return { worker: new Worker(self.location.href), had: new Set(), busy: false } })
   try {
     return await new Promise(function (done, fail) {
       const give = function () {
@@ -244,7 +245,7 @@ async function make(o) {
   const store = await caches.open(MADE).catch(function () { return null })
   const missing = []
   await Promise.all(plan.steps.map(async function (step) {
-    const found = store && await store.match('/mac/package/' + step.key)
+    const found = store && await store.match(SITE + '/mac/package/' + step.key)
     if (found) packages.set(step.path, new Uint8Array(await found.arrayBuffer()))
     else missing.push(step)
   }))
@@ -256,7 +257,7 @@ async function make(o) {
     const broken = await compileAll(missing, packages, modules, config, function (step, result) {
       slowest.push({ name: step.path, ms: result.ms })
       say('compiling', ++done, plan.steps.length)
-      if (store) store.put('/mac/package/' + step.key, new Response(result.archive)).catch(function () {})
+      if (store) store.put(SITE + '/mac/package/' + step.key, new Response(result.archive)).catch(function () {})
     })
     if (broken) return { errors: broken.printed.replaceAll(broken.step.dir + '/', '').trim(), package: broken.step.path === 'main' ? '' : broken.step.path, needsC: plan.needsC }
     timed('compile ' + missing.length + ' of ' + plan.steps.length + ' packages')
