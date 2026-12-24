@@ -4,33 +4,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GoCoder and GitHub</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; max-width: 40em; margin: 3em auto; padding: 0 1em; color: #222 }
-  button { font: inherit; padding: .4em 1em; cursor: pointer }
-  .small { color: #666; font-size: 13px }
-  #allowYes, #deployYes { background: #1a73e8; border: 1px solid #1a73e8; border-radius: 4px; color: #fff; font-weight: 600 }
-  #allowYes:disabled, #deployYes:disabled { opacity: .6; cursor: default }
+  * { box-sizing: border-box }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 24px 16px; min-height: 100vh; background: #f6f8fa; color: #1f2328 }
+  main { max-width: 480px; margin: 0 auto; padding: 24px; background: #fff; border: 1px solid #d8dee4; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06) }
+  .brand { margin: 0 0 16px; font-weight: 600; font-size: 13px; color: #59636e } .brand b { color: #1a7f37 }
+  h1 { margin: 0 0 4px; font-size: 22px; line-height: 1.25 } p { margin: 0 0 12px }
+  .repo { color: #59636e; overflow-wrap: anywhere }
+  .buttons { display: flex; gap: 8px; margin: 16px 0 }
+  button { font: inherit; padding: 8px 16px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; color: inherit; cursor: pointer } button:hover { background: #f6f8fa }
+  #allowYes, #deployYes, #signin { background: #1a73e8; border-color: #1a73e8; color: #fff; font-weight: 600 } #allowYes:disabled, #deployYes:disabled { opacity: .55; cursor: default }
+  .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid #eaeef2 }
+  .list li { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eaeef2; font-size: 14px; overflow-wrap: anywhere }
+  .list code { flex: none; color: #59636e; font-size: 12px } .list button { padding: 2px 10px; font-size: 13px }
+  #state:empty { display: none } #state { margin: 0 0 12px } h2 { margin: 20px 0 8px; font-size: 14px }
+  footer { max-width: 480px; margin: 12px auto 0; padding: 0 4px; color: #59636e; font-size: 13px } footer p { margin: 8px 0 } summary { cursor: pointer } a { color: #0969da }
+  [hidden] { display: none !important }
 </style>
-<h1>GoCoder and GitHub</h1>
-<!-- The question first, with its buttons, and what it means under them. -->
-<div id="allow" hidden>
-<p><b>Allow GoCoder in this browser to use <span id="allowRepo"></span>?</b></p>
-<p><button id="allowYes" disabled>Allow</button> <button id="allowNo">No</button></p>
-<p>It can then read its files, also when the repository is private, and commit <span id="allowWhere"></span>.
-That goes for each program that runs in GoCoder, so run programs of others only when you trust them.</p>
-</div>
+<main>
+<p class="brand"><b>GoCoder</b> and GitHub</p>
+<!-- One question at a time: the question, its buttons, and then what it means. The person's account is on
+the page / only, so that it does not stand between them and the answer. -->
 <div id="deploy" hidden>
-<p><b>Deploy <span id="deployRepo"></span> to <span id="deployTo"></span>?</b></p>
-<p><button id="deployYes" disabled>Deploy</button> <button id="deployNo">Not now</button></p>
+<h1>Deploy to <span id="deployTo"></span>?</h1>
+<p class="repo" id="deployRepo"></p>
 <p id="deployWhat"></p>
-<ul id="deployList"></ul>
+<div class="buttons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
+<h2>What goes live</h2>
+<ul id="deployList" class="list"></ul>
 </div>
-<p id="state">Loading ...</p>
-<p><button id="signin" hidden>Sign in with GitHub</button> <button id="signout" hidden>Sign out</button></p>
-<div id="allowedList" hidden><p>GoCoder may use these repositories:</p><ul></ul></div>
-<p class="small">GoCoder reads and commits to GitHub through this page. Your GitHub sign-in stays in this
-browser, on this page only: programs that run in GoCoder cannot read it. GoCoder commits to
-gocoderio/gocoder only on the branch test, and to other repositories on any branch except the default
-branch and those that GitHub protects. Only you deploy, with a click on this page.</p>
+<div id="allow" hidden>
+<h1>Let GoCoder use this repository?</h1>
+<p class="repo" id="allowRepo"></p>
+<p>GoCoder, in this browser, can then read its files, and commit <span id="allowWhere"></span>.</p>
+<div class="buttons"><button id="allowYes" disabled>Allow</button><button id="allowNo">Not now</button></div>
+<p class="repo">Every program that you run in GoCoder can do the same, so run only programs that you trust.</p>
+</div>
+<p id="state" role="status">Loading ...</p>
+<p id="more" hidden><a id="moreLink" target="_blank" rel="noopener"></a></p>
+<button id="signin" hidden>Sign in with GitHub</button>
+<div id="account" hidden>
+<button id="signout">Sign out</button>
+<div id="allowedList" hidden><h2>Repositories that GoCoder may use</h2><ul class="list"></ul></div>
+</div>
+</main>
+<footer>
+<p id="who" hidden></p>
+<details><summary>What GoCoder can and cannot do</summary>
+<p>Your GitHub sign-in stays in this browser, on this page only: programs that run in GoCoder cannot read it.</p>
+<p>GoCoder commits to your repositories on any branch except the default branch and those that GitHub protects, and to its own, gocoderio/gocoder, only on the branch test.</p>
+<p>Only you deploy, with a click on this page.</p>
+</details>
+</footer>
 <script nonce="{{NONCE}}">
 'use strict'
 // This page is served by worker.js, which fills in these three.
@@ -430,7 +454,17 @@ function show() {
   const signin = document.getElementById('signin')
   const signout = document.getElementById('signout')
   signin.hidden = now.signedIn
-  signout.hidden = !now.signedIn
+  // At /deploy and /allow there is one question, and the account is behind a link.
+  const asks = ['/deploy', '/allow'].includes(location.pathname)
+  document.getElementById('account').hidden = !now.signedIn || asks
+  const who = document.getElementById('who')
+  who.hidden = !now.signedIn || !asks
+  if (asks && now.signedIn) {
+    const link = document.createElement('a')
+    link.href = '/'
+    link.textContent = 'Your account'
+    who.replaceChildren('Signed in' + (now.login ? ' as ' + now.login : '') + '. ', link)
+  }
   signin.onclick = function () { location.href = '/signin' }
   signout.onclick = function () { signOut(); show() }
   const list = document.getElementById('allowedList')
@@ -443,6 +477,15 @@ function show() {
     item.append(repo + ' ', button)
     return item
   }))
+}
+
+// tell says something, with a link to go on when there is one.
+function tell(text, address, words) {
+  document.getElementById('state').textContent = text
+  const link = document.getElementById('moreLink')
+  document.getElementById('more').hidden = !address
+  link.textContent = words || ''
+  if (address) link.href = address
 }
 
 // allow asks the person whether GoCoder may use a repository. Only in a tab of its own: in a frame, the
@@ -463,6 +506,7 @@ function allow() {
   document.getElementById('allowRepo').textContent = repo
   document.getElementById('allowWhere').textContent = repo.toLowerCase() === 'gocoderio/gocoder' ? 'to its branch test' : 'to any of its branches except the default branch and those that GitHub protects'
   box.hidden = false
+  say('')
   setTimeout(function () { yes.disabled = false }, 1000) // not with a click that was for what was here before
   yes.onclick = function () {
     const with_ = function (list) { return Array.from(new Set(list.concat(repo.toLowerCase()))) }
@@ -490,7 +534,7 @@ function allow() {
 // from, the branch whose commits go out, and to, the branch deploy/<name>.
 async function deploy() {
   show()
-  const say = function (text) { document.getElementById('state').textContent = text }
+  const say = tell
   if (window.parent !== window) return say('Open this page in a tab of its own.')
   const params = new URLSearchParams(location.search)
   const from = params.get('from') || ''
@@ -503,8 +547,8 @@ async function deploy() {
     sessionStorage.setItem('gocoder-github-then', '/deploy' + location.search) // callback comes back to it
     return say('Sign in to GitHub first. Then this page asks whether to deploy ' + repo + '.')
   }
-  if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it at ' + location.origin + '/allow?repo=' + repo + ', and open this page again.')
-  say('Looking at what goes out ...')
+  if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it first, and then deploy again.', '/allow?repo=' + repo, 'Allow GoCoder to use it')
+  say('Looking at what is new ...')
   try {
     const at = '/repos/' + repo
     const [source, target] = await Promise.all([from, to].map(function (branch) { return gh(at + '/git/ref/heads/' + inAddress(branch), { missingOk: true }) }))
@@ -513,19 +557,21 @@ async function deploy() {
     if (!(await deploysFrom(at, sha, to))) {
       return say('Nothing in ' + repo + ' deploys the branch ' + to + ' yet: it needs a workflow in .github/workflows that starts when that branch is pushed. Nothing was changed.')
     }
-    if (target && target.object.sha === sha) return say(to + ' has the newest commit of ' + from + ' already. If that deploy failed, run it again at https://github.com/' + repo + '/actions')
+    if (target && target.object.sha === sha) return say(to + ' has the newest commit of ' + from + ' already. If that deploy failed, you can run it again on GitHub.', 'https://github.com/' + repo + '/actions', 'Open the deploys on GitHub')
     const between = target ? await gh(at + '/compare/' + target.object.sha + '...' + sha) : null
     const commits = between ? between.commits.slice().reverse() : [await gh(at + '/commits/' + sha)]
     const back = between ? between.behind_by : 0 // commits that are there and not in from
     const many = between ? between.ahead_by : 0
     document.getElementById('deployRepo').textContent = repo
     document.getElementById('deployTo').textContent = to.slice('deploy/'.length)
-    document.getElementById('deployWhat').textContent = (between ? 'This puts out ' + many + (many === 1 ? ' commit' : ' commits') + ' of the branch ' + from
-      : 'This is its first deploy, with all of the branch ' + from) + ', up to ' + sha.slice(0, 7) + '.' +
-      (back > 0 ? ' It also takes back ' + back + (back === 1 ? ' commit that is' : ' commits that are') + ' live now and not in ' + from + '.' : '') + (commits.length > 20 ? ' The newest 20:' : '')
+    document.getElementById('deployWhat').textContent = (between ? many + (many === 1 ? ' new commit' : ' new commits') + ' from the branch ' + from + '.'
+      : 'The first deploy with this button: all of the branch ' + from + '.') +
+      (back > 0 ? ' This also takes back ' + back + (back === 1 ? ' commit that is' : ' commits that are') + ' live now and not in ' + from + '.' : '') + (commits.length > 20 ? ' The newest 20 are below.' : '')
     document.getElementById('deployList').replaceChildren(...commits.slice(0, 20).map(function (commit) {
       const item = document.createElement('li')
-      item.textContent = commit.sha.slice(0, 7) + ' ' + commit.commit.message.split('\n')[0]
+      const id = document.createElement('code')
+      id.textContent = commit.sha.slice(0, 7)
+      item.append(commit.commit.message.split('\n')[0], id)
       return item
     }))
     const box = document.getElementById('deploy')
@@ -544,7 +590,7 @@ async function deploy() {
         return say('It was not deployed: ' + err.message + '. Open this page again to see how things are now.')
       }
       box.hidden = true
-      say('Started. GoCoder shows how it goes, and so does https://github.com/' + repo + '/actions')
+      say('Started. GoCoder tells you when it is live. You can close this window.', 'https://github.com/' + repo + '/actions', 'Watch it on GitHub')
       if (window.opener) {
         for (const parent of PARENTS) window.opener.postMessage({ gocoderDeploy: { repo: repo, to: to, commit: sha } }, parent)
         setTimeout(function () { window.close() }, 1500)

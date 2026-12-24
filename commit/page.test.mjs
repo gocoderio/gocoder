@@ -356,7 +356,7 @@ async function deployPage(o = {}) {
 test('a deploy moves the branch to the commit that the page shows, once the person clicks', async () => {
   const p = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' } })
   assert.ok(p.shows())
-  assert.match(p.t.elements.deployWhat.textContent, /puts out 2 commits of the branch test, up to aaaaaaa\./)
+  assert.match(p.t.elements.deployWhat.textContent, /^2 new commits from the branch test\.$/)
   assert.deepEqual(p.wrote, [])
   await p.t.elements.deployYes.onclick()
   assert.deepEqual(p.wrote, [['PATCH', '/git/refs/heads/deploy/test', { sha: 'aaaaaaa1', force: false }]])
