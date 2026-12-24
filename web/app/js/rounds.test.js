@@ -379,7 +379,7 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check/)
   press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
-  t.match(said(), /I approved the plan in GoCoder/)
+  t.match(said(), /Tell it: plan approved/)
   t.equal((await gocoder.rounds.answer({ wait: 10 })).answer, 'plan_approved')
   t.equal(said(), '')
 })

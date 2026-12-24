@@ -176,14 +176,6 @@ const rounds = (function () {
       one.appendChild(element('div', notice.words, 'rnWords'))
       if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
       const foot = one.appendChild(element('div', undefined, 'rnFoot'))
-      if (notice.copy) {
-        const copy = element('button', 'Copy it')
-        copy.type = 'button'
-        copy.onclick = async function () {
-          try { await navigator.clipboard.writeText(notice.copy); copy.textContent = 'Copied' } catch (err) { copy.textContent = 'Select it above, and copy it' }
-        }
-        foot.appendChild(copy)
-      }
       const close = element('button', 'Close')
       close.type = 'button'
       close.onclick = function () {
@@ -210,9 +202,8 @@ const rounds = (function () {
       const round = load().pop()
       const got = round && round.unheard && saved()
       if (!got) return
-      const words = { approved: 'I approved it in GoCoder, and it is committed' + (got.commit ? ' as ' + got.commit.slice(0, 7) : '') + '.', plan_approved: 'I approved the plan in GoCoder. Go on.',
-        changes: 'I sent it back in GoCoder. Read my answer there.', plan_changes: 'I sent the plan back in GoCoder. Read my answer there.', discarded: 'I discarded the changes in GoCoder.' }[got.answer]
-      setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved, but no agent waits for it now.', more: 'If the agent does not go on by itself, paste this in its chat:\n' + words, copy: words, at: Date.now() }]))
+      const words = { approved: 'committed', plan_approved: 'plan approved', changes: 'sent back', plan_changes: 'plan sent back', discarded: 'discarded' }[got.answer]
+      setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'The agent has not seen your answer. Tell it: ' + words, at: Date.now() }]))
       titled(TITLES.alone)
     }, after.patience)
   }
@@ -877,7 +868,7 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
-    patience: 8000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it
+    patience: 360000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it: longer than the check of NO_WAKE
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
     // also one that comes long after. Before the first click after a load, there is none.
