@@ -143,11 +143,12 @@ const deploys = (function () {
   css.textContent = [
     '#deployButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#deployButton.running { background: #e8f0fe; border-color: #aecbfa; color: #174ea6 }',
-    '#deployPanel { position: fixed; top: 48px; right: 8px; z-index: 78; width: min(380px, 92vw); max-height: 70vh; overflow-y: auto; box-sizing: border-box; padding: 10px 12px; background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
+    '#deployPanel { position: fixed; top: 48px; right: 8px; z-index: 74; width: min(380px, 92vw); max-height: 70vh; overflow-y: auto; box-sizing: border-box; padding: 10px 12px; background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#deployPanel .dpHead { display: flex; justify-content: space-between; font-weight: 600 } #deployPanel .dpRepo { margin-top: 8px; color: #555 }',
     '#deployPanel .dpOne { margin-top: 6px; padding: 8px 10px; border: 1px solid #e3e3e3; border-radius: 4px } #deployPanel .dpName { font-weight: 600 }',
     '#deployPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer } #deployPanel .dpGo { margin-top: 6px; background: #1a73e8; border-color: #1a73e8; color: #fff }',
     '#deployPanel .dpAll { border-color: #e6a19b; background: #fff8f7 } #deployPanel .dpAll .dpGo { background: #c5221f; border-color: #c5221f } #deployPanel .dpWarn { color: #a50e0e; font-weight: 600 }',
+    '#deployPanel .dpGo.dpOpen, #deployPanel .dpAll .dpGo.dpOpen { background: #fff; color: #444; border-color: #999; box-shadow: inset 0 1px 3px rgba(0,0,0,.25) }', // the button to click is in the question now
     '#deployPanel .dpGo:disabled { background: #e8eaed; border-color: #dadce0; color: #5f6368; cursor: default }',
     '#deployPanel iframe { display: block; box-sizing: border-box; width: 100%; height: 200px; margin-top: 8px; border: 1px solid #dadce0; border-radius: 6px; background: #fff } #deployPanel .dpOther { font-size: 12px }',
   ].join('\n')
@@ -160,13 +161,27 @@ const deploys = (function () {
   // it, and it takes a click only while all of its button is in sight. It was a window, which could get behind
   // others, and once stayed open for the app around the browser when it was closed (Doug 2026-12-23).
   function ask(repo, target, one) {
+    const open = asking && one.contains(asking)
     done()
+    if (open) return // a second click closes it
     asking = make('div', '', one)
+    const go = one.querySelector('.dpGo')
+    go.classList.add('dpOpen')
+    go.textContent = 'Deploy to ' + target.name + ' ▾'
+    go.setAttribute('aria-expanded', 'true')
+    asking.close = function () {
+      go.classList.remove('dpOpen')
+      go.textContent = 'Deploy to ' + target.name + ' …'
+      go.setAttribute('aria-expanded', 'false')
+    }
     make('iframe', '', asking, { src: address(repo, target), title: 'Deploy to ' + target.name })
     make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: address(repo, target), target: '_blank', rel: 'noopener' })
   }
   function done() {
-    if (asking) asking.remove()
+    if (asking) {
+      asking.close()
+      asking.remove()
+    }
     asking = null
   }
 

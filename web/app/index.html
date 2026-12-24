@@ -219,7 +219,9 @@
     }
     /* The links at the right of the page header */
     #head { position: relative; }
-    #headLinks { position: absolute; right: 12px; top: 24px; font-size: 13px; line-height: 22px; white-space: nowrap; }
+    /* with all the buttons, Examples would run into the logo */
+@media (max-width: 950px) { #scriptLink { display: none } }
+#headLinks { position: absolute; right: 12px; top: 24px; font-size: 13px; line-height: 22px; white-space: nowrap; }
     #examplesButton { padding: 0; border: none; background: none; font: inherit; color: brown; cursor: pointer; }
     #examplesButton:hover, #scriptLink:hover { text-decoration: underline; }
     #scriptLink { color: brown; margin-left: 10px; padding-left: 12px; border-left: 1px solid darkgray; text-decoration: none; }
