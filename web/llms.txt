@@ -368,6 +368,7 @@ What is new for scripts, by the day in gocoder.version.
 ### 2026-12-24
 
 - gocoder.projects.grep and gocoder.projects.where say in hint, once for each name, when gocoder.code.uses can tell better what uses it. WebMCP has find_code_uses, which is gocoder.code.uses.
+- A review asks "Commit this to ...?" in large type, in green each time, also when it changes the rules of approval.
 - The first plan of a round for a project from GitHub gets the newest code of the branch test. gocoder.repo.sync takes ref, for another branch, and clean: true, to change nothing when there are changes that are not committed.
 - A second chat reviews the rounds of projects from GitHub too, and gocoder.rounds.plan takes project: plans there go ahead without the person while it reviews.
 - A review of GoCoder itself that waits for the person offers to let a second chat review, when that may answer it.

@@ -90,12 +90,15 @@ const rounds = (function () {
     '#roundsDrawer .rdCard.committed { border-left-color: #188038 } #roundsDrawer .rdCard.discarded, #roundsDrawer .rdCard.failed { border-left-color: #c5221f }',
     '#roundsDrawer .rdGoal { font-weight: 600 } #roundsDrawer .rdMeta { color: #555; font-size: 12px }',
     '#roundsDrawer .rdState { float: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555 }',
-    '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #fffbeb;',
-    '  border-bottom: 1px solid #f2d48a; font: 13px system-ui, sans-serif }',
+    '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #e6f4ea;',
+    '  border-bottom: 2px solid #188038; font: 13px system-ui, sans-serif }',
     '.rvBar textarea { font: 13px/1.4 system-ui, sans-serif; width: 100%; box-sizing: border-box; min-height: 4em; max-height: 40vh; resize: vertical; padding: 4px 6px }',
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
     '.rvBar .rvNote { color: #555 }',
+    // The question of a commit, large, so that it is not taken for the plan (Doug 2026-12-24). Not while a second chat has it.
+    '.rvAsk { font-size: 20px; line-height: 1.3; font-weight: 700; color: #0d652d; overflow-wrap: anywhere } .rvAsk div { font-size: 14px; font-weight: 600; color: #333 }',
+    '.rvBar.rvTheirs { background: #fffbeb; border-bottom: 1px solid #f2d48a } .rvBar.rvTheirs .rvAsk { display: none }',
     '.rvBar .rvDeploy, #roundsDrawer .rdDeploy { color: #7a5b00; background: #fef7e0; border: 1px solid #f9d977; border-radius: 4px; padding: 2px 6px }',
     '.rvBar button[aria-busy] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap }',
     // A faint ring with a quarter of it solid, which turns.
@@ -106,11 +109,10 @@ const rounds = (function () {
     '.rvSecond { padding: 6px 8px; background: #e8f0fe; border: 1px solid #aecbfa; border-radius: 4px; color: #174ea6 }',
     '.rvSecond .rvHead { font-weight: 600 }',
     '.rvBar.rvTheirs button.rvMain { background: #fff; border-color: #999; color: #333 } .rvBar.rvTheirs .rvButtons button { font-size: 11px; padding: 1px 7px }',
-    // A change to the rules of approval must not look like any other (Doug 2026-12-23): see rulesBox.
-    '.rvRules { padding: 10px 12px; background: #fce8e6; border: 2px solid #c5221f; border-radius: 6px; color: #7a1410 }',
-    '.rvRules .rvHead { font-size: 15px; font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
-    '.rvBar.rvRuled { background: #fff5f4; border-bottom: 2px solid #c5221f } .rvBar.rvRuled button.rvMain, #planPanel.rvRuled button.rvMain { background: #c5221f; border-color: #c5221f }',
-    '#planPanel.rvRuled { border: 2px solid #c5221f }',
+    // A change to the rules of approval has a warning (Doug 2026-12-23), but the question and its button look as always: a
+    // red one was not recognized as that of a commit (2026-12-24). See rulesBox.
+    '.rvRules { padding: 6px 10px; background: #fef7e0; border: 1px solid #f9ab00; border-radius: 4px; color: #5f4300 }',
+    '.rvRules .rvHead { font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
     '.rvPast { color: #555 } .rvPast summary { cursor: pointer } .rvPast div { white-space: pre-wrap; max-height: 40vh; overflow-y: auto; padding: 4px 0 4px 14px }',
     // The notices, which stay until the person closes them: see tell.
     '#roundNotices { position: fixed; right: 8px; bottom: 48px; width: min(380px, 92vw); z-index: 77; display: flex; flex-direction: column; gap: 6px; font: 13px/1.45 system-ui, sans-serif }',
@@ -325,7 +327,7 @@ const rounds = (function () {
     if (rules.length === 0) return null
     const box = element('div', undefined, 'rvRules')
     box.setAttribute('role', 'alert')
-    box.appendChild(element('div', '\u26a0 Stop and look: this changes the reviewer, or how commits are approved', 'rvHead'))
+    box.appendChild(element('div', '\u26a0 This changes the reviewer, or how commits are approved', 'rvHead'))
     box.appendChild(element('div', plan ? 'Only you can approve its commit, too. It will change:' : 'Only you can approve it: the second chat cannot. Before you do, see what it changes about who may commit, in:'))
     const list = box.appendChild(element('ul'))
     rules.forEach(function (rule) { list.appendChild(element('li', rule)) })
@@ -682,7 +684,7 @@ const rounds = (function () {
       buttons.appendChild(b)
     }
     const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.rules)
-    add((ruled ? 'Approve this change to the rules, and commit to ' : 'Approve & commit to ') + whereTo(round), 'approved', true)
+    add('Approve & commit to ' + whereTo(round), 'approved', true)
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
@@ -698,8 +700,13 @@ const rounds = (function () {
       bar.prepend(ruled)
     } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
     else if (typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
+    const asks = element('div', 'Commit this to ' + whereTo(round) + '?', 'rvAsk')
+    asks.setAttribute('role', 'heading')
+    asks.setAttribute('aria-level', '2')
+    asks.appendChild(element('div', round.goal))
+    bar.prepend(asks)
     view.querySelector('.dvHead').after(bar)
-    titled(may ? 'Second chat reviews' : ruled ? 'CHANGES THE REVIEWER' : 'Review ready')
+    titled(may ? 'Second chat reviews' : 'Commit this?')
     if (may && !ruled) reviewer.prepare()
     return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
   }
@@ -1128,7 +1135,7 @@ const rounds = (function () {
           const shown = await showReview(current())
           if (!shown.ok) return shown
           // Not when the page shows it again after a load. A second chat that has it tells the person itself.
-          if (shown.ruled) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'CHANGES THE REVIEWER')
+          if (shown.ruled) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'Commit this?')
           else if (shown.second && !shown.theirs) tell('needed', 'This review is for you to answer: ' + round.goal)
           else if (!shown.theirs) after.chime()
           if (shown.check) {
