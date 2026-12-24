@@ -301,15 +301,15 @@ const tsTest = (function () {
     goOn()
     const timing = { build: Math.round(performance.now() - began) }
     note('Running ' + names.length + (names.length === 1 ? ' test file …' : ' test files …'))
-    const needFiles = /["'](node:)?fs(\/promises)?["']/
-    built.jobs.forEach(function (job) { job.files = needFiles.test(decode(files[job.name])) })
+    // A test gets the project's files when something that it loads has fs: itself, a helper, or a setup file.
+    built.jobs.forEach(function (job) { job.files = job.parts.some(function (part) { return built.texts[part].includes('globalThis.gocoderFs') }) })
 
     if (frame) frame.remove()
     const box = frame = document.createElement('iframe')
     box.setAttribute('sandbox', 'allow-scripts') // without allow-same-origin: see above
     box.setAttribute('aria-hidden', 'true')
     box.tabIndex = -1
-    box.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 1024px; height: 768px; border: 0' // as large as the page of jsdom
+    box.style.cssText = 'position: fixed; left: 0; top: 0; width: 1024px; height: 768px; border: 0; opacity: 0; pointer-events: none; z-index: -1' // as large as the page of jsdom, and in the window: see openPreview in self.js
     const results = []
     const limit = options.timeout === undefined ? TEST_LIMIT : options.timeout
     try {
@@ -491,7 +491,7 @@ function testHost() {
           const hear = function (e) { if (e.source === frame.contentWindow) on(e.data, function (m) { frame.contentWindow.postMessage(m, '*') }) }
           addEventListener('message', hear)
           end = function () { removeEventListener('message', hear); frame.remove() }
-          frame.style.cssText = 'width: 1024px; height: 768px; border: 0'
+          frame.style.cssText = 'position: fixed; left: 0; top: 0; width: 1024px; height: 768px; border: 0'
           frame.srcdoc = page
           document.body.appendChild(frame)
         } else {

@@ -132,7 +132,8 @@ test('a deploy that the person started is followed until it is live, failed, or 
   t.after(function () { return deploys.watch(null) })
   let runs = []
   let ok = true
-  t.stub(window, 'fetch', async function () { return { ok: ok, json: async function () { return { workflow_runs: runs } } } })
+  let status = 404
+  t.stub(window, 'fetch', async function () { if (ok === null) throw new TypeError('Failed to fetch'); return { ok: ok, status: ok ? 200 : status, json: async function () { return { workflow_runs: runs } } } })
   const run = function (status, conclusion) { return { head_sha: 'abcdef1', html_url: 'https://github.com/o/r/actions/runs/2', created_at: new Date().toISOString(), status: status, conclusion: conclusion } }
   const start = function () { return deploys.watch({ repo: 'o/r', to: 'deploy/test', commit: 'abcdef1', at: Date.now(), site: '' }) }
   await start()
@@ -156,4 +157,20 @@ test('a deploy that the person started is followed until it is live, failed, or 
   ok = false
   await deploys.look()
   t.deepEqual([told[2][0], /cannot see how it goes.*o\/r\/actions/.test(told[2][1])], ['needed', true])
+  // A question without an answer, or too many of them for GitHub, is asked again.
+  await start()
+  ok = null
+  await deploys.look()
+  ok = false
+  status = 403
+  for (let i = 0; i < 8; i++) await deploys.look()
+  t.equal(told.length, 3, 'it is still followed')
+  ok = true
+  runs = [run('completed', 'success')]
+  await deploys.look()
+  t.equal(told[3][0], 'live')
+  await start()
+  ok = null
+  for (let i = 0; i < 10; i++) await deploys.look()
+  t.equal(told[4][0], 'needed', 'not for ever')
 })

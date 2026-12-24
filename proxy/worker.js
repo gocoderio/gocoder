@@ -12,7 +12,7 @@
 
 const MAX_BYTES = 100 * 1024 * 1024 // of one response
 const MAX_REDIRECTS = 5
-const METHODS = ['GET', 'HEAD', 'POST']
+const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
 
 // Sites the proxy does not fetch from, with their subdomains. Add one here when a site complains.
 // gocoder.io is here so that the proxy cannot be made to call itself.
@@ -107,7 +107,7 @@ async function proxy(request, env) {
       body = null
       headers.delete('Content-Type')
     }
-    if (body) throw new Refused(502, 'that site redirects a POST request: send it to the new address')
+    if (body) throw new Refused(502, 'that site redirects a ' + method + ' request: send it to the new address')
     target = next
   }
 }

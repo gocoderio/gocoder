@@ -10,7 +10,7 @@
 // and then fileStore.changed() when something else than a file has changed (what is open).
 const fileStore = (function () {
   const ROOT = '/home'
-  const IGNORE = /\/zz_gocoder_main\.go$/ // gocoder.go adds it to a program's folder while the program loads
+  const IGNORE = /\/zz_gocoder_(main\.go|wails\.go|embed\.txt)$/ // gocoder.go and wails.go add them to a program's folder while it loads: see removeHelpers
   const DELAY = 300 // how many milliseconds after a change it is saved
 
   let db = null            // the database, or null when the browser does not give us one

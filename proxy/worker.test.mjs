@@ -180,10 +180,23 @@ test('limits the requests of each visitor', async function () {
   assert.deepEqual(visitors, ['2001:db8:1:2', '2001:db8:1:2', '2001:db8:0:0', '192.0.2.7'])
 })
 
-test('only GET, HEAD and POST', async function () {
-  for (const method of ['PUT', 'DELETE', 'PATCH']) {
-    assert.equal((await ask('https://example.com/', { method })).status, 405, method)
+test('passes on PUT, PATCH and DELETE, and no other methods', async function () {
+  sites['https://example.com/'] = () => new Response('ok')
+  for (const method of ['PUT', 'PATCH', 'DELETE']) {
+    assert.equal((await ask('https://example.com/', { method, body: 'a=1' })).status, 200, method)
+    assert.deepEqual([sent.at(-1).method, sent.at(-1).body], [method, 'a=1'])
   }
+  sent.length = 0
+  assert.equal((await ask('https://example.com/', { method: 'PROPFIND' })).status, 405)
+  assert.equal(sent.length, 0)
+  const asked = await ask('https://example.com/', { method: 'OPTIONS' })
+  assert.match(asked.headers.get('Access-Control-Allow-Methods'), /PUT, PATCH, DELETE/)
+})
+
+test('a redirected PUT is not sent on with its body', async function () {
+  sites['https://example.com/old'] = () => new Response(null, { status: 302, headers: { Location: '/new' } })
+  assert.equal((await ask('https://example.com/old', { method: 'PUT', body: 'a=1' })).status, 502)
+  assert.equal(sent.length, 1)
 })
 
 test('answers the question a browser asks first', async function () {

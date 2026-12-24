@@ -43,3 +43,45 @@ test('a window passes messages between its page and the program, and tells when 
   gocoder.web.close()
   t.equal(got[got.length - 1], 'Close')
 })
+
+// openWindow opens the window of an app for a test, as its Go program does, while a program runs.
+async function openWindow(t, name, receive) {
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, { 'wails.json': '{}', 'main.go': 'package main\n', 'frontend/index.html': '<p>' + name + '</p>' })
+  const folder = PROJECTS + '/' + name + '/frontend'
+  const was = running
+  running = 1
+  t.after(function () { running = was; webPage.window.close(folder); gocoder.web.close(); return gocoder.projects.remove(name) })
+  return { folder: folder, open: function () { return webPage.window.open(folder, { title: 'My app', script: '', receive: receive }) } }
+}
+
+test('a window stays while its app does not let it close, and goes when the app ends', async function (t) {
+  const got = []
+  const w = await openWindow(t, 'jstest-wails-stay', function (text) { got.push(text) })
+  await w.open()
+  document.querySelector('#codePageTabs .wpClose').click()
+  t.equal(got[got.length - 1], 'Close', 'the app is asked')
+  t.ok(document.querySelector('#webPage iframe'), 'and has not said yes')
+  webPage.window.close(w.folder)
+  t.equal(document.querySelector('#webPage'), null)
+})
+
+test('an app that ends while its page is built shows no window', async function (t) {
+  const w = await openWindow(t, 'jstest-wails-early', function () {})
+  const opening = w.open().then(function () { return 'opened' }, function (err) { return err.kind })
+  webPage.window.close(w.folder)
+  t.equal(await opening, 'stopped')
+  t.equal(document.querySelector('#webPage'), null)
+})
+
+test('removeHelpers takes away what a run leaves when GoCoder stops, and nothing of the person', async function (t) {
+  const name = 'jstest-helpers'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, { 'main.go': 'package main\n', 'gocoder.txt': 'mine' })
+  t.after(function () { return gocoder.projects.remove(name) })
+  const dir = '/' + PROJECTS + '/' + name
+  for (const file of ['zz_gocoder_main.go', 'zz_gocoder_wails.go', 'frontend/dist/zz_gocoder_embed.txt', 'zz_gocoder_test/zz_gocoder_main.go']) easyfs.writeFile(dir + '/' + file, 'x')
+  removeHelpers(dir)
+  t.deepEqual(filesIn(dir).map(function (path) { return path.slice(dir.length + 1) }).sort(), ['gocoder.txt', 'main.go'])
+  t.ok(!easyfs.exists(dir + '/frontend'), 'and the folders that it made')
+})

@@ -5,13 +5,15 @@
 // project sets it up is in commit/README.md and web/llms.txt.
 const deploys = (function () {
   const WATCH = 'gocoder.deploy' // in sessionStorage: the deploy that runs, as this tab can load again
-  const EVERY = 40000            // milliseconds between two questions to GitHub, which takes 60 an hour from a page
+  const EVERY = 65000            // milliseconds between two questions to GitHub, which takes 60 an hour from a page
+  const MISSES = 10              // so many questions in a row without an answer, and it is not asked again
   const LONGEST = 45 * 60000     // then nothing more is asked
   const ownTab = window.top === window
   let groups = [] // { repo, targets } of the open project, and of GoCoder itself
   let panel = null
   let watched = null
   let timer = null
+  let misses = 0 // the questions about the deploy without an answer, in a row
   let asking = null // the frame of commit.gocoder.io that asks the person, while it shows
   let selfTexts = null // the promise of GoCoder's own workflow: its project here does not have it
 
@@ -74,6 +76,15 @@ const deploys = (function () {
       const response = await fetch('https://api.github.com/repos/' + path, { cache: 'no-store' })
       return response.ok ? await response.json() : null
     } catch (err) { return null }
+  }
+  // runsOf gives the runs of a deploy: { runs }, or { hidden: true } when GitHub does not show them, as of a private
+  // repository, or {} when there was no answer this time, such as without a network.
+  async function runsOf(deploy) {
+    try {
+      const response = await fetch('https://api.github.com/repos/' + deploy.repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(deploy.to), { cache: 'no-store' })
+      if (response.ok) return { runs: await response.json() }
+      return { hidden: response.status === 404 || response.status === 401 }
+    } catch (err) { return {} }
   }
   const commitOf = function (repo, branch) {
     return github('read', { repo: repo, ref: branch, only: ['.none'] }, 30000).then(function (got) { return got.commit }, function () { return null })
@@ -275,6 +286,7 @@ const deploys = (function () {
   // watch follows a deploy that the person started, and says how it ended.
   function watch(deploy) {
     watched = deploy
+    misses = 0
     if (ownTab) try { if (deploy) sessionStorage.setItem(WATCH, JSON.stringify(deploy)); else sessionStorage.removeItem(WATCH) } catch (err) {}
     clearTimeout(timer)
     if (deploy) timer = setTimeout(look, self.first)
@@ -283,17 +295,18 @@ const deploys = (function () {
   async function look() {
     const deploy = watched
     if (!deploy) return
-    const answer = await asked(deploy.repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(deploy.to))
+    const answer = await runsOf(deploy)
     if (watched !== deploy) return
+    misses = answer.runs ? 0 : misses + 1
     const name = deploy.to.slice(7)
     const page = 'https://github.com/' + deploy.repo + '/actions'
-    const found = together(answer, deploy.commit, deploy.at - 120000)
+    const found = together(answer.runs, deploy.commit, deploy.at - 120000)
     if (found && !found.running) {
       if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''))
       else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url)
       return watch(null)
     }
-    if (!answer || Date.now() - deploy.at > LONGEST) {
+    if (answer.hidden || misses >= MISSES || Date.now() - deploy.at > LONGEST) {
       rounds.tell('needed', 'The deploy of ' + deploy.repo + ' to ' + name + ' was started, and GoCoder cannot see how it goes.', 'GitHub shows it: ' + page)
       return watch(null)
     }

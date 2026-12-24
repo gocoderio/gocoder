@@ -24,6 +24,7 @@ import (
 const (
 	wailsModule = "github.com/wailsapp/wails/v2"
 	wailsFile   = "zz_gocoder_wails.go"
+	embedFile   = "zz_gocoder_embed.txt" // in a folder that the program embeds and that is not there
 )
 
 // goPackage is the parsed files of a package that are for this system, without its tests.
@@ -116,7 +117,7 @@ func missingEmbeds(program goPackage, dir string) []string {
 					}
 					name := dir + "/" + pathpkg.Clean(pattern)
 					if _, err := dfs.Stat(name); err != nil && within(name, dir) {
-						names = append(names, name+"/gocoder.txt")
+						names = append(names, name+"/"+embedFile)
 					}
 				}
 			}

@@ -1817,10 +1817,7 @@ async function runProgram(dir, buttonName, args, timeout, live, input, own) {
     const engine = go2
     const crash = engineEnd.then(async function (reason) {
       await engineReady // it has started again
-      for (const helper of ['zz_gocoder_main.go', 'zz_gocoder_test']) { // see gocoder.go and testrun.go
-        const path = '/' + trimSlashes(dir) + '/' + helper
-        if (easyfs.exists(path)) easyfs.remove(path)
-      }
+      removeHelpers(dir)
       const printed = function (name) {
         const path = '/tmp/run/' + name
         return easyfs.exists(path) ? easyfs.readTextFile(path) : ''

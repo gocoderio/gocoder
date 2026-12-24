@@ -153,6 +153,27 @@ function configsOf() {
   })
 }
 
+// configsReady is configsOf once the packages that the configs extend are here, such as @tsconfig/node20.
+async function configsReady(note) {
+  for (;;) {
+    wanted = new Set()
+    let configs, problem
+    try { configs = configsOf() } catch (err) { problem = err }
+    if (wanted.size === 0) {
+      if (problem) throw problem
+      return configs
+    }
+    await getWanted(note)
+  }
+}
+
+// getWanted gets the packages that TypeScript looked for. place.problem says why one cannot be had.
+async function getWanted(note) {
+  const list = Array.from(wanted)
+  note(list.map(function (dir) { return store.places.get(dir).name }))
+  await Promise.all(list.map(function (dir) { return store.load(dir).catch(function () {}) }))
+}
+
 // checkConfig checks the files of one config, and resolves to TypeScript's diagnostics.
 async function checkConfig(config, note) {
   const host = hostFor(config.options)
@@ -164,9 +185,7 @@ async function checkConfig(config, note) {
   let builder = create(same ? old.builder : undefined)
   // TypeScript cannot wait for a package, so it tries again when those that it looked for are here.
   while (wanted.size > 0) {
-    const list = Array.from(wanted)
-    note(list.map(function (dir) { return store.places.get(dir).name }))
-    await Promise.all(list.map(function (dir) { return store.load(dir).catch(function () {}) })) // place.problem says why
+    await getWanted(note)
     wanted = new Set()
     builder = create(undefined)
   }
@@ -218,8 +237,9 @@ async function check(message) {
   }
   await useTypeScript(message.typescript.version, message.typescript.integrity)
   const errors = [], checked = new Set(), seen = new Set()
-  for (const config of configsOf()) {
-    const result = await checkConfig(config, function (names) { postMessage({ getting: names }) })
+  const note = function (names) { postMessage({ getting: names }) }
+  for (const config of await configsReady(note)) {
+    const result = await checkConfig(config, note)
     result.files.forEach(function (name) { checked.add(name) })
     result.found.forEach(function (d) {
       const error = describe(d), id = JSON.stringify(error)

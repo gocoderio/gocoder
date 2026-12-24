@@ -84,3 +84,26 @@ test('vi.stubEnv sets import.meta.env, for the test and the code it imports, and
   t.equal(got.passed, 3)
 })
 
+
+test('a test reads files through a helper, and through a setup file', async function (t) {
+  const project = await tsProject(t, { 'fixtures/a.json': '{"n":1}', 'src/load.ts': 'import { readFileSync } from "node:fs"\nexport const load = (name: string) => JSON.parse(readFileSync("fixtures/" + name, "utf8"))\n',
+    'src/a.test.ts': 'import { expect, it } from "vitest"\nimport { load } from "./load"\nit("reads", () => { expect(load("a.json")).toEqual({ n: 1 }) })\n' })
+  const got = await gocoder.web.test({ project: project })
+  t.deepEqual(got.failures, [])
+  t.equal(got.passed, 1)
+  const other = await tsProject(t, { 'fixtures/a.json': '{"n":1}', 'vitest.config.ts': 'import { defineConfig } from "vitest/config"\nexport default defineConfig({ test: { setupFiles: ["./setup.ts"] } })\n',
+    'setup.ts': 'import { readFileSync } from "node:fs"\n;(globalThis as any).fixture = readFileSync("fixtures/a.json", "utf8")\n', 'a.test.ts': 'import { expect, it } from "vitest"\nit("has it", () => { expect((globalThis as any).fixture).toBe("{\\"n\\":1}") })\n' })
+  t.deepEqual((await gocoder.web.test({ project: other })).failures, [])
+})
+
+test('timers in the pages of tests run at their own speed, also with several at once', async function (t) {
+  const one = '// @vitest-environment jsdom\nimport { expect, it } from "vitest"\nit("timers", async () => {\n  const began = performance.now()\n  for (let i = 0; i < 6; i++) await new Promise(r => setTimeout(r, 20))\n  expect(performance.now() - began).toBeLessThan(1500)\n})\n'
+  const project = await tsProject(t, { 'a.test.ts': one, 'b.test.ts': one, 'c.test.ts': one })
+  t.deepEqual((await gocoder.web.test({ project: project })).failures, [])
+})
+
+test('check gets the package that tsconfig.json extends', async function (t) {
+  const project = await tsProject(t, { 'package.json': '{ "devDependencies": { "@tsconfig/node20": "20.1.4" } }', 'tsconfig.json': '{ "extends": "@tsconfig/node20/tsconfig.json", "compilerOptions": { "types": [] } }', 'a.ts': 'export const f = (x) => x\n' })
+  const got = await gocoder.web.check({ project: project })
+  t.deepEqual(got.errors.map(function (e) { return e.code }), ['TS7006'], 'only what its option strict finds: ' + JSON.stringify(got.errors))
+})

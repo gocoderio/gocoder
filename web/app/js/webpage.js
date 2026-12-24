@@ -82,21 +82,32 @@ function aliasesOf(files) {
   return []
 }
 
+// packageOf gives the package that package.json means by name, { name, version }, or null. With npm: it is
+// another one than its name says: "foo": "npm:bar@^1.2.0" is bar.
+function packageOf(name, versions) {
+  if (!Object.prototype.hasOwnProperty.call(versions, name)) return null
+  const alias = /^npm:((?:@[^/]+\/)?[^@/]+)(?:@(.*))?$/.exec(versions[name])
+  return alias ? { name: alias[1], version: alias[2] || 'latest' } : { name: name, version: versions[name] }
+}
+
 // packageAddress gives where the page gets an npm package, such as react-dom/client, in the version of
 // package.json. All packages must use the same React, or its hooks fail, so each is asked to use the project's.
 // bundled are the names of packages that esm.sh gives bundled, as they need require otherwise: see showFolder.
 // pins, from lockedVersionsOf, are the versions that npm installed of the package's own dependencies.
 function packageAddress(path, versions, bundled, pins) {
   const m = /^((?:@[^/]+\/)?[^/]+)(\/.*)?$/.exec(path)
-  const version = m && Object.prototype.hasOwnProperty.call(versions, m[1]) ? versions[m[1]] : undefined
-  if (version === undefined) return null
+  const is = m && packageOf(m[1], versions)
+  if (!is) return null
+  const start = PACKAGE_SITE + is.name + '@' + encodeURIComponent(is.version) + (m[2] || '')
   const own = pins && pins[m[1]] ? pins[m[1]] : {}
   const pinned = Object.keys(own).map(function (name) { return name + '@' + encodeURIComponent(own[name]) })
-  if (bundled && bundled.has(m[1])) return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') + '?bundle'
+  if (bundled && bundled.has(is.name)) return start + '?bundle'
   const shared = ['react', 'react-dom'].filter(function (name) { return name !== m[1] && m[1] !== 'react' && versions[name] })
   // React and React DOM stay last, so a package with no pins keeps the address it had.
-  const deps = pinned.sort().concat(shared.map(function (name) { return name + '@' + encodeURIComponent(versions[name]) }))
-  return PACKAGE_SITE + m[1] + '@' + encodeURIComponent(version) + (m[2] || '') + (deps.length > 0 ? '?deps=' + deps.join(',') : '')
+  const reacts = shared.map(function (name) { return Object.assign({ as: name }, packageOf(name, versions)) })
+  const deps = pinned.sort().concat(reacts.map(function (p) { return p.name + '@' + encodeURIComponent(p.version) }))
+  const others = reacts.filter(function (p) { return p.as !== p.name }).map(function (p) { return p.as + ':' + p.name }) // such as Preact for React
+  return start + (others.length > 0 ? '?alias=' + others.join(',') + '&deps=' + deps.join(',') : deps.length > 0 ? '?deps=' + deps.join(',') : '')
 }
 
 // browserEntry gives the file for browsers of the entry of a package, such as "browser.js", as Vite
@@ -168,7 +179,7 @@ function envOf(files) {
 //
 // siteRoutesOf gives the functions, the exact addresses first: functions/api/hello.ts is /api/hello, an
 // index file its folder, [id] one part of the path and [[path]] the rest of it. Files and folders that
-// start with _ are helpers, as for Pages, and tests are left out.
+// start with _ are helpers, as for Pages, and tests are left out: siteMiddlewareOf has functions/_middleware.ts.
 function siteRoutesOf(files) {
   const routes = []
   Object.keys(files).forEach(function (name) {
@@ -188,6 +199,15 @@ function siteRoutesOf(files) {
   return routes.sort(function (a, b) { return a.rank - b.rank || b.parts.length - a.parts.length || (a.path < b.path ? -1 : 1) })
 }
 
+// siteMiddlewareOf gives the files _middleware of the functions, which run before those of their folder and of
+// the folders in it, the outermost first.
+function siteMiddlewareOf(files) {
+  return Object.keys(files).map(function (name) {
+    const m = /^functions\/((?:.+\/)?)_middleware\.(?:ts|tsx|js|jsx|mjs)$/.exec(name)
+    return m && { file: name, path: '/' + m[1].replace(/\/$/, ''), parts: m[1].split('/').filter(Boolean) }
+  }).filter(Boolean).sort(function (a, b) { return a.parts.length - b.parts.length })
+}
+
 // siteEnvOf is the env of the functions: the lines of .dev.vars, as for wrangler, and what the page
 // itself has from .env, by its name without VITE_ (VITE_SUPABASE_URL is also SUPABASE_URL). Nothing
 // else of .env: what is not VITE_ there is not for a page. The values are in the page, as the
@@ -200,39 +220,59 @@ function siteEnvOf(files) {
 }
 
 // inSite runs in the page, with the functions as modules: it gives inPage's fetch gocoderSite, which
-// answers a request to the page's own site with the function for its path, or null when there is none.
-function inSite(routes, env) {
+// answers a request to the page's own site with the function for its path. It gives null when there is none, or
+// a promise of null when only middleware ran, which did not answer itself.
+function inSite(routes, middleware, env) {
   const tell = function (err) { console.error(String(err && err.stack || err)) }
+  // match gives the parameters of a path that parts fits, or null. With inside, parts is a folder above it.
+  const match = function (parts, segments, inside) {
+    const params = {}
+    let at = 0
+    for (const part of parts) {
+      if (/^\[\[\w+\]\]$/.test(part)) { params[part.slice(2, -2)] = segments.slice(at); at = segments.length; continue }
+      if (at >= segments.length) return null
+      if (/^\[\w+\]$/.test(part)) params[part.slice(1, -1)] = segments[at]
+      else if (part !== segments[at]) return null
+      at++
+    }
+    return inside || at === segments.length ? params : null
+  }
+  // handlersOf gives the functions of a module for a method: one, or a list that runs in order.
+  const handlersOf = function (module, method) {
+    const found = module['onRequest' + method[0] + method.slice(1).toLowerCase()] || module.onRequest
+    return [].concat(found || []).filter(function (f) { return typeof f === 'function' })
+  }
   window.gocoderSite = function (request) {
     const segments = new URL(request.url).pathname.split('/').filter(Boolean).map(function (s) { try { return decodeURIComponent(s) } catch (err) { return s } })
-    for (const route of routes) {
-      const params = {}
-      let at = 0
-      let fits = true
-      for (const part of route.parts) {
-        if (/^\[\[\w+\]\]$/.test(part)) { params[part.slice(2, -2)] = segments.slice(at); at = segments.length; continue }
-        if (at >= segments.length) { fits = false; break }
-        if (/^\[\w+\]$/.test(part)) params[part.slice(1, -1)] = segments[at]
-        else if (part !== segments[at]) { fits = false; break }
-        at++
-      }
-      if (!fits || at !== segments.length) continue
-      const method = request.method.toUpperCase()
-      const handler = route.module['onRequest' + method[0] + method.slice(1).toLowerCase()] || route.module.onRequest
-      if (typeof handler !== 'function') return Promise.resolve(new Response('Method Not Allowed', { status: 405 }))
+    const method = request.method.toUpperCase()
+    const steps = []
+    const add = function (from, params) { handlersOf(from.module, method).forEach(function (run) { steps.push({ run: run, from: from, params: params }) }) }
+    middleware.forEach(function (one) { const params = match(one.parts, segments, true); if (params) add(one, params) })
+    const route = routes.find(function (one) { return match(one.parts, segments) })
+    const before = steps.length
+    if (route) add(route, match(route.parts, segments))
+    if (!route && before === 0) return null
+    const nothing = route && steps.length === before ? new Response('Method Not Allowed', { status: 405 }) : new Response('Not Found', { status: 404 })
+    let data = {} // one for all of them: middleware puts there what the function needs, such as who signed in
+    const own = Object.assign({}, env)
+    let failed = '' // the file that threw first
+    const step = async function (i, request) {
+      if (i === steps.length) return nothing
+      const one = steps[i]
       const context = {
-        request: request, env: Object.assign({}, env), params: params, data: {}, functionPath: route.path,
+        request: request, env: own, params: one.params, functionPath: one.from.path,
+        get data() { return data }, set data(value) { data = value },
         // What a function does after it has returned, such as the rest of a slow answer.
-        waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { tell(route.file + ' failed after its answer: ' + (err && err.stack || err)) }) },
+        waitUntil: function (promise) { Promise.resolve(promise).catch(function (err) { tell(one.from.file + ' failed after its answer: ' + (err && err.stack || err)) }) },
         passThroughOnException: function () {},
-        next: function () { return Promise.resolve(new Response('Not Found', { status: 404 })) },
+        next: function (input, init) { return step(i + 1, input === undefined ? request : new Request(typeof input === 'string' ? new URL(input, request.url).href : input, init)) },
       }
-      return Promise.resolve().then(function () { return handler(context) }).catch(function (err) {
-        tell(route.file + ' threw: ' + (err && err.stack || err))
-        return new Response(String(err && err.message || err), { status: 500 })
-      })
+      try { return await one.run(context) } catch (err) { failed = failed || one.from.file; throw err }
     }
-    return null
+    return step(0, request).then(function (response) { return !route && response === nothing ? null : response }, function (err) {
+      tell(failed + ' threw: ' + (err && err.stack || err))
+      return new Response(String(err && err.message || err), { status: 500 })
+    })
   }
 }
 
@@ -668,11 +708,13 @@ function inBackend(config) {
     const run = event.data.run
     if (!run) return
     let answer
+    let loaded = false
     try {
       if (run.code) await load(run.name, run.code)
       else await chain.catch(function () {})
       const handler = handlers[run.name]
       if (typeof handler !== 'function') throw new Error('its script did not call serve, or did not load')
+      loaded = true
       const response = await handler(new Request(run.url, { method: run.method, headers: run.headers, body: /^(GET|HEAD)$/i.test(run.method) ? undefined : run.body }), { remoteAddr: { transport: 'tcp', hostname: '127.0.0.1', port: 0 } })
       // A stream of events, such as a function that says how far it is, goes on in parts as it comes: it was
       // held until its end, so a search said "Searching the matter…" for a minute (Doug 2026-12-16).
@@ -696,7 +738,7 @@ function inBackend(config) {
       console.error('supabase/functions/' + run.name + ' threw: ' + show(err))
       answer = { status: 500, statusText: '', headers: [['content-type', 'text/plain; charset=utf-8']], body: new TextEncoder().encode(String(err && err.message || err)).buffer }
     }
-    tell({ answer: Object.assign({ id: run.id }, answer) })
+    tell({ answer: Object.assign({ id: run.id, unloaded: !loaded }, answer) })
   })
   tell({ ready: true })
 }
@@ -800,7 +842,7 @@ function lockedVersionsOf(files, versions) {
           from = from.slice(0, up)
         }
         if (!found && at('node_modules/' + dep)) found = 'node_modules/' + dep
-        if (!found || !exact(at(found))) return
+        if (!found || !exact(at(found)) || at(found).name && at(found).name !== dep) return // an npm: alias cannot be pinned by its name
         if (!(dep in pins) && Object.keys(pins).length < MAX_PINS) pins[dep] = at(found).version
         if (!seen.has(found)) { seen.add(found); queue.push(found) }
       })
@@ -810,8 +852,9 @@ function lockedVersionsOf(files, versions) {
   }
   Object.keys(versions).forEach(function (name) {
     const locked = lockedOf(name)
-    if (locked && lockFits(versions[name], locked)) {
-      out.versions[name] = locked
+    const is = packageOf(name, versions)
+    if (locked && lockFits(is.version, locked)) {
+      out.versions[name] = is.name === name ? locked : 'npm:' + is.name + '@' + locked
       out.pins[name] = pinsOf(name)
     } else out.unlocked.push(name)
   })
@@ -898,10 +941,11 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
           let address = packageAddress(wanted, versions, bundled, locked.pins)
           // A package's entry for browsers, when it has one: "rehype-mathjax" is rehype-mathjax/browser.js.
           const bare = /^(?:@[^/]+\/)?[^/@]+$/.test(wanted)
-          const entry = address !== null && bare && args.kind !== 'import-rule' ? await browserEntry(wanted, versions[wanted]) : null
+          const is = bare ? packageOf(wanted, versions) : null
+          const entry = address !== null && bare && args.kind !== 'import-rule' ? await browserEntry(is.name, is.version) : null
           if (entry) address = packageAddress(wanted + '/' + entry, versions, bundled, locked.pins)
           // An old-style package comes through a module of require, whose names esbuild gives to imports, as Vite.
-          if (address !== null && bare && args.kind !== 'import-rule' && await oldStyle(wanted, versions[wanted])) {
+          if (address !== null && bare && args.kind !== 'import-rule' && await oldStyle(is.name, is.version)) {
             packages.add(address)
             return { path: address, namespace: 'package-require' }
           }
@@ -960,7 +1004,7 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
   const warnings = made.warnings.map(problem)
   // Packages not built with the lock's version say so: their page may differ from what npm builds.
   if (locked.problem) warnings.push({ file: 'package-lock.json', line: null, column: null, message: locked.problem })
-  const loose = locked.unlocked.filter(function (name) { return packages.has(packageAddress(name, versions, bundled)) || Array.from(packages).some(function (a) { return a.indexOf('/' + name + '@') !== -1 }) })
+  const loose = locked.unlocked.filter(function (name) { return packages.has(packageAddress(name, versions, bundled)) || Array.from(packages).some(function (a) { return a.indexOf('/' + packageOf(name, versions).name + '@') !== -1 }) })
   if (files['package-lock.json'] !== undefined && loose.length > 0) {
     warnings.push({ file: 'package-lock.json', line: null, column: null, message: loose.length + (loose.length === 1 ? ' package is' : ' packages are') + ' not built with the version of package-lock.json, which is missing or no longer fits package.json (run npm install): ' + loose.join(', ') })
   }
@@ -989,13 +1033,15 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
   // The site's own functions, when the project has them: see siteRoutesOf. They are a script of the page.
   let site = ''
   const routes = siteRoutesOf(files)
-  if (routes.length > 0) {
+  const middleware = siteMiddlewareOf(files)
+  if (routes.length + middleware.length > 0) {
+    const all = routes.concat(middleware)
+    const listed = function (from) { return '[' + from.map(function (one) { return '{ file: ' + JSON.stringify(one.file) + ', path: ' + JSON.stringify(one.path) + ', parts: ' + JSON.stringify(one.parts) + ', module: f' + all.indexOf(one) + ' }' }).join(', ') + ']' }
     try {
       const made = await tool.build({
         stdin: {
-          contents: routes.map(function (route, i) { return 'import * as f' + i + ' from ' + JSON.stringify('/' + route.file) }).join('\n') + '\n(' + inSite + ')([' +
-            routes.map(function (route, i) { return '{ file: ' + JSON.stringify(route.file) + ', path: ' + JSON.stringify(route.path) + ', parts: ' + JSON.stringify(route.parts) + ', module: f' + i + ' }' }).join(', ') +
-            '], ' + JSON.stringify(siteEnvOf(files)) + ')\n',
+          contents: all.map(function (one, i) { return 'import * as f' + i + ' from ' + JSON.stringify('/' + one.file) }).join('\n') + '\n(' + inSite + ')(' +
+            listed(routes) + ', ' + listed(middleware) + ', ' + JSON.stringify(siteEnvOf(files)) + ')\n',
           sourcefile: 'index.html', loader: 'js',
         },
         bundle: true, write: false, outdir: '/', format: 'esm', target: 'es2022', logLevel: 'silent', charset: 'utf8', plugins: [plugin],
@@ -1004,7 +1050,7 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
     } catch (err) {
       if (!err.errors) throw err
       const first = problem(err.errors[0])
-      warnings.push(Object.assign(first, { message: 'the functions of the site do not run here, so its own addresses, such as ' + routes[0].path + ', fail: ' + first.message }))
+      warnings.push(Object.assign(first, { message: 'the functions of the site do not run here, so its own addresses, such as ' + all[0].path + ', fail: ' + first.message }))
     }
   }
   // The project's Supabase functions, when it runs them here: the page is told which requests are theirs.
@@ -1245,7 +1291,7 @@ function inPage(config) {
     if (window.gocoderSite) {
       let served = null
       try { served = window.gocoderSite(input instanceof Request ? new Request(input, init) : new Request(new URL(address, document.baseURI).href, init)) } catch (err) { return Promise.reject(err) }
-      if (served) return served
+      if (served) return served.then(function (answer) { if (answer) return answer; throw new TypeError(refuse(path)) })
     }
     return Promise.reject(new TypeError(refuse(path)))
   }
@@ -1427,6 +1473,17 @@ const webPage = (function () {
         edge.sent.add(name)
       })
       if (!answer.stream) edge.parts.delete(id)
+      // It did not load, such as when a package could not be had: the next request loads it again. A browser
+      // keeps that a module failed for as long as the frame is there, so that gets a new one, once no other
+      // function is at work in it.
+      if (answer.unloaded) {
+        edge.sent.delete(name)
+        if (edge.waiting.size === 0 && edge.parts.size === 0 && edge.frame) {
+          edge.frame.remove()
+          edge.frame = null
+          edge.sent.clear()
+        }
+      }
       reply(Object.assign({}, answer, { id: req.id }))
     } catch (err) {
       const text = 'supabase/functions/' + name + ' does not run here: ' + err.message
@@ -1443,8 +1500,8 @@ const webPage = (function () {
     if (data.console) noteOf(page, data.console.text, String(data.console.level))
     if (data.answer && edge.waiting.has(data.answer.id)) { const done = edge.waiting.get(data.answer.id); edge.waiting.delete(data.answer.id); done(data.answer) }
     if (data.answerPart && edge.parts.has(data.answerPart.id)) { const pass = edge.parts.get(data.answerPart.id); if (data.answerPart.end) edge.parts.delete(data.answerPart.id); pass(data.answerPart) }
-    if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
-    if (data.outside) proxyAnswer(function (url, options) { return fetch(url, options) }, typeof PROXY === 'string' ? PROXY : '', data.outside).then(function (answer) { if (shown === page) edge.frame.contentWindow.postMessage({ outsideAnswer: answer }, '*') })
+    if (data.edge) serveEdge(page, data.edge, function (answer) { if (shown === page && edge.frame) edge.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') })
+    if (data.outside) proxyAnswer(function (url, options) { return fetch(url, options) }, typeof PROXY === 'string' ? PROXY : '', data.outside).then(function (answer) { if (shown === page && edge.frame) edge.frame.contentWindow.postMessage({ outsideAnswer: answer }, '*') })
     // A function asks the project's own site: the page has its site functions (see siteRequest).
     if (data.site) {
       if (page.frame && !page.left) page.frame.contentWindow.postMessage({ siteAsk: data.site }, '*')
@@ -1561,8 +1618,14 @@ const webPage = (function () {
     if (panel && event.target.closest && event.target.closest('#output a, #fileDirs button[data-path]:not([data-folder])')) showPage(false)
   }, true)
 
+  // close takes the page away. That of a Wails app that runs is asked first, as its OnBeforeClose can say no:
+  // the program closes it when it ends (appWindow.close).
   function close() {
     if (!panel) return
+    if (shown && shown.window && running > 0) {
+      shown.window.receive('Close')
+      return
+    }
     keptStorage.delete(panel.dataset.dir) // a page that is closed starts anew, such as signed out
     saveKept()
     sizer.disconnect()
@@ -1580,6 +1643,17 @@ const webPage = (function () {
   function leaveWindow(win) {
     for (const [dir, w] of windows) if (w === win) windows.delete(dir)
     win.receive('Close')
+  }
+
+  // windowGone asks the Wails app whose window shows to close it, for another page in its place, and waits for that.
+  async function windowGone(win) {
+    const isThere = function () { return shown && shown.window && shown.window !== win }
+    if (!isThere()) return
+    if (running === 0) return leaveWindow(shown.window)
+    const title = shown.window.title
+    shown.window.receive('Close')
+    for (const end = Date.now() + 5000; isThere() && Date.now() < end;) await new Promise(function (resolve) { setTimeout(resolve, 50) })
+    if (isThere()) throw new ApiError('busy', 'the window of "' + title + '" is still open', 'Close it, or end the program with Stop, and show the page again.')
   }
 
   // What wails.js does with the window of an app, whose page is in the folder dir.
@@ -1603,7 +1677,11 @@ const webPage = (function () {
       if (isShown(dir)) tabs.querySelector('b').textContent = text
     },
     size: function (dir) { return isShown(dir) ? [shown.frame.clientWidth, shown.frame.clientHeight] : [0, 0] },
-    close: function (dir) { if (isShown(dir)) { shown.window = null; windows.delete(dir); close() } },
+    close: function (dir) {
+      const there = isShown(dir)
+      windows.delete(dir) // also when its page is still being built, which then does not show: see showFolder
+      if (there) { shown.window = null; close() }
+    },
   }
 
   // ask runs the text of a function's body in the page, and resolves to its answer.
@@ -1644,7 +1722,8 @@ const webPage = (function () {
     const remote = typeof supaSecretsOf === 'function' ? await supaSecretsOf(dir, !!options.freshSecrets) : null
     const built = await buildPage(files, options.env, bundled, options.path, remote, win && win.script) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
-    if (shown && shown.window && shown.window !== win) leaveWindow(shown.window)
+    await windowGone(win)
+    if (win && windows.get(dir) !== win) throw new ApiError('stopped', 'the program ended before its page was built')
     openPanel(dir)
     const frame = document.createElement('iframe')
     frame.title = 'The page of ' + dir.split('/').pop()

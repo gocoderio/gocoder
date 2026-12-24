@@ -726,9 +726,10 @@ function repoApi() {
 // then try still runs the code from before. toDeployOf names them, from the names of the changed files
 // and texts, the files under supabase/functions by their names. A function is changed by its own
 // files, and by a file of supabase/functions/_shared that it imports, also through another shared
-// file. Tests are not deployed. It returns { functions, migrations }, or null when there is nothing.
+// file. A file that is no script counts too, such as deno.json or data that is imported; deno.json or
+// import_map.json of supabase/functions itself is of all. Tests are not deployed. It returns { functions, migrations }, or null when there is nothing.
 function toDeployOf(changed, texts) {
-  const isTest = function (file) { return /\.test\.[cm]?[jt]sx?$|\.test-helper\./.test(file) }
+  const isTest = function (file) { return /(^|\/)README\.md$|\.test\.[cm]?[jt]sx?$|\.test-helper\./.test(file) }
   const resolve = function (from, to) {
     const parts = from.split('/').slice(0, -1)
     for (const part of to.split('/')) {
@@ -741,15 +742,18 @@ function toDeployOf(changed, texts) {
     const found = []
     for (const m of String(texts[file] || '').matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
       const to = resolve(file, m[1])
-      if (texts[to] !== undefined) found.push(to)
+      if (texts[to] !== undefined || touched.has(to)) found.push(to)
     }
     return found
   }
   const touched = new Set(changed.filter(function (file) { return file.startsWith('supabase/functions/') && !isTest(file) }))
   const functions = new Set()
+  const every = changed.some(function (file) { return /^supabase\/functions\/(deno\.jsonc?|import_map\.json)$/.test(file) })
   for (const file of Object.keys(texts)) {
     const m = /^supabase\/functions\/([^/_][^/]*)\//.exec(file)
     if (!m || isTest(file) || functions.has(m[1])) continue
+    // By their folder, too: a function that is gone has no texts, so it is not named.
+    if (every || Array.from(touched).some(function (path) { return path.startsWith('supabase/functions/' + m[1] + '/') })) { functions.add(m[1]); continue }
     const seen = new Set([file])
     const queue = [file]
     while (queue.length > 0) {

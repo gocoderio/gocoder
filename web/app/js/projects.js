@@ -506,6 +506,16 @@ function removeFile(dir, name) {
   }
 }
 
+// removeHelpers takes away the files that GoCoder adds to the folder of a program while it loads, which are
+// left there when GoCoder itself stops: see gocoder.go, testrun.go and wails.go, and IGNORE in wasm/filestore.js.
+function removeHelpers(dir) {
+  dir = trimSlashes(dir)
+  if (!easyfs.exists('/' + dir) || !easyfs.stat('/' + dir).isDirectory) return
+  if (easyfs.exists('/' + dir + '/zz_gocoder_test')) easyfs.remove('/' + dir + '/zz_gocoder_test')
+  filesIn('/' + dir).filter(function (path) { return /\/zz_gocoder_(main\.go|wails\.go|embed\.txt)$/.test(path) })
+    .forEach(function (path) { removeFile(dir, path.slice(dir.length + 2)) })
+}
+
 // showWritten shows on the page that files in the folder dir have been written: the editor must not
 // keep the old text of one, or it would put it back. The user can undo that there.
 function showWritten(dir, names) {

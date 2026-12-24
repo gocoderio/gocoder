@@ -32,6 +32,19 @@ test('the address of a package asks esm.sh for the locked version, and for the l
   t.match(address, /react@18\.3\.1/)
 })
 
+test('an npm: alias is the package that it names, in the version of the lock', function (t) {
+  const deps = { foo: 'npm:bar@^1.2.0', '@a/b': 'npm:@c/d@~2.0.0' }
+  const lock = { packages: { 'node_modules/foo': { name: 'bar', version: '1.2.3' }, 'node_modules/@a/b': { name: '@c/d', version: '2.0.9' } } }
+  const got = lockedVersionsOf(lockFiles(deps, lock), deps)
+  t.deepEqual(got.unlocked, [])
+  t.equal(packageAddress('foo', got.versions, new Set(), got.pins), 'https://esm.sh/bar@1.2.3')
+  t.equal(packageAddress('@a/b/x.js', got.versions, new Set(), got.pins), 'https://esm.sh/@c/d@2.0.9/x.js')
+  t.equal(packageAddress('foo', got.versions, new Set(['bar'])), 'https://esm.sh/bar@1.2.3?bundle')
+  t.equal(packageAddress('foo', deps, new Set()), 'https://esm.sh/bar@%5E1.2.0', 'without a lock')
+  t.equal(packageAddress('x', { x: '1.0.0', react: 'npm:@preact/compat@17.1.2' }, new Set()), 'https://esm.sh/x@1.0.0?alias=react:@preact/compat&deps=@preact/compat@17.1.2', 'another package for React')
+  t.deepEqual(lockedVersionsOf(lockFiles({ foo: 'npm:bar@^2.0.0' }, lock), { foo: 'npm:bar@^2.0.0' }).unlocked, ['foo'], 'the lock no longer fits')
+})
+
 test('without a lock, or with one that is not readable, the ranges of package.json are used as before', function (t) {
   const deps = { react: '^18.3.1' }
   t.deepEqual(lockedVersionsOf(lockFiles(deps), deps), { versions: { react: '^18.3.1' }, unlocked: [], problem: null, pins: {} })

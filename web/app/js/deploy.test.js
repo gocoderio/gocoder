@@ -30,6 +30,15 @@ test('toDeployOf leaves tests out, and names migrations', function (t) {
   t.deepEqual(toDeployOf(['supabase/migrations/20261214_b.sql', 'supabase/migrations/20261214_a.sql'], DEPLOY_TEXTS), { functions: [], migrations: ['20261214_a.sql', '20261214_b.sql'] })
 })
 
+test('toDeployOf counts files that are no scripts: of a function, imported, or of all functions', function (t) {
+  t.deepEqual(toDeployOf(['supabase/functions/a/deno.json'], DEPLOY_TEXTS), { functions: ['a'], migrations: [] })
+  t.deepEqual(toDeployOf(['supabase/functions/b/local.ts'], DEPLOY_TEXTS), { functions: ['b'], migrations: [] }, 'a file that was deleted')
+  const texts = Object.assign({}, DEPLOY_TEXTS, { 'supabase/functions/d/index.ts': 'import data from "../_shared/d.json" with { type: "json" }\n' })
+  t.deepEqual(toDeployOf(['supabase/functions/_shared/d.json'], texts), { functions: ['d'], migrations: [] })
+  t.deepEqual(toDeployOf(['supabase/functions/deno.json'], DEPLOY_TEXTS), { functions: ['a', 'b', 'c'], migrations: [] })
+  t.equal(toDeployOf(['supabase/functions/gone/index.ts', 'supabase/functions/a/README.md'], DEPLOY_TEXTS), null, 'a function that is gone, and words')
+})
+
 test('toDeployNote says it in a sentence', function (t) {
   t.equal(toDeployNote(null), '')
   t.equal(toDeployNote({ functions: ['a'], migrations: [] }), 'A commit does not deploy. After it, deploy the Supabase function a.')

@@ -325,16 +325,18 @@ async function compiledAfterYaegi(pathName, stderr) {
     output.prepend(note)
     return note
   }
+  const turn = outputTurn
   const waiting = say('yaegi could not load some of the tests, so Go compiles them, as go test does …')
   const result = await apiCall(compiledTest)(m[1], { folder: m[2] })
   if (!result.ok && result.error && ['unsupported', 'internal', 'missing'].includes(result.error.kind)) {
     waiting.textContent = 'yaegi could not load some of the tests, and Go cannot run them here either: ' + result.error.message
     return result
   }
+  projectBar.ran(dir, 'test', result.stdout || '', result.ok ? '' : 'Program runtime error=[' + (result.error ? result.error.message : 'failed') + ']')
+  if (turn !== outputTurn) return result // something else has the output box now
   const escape = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }
   output.innerHTML = "<span style='flex-basis:100%'>" + linkSources(escape(result.stdout || result.stderr || ''), dir) + '</span>'
   showTests(dir, result.stdout || '')
   say('yaegi could not load some of the tests, so Go compiled them, as go test does' + (result.timing && result.timing.total ? ', in ' + (result.timing.total / 1000).toFixed(1) + ' s' : '') + '.')
-  projectBar.ran(dir, 'test', result.stdout || '', result.ok ? '' : 'Program runtime error=[' + (result.error ? result.error.message : 'failed') + ']')
   return result
 }

@@ -370,6 +370,33 @@ test('a page with a functions folder is served by its own functions, in the page
   t.ok(got.console.some(function (line) { return line.level === 'error' && /functions\/api\/broken\.ts.*it broke/.test(line.text) }), 'the error of a function is told: ' + JSON.stringify(got.console))
 })
 
+test('the middleware of a site runs before its functions, the outermost first', async function (t) {
+  t.deepEqual(siteMiddlewareOf({ 'functions/api/_middleware.ts': '', 'functions/_middleware.js': '', 'functions/api/me.ts': '', 'functions/api/_middleware.test.ts': '' }).map(function (m) { return m.path }), ['/', '/api'])
+  const project = await webProject(t, pageWith('const out: string[] = []\nfor (const [path, key] of [["/api/me", "k"], ["/api/me", ""], ["/api/throws", "k"], ["/none", "k"], ["/other", "k"]]) {\n  try { const r = await fetch(path, { headers: { "x-key": key } }); out.push(r.status + " " + await r.text() + " " + r.headers.get("x-by")) } catch (e) { out.push("failed") }\n}\ndocument.querySelector("#p")!.textContent = out.join(" ## ")\n', {
+    'functions/_middleware.ts': 'const errors = async ({ next }: any) => { try { return await next() } catch (e) { return new Response("caught " + (e as Error).message, { status: 503 }) } }\nconst by = async ({ next, data }: any) => { data.seen = ["root"]; const r = await next(); if (r.status === 404) return r; const own = new Response(r.body, r); own.headers.set("x-by", "root"); return own }\nexport const onRequest = [errors, by]\n',
+    'functions/api/_middleware.ts': 'export const onRequest = ({ request, next, data }: any) => { if (!request.headers.get("x-key")) return new Response("sign in", { status: 401 }); data.seen.push("api"); data.user = "Ann"; return next() }\n',
+    'functions/api/me.ts': 'export const onRequestGet = ({ data }: any) => new Response(data.user + " " + data.seen.join("+"))\n',
+    'functions/api/throws.ts': 'export const onRequest = () => { throw new Error("no") }\n',
+    'functions/other.ts': 'export const onRequest = () => new Response("other")\n',
+  }))
+  const got = await gocoder.web.show({ project: project, check: 'for (let i = 0; i < 40 && !/##.*##.*##.*##/.test(document.querySelector("#p").textContent); i++) await new Promise(r => setTimeout(r, 50))\nreturn document.querySelector("#p").textContent.split(" ## ")' })
+  t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.warnings))
+  t.deepEqual(got.check.value, ['200 Ann root+api root', '401 sign in root', '503 caught no null', 'failed', '200 other root'])
+})
+
+test('a Supabase function that could not load is loaded again for the next request', async function (t) {
+  const real = window.buildEdge
+  const until = Date.now() + 4000 // its script fails until then, as while a package cannot be had
+  t.stub(window, 'buildEdge', async function (files, name) { const code = await real(files, name); return 'if (Date.now() < ' + until + ') throw new Error("no package")\n' + code })
+  const base = 'https://jstest-relay.example.workers.dev'
+  const project = await webProject(t, pageWith('(window as any).ask = async () => { const r = await fetch("' + base + '/functions/v1/hi"); return r.status + " " + await r.text() }\n', {
+    '.env': 'VITE_SUPABASE_URL=' + base + '\n', 'supabase/functions/.env': 'GOCODER_FUNCTIONS=*\nSUPABASE_URL=' + base + '\n', 'supabase/functions/hi/index.ts': 'Deno.serve(() => new Response("hi"))\n' }))
+  const got = await gocoder.web.show({ project: project, timeout: 15000, check: 'const first = await window.ask()\nawait new Promise(r => setTimeout(r, Math.max(0, ' + until + ' - Date.now()) + 50))\nreturn [first, await window.ask()]' })
+  t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.check))
+  t.match(got.check.value[0], /^500 .*no package/)
+  t.equal(got.check.value[1], '200 hi')
+})
+
 test('an address built from location.origin, which is "null" here, reaches the page\'s own site', async function (t) {
   // CaseReader asks `${location.origin}/api/where`: a page here has no address, so that was null/api/where,
   // and the request failed (Doug 2026-12-16).
