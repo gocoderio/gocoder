@@ -335,6 +335,7 @@ function selfApi() {
     }
   }
   return {
+    touched: api(touchedSelf),
     open: api(function (options) { return openSelf(Boolean(options && options.fresh)) }),
     build: api(function (options) { return waitForSelf(startSelfBuild(Boolean(options && options.compile)), options && options.wait) }),
     wait: api(function (ms) {
@@ -568,6 +569,36 @@ async function trySelf(options) {
   return end(result.check && !result.check.ok ? result.check.error : result.goTest && !result.goTest.ok ? result.goTest.error : result.jsTest && !result.jsTest.ok ? result.jsTest.error : null)
 }
 
+// touchedSelf asks the code what the changes to GoCoder touch: { functions, tests, loose, more }, as reach in
+// js/tscode.worker.js tells it. It knows JavaScript only.
+async function touchedSelf() {
+  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const got = await gocoder.self.diff({ max: 2000000 })
+  if (!got.ok) return got
+  if (got.truncated) throw new ApiError('input', 'the changes are too long')
+  return Object.assign({ ok: true, error: null }, await tsCode.uses(SELF, { changed: changedLines(got.diff) }))
+}
+// changedLines gives from a diff the lines of each script that are new, and those where some are gone.
+function changedLines(diff) {
+  const changed = {}
+  let file = ''
+  let line = 0
+  let head = true // the lines between two files
+  diff.split('\n').forEach(function (text) {
+    const at = /^@@ -\S+ \+(\d+)/.exec(text)
+    if (/^--- (a\/|\/dev\/null)/.test(text)) head = true
+    if (head && text.startsWith('+++ ')) file = text.startsWith('+++ b/') ? text.slice(6) : ''
+    if (at) {
+      head = false
+      line = Number(at[1])
+    } else if (!head && file && /\.(js|html)$/.test(file)) {
+      if (text[0] === '+' || text[0] === '-') (changed[file] = changed[file] || []).push(line)
+      if (text[0] !== '-') line++
+    }
+  })
+  return changed
+}
+
 // testsNow is how far the tests of GoCoder are, and testsSay says it, for the person (js/reviewer.js).
 let testsNow = null // { what: 'page' or 'Go', done, total }
 function testsSay() {
@@ -602,6 +633,7 @@ async function jsTestSelf(options) {
   timing.preview = Math.round(performance.now() - lap)
   lap = performance.now()
   const results = []
+  let missing = [] // names of tests that there are not
   // where finds the line of file in a stack, as the frame names a test file by its sourceURL.
   const where = function (err, file) {
     const m = new RegExp(file.replace(/[.]/g, '\\.') + ':(\\d+)').exec(String(err && err.stack || ''))
@@ -697,7 +729,9 @@ async function jsTestSelf(options) {
       },
     }
     let undo = []
-    const chosen = tests.filter(function (test) { return !run || run.test(test.name) })
+    const only = options.only || null // { files, names }: the tests of these files, and these
+    const chosen = tests.filter(function (test) { return (!run || run.test(test.name)) && (!only || only.files.includes(test.file) || only.names.includes(test.name)) })
+    if (only) missing = only.names.filter(function (name) { return !tests.some(function (test) { return test.name === name }) })
     for (const test of chosen) {
       testsNow = { what: 'page', done: results.length, total: chosen.length }
       const start = performance.now()
@@ -722,6 +756,7 @@ async function jsTestSelf(options) {
     failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), slowest: slowestTests(results, 5), files: names, timing: timing }
   if (failed.length) result.error = { kind: 'test', message: failed.length + ' of ' + results.length + ' JavaScript tests failed: ' + failed.map(function (r) { return r.name }).join(', ') }
   if (results.length === 0) result.hint = 'No test has a name that matches run.'
+  if (missing.length > 0) result.missing = missing
   return result
 }
 

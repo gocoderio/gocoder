@@ -14,6 +14,11 @@ test('selfFileMatcher takes the files that scripts/selfbuild.go takes', async fu
   t.ok(!wanted('README.md'))
 })
 
+test('changedLines tells from a diff which lines of the scripts changed', function (t) {
+  const diff = '--- a/web/app/js/a.js\n+++ b/web/app/js/a.js\n@@ -2,3 +2,3 @@\n x\n-old\n+++ i\n y\n@@ -20,2 +20,1 @@\n-gone\n z\n--- a/llms.txt\n+++ b/llms.txt\n@@ -1 +1 @@\n-a\n+b\n--- /dev/null\n+++ b/web/app/js/new.js\n@@ -0,0 +1,2 @@\n+one\n+two\n'
+  t.deepEqual(changedLines(diff), { 'web/app/js/a.js': [3, 3, 20], 'web/app/js/new.js': [1, 2] })
+})
+
 test('isBrowserGo leaves out files for other systems', function (t) {
   t.ok(isBrowserGo('package main\n'))
   t.ok(isBrowserGo('//go:build js && wasm\n\npackage main\n'))

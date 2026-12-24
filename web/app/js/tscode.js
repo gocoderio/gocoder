@@ -1,4 +1,4 @@
-// What uses what in the TypeScript of a project, for gocoder.code.uses (js/gocode.js). TypeScript 7 does
+// What uses what in the TypeScript of a project, or in its JavaScript when it has no TypeScript, for gocoder.code.uses (js/gocode.js). TypeScript 7 does
 // the work: Microsoft's own build of it for the browser, which is experimental, so its version is fixed
 // here. It runs in a worker (js/tscode.worker.js), on this computer: nothing of the project is sent
 // anywhere. The type check of the page (js/tscheck.js) is apart from it, with TypeScript 5.
@@ -10,6 +10,8 @@ const TS_CODE = {
 
 const tsCode = (function () {
   const FILE = /\.(tsx?|mts|cts)$/
+  const PLAIN = /\.([cm]?jsx?|html)$/ // JavaScript, also that in a page
+  const LIBRARY = /\.min\.js$|(^|\/)(dist|vendor|build)\//
   const IDLE = 5 * 60 * 1000 // it has hundreds of MB, so it ends when nobody asked for so long
   let worker = null
   let ready = null // resolves when the worker has TypeScript
@@ -77,13 +79,38 @@ const tsCode = (function () {
     return ready
   }
 
+  // namesOf gives the files that TypeScript reads. A project with TypeScript has its JavaScript left out, as that
+  // is often made from it.
+  function namesOf(dir) {
+    const names = projectFiles(dir).filter(function (name) { return !/(^|\/)node_modules\//.test(name) })
+    const typed = names.filter(function (name) { return FILE.test(name) })
+    return typed.length > 0 ? typed : names.filter(function (name) { return PLAIN.test(name) && !LIBRARY.test(name) })
+  }
+  // scriptsOf gives the scripts of a page on the lines where they are, and blanks for all else.
+  function scriptsOf(html) {
+    const blank = function (text) { return text.replace(/[^\n]/g, ' ') }
+    let out = ''
+    let at = 0
+    for (const m of html.matchAll(/(<script\b[^>]*>)([^]*?)<\/script>/gi)) {
+      const type = /\btype\s*=\s*["']?([^"'\s>]*)/i.exec(m[1])
+      const start = m.index + m[1].length
+      if (type && !/^(module|(text|application)\/javascript)$/i.test(type[1])) continue
+      out += blank(html.slice(at, start)) + m[2]
+      at = start + m[2].length
+    }
+    return out + blank(html.slice(at))
+  }
+  // A page x.html is x.html.js for TypeScript.
   function filesOf(dir) {
     const files = {}
-    projectFiles(dir).forEach(function (name) {
-      if (FILE.test(name) && !/(^|\/)node_modules\//.test(name)) files[name] = easyfs.readTextFile('/' + dir + '/' + name)
+    namesOf(dir).forEach(function (name) {
+      const text = easyfs.readTextFile('/' + dir + '/' + name)
+      if (name.endsWith('.html')) files[name + '.js'] = scriptsOf(text)
+      else files[name] = text
     })
     return files
   }
+  const forTypeScript = function (name) { return name && name.endsWith('.html') ? name + '.js' : name }
 
   // ask finds the things with a name in the TypeScript of the folder dir, and what uses each.
   async function ask(dir, question) {
@@ -100,9 +127,12 @@ const tsCode = (function () {
     const words = JSON.stringify(paths)
     const same = !change.all && known.paths === words && change.remove.length === 0 && Object.keys(change.set).length === 0
     known = { dir: '', files: {}, paths: '' } // until the worker has them
+    question = Object.assign({}, question)
+    if (question.file) question.file = forTypeScript(question.file)
+    if (question.changed) question.changed = Object.fromEntries(Object.entries(question.changed).map(function ([name, lines]) { return [forTypeScript(name), lines] }))
     const result = await send({ change: same ? null : change, paths: paths, question: question })
     known = { dir: dir, files: files, paths: words }
-    return result.answer
+    return JSON.parse(JSON.stringify(result.answer).replaceAll('.html.js"', '.html"'))
   }
 
   // answer is ask with a limit: a worker that says nothing would hold up every question after it.
@@ -125,7 +155,9 @@ const tsCode = (function () {
 
   const self = {
     limit: 3 * 60 * 1000, // milliseconds for one question, with getting TypeScript
-    has: function (dir) { return projectFiles(dir).some(function (name) { return FILE.test(name) && !/(^|\/)node_modules\//.test(name) }) },
+    has: function (dir) { return namesOf(dir).length > 0 },
+    plain: function (dir) { return !namesOf(dir).some(function (name) { return FILE.test(name) }) }, // it has only JavaScript
+    // question is { name, owner, file }, or { changed: { file: [lines] } } for what those lines touch (reach in the worker).
     uses: function (dir, question) {
       const mine = queue.then(function () { return answer(dir, question) })
       queue = mine.catch(function () {})

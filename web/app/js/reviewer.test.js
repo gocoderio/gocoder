@@ -12,7 +12,7 @@ async function openRound(t, file, more) {
   })
   t.stub(gocoder.self, 'commit', async function (options) { o.commits.push(options.message); return { ok: true, error: null, commit: 'abc1234', url: 'https://example.com/' } })
   t.stub(reviewer, 'version', async function () { return o.version })
-  t.stub(reviewer, 'runTests', async function () { o.ran++; if (o.during) await o.during(); return o.tests })
+  t.stub(reviewer, 'runTests', async function (plan) { o.ran++; o.plan = plan; if (o.during) await o.during(); return o.tests })
   t.after(function () {
     reviewer.turnOff()
     delete window.review
@@ -367,6 +367,52 @@ test('a review that the second chat cannot do is the person\'s, with the reason'
   t.equal((await answered).answer, 'changes')
   t.equal(document.querySelector('#roundNotices'), null, 'its notice goes away once it is answered')
   t.equal(o.commits.length, 0)
+})
+
+test('the second chat asks the code what a change touches, and picks the tests', async function (t) {
+  const file = 'web/app/js/agentview.js'
+  let found = { ok: true, functions: [{ name: 'say' }], tests: [{ name: 'the steps' }], loose: [], more: false }
+  let asked = 0
+  t.stub(gocoder.self, 'touched', async function () { asked++; return found })
+  t.stub(gocoder.code, 'uses', async function (project, name) { return { ok: true, found: [project, name] } })
+  const o = await openRound(t, file, { tests: { ok: true, all: false, page: 2, go: 0, skipped: 0, problems: [] } })
+  t.after(clearNotices)
+  await window.review.diff()
+  t.equal((await window.review.touched()).tests[0].name, 'the steps')
+  t.deepEqual((await window.review.uses('say')).found, ['gocoder', 'say'])
+  t.equal((await window.review.test({ run: 'x' })).error.kind, 'input')
+  t.ok((await window.review.test({ run: ['one', 'two'] })).tests.ok)
+  t.deepEqual(o.plan, { only: { files: ['web/app/js/agentview.test.js'], names: ['one', 'two'] }, go: false }, 'those of the changed file always')
+  await window.review.test({ run: ['one', 'two'] })
+  t.equal(o.ran, 1, 'the same ones once')
+  await window.review.test({ all: true, go: true })
+  t.deepEqual(o.plan, { only: null, go: true })
+  // Without a choice it is what the code says, and all when it cannot say.
+  t.deepEqual((await reviewer.planTests('v1', null)).only.names, ['the steps'])
+  t.equal(asked, 1, 'once for the same changes')
+  found = { ok: true, tests: [], more: true }
+  t.equal((await reviewer.planTests('v2', null)).only, null)
+  const done = await window.review.approve('It does what the plan says.')
+  t.ok(done.ok, JSON.stringify(done))
+  t.match(o.commits[0], /Tests: 2 of the page, those that this can touch, passed here\.$/)
+})
+
+test('a change to more than scripts of the page runs all tests, and Go tests run for Go code', async function (t) {
+  let files = []
+  t.stub(gocoder.self, 'diff', async function () { return { ok: true, files: files.map(function (f) { return { file: f } }), diff: '', truncated: false, rules: [] } })
+  t.stub(gocoder.self, 'touched', async function () { return { ok: true, tests: [], more: false } })
+  const plan = async function (names) { files = names; return reviewer.planTests(names.join(), { run: [] }) }
+  t.equal((await plan(['web/app/index.html'])).only, null)
+  t.deepEqual(await plan(['web/llms.txt', 'web/app/js/tscode.worker.js']), { only: { files: ['web/app/js/tscode.test.js'], names: [] }, go: false })
+  t.deepEqual(await plan(['gocoder.go']), { only: null, go: true })
+  // A change that no test knows of runs all.
+  const ran = []
+  t.stub(gocoder.self, 'jsTest', async function (options) { ran.push(options && options.only ? 'some' : 'all'); return { ok: true, passed: options && options.only ? 0 : 9 } })
+  t.stub(gocoder.self, 'goTest', async function () { throw new Error('no Go changed') })
+  const result = await reviewer.runTests({ only: { files: ['x.test.js'], names: [] }, go: false })
+  t.deepEqual([ran, result.ok, result.all, result.page], [['some', 'all'], true, true, 9])
+  t.stub(gocoder.self, 'jsTest', async function () { return { ok: true, passed: 3, missing: ['no such test'] } })
+  t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {

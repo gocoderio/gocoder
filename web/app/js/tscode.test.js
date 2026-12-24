@@ -1,6 +1,30 @@
 // Tests of web/app/js/tscode.js: gocoder.self.jsTest() runs them in a preview of GoCoder. The first of
 // them gets TypeScript 7 from npm, which the browser keeps.
 
+test('the code says which tests changed lines of JavaScript reach, also through a page', async function (t) {
+  const name = 'jstest-reach'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  await gocoder.projects.create(name, {
+    'js/sum.js': '// adds\nconst sums = (function () {\n  function add(a, b) {\n    return a + b\n  }\n  const twice = function (a) { return add(a, a) }\n  function alone() { return 1 }\n  return { double: twice, alone: alone }\n})()\n',
+    'index.html': '<p>add</p>\n<script type="application/json">{ "add": 1 }</script>\n<script>\nfunction show() {\n  return sums.double(2)\n}\n</script>\n',
+    'js/sum.test.js': "test('doubles', function (t) {\n  t.equal(sums.double(2), 4)\n})\ntest('shows', function (t) { t.equal(show(), 4) })\ntest('alone', function (t) { sums.alone() })\n",
+    'js/x.min.js': 'function add() {}\n',
+  })
+  t.after(function () { tsCode.stop(); return gocoder.projects.remove(name) })
+  const dir = PROJECTS + '/' + name
+  const names = function (r) { return r.tests.map(function (x) { return x.name }).sort() }
+  const got = await tsCode.uses(dir, { changed: { 'js/sum.js': [1, 4] } })
+  t.deepEqual(names(got), ['doubles', 'shows'])
+  t.deepEqual([got.functions[0].name, got.functions[0].line, got.functions[0].steps, got.more], ['add', 3, 0, false])
+  t.ok(got.functions.some(function (f) { return f.name === 'show' && f.file === 'index.html' && f.line === 4 }), JSON.stringify(got.functions))
+  t.deepEqual(names(await tsCode.uses(dir, { changed: { 'js/sum.js': [7] } })), ['alone'])
+  t.deepEqual(names(await tsCode.uses(dir, { changed: { 'index.html': [5] } })), ['shows'])
+  t.deepEqual(names(await tsCode.uses(dir, { changed: { 'js/sum.test.js': [2] } })), ['doubles'])
+  t.deepEqual(names(await tsCode.uses(dir, { changed: { 'js/sum.js': [1] } })), [], 'a comment')
+  const uses = await gocoder.code.uses(name, 'add')
+  t.deepEqual(uses.found.map(function (f) { return [f.file, f.line, f.count] }), [['js/sum.js', 3, 1]], JSON.stringify(uses))
+})
+
 test('gocoder.code.uses finds what uses a function, a method and a component of TypeScript', async function (t) {
   const name = 'jstest-tscode'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)

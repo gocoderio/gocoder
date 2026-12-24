@@ -1,5 +1,5 @@
 // What uses what in the code of a project: gocoder.code, which web/llms.txt describes. For Go whouses.go
-// does the work, with Go's own parser and types, and for TypeScript tscode.js, with TypeScript 7.
+// does the work, with Go's own parser and types, and for TypeScript and JavaScript tscode.js, with TypeScript 7.
 async function codeUses(project, name, options) {
   const dir = ownProject(project)
   options = options || {}
@@ -12,7 +12,7 @@ async function codeUses(project, name, options) {
   fileStore.saveEditor() // the person may be changing a file
   const hasGo = projectFiles(dir).some(function (file) { return file.endsWith('.go') })
   const hasTs = tsCode.has(dir)
-  if (!hasGo && !hasTs) throw new ApiError('missing', 'the project has no Go or TypeScript files', 'gocoder.projects.where searches the text of other files.')
+  if (!hasGo && !hasTs) throw new ApiError('missing', 'the project has no Go, TypeScript or JavaScript files', 'gocoder.projects.where searches the text of other files.')
   const result = { ok: true, error: null, found: [] }
   let unsure = []
   // One language that fails does not take the answer of the other: missing says so.
@@ -33,7 +33,8 @@ async function codeUses(project, name, options) {
       unsure = answer.unsure
     })
   }
-  if (hasTs && ofFile(/\.(tsx?|mts|cts)$/)) {
+  // In a project of Go, the scripts of a page are asked when Go has no such name: they rarely share one.
+  if (hasTs && ofFile(/\.([cm]?[jt]sx?|html)$/) && (options.file || result.found.length === 0 || !tsCode.plain(dir))) {
     await ask('TypeScript', async function () {
       const parts = name.split('.')
       const answer = await tsCode.uses(dir, { name: parts[parts.length - 1], owner: parts.length > 1 ? parts[parts.length - 2] : '', file: options.file })
@@ -43,7 +44,7 @@ async function codeUses(project, name, options) {
       result.memory = answer.memory
     })
   }
-  if (answers === 0) throw failed.length > 0 ? failed[0].error : new ApiError('missing', 'the project has no Go or TypeScript file ' + options.file)
+  if (answers === 0) throw failed.length > 0 ? failed[0].error : new ApiError('missing', 'the project has no Go, TypeScript or JavaScript file ' + options.file)
   if (options.file) result.found = result.found.filter(function (thing) { return thing.file === options.file })
   result.ms = Math.round(performance.now() - began)
   // A name of many things, such as link, gets a few uses of each: the one who asks can then say which.
@@ -71,7 +72,7 @@ async function codeUses(project, name, options) {
   }
   if (result.more) result.hint = 'There are ' + result.more + ' more things with this name: give that of its type too, such as "Store.' + name + '", or { file } of the one that you mean.' + (result.hint ? ' ' + result.hint : '')
   if (result.truncated) result.hint = 'Some uses are left out: count says how many lines there are. Give { max }, or { file } of the thing that you mean.' + (result.hint ? ' ' + result.hint : '')
-  if (result.found.length === 0) result.hint = 'Nothing in the Go and TypeScript files of the project defines this name. For other files, use gocoder.projects.where.'
+  if (result.found.length === 0) result.hint = 'Nothing in the Go, TypeScript and JavaScript files of the project defines this name. For other files, use gocoder.projects.where.'
   if (failed.length > 0) {
     result.missing = failed.map(function (one) { return { language: one.language, why: one.error.message } })
     result.hint = 'This is not complete: the ' + failed[0].language + ' files were not searched, as ' + failed[0].error.message + '.' + (result.found.length > 0 && result.hint ? ' ' + result.hint : '')

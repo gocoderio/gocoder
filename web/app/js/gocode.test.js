@@ -13,6 +13,7 @@ test('gocoder.code.uses tells a method from a function with the same name, and l
   const one = await gocoder.code.uses(name, 'box.get', { max: 0 })
   t.deepEqual([one.found.length, one.found[0].uses.length, one.found[0].count, one.truncated], [1, 0, 1, true])
   t.match((await gocoder.code.uses(name, 'none')).hint, /gocoder\.projects\.where/)
+  t.equal((await gocoder.code.uses(name, 'fromPage')).ok, true)
   t.equal((await gocoder.code.uses(name, 'a b')).ok, false)
   t.equal((await gocoder.code.uses('jstest-not-there', 'get')).error.kind, 'missing')
 })

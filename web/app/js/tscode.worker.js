@@ -16,7 +16,7 @@ self.onmessage = async function (event) {
       return postMessage({ ok: true })
     }
     if (event.data.change) await load(event.data.change, event.data.paths)
-    postMessage({ answer: await find(event.data.question) })
+    postMessage({ answer: await (event.data.question.changed ? reach(event.data.question.changed) : find(event.data.question)) })
   } catch (err) {
     postMessage({ failed: String(err && err.message || err) })
   }
@@ -38,7 +38,7 @@ async function load(change, paths) {
   const snapshot = await api.createSnapshot({ createPrograms: [{
     rootFiles: Object.keys(files).map(function (name) { return '/p/' + name }),
     // For names, not for mistakes: ES modules as a bundler finds them, and JSX.
-    compilerOptions: { noEmit: true, skipLibCheck: true, module: 99, moduleResolution: 100, target: 99, jsx: 4, allowImportingTsExtensions: true, strict: false,
+    compilerOptions: { noEmit: true, skipLibCheck: true, module: 99, moduleResolution: 100, target: 99, jsx: 4, allowImportingTsExtensions: true, strict: false, allowJs: true, checkJs: false,
       types: [], lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], paths: paths },
   }] })
   project = snapshot.getProjects()[0]
@@ -96,6 +96,96 @@ function isCall(node) {
 
 const isImport = function (node) {
   return !!node.parent && /^(ImportSpecifier|ImportClause|NamespaceImport|ExportSpecifier|JsxClosingElement)$/.test(kindOf(node.parent))
+}
+
+// holderOf is the name of the function that a node is in or is, or of the variable of the file, or null.
+function holderOf(node) {
+  for (let at = node, child = null; at; child = at, at = at.parent) {
+    if (child && child === at.name) continue // the name of a function is not in it
+    const kind = kindOf(at)
+    if (/^(FunctionDeclaration|MethodDeclaration|GetAccessor|SetAccessor|ClassDeclaration)$/.test(kind) && nameOf(at)) return at.name
+    // { show: open } gives open another name, which others use.
+    if (kind === 'PropertyAssignment' && nameOf(at) && (isFunction(at.initializer) || kindOf(node) === 'Identifier' && at.initializer === node)) return at.name
+    if (kind === 'VariableDeclaration' && nameOf(at) && thingOf(at)) return at.name
+  }
+  return null
+}
+
+// testOf is the name of the test that a node is in: test('name', function (t) { ... }).
+function testOf(node) {
+  for (let at = node; at; at = at.parent) {
+    if (kindOf(at) === 'CallExpression' && at.expression.text === 'test' && at.arguments.length > 1 && typeof at.arguments[0].text === 'string') return at.arguments[0].text
+  }
+  return ''
+}
+
+// nodeAt is the smallest node at a place of a file.
+function nodeAt(source, position) {
+  let at = source
+  for (;;) {
+    let next = null
+    at.forEachChild(function (child) { if (!next && child.getStart(source) <= position && position < child.end) next = child })
+    if (!next) return at
+    at = next
+  }
+}
+
+// reach answers what changed lines touch: the functions that they are in, the functions that use those, and so on,
+// and the tests that this ends in. steps is how far away it is, with 0 for a test or function with such a line.
+// loose are uses outside any function. more says that there was too much to follow all of it.
+const REACH = { functions: 250, ms: 12000 }
+async function reach(changed) {
+  const began = performance.now()
+  const functions = []
+  const tests = new Map()
+  const loose = []
+  const known = new Set()
+  let more = false
+  const add = function (file, node, position, steps, from) {
+    const test = /\.test\.[cm]?[jt]sx?$/.test(file) ? testOf(node) : ''
+    if (test) {
+      if (!tests.has(test)) tests.set(test, { name: test, file: file, steps: steps, from: from })
+      return
+    }
+    const name = holderOf(node)
+    const at = name ? name.getStart() : 0
+    if (!name) {
+      if (loose.length < 40) loose.push(Object.assign({ file: file, from: from }, lineOf(file, position)))
+    } else if (!known.has(file + ':' + at)) {
+      known.add(file + ':' + at)
+      functions.push({ name: name.text, file: file, line: lineOf(file, at).line, steps: steps, from: from, at: at, node: name })
+    }
+  }
+  for (const file of Object.keys(changed)) {
+    const source = files[file] === undefined ? null : await sourceOf(file)
+    if (!source) continue
+    const lines = files[file].split('\n')
+    const places = [0]
+    lines.forEach(function (line) { places.push(places[places.length - 1] + line.length + 1) })
+    changed[file].forEach(function (line) {
+      const text = lines[line - 1] || ''
+      const start = text.search(/\S/)
+      if (start === -1 || /^\s*\/\//.test(text)) return // an empty line or a comment does nothing
+      const position = places[line - 1] + start
+      add(file, nodeAt(source, position), position, 0, '')
+    })
+  }
+  for (let i = 0; i < functions.length; i++) {
+    if (i >= REACH.functions || performance.now() - began > REACH.ms) { more = true; break }
+    const one = functions[i]
+    for (const symbol of await project.languageService.getReferencedSymbolsForNode(one.node, one.at)) {
+      for (const handle of symbol.references) {
+        const node = await handle.resolve(project)
+        const file = String(handle.path).replace(/^\/p\//, '')
+        if (!node || files[file] === undefined || isImport(node)) continue
+        const at = node.getStart()
+        if (known.has(file + ':' + at)) continue
+        add(file, node, at, one.steps + 1, one.name)
+      }
+    }
+  }
+  const bare = function (f) { return { name: f.name, file: f.file, line: f.line, steps: f.steps, from: f.from } }
+  return { functions: functions.map(bare), tests: Array.from(tests.values()), loose: loose, more: more, ms: Math.round(performance.now() - began) }
 }
 
 const starts = new Map() // file -> { text, lines }: where its lines start

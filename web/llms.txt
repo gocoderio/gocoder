@@ -150,7 +150,7 @@ Runs several calls in one, in order, and resolves to { ok, error, done, of, resu
 
     await gocoder.code.uses("lru", "Cache.Add")   // { found: [{ name, kind, file, line, text, count, uses }], unsure, ms }
 
-- gocoder.code.uses(project, name, { max, file }) finds where a function, method, type, field, variable or constant of the project's Go and TypeScript code is defined, and every place that uses it, with the languages' own parsers and types. file is the file of the definition that you mean. uses is a list of { file, line, in, call, text }: in is the function that the use is in, such as "Cache.Get", and call whether it is called there. Ask it before you change what a function does or takes.
+- gocoder.code.uses(project, name, { max, file }) finds where a function, method, type, field, variable or constant of the project's Go and TypeScript code, or its JavaScript when it has no TypeScript, is defined, and every place that uses it, with the languages' own parsers and types. file is the file of the definition that you mean. uses is a list of { file, line, in, call, text }: in is the function that the use is in, such as "Cache.Get", and call whether it is called there. Ask it before you change what a function does or takes.
 - A name alone finds each thing with that name, apart from each other: "Add" gives Cache.Add and list.Add. "Cache.Add" is that of a type, and "lru.New" that of a package.
 - It leaves out comments, strings, vendor and testdata. Files for other systems and tests count. A call through an interface is a use of the interface's method.
 - unsure are places with the same name on something whose type comes from another module, which it does not read, and in TypeScript also parts of objects with no type, such as the stand-ins of a test: at most 10, also those of const { name } = x, and unsureCount says how many there are. For a name of more than 3 things, uses has only the first few of each: count says how many lines there are, and max gives more. missing: [{ language, why }] says that one of the two languages could not be searched, so the answer is only that of the other. A name in a string, as in x["save"], may not be found. For JavaScript, use gocoder.projects.where, which searches the text.
@@ -367,7 +367,8 @@ What is new for scripts, by the day in gocoder.version.
 ### 2026-12-23
 
 - gocoder.mac.build({ project }) makes a Mac app of a Wails app, in the browser, and the person downloads it.
-- gocoder.code.uses answers for TypeScript too, with TypeScript 7.
+- gocoder.code.uses answers for TypeScript too, with TypeScript 7, and for JavaScript, also that in a page.
+- gocoder.self.touched() says what the changes to GoCoder touch: { functions, tests, loose, more }, with the functions that changed (steps 0) and those that use them, and the tests of the page that reach them. gocoder.self.jsTest({ only: { files, names } }) then runs only those tests.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
 - gocoder.savings() says how much less code the calls gave than the files have, about, in tokens: { today, all }. The page shows it under the logo.
 - gocoder.rounds.plan takes small: true, for a small fix of GoCoder itself, which goes ahead at once when a second chat reviews. gocoder.self.diff has rules, the files whose change is to who approves.
