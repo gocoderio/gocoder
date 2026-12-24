@@ -1,0 +1,39 @@
+# Puts GoCoder live when a branch deploy/... moves, which the Deploy button does (see commit/README.md):
+#   deploy/test        https://test.gocoder.io, from the branch test
+#   deploy/production  https://gocoder.io, from the branch main
+# It needs the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Nothing is deployed when the build or
+# a test fails.
+name: Deploy
+on:
+  push:
+    branches: [deploy/test, deploy/production]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ./scripts/build.sh
+      - run: go test -count=1 .
+      - name: Deploy to Cloudflare Pages
+        working-directory: site
+        run: |
+          case "$GITHUB_REF_NAME" in
+            deploy/test) npx --yes wrangler@4 pages deploy . --project-name=gocoder-loop --branch=test ;;
+            deploy/production) npx --yes wrangler@4 pages deploy . --project-name=gocoder-app --branch=main ;;
+          esac
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
