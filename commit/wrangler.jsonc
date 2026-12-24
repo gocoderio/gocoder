@@ -11,7 +11,8 @@
     "GITHUB_APP_URL": "https://github.com/apps/gocoder-io/installations/new",
     // The site key of the Cloudflare Turnstile widget that a deploy asks for. Empty leaves that check out.
     // Its secret is not here: npx wrangler@4 secret put TURNSTILE_SECRET
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAG_G_y0jAnx3bUSo",
+    // Off for gocoder.io: it took Doug for a robot, and he could not deploy (error 600010, 2026-12-23).
+    "TURNSTILE_SITE_KEY": "",
     // The GoCoder sites that may use this page, separated by spaces.
     "PARENTS": "https://gocoder.io https://test.gocoder.io"
   },
