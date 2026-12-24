@@ -415,6 +415,21 @@ test('a change to more than scripts of the page runs all tests, and Go tests run
   t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
+test('Rounds shows the text for the second chat again only when the person asks, and the tests after a commit run once', async function (t) {
+  await openRound(t, 'a.js')
+  await window.review.status()
+  const shown = function () {
+    const box = document.createElement('div')
+    reviewer.panel(box, function () {})
+    return [!!box.querySelector('textarea'), Array.from(box.querySelectorAll('button')).map(function (b) { return b.textContent }).find(function (words) { return /reviewer text/.test(words) })]
+  }
+  t.deepEqual(shown(), [true, 'Hide the reviewer text'], 'just turned on')
+  const first = reviewer.runLater()
+  t.equal(reviewer.runLater(), first, 'not a second one meanwhile')
+  await first
+  t.ok(reviewer.runLater() !== first)
+})
+
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
   const o = await openRound(t, 'a.js', { tests: { ok: false, page: 2, go: 4, skipped: 0, problems: ['page tests: x: it took more than 10 seconds'] } })
   t.after(clearNotices)

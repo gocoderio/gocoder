@@ -314,7 +314,7 @@ const reviewer = (function () {
     const ago = Date.now() - state.heard
     if (begun(round) && ago < 5 * MINUTE) return state.activity.words + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '')
     if (late(round)) return 'It was last here at ' + clock(state.heard) + ', and is late. Look in its chat: it may wait for a yes from you. Or answer here.'
-    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It has not said when it looks next.')
+    return 'It was last here at ' + clock(state.heard) + '. ' + (state.next > Date.now() ? 'It looks again at ' + clock(state.next) + ', ' + inMinutes(state.next) + ', or sooner when it is told.' : 'It is told when a change is ready, and usually comes within half a minute.')
   }
   // rules: start
   let lastAnswer = null // { round, result } of the last approval
@@ -448,7 +448,12 @@ const reviewer = (function () {
   // after a commit, so sessionStorage keeps that they have to.
   const LATER = 'gocoder.testLater'
   function testLater() { if (ownTab) try { sessionStorage.setItem(LATER, 'yes') } catch (err) {} }
-  async function runLater() {
+  let later = null // the run that goes on: it takes longer than the time between two looks
+  function runLater() {
+    if (!later) later = laterOnce().finally(function () { later = null })
+    return later
+  }
+  async function laterOnce() {
     let due = false
     try { due = ownTab && sessionStorage.getItem(LATER) === 'yes' } catch (err) {}
     if (!due) return false
@@ -499,6 +504,8 @@ const reviewer = (function () {
         b.textContent = 'Copied'
       })
     }
+    // The same text again, for a chat that is connected, such as after GoCoder got a new one.
+    if (state.heard) button(showsText ? 'Hide the reviewer text' : 'Show the reviewer text', function () { showsText = !showsText; again() })
     const label = add('label', '')
     const box2 = label.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !asks() }))
     label.appendChild(document.createTextNode(' Small fixes go ahead without asking me'))
