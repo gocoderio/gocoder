@@ -513,3 +513,46 @@ test('a program cannot commit to a branch that deploys', async () => {
   for (const branch of ['deploy/test', 'deploy/production', 'Deploy/test', 'deploy']) isRefused(await commitTo('o/r', branch), /only a person moves it/)
   assert.ok((await commitTo('o/r', 'deployment')).made)
 })
+
+test('a merge moves the branch up to the commit that the page shows, once the person clicks', async () => {
+  const address = '/merge?repo=o/r&from=test&to=main'
+  const p = await deployPage({ address, refs: { main: 'bbbbbbb1' }, workflow: null })
+  assert.ok(p.shows())
+  assert.equal(p.t.elements.deployVerb.textContent + ' ' + p.t.elements.deployTo.textContent, 'Merge test into main')
+  assert.match(p.t.elements.deployWhat.textContent, /^2 commits of test go into main\. This puts nothing live\.$/)
+  assert.equal(p.t.elements.deployYes.textContent, 'Merge')
+  assert.deepEqual(p.wrote, [])
+  await p.t.elements.deployYes.onclick()
+  assert.deepEqual(p.wrote, [['PATCH', '/git/refs/heads/main', { sha: 'aaaaaaa1', force: false }]])
+  assert.match(p.says(), /^Merged\. main has all of test now/)
+  const own = await deployPage({ address, refs: { main: 'bbbbbbb1' }, behind: 1 })
+  assert.match(own.t.elements.deployWhat.textContent, /main also has 1 commit of its own, which stays/)
+  await own.t.elements.deployYes.onclick()
+  assert.deepEqual(own.wrote, [['POST', '/merges', { base: 'main', head: 'aaaaaaa1', commit_message: 'Merge test into main' }]])
+  const failed = await deployPage({ address, refs: { main: 'bbbbbbb1' }, fails: true })
+  await failed.t.elements.deployYes.onclick()
+  assert.match(failed.says(), /It was not merged: Update is not a fast forward.*Nothing was changed/)
+})
+
+test('nothing is merged when it cannot be, and never into a branch that puts a site live', async () => {
+  for (const [o, why] of [
+    [{ to: 'deploy/test' }, /which branch to merge into/],
+    [{ to: 'Deploy/production' }, /which branch to merge into/],
+    [{ to: 'gocoder/x' }, /which branch to merge into/],
+    [{ to: 'test' }, /which branch to merge into/],
+    [{ to: 'a/../b' }, /which branch to merge into/],
+    [{ to: '' }, /which branch to merge into/],
+    [{ from: '../x' }, /which branch to merge\./],
+    [{ to: 'other' }, /There is no branch "other"/],
+    [{ refs: { main: 'aaaaaaa1' } }, /main has all of test already/],
+    [{ signedOut: true }, /Sign in to GitHub first\. Then this page asks whether to merge test into main in o\/r/],
+    [{ notAllowed: true }, /and then merge again/],
+    [{ framed: true }, null],
+  ]) {
+    const p = await deployPage({ address: '/merge?repo=o/r&from=' + (o.from || 'test') + '&to=' + (o.to === undefined ? 'main' : o.to), refs: { main: 'bbbbbbb1', 'deploy/test': 'bbbbbbb1' }, ...o })
+    assert.ok(!p.shows(), JSON.stringify(o))
+    assert.deepEqual(p.wrote, [])
+    if (why) assert.match(p.says(), why)
+    if (o.signedOut) assert.equal(p.t.session.get('gocoder-github-then'), '/merge?repo=o/r&from=test&to=main')
+  }
+})

@@ -13,7 +13,7 @@ export default {
       return swap(request, env, url)
     }
     if (request.method === 'POST' && url.pathname === '/api/check') return check(request, env, url)
-    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback', '/allow', '/deploy'].includes(url.pathname)) {
+    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
       return showPage(env)
     }
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })

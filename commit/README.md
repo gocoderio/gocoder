@@ -15,7 +15,9 @@ storage, and does the calls to GitHub itself.
   it is private (`needAllowed`): a program on a GoCoder page can ask this page for all that GoCoder can.
   Who allowed a repository when the page asked only for `gocoder/...` is asked again at the first commit to
   another branch.
-  At `/deploy` the person puts a branch live: see Deploy, below.
+  At `/deploy` the person puts a branch live: see Deploy, below. At `/merge?repo=owner/name&from=test&to=main` they
+  bring what one branch has more into another, with the same click, and nothing goes live: `to` moves up to `from`, or
+  both are merged when it has commits of its own. It is never forced, and never into a branch `deploy/...`.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
   GitHub App's client secret. It keeps nothing and logs nothing.
 

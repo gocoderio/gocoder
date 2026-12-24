@@ -30,7 +30,7 @@
 <!-- One question at a time: the question, its buttons, and then what it means. The person's account is on
 the page / only, so that it does not stand between them and the answer. -->
 <div id="deploy" hidden>
-<h1>Deploy to <span id="deployTo"></span>?</h1>
+<h1><span id="deployVerb">Deploy to</span> <span id="deployTo"></span>?</h1>
 <p class="repo" id="deployRepo"></p>
 <p id="deployWhat"></p>
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
@@ -462,8 +462,8 @@ function show() {
   const signin = document.getElementById('signin')
   const signout = document.getElementById('signout')
   signin.hidden = now.signedIn
-  // At /deploy and /allow there is one question, and the account is behind a link.
-  const asks = ['/deploy', '/allow'].includes(location.pathname)
+  // At /deploy, /merge and /allow there is one question, and the account is behind a link.
+  const asks = ['/deploy', '/merge', '/allow'].includes(location.pathname)
   document.getElementById('account').hidden = !now.signedIn || asks
   const who = document.getElementById('who')
   who.hidden = !now.signedIn || !asks
@@ -543,8 +543,13 @@ function allow() {
 // What is left is to lay it under something else, so that the person clicks here without knowing: so the button
 // works only while the browser says that all of it is in sight, with nothing over it (whileSeen). A browser that
 // cannot say so gets a link to a tab of its own. The address has repo, from, the branch whose commits go out, and to, the branch deploy/<name>.
+//
+// At /merge it asks in the same way to bring what the branch from has more into the branch to, such as test into main,
+// before that is deployed (Doug 2026-12-24: not on a page of GitHub). It moves to up to from, or merges them when to
+// has commits of its own. That puts nothing live, so a branch deploy/... is refused there.
 async function deploy() {
   show()
+  const merging = location.pathname === '/merge'
   const framed = window.parent !== window
   const told = function (data) { for (const parent of PARENTS) { const to = framed ? window.parent : window.opener; if (to) to.postMessage(data, parent) } }
   const main = document.getElementById('main')
@@ -560,30 +565,37 @@ async function deploy() {
   const to = params.get('to') || ''
   let repo
   try { repo = repoName(params.get('repo')) } catch (err) { return say('This address has no repository in it.') }
-  if (!/^deploy\/[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(to)) return say('This address does not say where to deploy: to is a branch such as deploy/test.')
-  if (!/^[A-Za-z0-9][A-Za-z0-9_./#+-]*$/.test(from) || from.includes('..')) return say('This address does not say which branch to deploy.')
+  const branch = /^[A-Za-z0-9][A-Za-z0-9_./#+-]*$/
+  if (merging && (!branch.test(to) || to.includes('..') || /^(deploy|gocoder)(\/|$)/i.test(to) || to === from)) return say('This address does not say which branch to merge into: to is a branch such as main.')
+  if (!merging && !/^deploy\/[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(to)) return say('This address does not say where to deploy: to is a branch such as deploy/test.')
+  if (!branch.test(from) || from.includes('..')) return say('This address does not say which branch to ' + (merging ? 'merge.' : 'deploy.'))
   if (!status().signedIn) {
-    sessionStorage.setItem('gocoder-github-then', '/deploy' + location.search) // callback comes back to it
-    return say('Sign in to GitHub first. ' + (framed ? 'Then click Deploy in GoCoder again.' : 'Then this page asks whether to deploy ' + repo + '.'))
+    sessionStorage.setItem('gocoder-github-then', location.pathname + location.search) // callback comes back to it
+    return say('Sign in to GitHub first. ' + (framed ? 'Then click ' + (merging ? 'Merge' : 'Deploy') + ' in GoCoder again.' : 'Then this page asks whether to ' + (merging ? 'merge ' + from + ' into ' + to + ' in ' : 'deploy ') + repo + '.'))
   }
-  if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it first, and then deploy again.', '/allow?repo=' + repo, 'Allow GoCoder to use it')
+  if (!allowed().includes(repo.toLowerCase())) return say('GoCoder may not use ' + repo + ' yet. Allow it first, and then ' + (merging ? 'merge' : 'deploy') + ' again.', '/allow?repo=' + repo, 'Allow GoCoder to use it')
   say('Looking at what is new ...')
   try {
     const at = '/repos/' + repo
     const [source, target] = await Promise.all([from, to].map(function (branch) { return gh(at + '/git/ref/heads/' + inAddress(branch), { missingOk: true }) }))
     if (!source) return say('There is no branch "' + from + '" in ' + repo + '.')
     const sha = source.object.sha
-    if (!(await deploysFrom(at, sha, to))) {
+    if (merging && !target) return say('There is no branch "' + to + '" in ' + repo + '.')
+    if (!merging && !(await deploysFrom(at, sha, to))) {
       return say('Nothing in ' + repo + ' deploys the branch ' + to + ' yet: it needs a workflow in .github/workflows that starts when that branch is pushed. Nothing was changed.')
     }
+    if (merging && target.object.sha === sha) return say(to + ' has all of ' + from + ' already.')
     if (target && target.object.sha === sha) return say(to + ' has the newest commit of ' + from + ' already. If that deploy failed, you can run it again on GitHub.', 'https://github.com/' + repo + '/actions', 'Open the deploys on GitHub')
     const between = target ? await gh(at + '/compare/' + target.object.sha + '...' + sha) : null
     const commits = between ? between.commits.slice().reverse() : [await gh(at + '/commits/' + sha)]
     const back = between ? between.behind_by : 0 // commits that are there and not in from
     const many = between ? between.ahead_by : 0
+    if (merging && many === 0) return say(to + ' has all of ' + from + ' already.')
     document.getElementById('deployRepo').textContent = repo
-    document.getElementById('deployTo').textContent = to.slice('deploy/'.length)
-    document.getElementById('deployWhat').textContent = (between ? many + (many === 1 ? ' new commit' : ' new commits') + ' from the branch ' + from + '.'
+    document.getElementById('deployVerb').textContent = merging ? 'Merge ' + from + ' into' : 'Deploy to'
+    document.getElementById('deployTo').textContent = merging ? to : to.slice('deploy/'.length)
+    document.getElementById('deployWhat').textContent = merging ? many + (many === 1 ? ' commit of ' : ' commits of ') + from + (many === 1 ? ' goes' : ' go') + ' into ' + to + '. This puts nothing live.' +
+      (back > 0 ? ' ' + to + ' also has ' + back + (back === 1 ? ' commit of its own, which stays.' : ' commits of its own, which stay.') : '') + (commits.length > 20 ? ' The newest 20 are below.' : '') : (between ? many + (many === 1 ? ' new commit' : ' new commits') + ' from the branch ' + from + '.'
       : 'The first deploy with this button: all of the branch ' + from + '.') +
       (back > 0 ? ' This also takes back ' + back + (back === 1 ? ' commit that is' : ' commits that are') + ' live now and not in ' + from + '.' : '') + (commits.length > 20 ? ' The newest 20 are below.' : '')
     document.getElementById('deployList').replaceChildren(...commits.slice(0, 20).map(function (commit) {
@@ -598,6 +610,7 @@ async function deploy() {
     const sure = document.getElementById('deploySureBox')
     const forAll = /^deploy\/(production|prod|live|release)$/i.test(to) // what everybody uses takes one click more
     if (forAll) box.className = 'all'
+    yes.textContent = merging ? 'Merge' : 'Deploy'
     document.getElementById('deploySure').hidden = !forAll
     let seen = false
     let started = false
@@ -615,7 +628,7 @@ async function deploy() {
       if (yes.disabled) return
       started = true
       set()
-      say('Starting ...')
+      say(merging ? 'Merging ...' : 'Starting ...')
       if (CHECK) {
         const no = await notPassed(passed)
         if (no) {
@@ -625,6 +638,21 @@ async function deploy() {
           turnstile.reset()
           return say(no)
         }
+      }
+      if (merging) {
+        let commit = sha
+        try {
+          // Exactly the commit that this page shows. Never forced: GitHub refuses it when the branch moved meanwhile.
+          if (back === 0) await gh(at + '/git/refs/heads/' + inAddress(to), { method: 'PATCH', body: { sha: sha, force: false } })
+          else commit = (await gh(at + '/merges', { method: 'POST', body: { base: to, head: sha, commit_message: 'Merge ' + from + ' into ' + to } })).sha || sha
+        } catch (err) {
+          return say('It was not merged: ' + err.message + '. Nothing was changed. Open this page again to see how things are now.')
+        }
+        box.hidden = true
+        say('Merged. ' + to + ' has all of ' + from + ' now.')
+        told({ gocoderMerge: { repo: repo, from: from, to: to, commit: commit } })
+        if (!framed && window.opener) setTimeout(function () { window.close() }, 1500)
+        return
       }
       try {
         // Exactly the commit that this page shows. Forced only to take commits back, which it says.
@@ -640,12 +668,12 @@ async function deploy() {
     }
     document.getElementById('deployNo').onclick = function () {
       box.hidden = true
-      say('Nothing was deployed.')
+      say(merging ? 'Nothing was merged.' : 'Nothing was deployed.')
       if (framed) return told({ gocoderDeployNot: true })
       if (window.opener) setTimeout(function () { window.close() }, 800)
     }
   } catch (err) {
-    say('It cannot be deployed now: ' + err.message + '.' + (err.hint ? ' ' + err.hint : ''))
+    say('It cannot be ' + (merging ? 'merged' : 'deployed') + ' now: ' + err.message + '.' + (err.hint ? ' ' + err.hint : ''))
   }
 }
 
@@ -732,7 +760,7 @@ async function callback() {
   } catch (err) {} // the name is only to show
   const then = sessionStorage.getItem('gocoder-github-then')
   sessionStorage.removeItem('gocoder-github-then')
-  if (then) return location.replace(then.startsWith('/deploy?') ? then : '/allow?repo=' + encodeURIComponent(then))
+  if (then) return location.replace(/^\/(deploy|merge)\?/.test(then) ? then : '/allow?repo=' + encodeURIComponent(then))
   show()
   document.getElementById('state').textContent += ' You can close this page and go back to GoCoder.'
 }
@@ -740,7 +768,7 @@ async function callback() {
 if (location.pathname === '/signin') signIn()
 else if (location.pathname === '/callback') callback()
 else if (location.pathname === '/allow') allow()
-else if (location.pathname === '/deploy') deploy()
+else if (location.pathname === '/deploy' || location.pathname === '/merge') deploy()
 else if (window.parent !== window) serve()
 else show()
 </script>
