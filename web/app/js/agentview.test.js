@@ -16,6 +16,28 @@ test('a call that is still running shows as running, not as failed', async funct
   t.equal(item.className, 'aaOk', 'only once')
 })
 
+test('the person sees the steps in plain words, and opens and closes them with a button', async function (t) {
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.projects.write('jstest-none', { 'a.go': '', 'b/c.go': '' }).catch(function () {})
+  const item = document.querySelector('#agentActivity li')
+  t.match(item.textContent, /Changes files · jstest-none: a\.go, c\.go/)
+  t.equal(item.title, 'gocoder.projects.write')
+  t.equal(gocoder.say(' ').ok, false)
+  t.equal(gocoder.say('Looks up how Cloudflare does it').ok, true)
+  const box = document.querySelector('#agentActivity')
+  t.match(box.querySelector('li').textContent, /\d.*Looks up how Cloudflare does it/)
+  t.equal(box.hidden, false)
+  t.click('#agentActivity button')
+  gocoder.say('Goes on')
+  t.equal(box.hidden, true, 'closed stays closed')
+  t.click('#stepsButton')
+  t.equal(box.hidden, false)
+  t.match(box.querySelector('li').textContent, /Goes on/)
+  t.click('#stepsButton')
+  t.equal(box.hidden, true)
+  t.click('#stepsButton')
+})
+
 test('a diff to review shows also while the page of a project shows in the place of the code', async function (t) {
   const project = await webProject(t, pageWith('export {}\n'))
   await gocoder.web.show({ project: project })

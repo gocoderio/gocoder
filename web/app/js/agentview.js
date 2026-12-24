@@ -7,10 +7,17 @@
   // fill the list without telling the person anything.
   const SHOWN = ['run', 'test', 'wait', 'projects.write', 'projects.patch', 'projects.edit', 'projects.remove', 'repo.open', 'repo.diff', 'repo.commit', 'repo.sync', 'self.sync',
     'self.open', 'self.build', 'self.try', 'self.goTest', 'self.jsTest', 'self.diff', 'self.commit', 'self.use', 'self.restore', 'web.show', 'github.signIn', 'network.ask']
-  const MAX = 8 // calls in the list
-  const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself
+  // The calls in plain words, as the person reads them. The name of the call is in the title of its line.
+  const PLAIN = { run: 'Runs the program', test: 'Runs the tests', wait: 'Waits for the program', 'projects.write': 'Changes files', 'projects.patch': 'Changes files', 'projects.edit': 'Changes files',
+    'projects.remove': 'Removes', 'repo.open': 'Opens from GitHub', 'repo.diff': 'Looks at the changes', 'repo.commit': 'Commits to GitHub', 'repo.sync': 'Gets the newest code from GitHub',
+    'self.sync': 'Gets the newest code of GoCoder', 'self.open': 'Opens the code of GoCoder', 'self.build': 'Builds GoCoder', 'self.try': 'Changes GoCoder, builds and tries it', 'self.goTest': 'Runs the Go tests of GoCoder',
+    'self.jsTest': 'Runs the page tests of GoCoder', 'self.diff': 'Looks at the changes to GoCoder', 'self.commit': 'Commits GoCoder to GitHub', 'self.use': 'Switches to a build of GoCoder', 'self.restore': 'Goes back to the GoCoder of before',
+    'web.show': 'Shows the page', 'github.signIn': 'Asks you to sign in to GitHub', 'network.ask': 'Asks you for access to your network' }
+  const MAX = 30 // lines in the list
+  const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself when no round is open
 
   let box = null
+  let closed = false // the person closed the list: it stays so until they open it with the button Steps
   let hideTimer = null
   const running = new Map() // name -> how to end the item of a call that resolved while still running
 
@@ -24,8 +31,8 @@
     '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
     '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
     '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
-    '#agentActivity .aaName { font-family: ui-monospace, Menlo, monospace }',
-    '#agentActivity .aaMore { color: #666 }',
+    '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 } #agentActivity .aaSay { font-weight: 600 }',
+    '#stepsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#agentActivity .aaRun::before { content: "\\25B6  "; color: #1a73e8 }',
     '#agentActivity .aaOk::before { content: "\\2713  "; color: #188038 }',
     '#agentActivity .aaFail::before { content: "\\2717  "; color: #c5221f }',
@@ -47,13 +54,51 @@
       box.setAttribute('role', 'log')
       box.setAttribute('aria-label', 'What a script or AI agent is doing in GoCoder')
       box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><ol></ol>'
-      box.querySelector('button').onclick = function () { box.hidden = true }
+      box.querySelector('button').onclick = function () { closed = true; box.hidden = true }
       document.body.appendChild(box)
+      addButton()
     }
-    box.hidden = Boolean(document.querySelector('#diffView')) // not over a diff that the person reads
+    box.hidden = closed || Boolean(document.querySelector('#diffView')) // not over a diff that the person reads
     clearTimeout(hideTimer)
-    hideTimer = setTimeout(function () { box.hidden = true }, HIDE_AFTER)
+    hideTimer = setTimeout(hide, HIDE_AFTER)
     return box.querySelector('ol')
+  }
+  // While a round is open the list stays: the agent may think, or work outside GoCoder (Doug 2026-12-23).
+  function hide() {
+    if (typeof rounds !== 'undefined' && rounds.currentRound()) hideTimer = setTimeout(hide, HIDE_AFTER)
+    else box.hidden = true
+  }
+  // The button is there from the first line on: who works without an agent does not need it.
+  function addButton() {
+    const links = document.querySelector('#headLinks')
+    if (!links) return
+    const button = document.createElement('button')
+    button.id = 'stepsButton'
+    button.type = 'button'
+    button.textContent = 'Steps'
+    button.title = 'What the agent is doing, step by step'
+    button.onclick = function () { box.hidden = closed = !box.hidden }
+    links.appendChild(button)
+  }
+
+  // line puts a new line at the top of the list.
+  function line(words, name) {
+    const ol = list()
+    const item = document.createElement('li')
+    item.innerHTML = '<span class="aaAt"></span><span class="aaName"></span> <span class="aaMore"></span>'
+    item.querySelector('.aaAt').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    item.querySelector('.aaName').textContent = words
+    if (name) item.title = 'gocoder.' + name
+    ol.prepend(item)
+    while (ol.children.length > MAX) ol.lastChild.remove()
+    return item
+  }
+
+  // say is gocoder.say: the agent tells the person in a few words what it is on, also when that is elsewhere.
+  function say(words) {
+    if (typeof words !== 'string' || !words.trim()) return { ok: false, error: { kind: 'input', message: 'gocoder.say: give a few words that say what you do now' } }
+    line(words.trim().slice(0, 300)).className = 'aaSay'
+    return { ok: true, error: null }
   }
 
   const seconds = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s' }
@@ -66,7 +111,9 @@
     else if (first && typeof first === 'object' && typeof first.project === 'string') about = first.project
     else if (args[1] && typeof args[1] === 'object' && typeof args[1].project === 'string') about = args[1].project
     const options = args.find(function (a) { return a && typeof a === 'object' && typeof a.args === 'string' })
-    return name + (about ? ' ' + about : '') + (options && options.args ? ' ' + options.args : '')
+    const files = name === 'projects.write' && args[1] && typeof args[1] === 'object' ? Object.keys(args[1]) : []
+    if (files.length) about += ': ' + files.slice(0, 3).map(function (f) { return f.split('/').pop() }).join(', ') + (files.length > 3 ? ' and ' + (files.length - 3) + ' more' : '')
+    return PLAIN[name] + (about ? ' · ' + about : '') + (options && options.args ? ' ' + options.args : '')
   }
 
   // summary tells how a call ended, in a few words, with the parts of its time that took longest.
@@ -106,14 +153,8 @@
       const words = label(name, args)
       // One line for a program that goes on running, however often it is waited for.
       let item = name === 'wait' ? Array.from(ol.children).find(function (li) { return li.className === 'aaRun' && li.querySelector('.aaName').textContent === words }) : null
-      if (!item) {
-        item = document.createElement('li')
-        item.innerHTML = '<span class="aaName"></span> <span class="aaMore"></span>'
-        item.querySelector('.aaName').textContent = words
-        ol.prepend(item)
-      }
+      if (!item) item = line(words, name)
       item.className = 'aaRun'
-      while (ol.children.length > MAX) ol.lastChild.remove()
       const began = performance.now()
       const end = function (result, ok) {
         item.className = result && result.running ? 'aaRun' : ok ? 'aaOk' : 'aaFail' // still running is neither
@@ -199,6 +240,8 @@
 
   // window.gocoder is made by a script after this one.
   document.addEventListener('DOMContentLoaded', function () {
-    if (window.gocoder) watchGocoder(window.gocoder)
+    if (!window.gocoder) return
+    watchGocoder(window.gocoder)
+    window.gocoder.say = say
   })
 })()

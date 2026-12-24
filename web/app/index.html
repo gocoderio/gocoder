@@ -2466,7 +2466,7 @@ window.gocoder = (function () {
         }),
         storage: storage,
         hint: 'Before you change a project, read its rules for an agent, the files in rules: await gocoder.projects.rules(name) gives their text, with GoCoder\'s own. ' +
-          'Change a project from GitHub, or GoCoder itself, in a round: gocoder.rounds.start, then gocoder.rounds.plan for the person\'s yes before any change, and let the person commit from its review: an agent never commits. ' +
+          'Change a project from GitHub, or GoCoder itself, in a round: gocoder.rounds.start, then gocoder.rounds.plan for the person\'s yes before any change, and let the person commit from its review: an agent never commits. Say what you do as you go, in a few plain words, with gocoder.say("..."): the person follows it in the page. ' +
           'Each call costs you a round trip: get what you need in few calls, with gocoder.batch or gocoder.projects.read(name, [files]).',
       }
     },
