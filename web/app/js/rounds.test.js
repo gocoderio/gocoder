@@ -424,3 +424,10 @@ test('a review that is answered in another window closes here, and an agent that
   change({ unheard: true })
   t.equal((await gocoder.rounds.list()).rounds.pop().unheard, false, 'the agent has heard it')
 })
+
+test('each round starts with the rules for the agent', async function (t) {
+  const got = await gocoder.rounds.start('A round of a test')
+  t.after(function () { return gocoder.rounds.end() })
+  t.deepEqual(got.rules, AGENT_RULES)
+  t.ok(got.rules.some(function (rule) { return /gocoder\.code\.uses/.test(rule) }))
+})

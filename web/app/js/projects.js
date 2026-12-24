@@ -198,6 +198,9 @@ const AGENT_RULES = [
   'Only the person commits, with Approve & commit in the review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
+  'Find what defines and uses a name with gocoder.code.uses(project, name), which asks the parser, and read code with gocoder.projects.read. A text search is for words. Do not work on a copy of the project elsewhere, such as a clone in the cloud: find, write, build and test it here, once.',
+  'Show a short plan at once, before you write the code. In GoCoder itself, then run only the tests that the change can touch: all of them run when the person deploys. In another project, run all its tests once before the review, unless its own rules say otherwise.',
+  'While a plan or a review waits, stay with it: call gocoder.rounds.answer({ wait }) again and again. A scheduled check is only for when you have to stop.',
 ]
 
 // usesTip is the hint of a text search for one name of the code: gocoder.code.uses asks the parser what uses it. It

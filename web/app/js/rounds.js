@@ -1023,7 +1023,7 @@ const rounds = (function () {
           paused = false
           pending = null
           showStrip()
-          return { ok: true, error: null, id: round.id }
+          return { ok: true, error: null, id: round.id, rules: AGENT_RULES } // each time: an agent forgets them (Doug 2026-12-24)
         },
         // rules: start
         // plan shows the person which files the round will change, and how, for their yes before any
