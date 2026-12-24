@@ -73,7 +73,31 @@ function changedFrom(base, files) {
   return Array.from(new Set(Object.keys(base).concat(Object.keys(files)))).filter(function (name) { return base[name] !== files[name] }).sort()
 }
 
+// versionOf is the version of changes, a list of [file, before, after]: a whole hash, as an approval counts on it.
+async function versionOf(changes) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(changes)))
+  return Array.from(new Uint8Array(digest), function (byte) { return byte.toString(16).padStart(2, '0') }).join('')
+}
+
+// selfVersion is the version of the changes from base to files: another one when any file changes.
+function selfVersion(base, files) {
+  return versionOf(changedFrom(base, files).map(function (file) {
+    return [file, base[file] === undefined ? null : base[file], files[file] === undefined ? null : files[file]]
+  }))
+}
+
 // rules: end
+// putSelf writes files of the project "gocoder" and removes others, for the page itself: Get latest and Discard.
+// They put in what is on GitHub, or was there before, so they need no round with an approved plan (planGate).
+function putSelf(write, remove) {
+  if (Object.keys(write).length) writeProject(SELF, write)
+  if (remove.length === 0) return
+  fileStore.saveEditor() // now, or it would make a file again
+  remove.forEach(function (file) { removeFile(SELF, file) })
+  fileStore.changed()
+  closeRemoved()
+}
+
 // openSelf makes the project "gocoder", or leaves it as it is when it is there. With fresh it has
 // the source of this site again, without the changes.
 async function openSelf(fresh) {

@@ -13,6 +13,29 @@ test('secretValues: where the values of a secrets file are', function (t) {
     { line: 0, from: 2, to: 5 },
     { line: 3, from: 13, to: 22 },
   ], 'a value after each name; not comments, empty values or other lines')
+  t.deepEqual(secretValues('A=1\nKEY="-----BEGIN KEY-----\nabc\n-----END KEY-----" # mine\nB=\'2\'\nC="not closed\nD=4\n'), [
+    { line: 0, from: 2, to: 3 },
+    { line: 1, from: 4, to: 25, end: 3 },
+    { line: 4, from: 2, to: 5 },
+    { line: 5, from: 2, to: 13 },
+    { line: 6, from: 2, to: 3 },
+  ], 'a value in quotes over several lines, with the comment after it')
+})
+
+test('a private key over several lines is hidden whole', async function (t) {
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  t.after(function () { box.remove() })
+  const text = 'KEY="-----BEGIN KEY-----\nbody-of-the-key\n-----END KEY-----"\nB=two\n'
+  const cm = CodeMirror(box, { value: text })
+  t.equal(hideSecrets(cm), 2)
+  await t.wait(30)
+  t.ok(!/BEGIN|body-of-the-key|END|two/.test(box.textContent), 'nothing of it is on the page')
+  t.ok(box.textContent.includes('KEY=') && box.textContent.includes('B='), 'the names stay')
+  t.equal(cm.getValue(), text, 'the file is not changed')
+  showSecrets(cm)
+  await t.wait(30)
+  t.ok(box.textContent.includes('body-of-the-key'), 'shown again')
 })
 
 test('a secrets file hides its values, and shows them again', async function (t) {

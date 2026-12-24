@@ -160,8 +160,7 @@ const reviewer = (function () {
   async function version() {
     const base = await selfBase()
     const files = selfFiles()
-    const words = changedFrom(base, files).sort().map(function (file) { return [file, base[file] === undefined ? null : base[file], files[file] === undefined ? null : files[file]] })
-    return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(words)))).slice(0, 24)
+    return selfVersion(base, files)
   }
 
   // marked gives the marks of a text, and what is between them.
@@ -420,7 +419,7 @@ const reviewer = (function () {
         if (later) return fail('person', later)
         if (await self.version() !== now) return fail('changed', 'the changes changed while the tests ran, so nothing was committed')
         if (tests.all === false) owes(true)
-        return await rounds.answerFor(round.id, 'approve', note + '\n\nTests: ' + tests.page + ' of the page' + (tests.all === false ? ', those that this can touch,' : '') + (tests.go ? ' and ' + tests.go + ' of Go' : '') + ' passed here' + (tests.skipped ? ', and ' + tests.skipped + ' of Go cannot run in a browser.' : '.'))
+        return await rounds.answerFor(round.id, 'approve', note + '\n\nTests: ' + tests.page + ' of the page' + (tests.all === false ? ', those that this can touch,' : '') + (tests.go ? ' and ' + tests.go + ' of Go' : '') + ' passed here' + (tests.skipped ? ', and ' + tests.skipped + ' of Go cannot run in a browser.' : '.'), now)
       } catch (err) {
         return fail(err.kind || 'internal', err.message, err.hint)
       } finally { answering = '' }

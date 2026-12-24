@@ -19,9 +19,9 @@ const rounds = (function () {
   const waiting = [] // the calls of gocoder.rounds.answer that wait for it
   // The marks rules: start and rules: end are around what decides who approves: see reviewer.js.
   // rules: start
-  // True only while Approve & commit commits (Doug 2026-12-19): gocoder.repo.commit and
-  // gocoder.self.commit refuse every other call, so an agent never commits by itself.
-  let approving = false
+  // The pass of the one commit that Approve & commit makes (Doug 2026-12-19), until that commit takes it:
+  // gocoder.repo.commit and gocoder.self.commit refuse every other call, so an agent never commits by itself.
+  let approving = null
   let answering = false // while an answer to a review is carried out
   // rules: end
   let theirs = '' // the id of the round whose review a second chat has: see showSecond
@@ -571,6 +571,7 @@ const rounds = (function () {
     const view = document.querySelector('#diffView')
     const bar = element('div', undefined, 'rvBar')
     bar.setAttribute('role', 'group')
+    bar.shownVersion = diff.version // Approve commits only these changes
     bar.setAttribute('aria-label', 'Your answer to this round')
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
     if (toDeploy) bar.appendChild(Object.assign(element('div', toDeploy, 'rvDeploy'), { title: allToDeploy }))
@@ -667,12 +668,12 @@ const rounds = (function () {
   // rules: start
   // answerReview carries out an answer. review is that of a second chat (js/reviewer.js), when it is not the
   // person's: { answer, note, at }.
-  async function answerReview(round, answer, text, bar, button, review) {
+  async function answerReview(round, answer, text, bar, button, review, version) {
     if (answering) return { ok: false, error: { kind: 'busy', message: 'the round is being answered' } }
     answering = true
-    try { return await carryOut(round, answer, text, bar, button, review) } finally { answering = false }
+    try { return await carryOut(round, answer, text, bar, button, review, version) } finally { answering = false }
   }
-  async function carryOut(round, answer, text, bar, button, review) {
+  async function carryOut(round, answer, text, bar, button, review, version) {
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
     // The note keeps its height when its text changes, such as to Committing, so that nothing under it moves.
@@ -683,16 +684,26 @@ const rounds = (function () {
     if (answer === 'approved') {
       note.textContent = 'Committing \u2026'
       let made
-      approving = true
+      const pass = approving = {}
+      const seen = review ? version : bar.shownVersion // what the second chat read, or the person saw
       try {
         made = round.project
-          ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch })
-          : await gocoder.self.commit({ message: text })
+          ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch, pass: pass, version: seen })
+          : await gocoder.self.commit({ message: text, pass: pass, version: seen })
       } finally {
-        approving = false
+        approving = null
       }
       // rules: end
       if (!made.ok) {
+        // The files changed since: the person sees them as they are now, and answers again.
+        if (made.error.kind === 'changed' && !review) {
+          update(round.id, { message: text })
+          const again = await showReview(current())
+          if (again.ok) {
+            document.querySelector('.rvBar .rvNote').textContent = 'The files changed after you opened this review, so nothing was committed. These are the changes as they are now: look at them, and answer again.'
+            return made
+          }
+        }
         const still = ' You can still discard the round, or send it back to the agent.'
         if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
         else if (made.error.kind === 'denied') note.textContent = 'GoCoder may not commit there: ' + (made.hint || made.error.message) + still
@@ -711,7 +722,14 @@ const rounds = (function () {
       // sentBack: the review goes away, and the strip says why, until the next one shows.
       update(round.id, { state: 'working', feedback: text, sentBack: true })
     } else {
-      await undo(round)
+      try {
+        await undo(round)
+      } catch (err) {
+        note.textContent = 'The changes could not all be put back, so the round is still open: ' + err.message + (err.hint ? '. ' + err.hint : '')
+        bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })
+        done()
+        return failure(err)
+      }
       update(round.id, { state: 'discarded', ended: Date.now() })
     }
     if (review) Object.assign(result, { by: 'reviewer', note: review.note })
@@ -746,8 +764,9 @@ const rounds = (function () {
   }
 
   // rules: start
-  // answerFor carries out the answer of a second chat. reviewer.js has checked that it may give it.
-  async function answerFor(id, answer, note) {
+  // answerFor carries out the answer of a second chat. reviewer.js has checked that it may give it. version is
+  // that of the changes that it read: only those are committed.
+  async function answerFor(id, answer, note, version) {
     let round = current()
     if (!round || round.id !== id || round.state !== 'review') return { ok: false, error: { kind: 'missing', message: 'the round was answered already' } }
     if (!document.querySelector('.rvBar')) await showReview(round)
@@ -755,7 +774,7 @@ const rounds = (function () {
     const bar = document.querySelector('.rvBar')
     if (!round || round.id !== id || !bar) return { ok: false, error: { kind: 'missing', message: 'the review does not show' } }
     const review = { answer: answer, note: note, at: Date.now() }
-    if (answer === 'approve') return answerReview(round, 'approved', unwrap(round.message || round.goal) + '\n\nApproved by a second chat that reviewed it: ' + note, bar, bar.querySelector('.rvMain'), review)
+    if (answer === 'approve') return answerReview(round, 'approved', unwrap(round.message || round.goal) + '\n\nApproved by a second chat that reviewed it: ' + note, bar, bar.querySelector('.rvMain'), review, version)
     return answerReview(round, 'changes', note, bar, null, review)
   }
   // rules: end
@@ -807,17 +826,17 @@ const rounds = (function () {
   // undo puts the files of the round's project back as they were before the round's changes.
   async function undo(round) {
     if (round.project) {
-      const files = await gocoder.projects.files(round.project)
-      const meta = JSON.parse(files['.gocoder/repo.json'])
-      return gocoder.repo.open(meta.repo, { ref: meta.commit, project: round.project, replace: true })
+      const meta = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + round.project + '/' + REPO_META))
+      const opened = await gocoder.repo.open(meta.repo, { ref: meta.commit, project: round.project, replace: true })
+      if (!opened.ok) throw new ApiError(opened.error.kind, opened.error.message, opened.hint)
+      return
     }
     const base = await selfBase()
     const now = selfFiles()
     const put = {}
     for (const file of changedFrom(base, now)) if (base[file] !== undefined) put[file] = base[file]
-    if (Object.keys(put).length) await gocoder.projects.write('gocoder', put)
-    const added = changedFrom(base, now).filter(function (file) { return base[file] === undefined })
-    if (added.length) await gocoder.projects.remove('gocoder', added)
+    putSelf(put, changedFrom(base, now).filter(function (file) { return base[file] === undefined }))
+    await fileStore.save()
   }
 
   // The rounds button, next to Examples.
@@ -866,8 +885,13 @@ const rounds = (function () {
         hint: 'Wait until gocoder.rounds.status() says paused: false, then go on.' } }
     },
     // rules: start
-    // approving is true only while the person's Approve & commit commits: see personCommits in github.js.
-    approving: function () { return approving },
+    // approving tells whether pass is that of the commit that Approve & commit makes now, and takes it, so that
+    // it is good for one commit: see personCommits in github.js.
+    approving: function (pass) {
+      if (!pass || pass !== approving) return false
+      approving = null
+      return true
+    },
     answerFor: answerFor,
     // rules: end
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.

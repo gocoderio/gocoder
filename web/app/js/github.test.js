@@ -43,6 +43,12 @@ test('gitignoreOf reads .gitignore files as git does: last rule wins, ! keeps, /
   no.forEach(function (f) { t.ok(!ignored(f), f + ' is not ignored') })
 })
 
+test('gitignoreOf: ! brings back no file of a folder that is left out, as with git', function (t) {
+  const ignored = gitignoreOf({ '.gitignore': 'secrets/\n!*.pem\ndist/*\n!dist/keep.js\n/deep/*\n!/deep/in/\n', 'secrets/.gitignore': '!a.pem\n' })
+  ;['secrets/a.pem', 'secrets/b/c.pem', 'web/secrets/a.pem', 'dist/x.js', 'dist/sub/keep.js', 'deep/x'].forEach(function (f) { t.ok(ignored(f), f + ' is ignored') })
+  ;['a.pem', 'dist/keep.js', 'deep/in/x', 'secrets'].forEach(function (f) { t.ok(!ignored(f), f + ' is not ignored') })
+})
+
 test('a rule of .gitignore that is no pattern is left out, and the others count', function (t) {
   const ignored = gitignoreOf({ '.gitignore': '[a-Z]*.log\n.env\n[0-9].txt\n' })
   t.ok(ignored('.env'))
@@ -78,6 +84,7 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   const sent = []
   t.stub(rounds, 'approving', function () { return true }) // as Approve & commit does
   t.stub(window, 'github', async function (op, args) { sent.push(op + ' ' + args.branch); return { commit: 'n', branch: args.branch } })
+  const version = async function () { return repoVersion(await repoChanges(name)) } // of what the review showed
   for (const ref of ['main', 'dev', 'v1.0', 'gocoder-x']) {
     openedAt(ref)
     const got = await gocoder.repo.commit(name, { message: 'm' })
@@ -87,9 +94,9 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   }
   t.deepEqual(sent, [], 'nothing went to GitHub')
   openedAt('gocoder/fix')
-  t.ok((await gocoder.repo.commit(name, { message: 'm' })).ok, 'on its own branch')
+  t.ok((await gocoder.repo.commit(name, { message: 'm', version: await version() })).ok, 'on its own branch')
   openedAt('dev')
-  t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'dev' })).ok, 'a branch that the call gives')
+  t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'dev', version: await version() })).ok, 'a branch that the call gives')
   t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
 })
 
@@ -109,6 +116,43 @@ test('only the person commits: an agent\'s own gocoder.repo.commit and gocoder.s
   t.equal(self.ok, false)
   t.equal(self.error.kind, 'round')
   t.deepEqual(sent, [], 'nothing went to GitHub')
+})
+
+test('a commit takes only the changes that the review showed, and nothing goes to GitHub otherwise', async function (t) {
+  const name = 'jstest-commitshown'
+  const dir = '/' + PROJECTS + '/' + name
+  if (easyfs.exists(dir)) await gocoder.projects.remove(name)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'shown\n' })).ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  easyfs.writeFile(dir + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'gocoder/fix', commit: 'c', base: { 'a.txt': 'old' } }))
+  const sent = []
+  t.stub(rounds, 'approving', function () { return true })
+  t.stub(window, 'github', async function (op, args) { if (op === 'commit') sent.push(args); return { commit: 'n', branch: args.branch, files: {} } })
+  const shown = (await gocoder.repo.diff(name)).version
+  t.match(shown, /^[0-9a-f]{64}$/)
+  t.equal((await gocoder.repo.diff(name, { files: ['none'] })).version, shown, 'of all the changes, not only the files asked for')
+  easyfs.writeFile(dir + '/a.txt', 'not shown\n')
+  t.equal((await gocoder.repo.commit(name, { message: 'm', version: shown })).error.kind, 'changed')
+  t.equal((await gocoder.repo.commit(name, { message: 'm' })).error.kind, 'changed', 'without a version')
+  easyfs.writeFile(dir + '/a.txt', 'shown\n')
+  easyfs.writeFile(dir + '/new.txt', 'new\n')
+  t.equal((await gocoder.repo.commit(name, { message: 'm', version: shown })).error.kind, 'changed', 'a new file')
+  t.deepEqual(sent, [])
+  easyfs.remove(dir + '/new.txt')
+  t.ok((await gocoder.repo.commit(name, { message: 'm', version: shown })).ok, 'as it was shown')
+  t.deepEqual(Object.keys(sent[0].files), ['a.txt'])
+})
+
+test('putSelf writes and removes files of GoCoder without a round, which an agent cannot', async function (t) {
+  const dir = '/' + SELF
+  if (easyfs.exists(dir)) return // the tests run in a copy that may have it: that one is not for a test to change
+  t.after(function () { if (easyfs.exists(dir)) easyfs.remove(dir) })
+  t.ok((await gocoder.projects.create('gocoder', { 'a.txt': 'a\n', 'in/b.txt': 'b\n' })).ok, 'create')
+  t.stub(rounds, 'currentRound', function () { return null })
+  t.equal((await gocoder.projects.write('gocoder', { 'a.txt': 'x\n' })).error.kind, 'plan')
+  putSelf({ 'a.txt': 'newer\n' }, ['in/b.txt'])
+  t.equal(easyfs.readTextFile(dir + '/a.txt'), 'newer\n')
+  t.ok(!easyfs.exists(dir + '/in'), 'and the empty folder is gone')
 })
 
 test('a change to a project from GitHub waits for a round whose plan the person approved', async function (t) {

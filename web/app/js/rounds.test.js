@@ -288,3 +288,46 @@ test('a commit that is refused says why in the review', async function (t) {
   await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
   t.match(bar.querySelector('.rvNote').textContent, /it is the default branch of the repository\. Use another branch\. You can still discard/)
 })
+
+test('Approve gives its commit a pass that is good once, and what the review showed', async function (t) {
+  const bar = await openReview(t)
+  bar.shownVersion = 'v1'
+  const got = []
+  t.stub(gocoder.self, 'commit', async function (options) {
+    got.push(rounds.approving(), rounds.approving({}), rounds.approving(options.pass), rounds.approving(options.pass), options.version)
+    return { ok: false, error: { kind: 'test', message: 'only a test' } }
+  })
+  bar.querySelector('.rvMain').click()
+  await t.until(function () { return got.length > 0 }, 2000, 'the commit')
+  t.deepEqual(got, [false, false, true, false, 'v1'])
+})
+
+test('files that changed after the review showed them are not committed: the review shows them again', async function (t) {
+  const bar = await openReview(t)
+  t.stub(gocoder.self, 'commit', async function () { return { ok: false, error: { kind: 'changed', message: 'the files changed' } } })
+  bar.querySelector('textarea').value = 'My own message'
+  bar.querySelector('.rvMain').click()
+  await t.until(function () { const now = document.querySelector('.rvBar'); return now && now !== bar && /The files changed/.test(now.textContent) }, 2000, 'the review again')
+  const now = document.querySelector('.rvBar')
+  t.equal(now.querySelector('textarea').value, 'My own message')
+  t.ok(!now.querySelector('.rvMain').disabled, 'and the person can answer')
+  t.equal((await gocoder.rounds.status()).round.state, 'review')
+})
+
+test('Discard that cannot put the files back says so, and the round stays open', async function (t) {
+  const bar = await openReview(t)
+  t.stub(window, 'selfBase', async function () { return { 'a.js': 'before' } })
+  t.stub(window, 'selfFiles', function () { return { 'a.js': 'after', 'b.js': 'new' } })
+  const asked = []
+  let fails = true
+  t.stub(window, 'putSelf', function (write, remove) { asked.push([write, remove]); if (fails) throw new Error('the storage is full') })
+  const button = Array.from(bar.querySelectorAll('button')).find(function (b) { return b.textContent === 'Discard' })
+  button.click()
+  await t.until(function () { return /the storage is full/.test(bar.querySelector('.rvNote').textContent) }, 2000, 'why')
+  t.equal((await gocoder.rounds.status()).round.state, 'review')
+  t.equal(button.disabled, false)
+  fails = false
+  button.click()
+  await t.until(function () { return !document.querySelector('.rvBar') }, 2000, 'the review goes')
+  t.deepEqual(asked[1], [{ 'a.js': 'before' }, ['b.js']])
+})

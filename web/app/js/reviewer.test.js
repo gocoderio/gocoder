@@ -249,8 +249,8 @@ test('a change to the rules is one between the marks, to them, or to a line that
   t.ok(reviewer.ruleFiles(['commit/page.html'], {}, {}).length === 1)
   t.ok(reviewer.ruleFiles(['web/app/index.html'], { 'web/app/index.html': '<script src="js/rounds.js"></script>' }, { 'web/app/index.html': '' }).length === 1, 'not loaded any more')
   // In GoCoder itself the marks are there, in pairs, and the code that matters is between them.
-  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'function answerPlan', 'approving = true', 'async function answerFor', 'options.small === true'],
-    'web/app/js/github.js': ['function personCommits', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'] }
+  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'function answerPlan', 'approving = {}', 'async function answerFor', 'options.small === true'],
+    'web/app/js/github.js': ['function personCommits', 'function asShown', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'] }
   for (const file of Object.keys(need)) {
     const lines = (await (await fetch(file.slice('web/app/'.length))).text()).split('\n')
     let inside = false

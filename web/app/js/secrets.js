@@ -11,13 +11,26 @@ function secretFile(path) {
 }
 
 // secretValues gives where the values are in the text of a secrets file: { line, from, to } for each
-// line NAME=value, from 0. Comments, lines without a name and empty values have none.
+// line NAME=value, from 0. Comments, lines without a name and empty values have none. A value in quotes
+// can go over several lines, such as a private key, as envLines in webpage.js reads it: then end is its last
+// line, which to is in.
 function secretValues(text) {
   const found = []
-  String(text).split('\n').forEach(function (line, at) {
-    const parts = /^(\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.]*\s*=\s*)(.*?)\s*$/.exec(line)
-    if (parts && parts[2] !== '') found.push({ line: at, from: parts[1].length, to: parts[1].length + parts[2].length })
-  })
+  const value = /^([ \t]*(?:export[ \t]+)?[A-Za-z_][\w.]*[ \t]*=[ \t]*)((?:'(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`)(?=[ \t]*(?:#.*)?$)|.*)/gm
+  let line = 0
+  let at = 0 // where line starts
+  for (const m of String(text).replace(/\r\n?/g, '\n').matchAll(value)) {
+    const before = m.input.slice(at, m.index).split('\n')
+    line += before.length - 1
+    at = m.index
+    const rest = /^.*/.exec(m.input.slice(m.index + m[0].length))[0] // a comment after the quotes
+    const lines = (m[2] + rest).trimEnd().split('\n')
+    if (lines[0] === '' && lines.length === 1) continue
+    const last = lines[lines.length - 1].length
+    const one = { line: line, from: m[1].length, to: lines.length === 1 ? m[1].length + last : last }
+    if (lines.length > 1) one.end = line + lines.length - 1
+    found.push(one)
+  }
   return found
 }
 
@@ -35,7 +48,7 @@ function hideSecrets(editor) {
     dots.textContent = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'
     dots.title = 'Hidden while you are not typing in this file. Click to show.'
     dots.style.cssText = 'color: #777; letter-spacing: 1px; cursor: text;'
-    const mark = editor.markText({ line: value.line, ch: value.from }, { line: value.line, ch: value.to }, { replacedWith: dots })
+    const mark = editor.markText({ line: value.line, ch: value.from }, { line: value.end === undefined ? value.line : value.end, ch: value.to }, { replacedWith: dots })
     mark.secretValue = true
     return mark
   }).length

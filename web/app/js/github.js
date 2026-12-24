@@ -13,12 +13,26 @@ const REPO_META = '.gocoder/repo.json' // in a project from gocoder.repo.open: w
 // rules: start
 // personCommits (Doug 2026-12-19): only the person commits, with Approve & commit in a round's review.
 // An agent's own gocoder.repo.commit or gocoder.self.commit is refused with error.kind round, and the
-// hint says how to ask for the commit instead. rounds.approving() is true only while that button commits, or
+// hint says how to ask for the commit instead. pass is what that button gives its own commit: rounds.approving
+// takes it once, so no other call can commit while that one runs. The button gives it, or
 // a second chat that the person let review approves (Doug 2026-12-23): see reviewer.js.
-function personCommits(call) {
-  if (typeof rounds !== 'undefined' && rounds.approving()) return
+function personCommits(call, pass) {
+  if (typeof rounds !== 'undefined' && rounds.approving(pass)) return
   throw new ApiError('round', call + ': only the person commits, with Approve & commit in a round',
     'Start a round with gocoder.rounds.start(goal) before you change the files, and end it with gocoder.rounds.review({ project, branch, message, summary }), for GoCoder itself without project: the person sees the changes there and commits them. When the person says "commit it", open the review.')
+}
+
+// asShown refuses a commit when the changes are not those that the person, or the second chat, saw: shown and
+// now are their versions.
+function asShown(shown, now) {
+  if (shown === now) return
+  throw new ApiError('changed', 'the files changed after the review showed them, so nothing was committed', 'Look at the changes as they are now.')
+}
+
+// repoVersion is the version of the changes that repoChanges gave: another one when any file changes.
+function repoVersion(c) {
+  const files = c.changed.concat(c.added, c.deleted).sort()
+  return versionOf(files.map(function (file) { return [file, c.meta.base[file] || null, c.now[file] || null] }))
 }
 
 // rules: end
@@ -248,7 +262,7 @@ function apiCall(fn) {
 // gitignoreOf gives a function that tells whether git leaves a file out, by the .gitignore files given
 // as { path: text }: each one's rules are for the files of its folder, a deeper one's after, and the last
 // rule that matches wins. ! keeps a file, a rule with a / in it (not at its end) is from its folder, and a
-// rule that ends in / is of folders, which covers their files.
+// rule that ends in / is of folders. A folder that is left out has all its files left out: ! cannot keep one.
 function gitignoreOf(texts) {
   const rules = []
   Object.keys(texts).sort(function (a, b) { return a.split('/').length - b.split('/').length }).forEach(function (path) {
@@ -276,13 +290,17 @@ function gitignoreOf(texts) {
       }
       const start = folder.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + (anchored ? '' : '(?:.*/)?')
       // A rule that is no pattern, such as [a-Z], matches nothing, as with git.
-      try { rules.push({ keep: keep, test: new RegExp('^' + start + re + (folders ? '/.+' : '(?:/.+)?') + '$') }) } catch (err) {}
+      try { rules.push({ keep: keep, folders: folders, test: new RegExp('^' + start + re + '$') }) } catch (err) {}
     }
   })
-  return function (file) {
+  const leftOut = function (path, isFolder) {
     let out = false
-    for (const rule of rules) if (rule.test.test(file)) out = !rule.keep
+    for (const rule of rules) if ((isFolder || !rule.folders) && rule.test.test(path)) out = !rule.keep
     return out
+  }
+  return function (file) {
+    for (let at = file.indexOf('/'); at !== -1; at = file.indexOf('/', at + 1)) if (leftOut(file.slice(0, at), true)) return true
+    return leftOut(file, false)
   }
 }
 
@@ -576,6 +594,8 @@ function repoApi() {
       options = diffOptions(options)
       const c = await repoChanges(name)
       const want = c.changed.concat(c.deleted).filter(options.wanted)
+      const here = {} // as they are now: they can change while GitHub answers
+      c.changed.concat(c.added).filter(options.wanted).forEach(function (file) { here[file] = textOf(easyfs.readFile('/' + c.dir + '/' + file)) })
       const began = performance.now()
       const got = want.length ? await github('read', { repo: c.meta.repo, ref: c.meta.commit, only: want }, 120000) : { files: {} }
       const fromGitHub = performance.now() - began
@@ -584,13 +604,13 @@ function repoApi() {
         const f = got.files[file]
         return f === undefined ? undefined : f.text !== undefined ? f.text : false
       }
-      const after = function (file) { return c.deleted.includes(file) ? null : textOf(easyfs.readFile('/' + c.dir + '/' + file)) }
+      const after = function (file) { return c.deleted.includes(file) ? null : here[file] }
       const made = diffOf(c.changed.concat(c.added, c.deleted).filter(options.wanted).sort(), before, after, options)
       if (options.show) made.shown = window.showDiff(name, made)
       // Of all that is changed, not only the files asked for: a commit is of all of it.
       const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted))
       if (toDeploy) made.toDeploy = toDeploy
-      return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit }, made,
+      return Object.assign({ ok: true, error: null, project: name, repo: c.meta.repo, commit: c.meta.commit, version: await repoVersion(c) }, made,
         { timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } })
     }),
 
@@ -664,19 +684,23 @@ function repoApi() {
     // out only where the project is on a branch of GoCoder's own, gocoder/...: it may be on somebody's
     // branch, or a tag, and a commit goes there only when the call says so.
     commit: apiCall(async function (name, options) {
-      personCommits('gocoder.repo.commit')
       options = options || {}
+      personCommits('gocoder.repo.commit', options.pass)
       const c = await repoChanges(name)
       const branch = options.branch || (String(c.meta.ref).startsWith('gocoder/') ? c.meta.ref : null)
       if (!branch) {
         throw new ApiError('input', 'gocoder.repo.commit: give the branch to commit to, such as "gocoder/fix-tests"',
           'The project was opened at "' + c.meta.ref + '". To commit there, give that as branch: it may not be the default branch, or a protected one.')
       }
+      const version = await repoVersion(c)
+      asShown(options.version, version)
       const files = {}
       const base = {}
       for (const file of c.changed.concat(c.added)) {
         const path = '/' + c.dir + '/' + file
-        files[file] = { base64: base64(easyfs.readFile(path)) } // byte for byte
+        const bytes = easyfs.exists(path) ? easyfs.readFile(path) : null
+        if (!bytes || await blobSha(bytes) !== c.now[file]) asShown(version, null) // it changed since repoChanges
+        files[file] = { base64: base64(bytes) } // byte for byte
         base[file] = c.meta.base[file] === undefined ? null : c.meta.base[file]
       }
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
@@ -775,20 +799,21 @@ async function diffSelf(options) {
     function (file) { return base[file] === undefined ? null : base[file] },
     function (file) { return files[file] === undefined ? null : files[file] }, options)
   if (options.show) made.shown = window.showDiff('GoCoder', made)
-  return Object.assign({ ok: true, error: null, project: SELF }, made, { rules: reviewer.ruleFiles(names, base, files) })
+  return Object.assign({ ok: true, error: null, project: SELF }, made, { rules: reviewer.ruleFiles(names, base, files), version: await selfVersion(base, files) })
 }
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
 // one commit. test.gocoder.io has it when a person runs scripts/deploy-test.sh.
 async function commitSelf(options) {
-  personCommits('gocoder.self.commit')
   options = options || {}
+  personCommits('gocoder.self.commit', options.pass)
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const base = await selfBase()
   const files = selfFiles()
   const changed = changedFrom(base, files)
   if (changed.length === 0) throw new ApiError('nothing', 'nothing is changed in the project "gocoder"', 'Change its files first.')
+  asShown(options.version, await selfVersion(base, files))
   const put = {}
   const deletes = []
   const shas = {}
@@ -874,14 +899,7 @@ async function syncSelf() {
     if (files[name] !== undefined) { remove.push(name); updated.push(name) }
     delete base[name]
   }
-  if (Object.keys(write).length) {
-    const written = await gocoder.projects.write('gocoder', write)
-    if (!written.ok) throw new ApiError(written.error.kind, written.error.message, written.error.hint)
-  }
-  if (remove.length) {
-    const removed = await gocoder.projects.remove('gocoder', remove)
-    if (!removed.ok) throw new ApiError(removed.error.kind, removed.error.message, removed.error.hint)
-  }
+  putSelf(write, remove)
   await keepSelfBase(base)
   try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
   const result = { ok: true, error: null, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(),
@@ -889,5 +907,5 @@ async function syncSelf() {
   if (conflicts.length) result.hint = 'These files changed here and on test, so they stay as they are here: ' + conflicts.join(', ') + '. gocoder.self.diff shows them against test as it is now.'
   else if (updated.length) result.hint = 'gocoder.self.build() makes a preview with them.'
   else result.hint = 'Nothing is newer on test.'
-  return result
+  return savedTo(result)
 }
