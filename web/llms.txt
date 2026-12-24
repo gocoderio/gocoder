@@ -332,7 +332,7 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, write_go_project, patch_go_project, start_round, review_round, round_answer, edit_go_project, show_web_page and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, find_code_uses, write_go_project, patch_go_project, start_round, review_round, round_answer, edit_go_project, show_web_page and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
@@ -363,6 +363,10 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 ## Changes
 
 What is new for scripts, by the day in gocoder.version.
+
+### 2026-12-24
+
+- gocoder.projects.grep and gocoder.projects.where say in hint, once for each name, when gocoder.code.uses can tell better what uses it. WebMCP has find_code_uses, which is gocoder.code.uses.
 
 ### 2026-12-23
 

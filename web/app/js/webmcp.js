@@ -172,6 +172,21 @@
       execute: function (input) { return gocoder.projects.where(input.project, input.symbol, input) },
     },
     {
+      name: 'find_code_uses', title: 'Find what uses a function or type', annotations: reads,
+      description: 'Returns where a function, method, type, field, variable or constant of the Go, TypeScript or JavaScript code of a project is defined, and each place that uses it, with the function that it is in. It asks the parser and the types of the language, so it leaves out comments and other things with the same name. Prefer it to grep_go_project and where_go_project for a name of the code; those search the text of any file.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          project: project,
+          name: text('The name, such as parsePatch, or Cache.Add for that of a type.'),
+          file: text('The file that defines it, when several things have this name.'),
+          max: { type: 'integer', description: 'The most uses to return.' },
+        },
+        required: ['project', 'name'],
+      },
+      execute: function (input) { return gocoder.code.uses(input.project, input.name, { file: input.file, max: input.max }) },
+    },
+    {
       name: 'write_go_project', title: 'Write files of a Go project', // it changes files, so it has no readOnlyHint
       description: 'Adds files to a project, or replaces them whole, and leaves the others. The project is made when it is not there.',
       inputSchema: {

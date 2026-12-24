@@ -200,6 +200,23 @@ const AGENT_RULES = [
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
 ]
 
+// usesTip is the hint of a text search for one name of the code: gocoder.code.uses asks the parser what uses it. It
+// comes once for each name of a project, as an agent stops reading what it sees each time. pattern is the name, or
+// that with \b or a parenthesis, and lines are what was found: { file, text }.
+const usesTips = new Set()
+function usesTip(dir, pattern, lines) {
+  const m = /^(?:\\b)?([A-Za-z_$][\w$]{2,})(?:\\b|\\?\()?$/.exec(pattern)
+  if (!m || usesTips.has(dir + ' ' + m[1])) return ''
+  const word = m[1].replace(/\$/g, '\\$')
+  // It is code where it is made, called, or of something: not only a word in a text.
+  const used = new RegExp('\\b(?:func|function|type|class|interface|const|let|var)\\s+' + word + '(?![\\w$])|(?:^|[^\\w$])' + word + '\\(|\\.' + word + '(?![\\w$])')
+  const files = tsCode.plain(dir) ? /\.(go|[cm]?jsx?|html)$/ : /\.(go|tsx?|mts|cts)$/ // those that it reads: see namesOf in tscode.js
+  if (!lines.some(function (line) { return files.test(line.file) && used.test(line.text) })) return ''
+  usesTips.add(dir + ' ' + m[1])
+  return 'This is a search in the text. gocoder.code.uses("' + dir.split('/').pop() + '", "' + m[1] + '") asks the parser what uses ' + m[1] +
+    ': it leaves out comments and other things with this name, and says which function each use is in.'
+}
+
 // rules: start
 // planGate (Doug 2026-12-19: "Block it"): a change to a project from GitHub, or to GoCoder's own, is
 // refused with error.kind plan until a round is open and the person has approved its plan
@@ -683,6 +700,8 @@ function projectsApi(isBusy) {
       }
       const result = { ok: true, error: null, project: name, matches: matches, count: count, truncated: count > matches.length, searched: files.length }
       if (result.truncated) result.hint = 'There are ' + count + ' matches: pass { max } for more, or { files } for some files.'
+      const tip = usesTip(dir, isRegExp ? pattern.source : pattern, matches)
+      if (tip) result.hint = (result.hint ? result.hint + ' ' : '') + tip
       return result
     }),
 
@@ -736,6 +755,8 @@ function projectsApi(isBusy) {
       const result = { ok: true, error: null, project: name, symbol: symbol, definitions: definitions, uses: uses, count: count }
       if (definitions.length === 0) result.hint = count ? symbol + ' is used, but not defined in a way that outline knows: gocoder.projects.grep finds it.' : 'There is no ' + symbol + ' in the project.'
       else if (count > uses.length) result.hint = 'It is used ' + count + ' times: pass { max } for more.'
+      const tip = usesTip(dir, symbol, definitions.concat(uses))
+      if (tip) result.hint = (result.hint ? result.hint + ' ' : '') + tip
       return result
     }),
 

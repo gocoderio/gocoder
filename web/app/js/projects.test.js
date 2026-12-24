@@ -127,3 +127,19 @@ test('a failed edit says which lines are most like its old text', async function
     await gocoder.projects.remove(name)
   }
 })
+
+test('a text search for a name of the code says once that the parser can tell what uses it', async function (t) {
+  const name = 'jstest-tip-' + Date.now().toString(36)
+  await gocoder.projects.write(name, { 'main.go': 'package main\n\n// greeting is said by greet\nfunc greet() {}\n\nfunc leave() {}\n\nfunc main() {\n\tgreet()\n\tleave()\n}\n', 'notes.md': 'call later() then\n' })
+  try {
+    t.equal((await gocoder.projects.grep(name, 'func \\w+')).hint, undefined) // not one name
+    t.equal((await gocoder.projects.grep(name, 'greeting')).hint, undefined) // a word of a comment
+    t.equal((await gocoder.projects.grep(name, 'later')).hint, undefined) // not in code
+    t.ok((await gocoder.projects.grep(name, '\\bgreet\\b')).hint.includes('gocoder.code.uses("' + name + '", "greet")'))
+    t.equal((await gocoder.projects.grep(name, 'greet')).hint, undefined) // it was said
+    t.ok((await gocoder.projects.where(name, 'leave')).hint.includes('gocoder.code.uses("' + name + '", "leave")'))
+    t.equal((await gocoder.projects.where(name, 'leave')).hint, undefined)
+  } finally {
+    await gocoder.projects.remove(name)
+  }
+})
