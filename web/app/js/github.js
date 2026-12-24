@@ -616,14 +616,22 @@ function repoApi() {
 
     // sync takes into a project from open what is newer on GitHub, on its branch, and keeps the changes
     // made here: a file that changed both here and on GitHub stays as it is here, and is in conflicts.
-    sync: apiCall(async function (name) {
+    // options: ref is another branch, which the project is on from then. With clean nothing changes here, and
+    // error.kind is behind, when GitHub is newer and changes were made here.
+    sync: apiCall(async function (name, options) {
+      options = options || {}
       const c = await repoChanges(name)
+      const ref = options.ref || c.meta.ref
       const mine = new Set(c.changed.concat(c.added, c.deleted))
       const began = performance.now()
-      const got = await github('read', { repo: c.meta.repo, ref: c.meta.ref, have: c.meta.base }, 120000)
+      const got = await github('read', { repo: c.meta.repo, ref: ref, have: c.meta.base }, 120000)
       const fromGitHub = performance.now() - began
       const timing = function () { return { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }
-      if (got.commit === c.meta.commit) {
+      if (options.clean && mine.size > 0 && got.commit !== c.meta.commit) {
+        throw new ApiError('behind', 'the branch ' + ref + ' on GitHub is not what "' + name + '" started from, and ' + mine.size + (mine.size === 1 ? ' file here is' : ' files here are') + ' changed and not committed: ' + Array.from(mine).sort().slice(0, 20).join(', '),
+          'Nothing was overwritten.')
+      }
+      if (got.commit === c.meta.commit && ref === c.meta.ref) {
         return { ok: true, error: null, project: name, commit: got.commit, updated: [], conflicts: [], hint: 'Nothing is newer on GitHub.', timing: timing() }
       }
       const base = Object.assign({}, c.meta.base)
@@ -653,7 +661,7 @@ function repoApi() {
         const sha = await blobSha(typeof write[file] === 'string' ? new TextEncoder().encode(write[file]) : write[file])
         if (sha !== base[file]) local[file] = sha
       }
-      write[REPO_META] = JSON.stringify(Object.assign({}, c.meta, { commit: got.commit, base: base, local: local }), null, 1) + '\n'
+      write[REPO_META] = JSON.stringify(Object.assign({}, c.meta, { ref: ref, commit: got.commit, base: base, local: local }), null, 1) + '\n'
       fileStore.saveEditor()
       writeProject(c.dir, write)
       remove.forEach(function (file) { removeFile(c.dir, file) })

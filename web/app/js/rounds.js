@@ -851,6 +851,20 @@ const rounds = (function () {
   }
 
   // rules: start
+  // newest gets the newest code of a project from GitHub, unless changes that are not committed are in its way. One
+  // that is on main goes to test, when there is such a branch: work starts from the test version, never from the live
+  // one (Doug 2026-12-24). It resolves to what gocoder.repo.sync says, with a hint for the agent.
+  async function newest(project) {
+    const ref = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + project + '/.gocoder/repo.json')).ref
+    const live = /^(main|master)$/.test(ref)
+    let got = await gocoder.repo.sync(project, live ? { clean: true, ref: 'test' } : { clean: true })
+    const none = live && !got.ok && /No commit found/.test(got.error.message)
+    if (none) got = await gocoder.repo.sync(project, { clean: true })
+    if (!got.ok) return got
+    return Object.assign(got, { hint: (live && !none ? ' The project is on the branch test now, not ' + ref + '.' : '') +
+      (got.updated.length > 0 ? ' GoCoder got newer code from GitHub: read these files again before you change them, and correct the plan if it no longer fits: ' + got.updated.slice(0, 30).join(', ') + (got.updated.length > 30 ? ' and ' + (got.updated.length - 30) + ' more' : '') + '.' : '') })
+  }
+
   // answerFor carries out the answer of a second chat. reviewer.js has checked that it may give it. version is
   // that of the changes that it read: only those are committed.
   async function answerFor(id, answer, note, version) {
@@ -1050,13 +1064,21 @@ const rounds = (function () {
               if (easyfs.exists(from)) repo = JSON.parse(easyfs.readTextFile(from)).repo || null
             } catch (err) { return failure(err) }
           }
+          // The first plan of a round starts from the newest code (Doug 2026-12-24: casereader-pro was old here).
+          const fresh = project && repo && !round.plan ? await newest(project) : { ok: true, hint: '' }
+          if (!fresh.ok) {
+            if (fresh.error.kind === 'behind') tell('needed', project + ' has changes that are not committed, and GitHub has newer code: ' + round.goal, fresh.error.message + '. Nothing was overwritten. Commit or undo them first.')
+            return fresh
+          }
+          const still = current()
+          if (!still || still.id !== round.id || still.state !== 'working' || still.plan && !round.plan) return { ok: false, error: { kind: 'missing', message: 'the round changed while GoCoder got the newest code', hint: 'gocoder.rounds.status() says how it is now.' } }
           const ask = typeof reviewer === 'undefined' ? 'no second chat reviews' : project ? reviewer.whyAsk(repo, files) : ''
           if (project && !ask && (!round.plan || round.plan.state === 'approved')) {
             update(round.id, { plan: { project: project, files: files, changes: changes.slice(0, 4000), state: 'approved', ahead: true, at: Date.now() } })
             pending = { id: round.id, answer: 'plan_approved', ahead: true }
             showStrip()
             tell('start', 'A plan goes ahead in ' + project + ': ' + round.goal, changes.slice(0, 500), 'Plan')
-            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets plans for this project go ahead: change the files now, only those of the plan. When you need others, give the plan again with them. A second chat reviews the changes: open the review for the branch test, or another one to work on, not for main or a deploy branch.' }
+            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets plans for this project go ahead: change the files now, only those of the plan. When you need others, give the plan again with them. A second chat reviews the changes: open the review for the branch test, or another one to work on, not for main or a deploy branch.' + fresh.hint }
           }
           const mayGo = !project && typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && !files.some(function (f) { return ALL_RULES.test(f) }) && (!round.plan || !!round.plan.small)
           if (options.small === true && mayGo) {
@@ -1071,7 +1093,7 @@ const rounds = (function () {
           showStrip()
           after.chime()
           return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' +
-            (ask ? ' It did not go ahead by itself: ' + ask + '.' : !project && typeof reviewer !== 'undefined' && reviewer.small() ? ' For another project than GoCoder itself give project: "its-name" too: the person lets those plans go ahead.' : '') }
+            (ask ? ' It did not go ahead by itself: ' + ask + '.' : !project && typeof reviewer !== 'undefined' && reviewer.small() ? ' For another project than GoCoder itself give project: "its-name" too: the person lets those plans go ahead.' : '') + fresh.hint }
         },
         // rules: end
         // review shows the round's changes to the person with their three answers. For a project

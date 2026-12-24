@@ -350,6 +350,7 @@ async function otherProject(t, o, files) {
   o.sent = []
   t.stub(window, 'github', async function (op, args) {
     if (op === 'commit') { o.sent.push(args); return { commit: 'def5678', url: 'https://example.com/' } }
+    if (args.have) return typeof o.newer === 'function' ? o.newer(args) : { commit: 'c', files: {}, shas: args.have, skipped: [] }
     o.reads++
     return { files: { 'a.js': { text: 'old\n' } } }
   })
@@ -403,6 +404,53 @@ test('a plan for another project goes ahead, and a second chat reviews and commi
   t.ok(done.ok, JSON.stringify(done))
   t.deepEqual([o.sent.length, o.sent[0].branch, o.sent[0].repo, o.commits.length], [1, 'test', 'o/r', 0])
   t.match(o.sent[0].message, /Approved by a second chat[^]*Tests: 2 of Go passed here\.$/)
+})
+
+test('a round for another project starts from the newest code of test, and never overwrites changes', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const name = await otherProject(t, o, { 'b.js': 'b\n' })
+  const dir = '/' + PROJECTS + '/' + name
+  const meta = function () { return JSON.parse(easyfs.readTextFile(dir + '/.gocoder/repo.json')) }
+  const first = meta()
+  const set = async function (ref, a) {
+    first.base['a.js'] = await blobSha(new TextEncoder().encode('new\n'))
+    easyfs.writeFile(dir + '/a.js', a)
+    easyfs.writeFile(dir + '/.gocoder/repo.json', JSON.stringify(Object.assign({}, first, { ref: ref })))
+  }
+  const sha = await blobSha(new TextEncoder().encode('newest\n'))
+  const asked = []
+  o.newer = function (args) {
+    asked.push(args.ref)
+    if (o.none && args.ref === 'test') throw new ApiError('conflict', 'No commit found for SHA: test')
+    return { commit: 'd', files: { 'a.js': { text: 'newest\n' } }, shas: Object.assign({}, args.have, { 'a.js': sha }), skipped: [] }
+  }
+  const plan = async function () {
+    await gocoder.rounds.start('Another project')
+    return gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })
+  }
+  await set('test', 'mine\n')
+  const kept = await plan()
+  t.deepEqual([kept.error && kept.error.kind, easyfs.readTextFile(dir + '/a.js'), meta().commit], ['behind', 'mine\n', 'c'])
+  t.match(document.querySelector('#roundNotices').textContent, /changes that are not committed/)
+  t.equal((await gocoder.rounds.status()).round.plan, undefined, 'no plan went ahead')
+  await set('test', 'new\n')
+  const done = await plan()
+  t.equal(done.state, 'approved')
+  t.match(done.hint, /read these files again[^]*a\.js/)
+  t.deepEqual([easyfs.readTextFile(dir + '/a.js'), meta().commit], ['newest\n', 'd'])
+  const times = asked.length
+  easyfs.writeFile(dir + '/a.js', 'work\n')
+  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js', 'b.js'], changes: 'More.' })).state, 'approved')
+  t.equal(asked.length, times, 'a later plan of the round leaves the work as it is')
+  await set('main', 'new\n')
+  t.match((await plan()).hint, /on the branch test now, not main/)
+  t.equal(meta().ref, 'test')
+  await set('main', 'new\n')
+  o.none = true
+  asked.length = 0
+  t.equal((await plan()).state, 'approved')
+  t.deepEqual([asked, meta().ref], [['test', 'main'], 'main'], 'there is no branch test')
 })
 
 test('a change to another project after it was read is not committed', async function (t) {
