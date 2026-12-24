@@ -162,10 +162,18 @@ const deploys = (function () {
   async function mergeLink(repo, target, before, link) {
     if (merged && merged.key === mergeKey(repo, before, target.from) && Date.now() - merged.at < 120000) return
     const between = await asked(repo + '/compare/' + encodeURIComponent(target.from) + '...' + encodeURIComponent(before))
-    if (between && !between.ahead_by) return // it has all
-    const many = between ? between.ahead_by : 0
+    const key = mergeKey(repo, before, target.from)
+    if (between) known.set(key, between.ahead_by)
+    if (asking && asking.go === link) return // the person is at its question
+    sayMerge(target, before, link, between ? between.ahead_by : known.get(key) || null)
+  }
+  // known is what the panel said last, for when it opens again: the words of a target, and how many commits a merge has.
+  const known = new Map()
+  // sayMerge shows the button for a merge of many commits, or of null, when that is not known. Nothing is said yet with undefined.
+  function sayMerge(target, before, link, many) {
+    link.hidden = many === undefined || many === 0
+    if (link.hidden) return
     link.textContent = 'Merge ' + before + ' into ' + target.from + (many ? ' (' + many + (many === 1 ? ' commit waits)' : ' commits wait)') : '') + ' …'
-    link.hidden = false
   }
 
   // sayState is stateOf in words.
@@ -252,7 +260,8 @@ const deploys = (function () {
         const where = make('div', 'The branch ' + target.from + ' goes to ' + (target.site ? '' : target.name + '.'), one)
         if (target.site) make('a', target.site, where, { href: target.site, target: '_blank', rel: 'noopener' })
         if (forAll(target)) make('div', 'This changes ' + (target.site ? target.site.replace(/^https:\/\//, '') : target.name) + ' for everyone.', one, { className: 'dpWarn' })
-        const says = make('div', 'Asking GitHub …', one)
+        const key = group.repo + ' ' + target.to
+        const says = make('div', known.get(key) || 'Asking GitHub …', one)
         if (group.repo === 'gocoderio/gocoder' && !forAll(target)) testAll(make('div', '', one, { className: 'dpTests' })).catch(function () {})
         const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
         make('br', '', one)
@@ -260,12 +269,15 @@ const deploys = (function () {
         if (before) {
           const merge = make('button', '', one, { type: 'button', hidden: true, className: 'dpMerge', title: 'Shows what goes in, and asks you',
             onclick: function () { ask(merge, 'Merge ' + before.from + ' into ' + target.from, address(group.repo, { from: before.from, to: target.from }, '/merge')) } })
+          sayMerge(target, before.from, merge, known.get(mergeKey(group.repo, before.from, target.from)))
           mergeLink(group.repo, target, before.from, merge)
         }
-        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target)) } })
+        // Off until GitHub has said that it can be used: it was red first, and grey some seconds later (Doug 2026-12-24).
+        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', disabled: true, className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target)) } })
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)
           says.textContent = sayState(target, state) + (no ? ' ' + no : '')
+          known.set(key, says.textContent)
           go.disabled = no !== ''
           if (state.run) log.href = state.run.url
         })
@@ -341,6 +353,7 @@ const deploys = (function () {
   // watch follows a deploy that the person started, and says how it ended.
   function watch(deploy) {
     watched = deploy
+    known.clear()
     misses = 0
     if (ownTab) try { if (deploy) sessionStorage.setItem(WATCH, JSON.stringify(deploy)); else sessionStorage.removeItem(WATCH) } catch (err) {}
     clearTimeout(timer)
@@ -379,6 +392,8 @@ const deploys = (function () {
     const merge = event.data.gocoderMerge
     if (merge && frame && event.source === frame.contentWindow && typeof merge.repo === 'string' && typeof merge.from === 'string' && typeof merge.to === 'string') {
       merged = { key: mergeKey(merge.repo, merge.from, merge.to), at: Date.now() }
+      known.clear() // it is another state now
+      known.set(merged.key, 0)
       if (panel) { show(); show() } // as things are now: what was merged can be deployed
       rounds.tell('commit', merge.from + ' is merged into ' + merge.to + '.', 'Nothing went live. Deploy puts it live.', 'Merged')
       return
