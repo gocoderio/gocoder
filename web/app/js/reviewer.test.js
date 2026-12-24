@@ -484,3 +484,19 @@ test('a window says that a second chat is connected to another one, in place of 
   await t.until(function () { return /through another window/.test(box.textContent) }, 2000)
   t.equal(box.querySelector('button'), null)
 })
+
+test('after a commit the second chat goes on listening for 10 minutes', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await window.review.diff()
+  t.ok((await window.review.approve('It does what the plan says.')).ok)
+  const early = await window.review.next(30)
+  t.equal(early.error.kind, 'early')
+  t.match(early.hint, /review\.wait\(\) again and again/)
+  t.equal(reviewer.info().next, null, 'it has not gone')
+  const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  list[list.length - 1].ended -= 10 * 60000
+  localStorage.setItem('gocoder.rounds', JSON.stringify(list))
+  t.ok((await window.review.next(30)).ok)
+  t.ok(reviewer.info().next > Date.now())
+})
