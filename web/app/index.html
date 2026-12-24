@@ -988,6 +988,7 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/tscheck.js"></script>
 <script charset="utf-8" src="js/tscode.js"></script>
 <script charset="utf-8" src="js/deploys.js"></script>
+<script charset="utf-8" src="js/savings.js"></script>
 <script charset="utf-8" src="js/tstest.js"></script>
 <script>
 
@@ -2422,6 +2423,8 @@ window.gocoder = (function () {
     }),
     // code says what uses what in a project's Go and TypeScript. See js/gocode.js.
     code: { uses: apiCall(codeUses) },
+    // savings says how much less code the calls gave than the files have. See js/savings.js.
+    savings: apiCall(async function () { return savings.now() }),
     // self is GoCoder's own source: open, build, wait, commit. See js/self.js and js/github.js.
     self: Object.assign(selfApi(), { goTest: apiCall(selfLater('goTest', goTestSelf)), use: apiCall(useSelf), restore: apiCall(restoreSelf), try: apiCall(selfLater('try', trySelf)), diff: apiCall(diffSelf), commit: apiCall(commitSelf), sync: apiCall(syncSelf), jsTest: apiCall(selfLater('jsTest', jsTestSelf)) }),
     // github is the person's sign-in to GitHub, and repo GitHub repositories as projects. See js/github.js.

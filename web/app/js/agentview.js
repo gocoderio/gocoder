@@ -147,6 +147,7 @@
       const key = path[path.length - 1]
       if (owner && typeof owner[key] === 'function') owner[key] = watchCall(name, owner[key])
     }
+    if (typeof savings !== 'undefined') savings.count(api)
   }
 
   // showDiff shows a diff of gocoder.repo.diff or gocoder.self.diff in the place of the editor, until

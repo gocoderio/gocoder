@@ -362,6 +362,7 @@ What is new for scripts, by the day in gocoder.version.
 
 - gocoder.code.uses answers for TypeScript too, with TypeScript 7.
 - gocoder.code.uses(project, name) finds what uses a function, method, type or variable of a project's Go code, with Go's own parser and types.
+- gocoder.savings() says how much less code the calls gave than the files have, about, in tokens: { today, all }. The page shows it under the logo.
 - The button Deploy puts a project live through its own GitHub workflow. Only the person can press it.
 - gocoder.rounds.review takes forPerson: "why", for a review that a second chat cannot do.
 - The page shows what a second chat does with a review, with notices and sounds, and rounds.review says when to start its reminder.
