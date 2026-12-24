@@ -376,7 +376,7 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   await t.wait(250)
   t.equal(said(), '', 'an agent waited')
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
-  t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check/)
+  t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person/)
   press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
   t.match(said(), /Tell it: plan approved/)

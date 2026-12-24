@@ -231,7 +231,7 @@ const rounds = (function () {
     return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat: before you stop waiting, schedule a check of gocoder.rounds.answer() for yourself in 5 minutes, if you can, and tell the person so.'
+  const NO_WAKE = ' A page cannot wake a chat, so stay, and call gocoder.rounds.answer() again. If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
 
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
@@ -869,7 +869,7 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
-    patience: 360000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it: longer than the check of NO_WAKE
+    patience: 120000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it: longer than the check of NO_WAKE
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
     // also one that comes long after. Before the first click after a load, there is none.
