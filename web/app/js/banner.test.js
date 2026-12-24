@@ -64,3 +64,9 @@ test('in the notice, the way back is the button, and the backup a plain link tha
   t.match(backup.textContent, /lost/)
 })
 
+test('Go tests that a project here never gets do not count as not deployed', function (t) {
+  const site = { 'main.go': 'package main\n', 'a_test.go': '//go:build !wasm\n\npackage main\n', 'b_test.go': 'package main\n', 'web/x.js': '1' }
+  t.deepEqual(notDeployed(site, { 'main.go': site['main.go'], 'b_test.go': site['b_test.go'], 'web/x.js': '1' }), [])
+  t.deepEqual(notDeployed(site, { 'main.go': 'package main // new\n', 'web/x.js': '1' }).sort(), ['b_test.go', 'main.go'])
+  t.deepEqual(notDeployed(site, { 'main.go': site['main.go'], 'b_test.go': site['b_test.go'] }), ['web/x.js'])
+})

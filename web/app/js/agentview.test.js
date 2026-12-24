@@ -28,3 +28,12 @@ test('a diff to review shows also while the page of a project shows in the place
   t.equal(getComputedStyle(document.querySelector('#diffView')).visibility, 'visible')
   t.ok(t.box('#diffView').height > 50)
 })
+
+test('a program that goes on running has one line, however often it is waited for', async function (t) {
+  t.after(function () { return gocoder.stop() })
+  const got = await gocoder.run('package main\nimport "time"\nfunc main() { time.Sleep(3 * time.Second) }', { wait: 50, timeout: 5000 })
+  t.equal(got.running, true)
+  for (let i = 0; i < 3; i++) await gocoder.wait(got.id, 50)
+  const lines = Array.from(document.querySelectorAll('#agentActivity .aaName')).filter(function (e) { return e.textContent.includes(got.id) })
+  t.equal(lines.length, 1)
+})

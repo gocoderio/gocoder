@@ -745,6 +745,13 @@ async function restoreSelf() {
   return { ok: true, error: null, at: at, hint: 'The files are put back as they were at ' + at + ', and the page loads again.' }
 }
 
+// notDeployed lists the files in which a build, built, differs from the deployed GoCoder, site. Go files that
+// are not for a browser, such as most tests, are in the source of the site and never in a project here
+// (see syncSelf): that a build does not have them is no difference.
+function notDeployed(site, built) {
+  return changedFrom(site, built).filter(function (file) { return built[file] !== undefined || !file.endsWith('.go') || isBrowserGo(site[file]) })
+}
+
 // buildNotice puts the notice of a build that is not deployed in the head, with the links there: a
 // small label, which opens to say what this is, with the way back to the deployed GoCoder and to the
 // backup of the files. It was a bar over the bottom of the window, which covered what was there, such
@@ -826,7 +833,7 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
     try {
       const kept = await (await caches.open('gocoder-preview')).match('/preview/source.json')
       if (!kept) return null
-      return changedFrom(await siteSource(), await kept.json())
+      return notDeployed(await siteSource(), await kept.json())
     } catch (err) {
       return null
     }

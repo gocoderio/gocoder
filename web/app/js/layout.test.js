@@ -20,7 +20,7 @@ test('the list of files ends at the bottom of the window, so that its last file 
   t.ok(box.getBoundingClientRect().height > 100, 'and it has room')
 })
 
-test('the strip of a round is beside the links of the head, not over them, and one line high', async function (t) {
+test('the strip of a round is above the links of the head, not over them, and has room for its words', async function (t) {
   withHead(t)
   t.stub(rounds.after, 'chime', function () {})
   await gocoder.rounds.start('A round of a test with a goal long enough that the strip would reach over the links of the head if nothing held it back')
@@ -29,7 +29,7 @@ test('the strip of a round is beside the links of the head, not over them, and o
   const strip = document.querySelector('#roundStrip').getBoundingClientRect()
   const links = document.querySelector('#headLinks').getBoundingClientRect()
   t.ok(links.left > 300, 'the links are at the right: ' + links.left)
-  t.ok(strip.right <= links.left, 'it ends before them: ' + strip.right + ' and ' + links.left)
-  t.ok(strip.height < 34, 'one line: ' + strip.height)
-  t.ok(strip.width > 150, 'with room for its words: ' + strip.width)
+  t.ok(strip.bottom <= links.top, 'it ends above them: ' + strip.bottom + ' and ' + links.top)
+  t.ok(strip.right <= window.innerWidth, 'in the window: ' + strip.right)
+  t.ok(strip.width > Math.min(400, window.innerWidth - 240), 'with room for its words: ' + strip.width)
 })

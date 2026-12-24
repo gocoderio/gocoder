@@ -146,7 +146,11 @@ test('Send back to the agent gives the agent what the person wrote, and says wha
   t.equal(answer.feedback, 'Make it blue')
   t.ok(!document.querySelector('#diffView'), 'the review is gone')
   // The review went away: the strip says why, so that the person does not look for it.
-  t.match(document.querySelector('#roundStrip span').textContent, /^Sent back: nothing was committed\. The agent is working: /)
+  t.match(document.querySelector('#roundStrip span').textContent, /^Fixing: /)
+  document.querySelector('#roundStrip span').click()
+  t.match(document.querySelector('#roundStripMore').textContent, /sent back, so nothing was committed.*Why it was sent back:/s)
+  document.querySelector('#roundStrip span').click()
+  t.equal(document.querySelector('#roundStripMore'), null)
   await gocoder.rounds.review({ message: 'Again', summary: 'Again.' })
   await gocoder.rounds.answer({ wait: 10 })
   t.ok(!document.querySelector('#roundStrip'), 'no strip while the next review shows')

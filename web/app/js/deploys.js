@@ -139,11 +139,12 @@ const deploys = (function () {
       group.targets.forEach(function (target) {
         const one = make('div', '', panel, { className: 'dpOne' })
         make('div', target.name, one, { className: 'dpName' })
-        if (target.site) make('a', target.site, one, { href: target.site, target: '_blank', rel: 'noopener' })
+        const where = make('div', 'The branch ' + target.from + ' goes to ' + (target.site ? '' : target.name + '.'), one)
+        if (target.site) make('a', target.site, where, { href: target.site, target: '_blank', rel: 'noopener' })
         const says = make('div', 'Asking GitHub …', one)
         const log = make('a', 'On GitHub', one, { href: 'https://github.com/' + group.repo + '/actions', target: '_blank', rel: 'noopener' })
         make('br', '', one)
-        make('button', 'Deploy ' + target.from + ' to ' + target.name + ' …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, in a window where you say yes', onclick: function () { open(group.repo, target) } })
+        make('button', 'Deploy …', one, { type: 'button', className: 'dpGo', title: 'Shows what goes out, in a window where you say yes', onclick: function () { open(group.repo, target) } })
         stateOf(group.repo, target).then(function (state) {
           says.textContent = sayState(target, state)
           if (state.run) log.href = state.run.url

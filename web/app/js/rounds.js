@@ -61,14 +61,17 @@ const rounds = (function () {
   const css = document.createElement('style')
   css.textContent = [
     // The strip is beside the name of GoCoder, and ends before the links of the head: see showStrip.
-    '#roundStrip { position: fixed; top: 0; left: 220px; z-index: 75; box-sizing: border-box; display: flex; gap: 10px; align-items: center;',
-    '  max-width: 92vw; padding: 4px 12px; background: #e8f0fe; border: 1px solid #aecbfa; border-top: none; border-radius: 0 0 8px 8px;',
-    '  font: 13px system-ui, sans-serif; color: #174ea6 }',
+    '#roundStrip { position: fixed; top: 0; left: 220px; z-index: 75; box-sizing: border-box; display: flex; gap: 10px; align-items: center; height: 23px;',
+    '  max-width: 92vw; padding: 0 10px; background: #e8f0fe; border: 1px solid #aecbfa; border-top: none; border-radius: 0 0 8px 8px;',
+    '  font: 12px system-ui, sans-serif; color: #174ea6 }',
+    '#roundStrip span { cursor: pointer } #roundStrip span:hover { text-decoration: underline }',
+    '#roundStripMore { position: fixed; top: 25px; left: 220px; z-index: 79; box-sizing: border-box; width: min(460px, calc(100vw - 228px)); max-height: 60vh; overflow-y: auto; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere;',
+    '  background: #fff; border: 1px solid #aecbfa; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif; color: #222 }',
     '#roundStrip.paused { background: #fef7e0; border-color: #f9d977; color: #7a5b00 }',
     '#roundStrip.reviewing { background: #e6f4ea; border-color: #a8dab5; color: #0d652d } #roundStrip [hidden] { display: none }',
     '#roundStrip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }',
-    '#roundStrip button { flex: none; white-space: nowrap }',
     '#roundStrip button, #roundsDrawer button, .rvBar button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
+    '#roundStrip button { flex: none; white-space: nowrap; font-size: 11px; line-height: 15px; padding: 0 8px }',
     '#roundsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
@@ -351,12 +354,32 @@ const rounds = (function () {
     showPlan()
   }
 
+  // wholeStory is what the strip says, in full, and showMore shows it under the strip, or takes it away with ''.
+  function wholeStory() {
+    const round = current()
+    if (!round) return ''
+    if (round.state === 'review') return 'A second chat reviews this: ' + round.goal + '\n\n' + reviewer.words(round)
+    if (round.plan && round.plan.state === 'waiting') return 'The agent has a plan, and changes nothing before you approve it: ' + round.goal
+    if (round.sentBack) return 'This was sent back, so nothing was committed. The agent corrects it now: ' + round.goal + (round.feedback ? '\n\nWhy it was sent back:\n' + round.feedback : '')
+    return 'The agent works on this: ' + round.goal + '\n\nTake over stops it until you give the controls back.'
+  }
+  function showMore(text) {
+    let more = document.querySelector('#roundStripMore')
+    if (!text) {
+      if (more) more.remove()
+      return
+    }
+    if (!more) more = document.body.appendChild(Object.assign(element('div'), { id: 'roundStripMore' }))
+    if (more.textContent !== text) more.textContent = text
+  }
+
   // The strip: who has the controls.
   function showStrip() {
     showPlan()
     const round = current()
     const reviewing = !!round && round.state === 'review' && theirs === round.id // a second chat has it
     if (!round || round.state !== 'working' && !reviewing) {
+      showMore('')
       if (strip) strip.remove()
       strip = null
       return
@@ -365,7 +388,12 @@ const rounds = (function () {
       strip = element('div')
       strip.id = 'roundStrip'
       strip.setAttribute('role', 'status')
-      strip.appendChild(element('span'))
+      const words = strip.appendChild(element('span'))
+      words.title = 'Click to read all of it'
+      words.tabIndex = 0
+      words.setAttribute('role', 'button')
+      words.onclick = function () { showMore(document.querySelector('#roundStripMore') ? '' : wholeStory()) }
+      words.onkeydown = function (event) { if (event.key === 'Enter') words.onclick() }
       const button = element('button')
       button.type = 'button'
       button.onclick = function () {
@@ -383,14 +411,13 @@ const rounds = (function () {
       ? (reviewer.busy(round) ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + reviewer.words(round)
       : paused
       ? 'You have the controls: the agent waits until you give them back.'
-      : round.plan && round.plan.state === 'waiting' ? 'The agent waits for your yes to its plan: ' + round.goal
-      : (round.sentBack ? 'Sent back: nothing was committed. ' : '') + 'The agent is working: ' + round.goal
+      : round.plan && round.plan.state === 'waiting' ? 'Your yes is needed: ' + round.goal
+      : (round.sentBack ? 'Fixing: ' : 'Working on: ') + round.goal
+    if (document.querySelector('#roundStripMore')) showMore(wholeStory())
     strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
-    // Not over the links of the head, which it covered, with the notice of the build among them: it
-    // ends where they start, and its words are cut to fit. Without a head, it has the window.
-    const links = document.querySelector('#headLinks')
-    const start = links ? links.getBoundingClientRect().left : 0
-    strip.style.maxWidth = start > 400 ? (start - 220 - 12) + 'px' : ''
+    // Its height ends above the links of the head, so it has the width of the window: it ended where they
+    // start, and with one more button there only its first word was left (Doug 2026-12-23).
+    strip.style.maxWidth = Math.max(160, window.innerWidth - 220 - 12) + 'px'
   }
 
   // The drawer: all the rounds, the last first.

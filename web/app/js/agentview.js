@@ -19,6 +19,7 @@
     '#agentActivity { position: fixed; top: 76px; right: 12px; width: min(380px, 70vw); max-height: 45vh; overflow-y: auto; z-index: 60;',
     '  background: rgba(255,255,255,.96); border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15);',
     '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
+    '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
     '#agentActivity .aaHead { display: flex; justify-content: space-between; padding: 4px 8px; font-weight: 600; border-bottom: 1px solid #eee }',
     '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
     '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
@@ -101,12 +102,17 @@
       // While the person has taken over (js/rounds.js), the agent's calls do not run.
       const paused = typeof rounds === 'undefined' ? null : rounds.gate(name)
       if (paused) return paused
-      const item = document.createElement('li')
-      item.className = 'aaRun'
-      item.innerHTML = '<span class="aaName"></span> <span class="aaMore"></span>'
-      item.querySelector('.aaName').textContent = label(name, args)
       const ol = list()
-      ol.prepend(item)
+      const words = label(name, args)
+      // One line for a program that goes on running, however often it is waited for.
+      let item = name === 'wait' ? Array.from(ol.children).find(function (li) { return li.className === 'aaRun' && li.querySelector('.aaName').textContent === words }) : null
+      if (!item) {
+        item = document.createElement('li')
+        item.innerHTML = '<span class="aaName"></span> <span class="aaMore"></span>'
+        item.querySelector('.aaName').textContent = words
+        ol.prepend(item)
+      }
+      item.className = 'aaRun'
       while (ol.children.length > MAX) ol.lastChild.remove()
       const began = performance.now()
       const end = function (result, ok) {

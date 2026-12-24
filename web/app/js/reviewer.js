@@ -193,6 +193,9 @@ const reviewer = (function () {
     testing = mine
     return mine.promise
   }
+  // forgetFailed lets tests that failed run again on the same changes, once the second chat has their result: a
+  // slow computer can make them fail (2026-12-23). A result that is good stays, for as long as the changes do.
+  const forgetFailed = function (result) { if (result && !result.ok && tested && tested.result === result) tested = null }
   const within = function (promise, ms) { return Promise.race([promise, new Promise(function (resolve) { setTimeout(function () { resolve(null) }, ms) })]) }
 
   let answering = '' // the round whose approval is on its way
@@ -285,6 +288,7 @@ const reviewer = (function () {
     if (op === 'test') {
       step(round, 'It has the results of the tests, and decides.')
       const result = await within(testsOf(now), 20000)
+      forgetFailed(result)
       return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
     }
     if (op !== 'answer') return fail('input', 'there is no "' + op + '"')
@@ -308,6 +312,7 @@ const reviewer = (function () {
     const work = (async function () {
       try {
         const tests = await testsOf(now)
+        forgetFailed(tests)
         if (!tests.ok) return Object.assign(fail('tests', 'nothing was committed, as not all tests pass: ' + tests.problems.join('; ')), { tests: tests })
         // While the tests ran, the person may have answered, or turned this off, and the files may have changed.
         const still = rounds.currentRound()

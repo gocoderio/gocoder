@@ -268,3 +268,18 @@ test('a review that the second chat cannot do is the person\'s, with the reason'
   t.equal(document.querySelector('#roundNotices'), null, 'its notice goes away once it is answered')
   t.equal(o.commits.length, 0)
 })
+
+test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
+  const o = await openRound(t, 'a.js', { tests: { ok: false, page: 2, go: 4, skipped: 0, problems: ['page tests: x: it took more than 10 seconds'] } })
+  t.after(clearNotices)
+  await window.review.diff()
+  t.equal((await window.review.test()).tests.ok, false)
+  t.equal((await window.review.approve('It does what the plan says.')).error.kind, 'tests')
+  t.deepEqual([o.ran, o.commits.length], [2, 0], 'they ran again, and failed again')
+  o.tests = { ok: true, page: 3, go: 4, skipped: 0, problems: [] }
+  t.equal((await window.review.test()).tests.ok, true)
+  t.equal((await window.review.test()).tests.ok, true)
+  t.equal(o.ran, 3, 'a good result stays')
+  t.ok((await window.review.approve('It does what the plan says.')).ok)
+  t.deepEqual([o.ran, o.commits.length], [3, 1])
+})

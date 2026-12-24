@@ -33,7 +33,7 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   document.querySelector('#deployButton').click()
   await t.wait(100)
   const panel = document.querySelector('#deployPanel')
-  t.match(panel.textContent, /o\/r.*test.*https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
+  t.match(panel.textContent, /o\/r.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
   panel.querySelector('.dpGo').click()
   t.deepEqual(opened, ['https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest'])
   document.querySelector('#deployButton').click()
