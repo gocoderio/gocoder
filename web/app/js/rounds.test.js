@@ -1,6 +1,19 @@
 // Tests of web/app/js/rounds.js, the review in the page: gocoder.self.jsTest() runs them in a preview
 // of GoCoder, with storage of their own, so that their rounds are not the person's.
 
+// press is the person's click on a button that takes no click of a script. A test cannot make one that the browser
+// trusts, so it calls what the button listens with. That is noted here, in the frame of the tests only.
+const clicksOf = new WeakMap()
+const addListener = EventTarget.prototype.addEventListener
+EventTarget.prototype.addEventListener = function (type, fn) {
+  if (type === 'click' && this instanceof HTMLButtonElement) clicksOf.set(this, (clicksOf.get(this) || []).concat([fn]))
+  return addListener.apply(this, arguments)
+}
+function press(button) {
+  if (button.disabled) return
+  ;(clicksOf.get(button) || []).forEach(function (fn) { fn.call(button, { isTrusted: true }) })
+}
+
 // openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
 async function openReview(t, summary, hear, ownGithub) {
   if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
@@ -29,7 +42,7 @@ test('a plan waits for the person: Approve plan answers the agent, and Send back
   t.match(panel.textContent, /a\.js/)
   let waiting = gocoder.rounds.answer({ wait: 2000 })
   panel.querySelector('textarea').value = 'Not a.js, b.js.'
-  panel.querySelectorAll('button')[1].click()
+  press(panel.querySelectorAll('button')[1])
   let got = await waiting
   t.equal(got.answer, 'plan_changes')
   t.equal(got.feedback, 'Not a.js, b.js.')
@@ -37,7 +50,7 @@ test('a plan waits for the person: Approve plan answers the agent, and Send back
   t.ok((await gocoder.rounds.plan({ files: ['b.js'], changes: 'Change b.' })).ok, 'again')
   panel = document.querySelector('#planPanel')
   waiting = gocoder.rounds.answer({ wait: 2000 })
-  panel.querySelector('.rvMain').click()
+  press(panel.querySelector('.rvMain'))
   got = await waiting
   t.equal(got.answer, 'plan_approved')
   t.equal((await gocoder.rounds.status()).round.plan.state, 'approved')
@@ -51,7 +64,7 @@ test('Approve spins, and nothing moves while it commits', async function (t) {
   const button = bar.querySelector('.rvMain')
   const before = t.box(button)
   const note = t.box('.rvBar .rvNote')
-  button.click()
+  press(button)
   await t.wait(30)
   const spin = button.querySelector('.rvSpin')
   t.ok(spin, 'a spinner')
@@ -140,7 +153,7 @@ test('Send back to the agent gives the agent what the person wrote, and says wha
   // Not 'Ask for changes', which a person read as a way to see the changes.
   t.ok(send, 'the button says what it does: ' + Array.from(bar.querySelectorAll('button'), function (b) { return b.textContent }).join(' | '))
   t.match(send.title, /Nothing is committed/)
-  send.click()
+  press(send)
   const answer = await asked
   t.equal(answer.answer, 'changes')
   t.equal(answer.feedback, 'Make it blue')
@@ -197,7 +210,7 @@ test('after a commit, the page of the project shows again', async function (t) {
   t.ok((await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })).ok)
   t.equal(pageShown, 0, 'the review shows in the place of the code')
   const asked = gocoder.rounds.answer({ wait: 3000 })
-  document.querySelector('.rvBar .rvMain').click()
+  press(document.querySelector('.rvBar .rvMain'))
   const answer = await asked
   t.equal(answer.answer, 'approved')
   t.equal(pageShown, 1, 'the page shows again once it is committed')
@@ -218,7 +231,7 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.after(function () { return gocoder.rounds.end() })
   t.ok((await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })).ok)
   const asked = gocoder.rounds.answer({ wait: 3000 })
-  document.querySelector('.rvBar .rvMain').click()
+  press(document.querySelector('.rvBar .rvMain'))
   t.equal((await asked).answer, 'approved')
   await t.until(function () { return built.length > 0 }, 2000, 'the page is built')
   t.deepEqual(built, [PROJECTS + '/' + name])
@@ -250,7 +263,7 @@ test('approving a commit to GoCoder itself switches the tab to that build', asyn
   let switched = 0
   t.stub(rounds.after, 'useNewBuild', async function () { switched++ })
   t.stub(gocoder.self, 'commit', async function () { return { ok: true, error: null, commit: 'abc1234', url: 'https://github.com/x/y/commit/abc1234' } })
-  bar.querySelector('.rvMain').click()
+  press(bar.querySelector('.rvMain'))
   await t.until(function () { return switched > 0 }, 2000, 'it switched to the new build')
 })
 
@@ -284,7 +297,7 @@ test('a commit that is refused says why in the review', async function (t) {
     return { ok: false, error: { kind: 'refused', message: 'GoCoder may not commit to o/r on the branch "main": it is the default branch of the repository' }, hint: 'Use another branch.' }
   })
   const button = bar.querySelector('.rvMain')
-  button.click()
+  press(button)
   await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
   t.match(bar.querySelector('.rvNote').textContent, /it is the default branch of the repository\. Use another branch\. You can still discard/)
 })
@@ -297,7 +310,7 @@ test('Approve gives its commit a pass that is good once, and what the review sho
     got.push(rounds.approving(), rounds.approving({}), rounds.approving(options.pass), rounds.approving(options.pass), options.version)
     return { ok: false, error: { kind: 'test', message: 'only a test' } }
   })
-  bar.querySelector('.rvMain').click()
+  press(bar.querySelector('.rvMain'))
   await t.until(function () { return got.length > 0 }, 2000, 'the commit')
   t.deepEqual(got, [false, false, true, false, 'v1'])
 })
@@ -306,7 +319,7 @@ test('files that changed after the review showed them are not committed: the rev
   const bar = await openReview(t)
   t.stub(gocoder.self, 'commit', async function () { return { ok: false, error: { kind: 'changed', message: 'the files changed' } } })
   bar.querySelector('textarea').value = 'My own message'
-  bar.querySelector('.rvMain').click()
+  press(bar.querySelector('.rvMain'))
   await t.until(function () { const now = document.querySelector('.rvBar'); return now && now !== bar && /The files changed/.test(now.textContent) }, 2000, 'the review again')
   const now = document.querySelector('.rvBar')
   t.equal(now.querySelector('textarea').value, 'My own message')
@@ -322,12 +335,12 @@ test('Discard that cannot put the files back says so, and the round stays open',
   let fails = true
   t.stub(window, 'putSelf', function (write, remove) { asked.push([write, remove]); if (fails) throw new Error('the storage is full') })
   const button = Array.from(bar.querySelectorAll('button')).find(function (b) { return b.textContent === 'Discard' })
-  button.click()
+  press(button)
   await t.until(function () { return /the storage is full/.test(bar.querySelector('.rvNote').textContent) }, 2000, 'why')
   t.equal((await gocoder.rounds.status()).round.state, 'review')
   t.equal(button.disabled, false)
   fails = false
-  button.click()
+  press(button)
   await t.until(function () { return !document.querySelector('.rvBar') }, 2000, 'the review goes')
   t.deepEqual(asked[1], [{ 'a.js': 'before' }, ['b.js']])
 })
@@ -338,12 +351,12 @@ test('the last answer of the person is kept with the round, for an agent that as
   const bar = await openReview(t)
   t.equal(rounds.saved(), null, 'not answered')
   bar.querySelector('textarea').value = 'Make it blue.'
-  bar.querySelectorAll('.rvButtons button')[1].click()
+  press(bar.querySelectorAll('.rvButtons button')[1])
   await t.until(function () { return rounds.saved() }, 2000)
   t.deepEqual([rounds.saved().answer, rounds.saved().feedback], ['changes', 'Make it blue.'])
   await gocoder.rounds.review({ message: 'Again' })
   t.equal(rounds.saved(), null, 'it waits again')
-  document.querySelector('.rvBar .rvMain').click()
+  press(document.querySelector('.rvBar .rvMain'))
   await t.until(function () { return rounds.saved() }, 2000)
   t.deepEqual([rounds.saved().answer, rounds.saved().commit], ['approved', 'abc1234def'])
   await gocoder.rounds.start('The next one')
@@ -358,15 +371,37 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.after(function () { return gocoder.rounds.end() })
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })
   const first = gocoder.rounds.answer({ wait: 2000 })
-  document.querySelector('#planPanel .rvMain').click()
+  press(document.querySelector('#planPanel .rvMain'))
   t.equal((await first).answer, 'plan_approved')
   await t.wait(250)
   t.equal(said(), '', 'an agent waited')
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
   t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check/)
-  document.querySelector('#planPanel .rvMain').click()
+  press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
   t.match(said(), /I approved the plan in GoCoder/)
   t.equal((await gocoder.rounds.answer({ wait: 10 })).answer, 'plan_approved')
   t.equal(said(), '')
+})
+
+test('only the person answers a plan or a review: a click of a script does nothing', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  const commits = []
+  t.stub(gocoder.self, 'commit', async function () { commits.push(1); return { ok: false, error: { kind: 'test', message: 'only a test' } } })
+  const script = function (button) {
+    button.click()
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    if (button.onclick) button.onclick({ isTrusted: true })
+  }
+  await gocoder.rounds.start('A round of a test')
+  await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })
+  document.querySelectorAll('#planPanel .rvButtons button').forEach(script)
+  t.equal((await gocoder.rounds.status()).round.plan.state, 'waiting')
+  const bar = await openReview(t)
+  t.equal(bar.querySelectorAll('.rvButtons button').length, 3)
+  bar.querySelectorAll('.rvButtons button').forEach(script)
+  await t.wait(50)
+  t.equal(commits.length, 0)
+  t.equal((await gocoder.rounds.status()).round.state, 'review')
+  t.ok(bar.isConnected)
 })

@@ -473,10 +473,11 @@ const reviewer = (function () {
     const button = function (words, onClick) {
       const b = add('button', words)
       b.type = 'button'
-      b.onclick = function (event) {
+      // A listener, not onclick, which a script could call with an event of its own making.
+      b.addEventListener('click', function (event) {
         if (!event.isTrusted) return // the person's click, not a script's
         onClick(b)
-      }
+      })
     }
     if (!state) {
       add('div', 'A second chat can review the changes to GoCoder, and commit those that it approves to the branch test. Small fixes then go ahead without asking you, which you can turn off here. You still approve the other plans, and do each deploy.')
@@ -499,11 +500,11 @@ const reviewer = (function () {
     const label = add('label', '')
     const box2 = label.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !asks() }))
     label.appendChild(document.createTextNode(' Small fixes go ahead without asking me'))
-    box2.onclick = function (event) {
+    box2.addEventListener('click', function (event) {
       if (!event.isTrusted) return event.preventDefault() // the person's click, not a script's
       try { if (box2.checked) localStorage.removeItem(ASK); else localStorage.setItem(ASK, 'yes') } catch (err) {}
       again()
-    }
+    })
     add('div', 'Those are plans of at most ' + SMALL.files + ' files and ' + SMALL.lines + ' lines. The second chat reads all of each, and the tests that a change can touch have to pass. Changes to who approves, and deploys, stay yours.')
     button('Turn off', function () { turnOff(); again() })
     box.appendChild(rounds.soundButton())

@@ -23,6 +23,11 @@ const rounds = (function () {
   // gocoder.repo.commit and gocoder.self.commit refuse every other call, so an agent never commits by itself.
   let approving = null
   let answering = false // while an answer to a review is carried out
+  // byPerson has a button do fn for the person's own click or key, and not for click() of a script: an answer is
+  // theirs. It is a listener, not onclick, which a script could call with an event of its own making.
+  const byPerson = function (button, fn) {
+    button.addEventListener('click', function (event) { if (event.isTrusted) fn() })
+  }
   // rules: end
   let theirs = '' // the id of the round whose review a second chat has: see showSecond
   let planPanel = null // the plan that waits for the person's yes: see showPlan
@@ -275,7 +280,9 @@ const rounds = (function () {
       showStrip()
       titled('Review ready')
     }
-    mine.onclick = function () { update(round.id, { forPerson: true }); yours() }
+    // rules: start
+    byPerson(mine, function () { update(round.id, { forPerson: true }); yours() })
+    // rules: end
     line.appendChild(mine)
     bar.prepend(box)
     showStrip()
@@ -395,16 +402,18 @@ const rounds = (function () {
     const buttons = element('div', undefined, 'rvButtons')
     const approve = element('button', 'Approve plan', 'rvMain')
     approve.type = 'button'
+    const back = element('button', 'Send back')
+    back.type = 'button'
+    back.title = 'The agent gets what you wrote, and changes its plan. Nothing changes in the project.'
+    // rules: start
     const answers = function (answer, words) {
       const there = waiting.length > 0
       answerPlan(round.id, answer, words)
       if (!there) alone(round.id)
     }
-    approve.onclick = function () { answers('approved', '') }
-    const back = element('button', 'Send back')
-    back.type = 'button'
-    back.title = 'The agent gets what you wrote, and changes its plan. Nothing changes in the project.'
-    back.onclick = function () { answers('changes', text.value.trim() || 'Change the plan.') }
+    byPerson(approve, function () { answers('approved', '') })
+    byPerson(back, function () { answers('changes', text.value.trim() || 'Change the plan.') })
+    // rules: end
     buttons.appendChild(approve)
     buttons.appendChild(back)
     planPanel.appendChild(buttons)
@@ -675,7 +684,9 @@ const rounds = (function () {
       const b = element('button', label, main ? 'rvMain' : '')
       b.type = 'button'
       if (title) b.title = title
-      b.onclick = function () { answerReview(round, answer, text.value, bar, b) }
+      // rules: start
+      byPerson(b, function () { answerReview(round, answer, text.value, bar, b) })
+      // rules: end
       buttons.appendChild(b)
     }
     const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.rules)

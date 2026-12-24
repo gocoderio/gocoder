@@ -27,7 +27,7 @@ async function openRound(t, file, more) {
   reviewer.client(o.code, name)
   await gocoder.rounds.start('A round of a test')
   await gocoder.rounds.plan({ files: o.files, changes: 'Change a.' })
-  document.querySelector('#planPanel .rvMain').click()
+  press(document.querySelector('#planPanel .rvMain'))
   const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.' })
   t.ok(shown.ok, JSON.stringify(shown.error))
   return o
@@ -128,7 +128,10 @@ test('the person can answer first, or keep the round, while the tests of an appr
   const o = await openRound(t, 'a.js')
   await window.review.diff()
   o.during = async function () {
-    Array.from(document.querySelectorAll('.rvBar button')).find(function (b) { return /Leave this one/.test(b.textContent) }).click()
+    const keep = Array.from(document.querySelectorAll('.rvBar button')).find(function (b) { return /Leave this one/.test(b.textContent) })
+    keep.click()
+    t.ok(keep.isConnected, 'a click of a script does nothing')
+    press(keep) // see rounds.test.js
   }
   t.equal((await window.review.approve('It does what the plan says.')).error.kind, 'person')
   t.equal(o.commits.length, 0)
@@ -249,7 +252,7 @@ test('a change to the rules is one between the marks, to them, or to a line that
   t.ok(reviewer.ruleFiles(['commit/page.html'], {}, {}).length === 1)
   t.ok(reviewer.ruleFiles(['web/app/index.html'], { 'web/app/index.html': '<script src="js/rounds.js"></script>' }, { 'web/app/index.html': '' }).length === 1, 'not loaded any more')
   // In GoCoder itself the marks are there, in pairs, and the code that matters is between them.
-  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'function answerPlan', 'approving = {}', 'async function answerFor', 'options.small === true'],
+  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'const byPerson', "byPerson(approve", 'byPerson(b,', 'byPerson(mine', 'function answerPlan', 'approving = {}', 'async function answerFor', 'options.small === true'],
     'web/app/js/github.js': ['function personCommits', 'function asShown', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'] }
   for (const file of Object.keys(need)) {
     const lines = (await (await fetch(file.slice('web/app/'.length))).text()).split('\n')
@@ -363,7 +366,7 @@ test('a review that the second chat cannot do is the person\'s, with the reason'
   t.match(document.querySelector('.rvSecond').textContent, /for you to answer.*it needs your eyes/s)
   t.match(document.querySelector('#roundNotices').textContent, /for you to answer/)
   const answered = gocoder.rounds.answer({ wait: 5000 })
-  Array.from(document.querySelectorAll('.rvBar button')).find(function (b) { return /Send back/.test(b.textContent) }).click()
+  press(Array.from(document.querySelectorAll('.rvBar button')).find(function (b) { return /Send back/.test(b.textContent) }))
   t.equal((await answered).answer, 'changes')
   t.equal(document.querySelector('#roundNotices'), null, 'its notice goes away once it is answered')
   t.equal(o.commits.length, 0)
