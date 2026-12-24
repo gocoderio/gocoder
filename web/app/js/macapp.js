@@ -54,6 +54,7 @@ const macApp = (function () {
       Object.assign(is, { progress: told.progress, done: told.done, total: told.total })
       show()
     })
+    if (made.unsafe) throw new ApiError('checksum', made.errors)
     if (made.errors) {
       const where = made.package ? 'the package ' + made.package + ' does not compile for a Mac: ' : ''
       const withC = made.needsC && made.needsC.length > 0 && !made.package
@@ -61,7 +62,7 @@ const macApp = (function () {
         '. Add a version in Go for each, in a file that starts with "//go:build darwin && !cgo". github.com/ebitengine/purego calls the Mac\'s own functions from Go.' : undefined)
     }
     return { ok: true, error: null, name: made.app.name, file: made.app.name + '.zip', identifier: made.app.identifier, version: made.app.version, bytes: made.zip.length, wails: made.wails,
-      packages: made.packages, steps: made.steps, leftOut: made.needsC || [], warnings: page.warnings, ms: Math.round(performance.now() - is.began),
+      packages: made.packages, steps: made.steps, leftOut: made.needsC || [], warnings: page.warnings.concat(made.unchecked && made.unchecked.length ? [{ file: 'go.sum', line: null, column: null, message: 'these modules are not in go.sum, so nothing checked that they are the right ones: ' + made.unchecked.join(', ') }] : []), ms: Math.round(performance.now() - is.began),
       hint: 'The person downloads it with the button in the panel Mac app. It is for Macs with an Apple chip. ' + OPEN_FIRST, zip: made.zip }
   }
 

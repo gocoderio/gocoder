@@ -249,3 +249,12 @@ test('the number on Deploy stays when GitHub does not answer, is of the open pro
   await deploys.watch(null)
   await says('Deploy')
 })
+
+test('a deploy to test says when it updates the sign-in page of GoCoder too', async function (t) {
+  t.stub(window, 'github', async function (op, args) { return { commit: args.ref + '1', files: {} } })
+  t.stub(window, 'fetch', async function (url) { return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 1, files: [{ filename: 'commit/page.html' }, { filename: 'web/llms.txt' }] } : {} } } })
+  const state = await deploys.stateOf('gocoderio/gocoder', { name: 'test', to: 'deploy/test', from: 'test' })
+  t.deepEqual(state.files, ['commit/page.html', 'web/llms.txt'])
+  t.stub(window, 'fetch', async function () { return { ok: false } })
+  t.deepEqual((await deploys.stateOf('gocoderio/gocoder', { name: 'test', to: 'deploy/test', from: 'test' })).files, [])
+})

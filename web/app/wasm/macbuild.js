@@ -176,6 +176,62 @@ async function compileAll(steps, packages, modules, config, told) {
   } finally { helpers.forEach(function (h) { h.worker.terminate() }) }
 }
 
+// sums: start (a test takes these functions from here)
+// sumsOf gives what a go.sum says: 'module version' -> its hashes. Those of a go.mod alone are not of a zip.
+function sumsOf(text) {
+  const sums = new Map()
+  text.split('\n').forEach(function (line) {
+    const [module, version, hash] = line.trim().split(/\s+/)
+    if (!hash || !hash.startsWith('h1:') || version.endsWith('/go.mod')) return
+    sums.set(module + ' ' + version, (sums.get(module + ' ' + version) || []).concat([hash]))
+  })
+  return sums
+}
+// sumOf is the hash of the zip of a module, as in go.sum: that of the list of its files, each with its own hash. It
+// refuses each zip that Go could read in another way than it does, such as one with more files than its end says: that
+// would have the right hash, and other code.
+async function sumOf(zip) {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.length)
+  const broken = function () { return new Error('the zip of the module cannot be read') }
+  const hex = async function (data) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), function (b) { return b.toString(16).padStart(2, '0') }).join('') }
+  let end = zip.length - 22
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0 || end + 22 + view.getUint16(end + 20, true) !== zip.length) throw broken()
+  const files = new Map()
+  const count = view.getUint16(end + 10, true)
+  const size = view.getUint32(end + 12, true)
+  let at = view.getUint32(end + 16, true)
+  // Go looks for the end of a zip64 with these numbers, which can name another list.
+  if (at + size !== end || count === 0xffff || size === 0xffff) throw broken()
+  for (let left = count; left > 0; left--) {
+    if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) throw broken()
+    const method = view.getUint16(at + 10, true)
+    const long = view.getUint16(at + 28, true)
+    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + long))
+    const local = view.getUint32(at + 42, true)
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
+    const data = zip.subarray(start, start + view.getUint32(at + 20, true))
+    if (files.has(name) || name.includes('\n') || method !== 0 && method !== 8) throw broken()
+    files.set(name, await hex(method === 0 ? data : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()))
+    at += 46 + long + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
+  }
+  if (at !== end) throw broken()
+  const list = Array.from(files.keys()).sort().map(function (name) { return files.get(name) + '  ' + name + '\n' }).join('')
+  const whole = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(list)))
+  return 'h1:' + btoa(String.fromCharCode.apply(null, whole))
+}
+// checked says of the zip of a module, name@version, whether it is 'right', or 'unknown' when go.sum does not have it.
+// Another one, or one that cannot be read, such as a download that was cut off, is 'wrong', and drop throws it away.
+async function checked(name, zip, sums, drop) {
+  const want = sums.get(name.replace('@', ' '))
+  const sum = await sumOf(zip).catch(function () { return '' })
+  if (sum && !want) return 'unknown'
+  if (sum && want.includes(sum)) return 'right'
+  await drop()
+  return 'wrong'
+}
+// sums: end
+
 const say = function (progress, done, total) { postMessage({ progress: progress, done: done, total: total }) }
 
 async function make(o) {
@@ -212,6 +268,8 @@ async function make(o) {
     return JSON.parse(new TextDecoder().decode(take('/tmp/answer.json')))
   }
   say('finding what the app needs')
+  const sums = sumsOf(o.files['go.sum'] ? new TextDecoder().decode(o.files['go.sum']) : '')
+  const unchecked = [] // the modules that go.sum does not have
   let plan
   for (let i = 0; ; i++) {
     plan = await tool('plan', settings)
@@ -219,6 +277,7 @@ async function make(o) {
     if (!plan.missing) break
     if (i === 100) throw new Error('the modules of the app do not come to an end')
     say('getting ' + plan.missing.length + (plan.missing.length === 1 ? ' module' : ' modules') + ' of the app')
+    const wrong = []
     await Promise.all(plan.missing.map(async function (name) {
       const address = MODULES + plan.names[name] + '.zip'
       const zip = await kept(GOT, address, async function () {
@@ -229,8 +288,14 @@ async function make(o) {
         if (!response.ok) throw new Error('could not download ' + name + ': the server answered ' + response.status)
         return new Uint8Array(await response.arrayBuffer())
       })
+      // As the go command does: a module is what the app was made with, and not something else with its name. One that
+      // was kept is checked too, as go.sum can be another.
+      const is = await checked(name, zip, sums, function () { return caches.open(GOT).then(function (cache) { return cache.delete(address) }).catch(function () {}) })
+      if (is === 'unknown') unchecked.push(name)
+      if (is === 'wrong') wrong.push(name)
       put('/modules/' + plan.names[name].replaceAll('/', '_') + '.zip', zip)
     }))
+    if (wrong.length > 0) return { errors: 'what was downloaded for ' + wrong.sort().join(', ') + ' is not what go.sum says, or cannot be read, so it was thrown away and nothing was built. Try again; if it stays so, look at go.sum, or at where the module comes from', unsafe: true }
   }
   timed('find what it needs')
 
@@ -281,7 +346,7 @@ async function make(o) {
   const app = await tool('pack', { app: '/app', name: o.name, program: '/tmp/program', time: o.time, zip: '/tmp/app.zip' })
   if (app.errors) return app
   timed('pack')
-  return { zip: take('/tmp/app.zip'), app: app, steps: times, needsC: plan.needsC, packages: { all: plan.steps.length, compiled: missing.length }, wails: config.wails, ms: Math.round(performance.now() - began) }
+  return { zip: take('/tmp/app.zip'), app: app, steps: times, needsC: plan.needsC, unchecked: unchecked.sort(), packages: { all: plan.steps.length, compiled: missing.length }, wails: config.wails, ms: Math.round(performance.now() - began) }
 }
 
 onmessage = async function (event) {

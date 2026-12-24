@@ -106,7 +106,7 @@ const deploys = (function () {
     const [live, source, runs] = await Promise.all([commitOf(repo, target.to), sourceOf(repo, target), asked(repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(target.to))])
     const head = source.commit
     const between = live && head && live !== head ? await asked(repo + '/compare/' + live + '...' + head) : null
-    return { live: live, head: head, ready: source.ready, waiting: between ? between.ahead_by : null, run: together(runs, live) }
+    return { live: live, head: head, ready: source.ready, waiting: between ? between.ahead_by : null, files: between && between.files ? between.files.map(function (f) { return f.filename }) : [], run: together(runs, live) }
   }
   // together is how a deploy of a commit goes, when more than one workflow has a part in it: it runs while one of
   // them runs, and is good when all are. Of a workflow that ran more than once, the newest run counts.
@@ -276,7 +276,9 @@ const deploys = (function () {
         const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', disabled: true, className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target)) } })
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)
-          says.textContent = sayState(target, state) + (no ? ' ' + no : '')
+          // GoCoder's own sign-in page goes out with test (.github/workflows/deploy-signin.yml), and everybody uses it.
+          const signIn = group.repo === 'gocoderio/gocoder' && !forAll(target) && state.files.some(function (f) { return f.startsWith('commit/') })
+          says.textContent = sayState(target, state) + (no ? ' ' + no : '') + (signIn ? ' This also updates the sign-in page commit.gocoder.io, which gocoder.io uses too.' : '')
           known.set(key, says.textContent)
           go.disabled = no !== ''
           if (state.run) log.href = state.run.url

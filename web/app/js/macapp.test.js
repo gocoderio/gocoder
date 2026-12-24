@@ -69,3 +69,65 @@ test('a project that is not a Wails app has no such button', async function (t) 
   t.equal(document.querySelector('#macButton'), null)
   t.equal((await gocoder.mac.build({ project: name })).error.kind, 'missing')
 })
+
+// zipOf makes a zip of texts by their names, the first one not compressed.
+async function zipOf(files) {
+  const bytes = function (text) { return new TextEncoder().encode(text) }
+  const parts = [], heads = []
+  let at = 0
+  const number = function (n, size) { return Array.from({ length: size }, function (_, i) { return n >>> 8 * i & 255 }) }
+  for (const [i, [name, text]] of Object.entries(files).entries()) {
+    const data = i === 0 ? bytes(text) : new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
+    const both = number(20, 2).concat(number(0, 2), number(i === 0 ? 0 : 8, 2), number(0, 8), number(data.length, 4), number(bytes(text).length, 4), number(bytes(name).length, 2), number(0, 2))
+    heads.push([80, 75, 1, 2, 20, 0].concat(both, number(0, 10), number(at, 4), Array.from(bytes(name))))
+    const local = [80, 75, 3, 4].concat(both, Array.from(bytes(name)), Array.from(data))
+    parts.push(local)
+    at += local.length
+  }
+  const list = heads.flat()
+  return new Uint8Array(parts.flat().concat(list, [80, 75, 5, 6, 0, 0, 0, 0], number(heads.length, 2), number(heads.length, 2), number(list.length, 4), number(at, 4), [0, 0]))
+}
+
+test('the zip of a module has the checksum that go.sum says, and another text has another', async function (t) {
+  const source = await (await fetch('wasm/macbuild.js')).text()
+  const { sumOf, sumsOf, checked } = new Function(source.slice(source.indexOf('// sums: start'), source.indexOf('// sums: end')) + '\nreturn { sumOf: sumOf, sumsOf: sumsOf, checked: checked }')()
+  // The hash of golang.org/x/mod/sumdb/dirhash for these two files.
+  const hex = async function (text) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), function (b) { return b.toString(16).padStart(2, '0') }).join('') }
+  const list = await hex('module a\n') + '  a.b/c@v1.0.0/go.mod\n' + await hex('package c\n') + '  a.b/c@v1.0.0/z.go\n'
+  const want = 'h1:' + btoa(String.fromCharCode.apply(null, (await hex(list)).match(/../g).map(function (x) { return parseInt(x, 16) })))
+  t.equal(await sumOf(await zipOf({ 'a.b/c@v1.0.0/z.go': 'package c\n', 'a.b/c@v1.0.0/go.mod': 'module a\n' })), want)
+  t.ok(await sumOf(await zipOf({ 'a.b/c@v1.0.0/z.go': 'package d\n', 'a.b/c@v1.0.0/go.mod': 'module a\n' })) !== want)
+  // Go could read these in another way: more files than the end says, something after the end, and a zip64.
+  const good = await zipOf({ 'a.b/c@v1.0.0/z.go': 'package c\n', 'a.b/c@v1.0.0/go.mod': 'module a\n' })
+  const refused = async function (zip) { t.match(await sumOf(zip).then(String, String), /cannot be read/) }
+  const more = await zipOf({ 'a.b/c@v1.0.0/z.go': 'package c\n', 'a.b/c@v1.0.0/go.mod': 'module a\n', 'a.b/c@v1.0.0/evil.go': 'package c\n' })
+  more[more.length - 12] = 2
+  await refused(more)
+  const longer = new Uint8Array(good.length + 1)
+  longer.set(good)
+  await refused(longer)
+  const large = good.slice()
+  large[large.length - 12] = large[large.length - 11] = 255
+  await refused(large)
+  await refused(new Uint8Array(30))
+  // One that is wrong, or cut off, is thrown away.
+  const say = new Map([['a.b/c v1.0.0', [want]]])
+  let dropped = 0
+  const drop = async function () { dropped++ }
+  t.deepEqual([await checked('a.b/c@v1.0.0', good, say, drop), await checked('a.b/d@v1.0.0', good, say, drop), dropped], ['right', 'unknown', 0])
+  t.deepEqual([await checked('a.b/c@v1.0.0', good.slice(0, 60), say, drop), await checked('a.b/d@v1.0.0', good.slice(0, 60), say, drop), dropped], ['wrong', 'wrong', 2])
+  t.deepEqual([await checked('a.b/c@v1.0.0', good, new Map([['a.b/c v1.0.0', ['h1:x=']]]), drop), dropped], ['wrong', 3])
+  const sums = sumsOf('a.b/c v1.0.0 h1:x=\na.b/c v1.0.0/go.mod h1:y=\n\na.b/c v1.0.0 h1:z=\n')
+  t.deepEqual(Array.from(sums), [['a.b/c v1.0.0', ['h1:x=', 'h1:z=']]])
+})
+
+test('a Mac app is not built with a module that go.sum does not know as this one, and names those it cannot check', async function (t) {
+  await wailsProject(t, 'jstest-mac4')
+  t.stub(macApp, 'work', async function () { return { errors: 'go.sum has another checksum for a.b/c@v1.0.0', unsafe: true } })
+  const made = await gocoder.mac.build({ project: 'jstest-mac4' })
+  t.deepEqual([made.ok, made.error.kind], [false, 'checksum'])
+  t.stub(macApp, 'work', async function () { return { zip: new Uint8Array([80, 75]), app: { name: 'A', identifier: 'a', version: '1' }, packages: {}, steps: [], needsC: [], unchecked: ['a.b/c@v1.0.0'], wails: 'v3' } })
+  const done = await gocoder.mac.build({ project: 'jstest-mac4' })
+  t.ok(done.ok, JSON.stringify(done))
+  t.match(done.warnings.map(function (w) { return w.message }).join(), /not in go\.sum.*a\.b\/c@v1\.0\.0/)
+})
