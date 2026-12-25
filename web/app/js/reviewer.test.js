@@ -474,6 +474,56 @@ test('a round for another project starts from the newest code of test, and never
   t.deepEqual([asked, meta().ref], [['test', 'main'], 'main'], 'there is no branch test')
 })
 
+test('finish writes, tests and opens the review in one call, and opens none when something fails', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const version = reviewer.version
+  t.stub(reviewer, 'version', async function (project) { return project ? repoVersion(await repoChanges(project)) : version() })
+  const name = await otherProject(t, o)
+  const state = async function () { return (await gocoder.rounds.status()).round.state }
+  const text = function () { return easyfs.readTextFile('/' + PROJECTS + '/' + name + '/a.js') }
+  await gocoder.rounds.start('Another project')
+  t.equal((await gocoder.rounds.finish({ project: name, files: { 'a.js': 'x\n' }, message: 'M' })).error.kind, 'plan')
+  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })).state, 'approved')
+  t.equal((await gocoder.rounds.finish({ files: { 'a.js': 'x\n' }, message: 'M' })).error.kind, 'input', 'the plan is for the other project')
+  t.equal((await gocoder.rounds.finish({ project: name, files: { 'a.js': 'x\n' } })).error.kind, 'input', 'no message')
+  t.equal(text(), 'new\n', 'nothing was changed')
+
+  o.tests = { ok: false, all: true, page: 0, go: 0, skipped: 0, problems: ['Vitest: x is broken'], notes: [] }
+  const bad = await gocoder.rounds.finish({ project: name, files: { 'a.js': 'newer\n' }, message: 'M' })
+  t.deepEqual([bad.ok, bad.error.kind, bad.problems, await state(), text()], [false, 'tests', ['Vitest: x is broken'], 'working', 'newer\n'])
+  const wrong = await gocoder.rounds.finish({ project: name, edits: [{ file: 'a.js', old: 'not there', new: 'x' }], message: 'M' })
+  t.deepEqual([wrong.ok, wrong.step, await state()], [false, 'edits', 'working'])
+
+  o.tests = { ok: true, all: true, page: 0, go: 2, skipped: 0, problems: [], notes: [], words: '2 of Go passed here' }
+  let go = null
+  o.during = function () { return new Promise(function (resolve) { go = resolve }) }
+  const first = await gocoder.rounds.finish({ project: name, edits: [{ file: 'a.js', old: 'newer', new: 'newest' }], message: 'M', summary: 'S.', wait: 10 })
+  t.ok(first.running)
+  t.equal((await gocoder.rounds.finish({ project: name, files: { 'a.js': 'x\n' }, message: 'M' })).error.kind, 'busy')
+  await t.until(function () { return go }, 3000, 'the tests start')
+  go()
+  o.during = null
+  const done = await gocoder.rounds.finish({ wait: 5000 })
+  t.ok(done.ok, JSON.stringify(done))
+  t.deepEqual([await state(), text(), o.sent.length], ['review', 'newest\n', 0], 'it commits nothing')
+  t.equal((await gocoder.rounds.status()).round.summary, 'S. Tests: 2 of Go passed here.')
+  const ran = o.ran
+  t.ok((await window.review.test()).ok)
+  t.equal(o.ran, ran, 'the second chat gets the same result')
+  t.equal((await gocoder.rounds.finish({ project: name, message: 'M' })).error.kind, 'plan', 'the review is open')
+})
+
+test('a round for GoCoder itself does not change another copy of it', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const name = await otherProject(t, o)
+  const file = '/' + PROJECTS + '/' + name + '/.gocoder/repo.json'
+  const gate = function () { try { planGate(name, PROJECTS + '/' + name, 'edit'); return '' } catch (err) { return err.message + ' ' + err.hint } }
+  t.equal(gate(), '', 'a project of another repository')
+  easyfs.writeFile(file, JSON.stringify(Object.assign(JSON.parse(easyfs.readTextFile(file)), { repo: 'gocoderio/gocoder' })))
+  t.match(gate(), /another copy of GoCoder.*Change the project "gocoder"/)
+})
+
 test('a change to another project after it was read is not committed', async function (t) {
   const o = await openRound(t, 'a.js')
   t.after(clearNotices)

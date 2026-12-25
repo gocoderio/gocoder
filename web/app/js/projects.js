@@ -194,7 +194,7 @@ function fileMatcher(patterns) {
 // AGENT_RULES are GoCoder's own rules for an agent (Doug 2026-12-19): gocoder.agentRules() gives them,
 // and gocoder.projects.rules(name) gives them with the project's own, so that one call has both.
 const AGENT_RULES = [
-  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. For another project always give project: "its-name" to the plan: while a second chat reviews and the person lets it, plans of any size go ahead there. End with gocoder.rounds.review({ project, branch, message, summary }), with a branch to work on, such as test.',
+  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. For another project always give project: "its-name" to the plan: while a second chat reviews and the person lets it, plans of any size go ahead there. End with gocoder.rounds.finish({ project, branch, edits, message, summary }), with a branch to work on, such as test: in one call it writes the edits, runs the tests and the type check, and opens the review when all pass. When something fails it says what, and you finish again with the correction.',
   'Only the person commits, with Approve & commit in the review, or a second chat that they let review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
@@ -222,6 +222,9 @@ function usesTip(dir, pattern, lines) {
 }
 
 // rules: start
+function copyOfGoCoder(dir) {
+  try { return /^gocoderio\/gocoder$/i.test(JSON.parse(easyfs.readTextFile('/' + dir + '/.gocoder/repo.json')).repo) } catch (err) { return false }
+}
 // planGate (Doug 2026-12-19: "Block it"): a change to a project from GitHub, or to GoCoder's own, is
 // refused with error.kind plan until a round is open and the person has approved its plan
 // (gocoder.rounds.plan). A project made in this browser needs neither.
@@ -234,6 +237,12 @@ function planGate(name, dir, call) {
   const plan = round.plan
   // A plan without the person's yes is good for one project only: a small fix for GoCoder itself, another for its own.
   const elsewhere = !!plan && (plan.small ? name !== 'gocoder' : !!plan.ahead && dir.split('/').pop() !== plan.project)
+  // A round for GoCoder itself changes the project gocoder, which it builds and tests: a change in another copy of the
+  // repository would pass the tests without being tested (Doug 2026-12-24).
+  if (plan && !plan.project && dir.split('/').pop() !== 'gocoder' && copyOfGoCoder(dir)) {
+    throw new ApiError('plan', call + ': ' + name + ' is another copy of GoCoder, and this round is for GoCoder itself, so nothing was changed',
+      'Change the project "gocoder": that is the one that GoCoder builds and tests. For this copy give a plan of its own: gocoder.rounds.plan({ project: "' + name + '", files, changes }).')
+  }
   if (plan && plan.state === 'approved' && !elsewhere) return
   throw new ApiError('plan', call + ': the person has not approved the plan of this round, so nothing was changed',
     !plan ? 'First ' + how + '.'

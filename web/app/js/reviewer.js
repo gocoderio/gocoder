@@ -661,6 +661,13 @@ const reviewer = (function () {
 
   const self = {
     panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
+    // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
+    // same result while nothing changes, so they do not run twice.
+    tests: async function (project) {
+      const result = await testsOf(await self.version(project), null, project)
+      forgetFailed(result)
+      return result
+    },
     // info is what gocoder.rounds.status says: never the code.
     info: function () { return state ? { on: true, heard: state.heard || null, next: state.next || null, small: self.small() } : { on: false } },
     // may says whether the reviewer can answer the round of the review that shows.

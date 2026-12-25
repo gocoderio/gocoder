@@ -887,6 +887,46 @@ const rounds = (function () {
   }
   // rules: end
 
+  let finishing = null // { promise, result } of the last gocoder.rounds.finish
+  async function finishRound(options) {
+    const fail = function (kind, message, hint, more) { return Object.assign({ ok: false, error: { kind: kind, message: message, hint: hint } }, more) }
+    const round = current()
+    if (!round || round.state !== 'working' || !round.plan || round.plan.state !== 'approved') {
+      return fail('plan', 'gocoder.rounds.finish: ' + (round && round.state === 'review' ? 'the review is open already' : 'this round has no approved plan') + ', so nothing was changed', 'gocoder.rounds.status() says how the round is.')
+    }
+    const project = options.project && options.project !== 'gocoder' ? options.project : ''
+    const planned = round.plan.project || ''
+    if (project !== planned) return fail('input', 'gocoder.rounds.finish: the plan is for ' + (planned || 'GoCoder itself') + ', not for ' + (project || 'GoCoder itself') + ', so nothing was changed', planned ? 'Give project: "' + planned + '".' : 'Leave project out.')
+    if (typeof options.message !== 'string' || !options.message.trim()) return fail('input', 'gocoder.rounds.finish: give message, the commit message, so nothing was changed')
+    const name = project || 'gocoder'
+    if (options.files !== undefined) {
+      const wrote = await gocoder.projects.write(name, options.files)
+      if (!wrote.ok) return Object.assign({ step: 'files' }, wrote)
+    }
+    if (options.edits !== undefined) {
+      const edited = await gocoder.projects.edit(name, options.edits)
+      if (!edited.ok) return Object.assign({ step: 'edits', wrote: options.files !== undefined }, edited)
+    }
+    const tests = await reviewer.tests(project)
+    const problems = tests.problems.slice()
+    if (project && easyfs.exists('/' + ownProject(project) + '/tsconfig.json')) {
+      const types = await gocoder.web.check({ project: project })
+      const errors = types.errors || []
+      if (!types.ok) problems.push('type check: ' + (errors.slice(0, 20).map(function (one) { return typeof one === 'string' ? one : JSON.stringify(one) }).join('; ') || types.error && types.error.message || 'it did not run'))
+    }
+    if (problems.length > 0) {
+      return fail('tests', 'the tests or the type check did not pass, so no review was opened', 'The changes are kept. Call gocoder.rounds.finish again with only the correction in edits.',
+        { step: 'tests', problems: problems.map(function (one) { return String(one).slice(0, 4000) }) })
+    }
+    const still = current()
+    if (paused || !still || still.id !== round.id || still.state !== 'working') return fail('changed', 'the round changed while the tests ran, so no review was opened', 'gocoder.rounds.status() says how it is now.')
+    const words = tests.words || [tests.page ? tests.page + ' tests of the page' : '', tests.go ? tests.go + ' of Go' : ''].filter(Boolean).join(' and ') + ' passed'
+    const summary = typeof options.summary === 'string' ? options.summary.trim() : ''
+    const shown = await gocoder.rounds.review(Object.assign({ message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
+      project ? { project: project, branch: options.branch || 'test' } : {}))
+    return Object.assign({ tests: words }, shown)
+  }
+
   // after is what happens once the person has answered. useNewBuild: after a commit to GoCoder itself,
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
@@ -1150,6 +1190,22 @@ const rounds = (function () {
           }
           const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
           return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '')) + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
+        },
+        // finish does the last steps of a round in one call: it writes the changes, runs the tests and the type check,
+        // and opens the review when all pass (Doug 2026-12-24). It approves nothing: the plan has its yes before, and the
+        // review waits for its answer as always. It goes on after options.wait: finish({ wait }) then gives its result.
+        finish: async function (options) {
+          options = options || {}
+          const work = ['edits', 'files', 'message'].some(function (key) { return options[key] !== undefined })
+          if (!work && !finishing) return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.finish: give message, and edits or files when there is something left to change' } }
+          if (work) {
+            if (finishing && !finishing.result) return { ok: false, error: { kind: 'busy', message: 'the last finish still runs, so nothing was changed', hint: 'gocoder.rounds.finish({ wait }) gives its result.' } }
+            const job = finishing = { result: null }
+            job.promise = finishRound(options).catch(failure).then(function (result) { job.result = result })
+          }
+          const job = finishing
+          await Promise.race([job.promise, new Promise(function (resolve) { setTimeout(resolve, options.wait === undefined ? 25000 : options.wait) })])
+          return job.result || { ok: false, running: true, hint: 'The tests still run: wait outside the browser, then call gocoder.rounds.finish({ wait: 200 }).' }
         },
         // answer waits up to options.wait milliseconds (25000) for the person's answer to the review, and no longer
         // than after.longest while a second chat reviews.
