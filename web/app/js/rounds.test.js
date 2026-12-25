@@ -393,7 +393,8 @@ test('without a second chat an answer waits as long as it is asked to', async fu
   const from = Date.now()
   const got = await gocoder.rounds.answer({ wait: 400 })
   t.ok(Date.now() - from >= 390, 'it was not cut short')
-  t.match(got.hint, /outside the browser/)
+  t.match(got.hint, /do not end your turn to wait, and do not ask the person to tell you that they clicked.*outside the browser/)
+  t.ok(AGENT_RULES.some(function (rule) { return /start checking.*until there is an answer\. Do not end your turn to wait/.test(rule) }), 'the rules say it too')
 })
 
 test('only the person answers a plan or a review: a click of a script does nothing', async function (t) {

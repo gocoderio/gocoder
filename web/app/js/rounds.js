@@ -233,7 +233,7 @@ const rounds = (function () {
     return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat, so stay: wait 20 to 60 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
+  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). After 10 minutes without an answer, or if you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
 
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
