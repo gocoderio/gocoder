@@ -1,6 +1,8 @@
 # GoCoder
 
-GoCoder is a Go development environment that runs entirely in your web browser. Write Go, run it, and work through the Go tour without installing anything and without a server: the code runs on your own machine, and keeps working offline once the page has loaded.
+GoCoder — A development environment for AI agents, built into the browser.
+
+Give any browser-capable AI agent a filesystem, runtime, build system, and test environment. Let it write software, evaluate its work, and iteratively improve the result. No installation or development server required.
 
 Try it at **[gocoder.io](https://gocoder.io)**.
 
