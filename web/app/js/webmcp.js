@@ -211,7 +211,7 @@
     {
       name: 'review_round', title: 'Ask the person to review a round',
       description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
-      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.') } },
+      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('How you come back if you stop: the name of a check of this round that you have scheduled for yourself in 1 minute, or none when you cannot schedule.') }, required: ['wake'] },
       execute: function (input) { return gocoder.rounds.review(input) },
     },
     {
@@ -359,12 +359,13 @@
           project: project,
           message: text('The commit message: a short first line, then why, if that helps.'),
           branch: text('The branch, such as gocoder/fix-tests, or another that the person named. It is made when it is not there.'),
+          wake: text('How you come back if you stop: the name of a check of this round that you have scheduled for yourself in 1 minute, or none when you cannot schedule.'),
         },
-        required: ['project', 'message', 'branch'],
+        required: ['project', 'message', 'branch', 'wake'],
       },
       execute: async function (input) {
         if (!(await gocoder.rounds.status()).round) await gocoder.rounds.start(input.message)
-        return gocoder.rounds.review({ project: input.project, branch: input.branch, message: input.message })
+        return gocoder.rounds.review({ project: input.project, branch: input.branch, message: input.message, wake: input.wake })
       },
     },
   ]

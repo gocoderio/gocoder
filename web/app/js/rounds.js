@@ -186,6 +186,7 @@ const rounds = (function () {
     '#planPanel { position: fixed; top: 34px; right: 8px; width: min(440px, 92vw); max-height: 70vh; overflow-y: auto; z-index: 76; box-sizing: border-box;',
     '  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fffbeb; border: 1px solid #f2d48a; border-radius: 6px;',
     '  box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
+    '.agLate { padding: 6px 8px; background: #fce8e6; border: 1px solid #f28b82; border-radius: 4px; color: #a50e0e }',
     '#planPanel .plGoal { font-weight: 600 } #planPanel .rvNote { color: #555 }',
     '#planPanel ul { margin: 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace } #planPanel .plChanges { white-space: pre-wrap }',
     '#planPanel textarea { font: inherit; min-height: 3em; padding: 4px 6px; box-sizing: border-box; width: 100% }',
@@ -266,9 +267,9 @@ const rounds = (function () {
       const round = latest()
       const got = round && round.unheard && saved()
       if (!got) return
-      const until = (round.looks || 0) + after.grace
+      const until = due(round) + after.grace
       if (until > Date.now()) {
-        setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved. You do not need to do anything.', more: 'The agent looks again by ' + new Date(round.looks).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ', and then goes on.', at: Date.now() }]))
+        setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved. You do not need to do anything.', more: 'The agent looks again by ' + new Date(due(round)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ', and then goes on.', at: Date.now() }]))
         telling = setTimeout(late, until - Date.now())
         return
       }
@@ -311,7 +312,42 @@ const rounds = (function () {
     return { lookAgain: seconds, hint: 'Look again in ' + (seconds < 120 ? seconds + ' seconds' : seconds / 60 + ' minutes') + '.' }
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person when you look again.'
+  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person when you look again. When you are more than 2 minutes late, the person sees it.'
+  // An agent stopped waiting though its rules said not to, and the person's answer lay there for minutes (Doug 2026-12-25). So
+  // GoCoder asks for more than words: wakeOf refuses a plan or a review that would wait, until the agent says how it comes
+  // back, with wake. It gives null when all is well. The page cannot know whether that is true, so it also shows when the
+  // agent is late: due is when it has to look at the latest, and lateness how many milliseconds ago that was.
+  const NONE = 'none'
+  const wakeOf = function (options) { return typeof options.wake === 'string' ? options.wake.trim().slice(0, 200) : '' }
+  function noWake(name, options) {
+    if (!after.strict || wakeOf(options)) return null
+    return { ok: false, error: { kind: 'wake', message: 'gocoder.rounds.' + name + ': give wake, how you come back if you stop. Nothing was shown or changed' },
+      hint: 'First schedule a check of this round for yourself in 1 minute, with what your app has for that, and give its name: wake: "Check my GoCoder round". Then call ' + name + ' again. If your app cannot schedule, give wake: "none": the person then reads that you cannot come back by yourself.' }
+  }
+  const waits = function (round) { return !!round && (round.state === 'review' || round.state === 'working' && !!round.plan && round.plan.state === 'waiting') }
+  function due(round) {
+    const shown = round.plan && round.plan.at > (round.shownAt || 0) ? round.plan.at : round.shownAt || 0
+    return Math.max(round.looks || 0, shown + LOOK.waits * 1000)
+  }
+  const lateness = function (round) { return Math.max(0, Date.now() - due(round)) }
+  const minutes = function (ms) { const n = Math.max(1, Math.round(ms / 60000)); return n + (n === 1 ? ' minute' : ' minutes') }
+  // lookLine puts in a plan or a review what the person has to know of the agent that waits, and keeps it as it is now.
+  function lookLine(id) {
+    const line = element('div', undefined, 'agLate')
+    line.setAttribute('role', 'status')
+    const show = function () {
+      const round = load().find(function (r) { return r.id === id })
+      if (!round) return
+      const late = waits(round) && lateness(round) > after.grace
+      const words = (late ? 'The agent is ' + minutes(lateness(round)) + ' late to look for your answer. Your answer is kept, but write something in its chat to wake it. ' : '') +
+        (round.wake === NONE ? 'This agent cannot come back by itself: if it stops, write in its chat.' : '')
+      if (line.textContent !== words) line.textContent = words
+      line.hidden = !words
+    }
+    show()
+    const timer = setInterval(function () { if (line.isConnected) show(); else clearInterval(timer) }, after.shows)
+    return line
+  }
 
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
@@ -455,6 +491,7 @@ const rounds = (function () {
     planPanel.setAttribute('role', 'group')
     planPanel.setAttribute('aria-label', 'The plan of the agent')
     planPanel.appendChild(element('div', 'The agent\u2019s plan: ' + round.goal, 'plGoal'))
+    planPanel.appendChild(lookLine(round.id))
     const ruled = plan.files.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(plan.files, null, true) : null
     if (ruled) {
       planPanel.classList.add('rvRuled')
@@ -619,6 +656,7 @@ const rounds = (function () {
       ;(round.reviews || []).forEach(function (r) {
         card.appendChild(element('div', (r.answer === 'approve' ? 'A second chat approved it: ' : 'A second chat sent it back: ') + r.note, 'rdMeta'))
       })
+      if (round.late) card.appendChild(element('div', 'The agent looked for your answer ' + minutes(round.late) + ' late.', 'rdMeta'))
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
       if (round.diff) {
@@ -767,6 +805,7 @@ const rounds = (function () {
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
+    bar.prepend(lookLine(round.id))
     bar.prepend(buttons) // above the message, so that they show in a low window too
     const before = past(round)
     if (before) bar.querySelector('.rvNote').after(before)
@@ -1006,7 +1045,7 @@ const rounds = (function () {
     if (paused || !still || still.id !== round.id || still.state !== 'working') return fail('changed', 'the round changed while the tests ran, so no review was opened', 'gocoder.rounds.status() says how it is now.')
     const words = tests.words || [tests.page ? tests.page + ' tests of the page' : '', tests.go ? tests.go + ' of Go' : ''].filter(Boolean).join(' and ') + ' passed'
     const summary = typeof options.summary === 'string' ? options.summary.trim() : ''
-    const shown = await gocoder.rounds.review(Object.assign({ message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
+    const shown = await gocoder.rounds.review(Object.assign({ wake: options.wake, message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
       project ? { project: project, branch: options.branch || 'test' } : {}))
     return Object.assign({ tests: words }, shown)
   }
@@ -1022,6 +1061,9 @@ const rounds = (function () {
     // hint or text may tell a chat to wait in the browser either.
     longest: 3000,
     patience: 45000, // milliseconds that an agent has to come for an answer, before the person reads when it does: longer than between two looks
+    // strict is whether a plan or a review needs wake: see noWake. The other tests have no agent that waits.
+    strict: window.top === window,
+    shows: 5000, // milliseconds between two looks of the page at whether the agent is late
     grace: 120000, // and how late it may be, before the person is asked to tell it: a scheduled check starts late at times
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
@@ -1253,7 +1295,9 @@ const rounds = (function () {
             tell('start', 'A small fix goes ahead: ' + round.goal, changes.slice(0, 500), 'Small fix')
             return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets small fixes to GoCoder go ahead: change the files now, only those of the plan. A second chat reviews them. With more than ' + reviewer.mostSmall + ' files, or many lines, the review is the person\'s.' }
           }
-          update(round.id, { plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() }) })
+          const not = noWake('plan', options)
+          if (not) return not
+          update(round.id, { wake: wakeOf(options), plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() }) })
           pending = null
           showStrip()
           after.chime()
@@ -1271,6 +1315,8 @@ const rounds = (function () {
           if (options.project !== undefined && typeof options.branch !== 'string') {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.review: for a project from GitHub, give branch too, such as "gocoder/fix-tests"' } }
           }
+          const not = noWake('review', options)
+          if (not) return not
           // The repository of a project from GitHub, which the review names: see whereTo.
           let repo = null
           if (options.project) {
@@ -1283,7 +1329,7 @@ const rounds = (function () {
             const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })
             if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
           }
-          update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
+          update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(), why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
@@ -1310,6 +1356,8 @@ const rounds = (function () {
           options = options || {}
           const work = ['edits', 'files', 'message'].some(function (key) { return options[key] !== undefined })
           if (!work && !finishing) return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.finish: give message, and edits or files when there is something left to change' } }
+          const not = work ? noWake('finish', options) : null
+          if (not) return not
           if (work) {
             if (finishing && !finishing.result) return { ok: false, error: { kind: 'busy', message: 'the last finish still runs, so nothing was changed', hint: 'gocoder.rounds.finish({ wait }) gives its result.' } }
             const job = finishing = { result: null }
@@ -1324,13 +1372,18 @@ const rounds = (function () {
         answer: function (options) {
           const asked = options && options.wait !== undefined ? options.wait : 25000
           const wait = typeof reviewer !== 'undefined' && reviewer.info().on ? Math.min(asked, after.longest) : asked
+          // An agent that comes late learns how late it is, also when the answer is there.
+          const last = latest()
+          const late = last && (last.unheard || waits(last)) && lateness(last) > after.grace ? lateness(last) : 0
+          const told = late ? 'You looked ' + minutes(late) + ' late, while the person waited for you, and they saw that. Look every 30 seconds, and never less than once a minute, until there is an answer.' : ''
+          if (late) update(last.id, { late: Math.max(last.late || 0, late) })
+          const give = function (got) { return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, got, told ? { hint: told } : {})) }
           heard()
-          if (pending) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, pending))
+          if (pending) return give(pending)
           const round = current()
-          const waits = round && (round.state === 'review' || round.plan && round.plan.state === 'waiting')
-          const before = waits ? null : saved()
-          if (before) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, before))
-          if (!waits) return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review or plan waits for an answer' } })
+          const before = waits(round) ? null : saved()
+          if (before) return give(before)
+          if (!waits(round)) return Promise.resolve({ ok: false, error: { kind: 'missing', message: 'no review or plan waits for an answer' } })
           return new Promise(function (resolve) {
             waiting.push(resolve)
             setTimeout(function () {
@@ -1339,7 +1392,7 @@ const rounds = (function () {
                 waiting.splice(i, 1)
                 const again = lookAgain(round.state === 'review' ? round.shownAt : round.plan.at, true)
                 update(round.id, { looks: Date.now() + again.lookAgain * 1000 }) // for the person: see alone
-                resolve({ ok: true, error: null, answered: false, id: round.id, lookAgain: again.lookAgain, hint: again.hint + ' There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
+                resolve({ ok: true, error: null, answered: false, id: round.id, lookAgain: again.lookAgain, hint: (told ? told + ' ' : '') + again.hint + ' There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
               }
             }, wait)
           })

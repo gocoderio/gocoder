@@ -377,7 +377,7 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.equal(said(), '', 'an agent waited')
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
   t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person/)
-  t.stub(rounds.after, 'grace', -29000) // it is late a second after its last look, and not 2 minutes after its next one
+  t.stub(rounds.after, 'grace', -58500) // it is late soon after its last look, and not 2 minutes after its next one
   press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
   t.match(said(), /Your answer is saved\. You do not need to do anything\.The agent looks again by \d/)
@@ -385,6 +385,58 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.match(said(), /write in its chat: plan approved/)
   t.equal((await gocoder.rounds.answer({ wait: 10 })).answer, 'plan_approved')
   t.equal(said(), '')
+})
+
+test('a plan or a review that waits is not shown until the agent says how it comes back', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  t.stub(rounds.after, 'strict', true)
+  t.after(clearNotices)
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
+  t.stub(gocoder.self, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '+b\n', truncated: false } })
+  t.stub(window, 'checkCommit', async function () { return true })
+  await gocoder.rounds.start('A round of a test')
+  t.after(function () { return gocoder.rounds.end() })
+  const plan = { files: ['a.js'], changes: 'Change a to b.' }
+  for (const wake of [undefined, '', '  ', 5]) {
+    const not = await gocoder.rounds.plan(Object.assign({}, plan, { wake: wake }))
+    t.equal(not.error.kind, 'wake')
+    t.match(not.hint, /schedule a check of this round for yourself in 1 minute/)
+  }
+  t.equal(document.querySelector('#planPanel'), null, 'nothing is shown')
+  t.ok((await gocoder.rounds.plan(Object.assign({ wake: 'Check my round' }, plan))).ok)
+  t.ok(document.querySelector('#planPanel .agLate').hidden, 'nothing to say of it')
+  t.ok((await gocoder.rounds.plan(Object.assign({ wake: 'none' }, plan))).ok)
+  t.match(document.querySelector('#planPanel .agLate').textContent, /^This agent cannot come back by itself/)
+  press(document.querySelector('#planPanel .rvMain'))
+  t.equal((await gocoder.rounds.finish({ message: 'The message' })).error.kind, 'wake', 'before it writes or tests')
+  t.equal((await gocoder.rounds.review({ message: 'The message' })).error.kind, 'wake')
+  t.equal(document.querySelector('.rvBar'), null)
+  t.ok((await gocoder.rounds.review({ message: 'The message', wake: 'Check my round' })).ok)
+  t.ok(document.querySelector('.rvBar .agLate').hidden)
+})
+
+test('the person sees that the agent is late, and the agent learns it when it comes back', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  t.stub(rounds.after, 'shows', 20)
+  t.after(clearNotices)
+  await gocoder.rounds.start('A round of a test')
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })
+  const line = document.querySelector('#planPanel .agLate')
+  const first = await gocoder.rounds.answer({ wait: 10 })
+  t.match(first.hint, /^Look again in 30 seconds\./)
+  t.ok(line.hidden, 'it is in time')
+  const now = Date.now
+  t.after(function () { Date.now = now })
+  Date.now = function () { return now() + 6 * 60000 }
+  await t.until(function () { return !line.hidden }, 2000)
+  t.match(line.textContent, /^The agent is 5 minutes late to look for your answer\. Your answer is kept/)
+  press(document.querySelector('#planPanel .rvMain'))
+  const got = await gocoder.rounds.answer({ wait: 10 })
+  t.equal(got.answer, 'plan_approved')
+  t.match(got.hint, /^You looked 5 minutes late, while the person waited/)
+  t.ok((await gocoder.rounds.status()).round.late > 4 * 60000, 'it is kept with the round')
+  t.equal((await gocoder.rounds.answer({ wait: 10 })).hint, undefined, 'once')
 })
 
 test('without a second chat an answer waits as long as it is asked to', async function (t) {
