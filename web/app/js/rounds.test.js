@@ -384,6 +384,18 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.equal(said(), '')
 })
 
+test('without a second chat an answer waits as long as it is asked to', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  t.stub(rounds.after, 'longest', 10)
+  await gocoder.rounds.start('A round of a test')
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })
+  const from = Date.now()
+  const got = await gocoder.rounds.answer({ wait: 400 })
+  t.ok(Date.now() - from >= 390, 'it was not cut short')
+  t.match(got.hint, /outside the browser/)
+})
+
 test('only the person answers a plan or a review: a click of a script does nothing', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   const commits = []

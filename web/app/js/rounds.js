@@ -233,7 +233,7 @@ const rounds = (function () {
     return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat, so stay, and call gocoder.rounds.answer() again. If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
+  const NO_WAKE = ' A page cannot wake a chat, so stay: wait 20 to 60 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
 
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
@@ -891,6 +891,12 @@ const rounds = (function () {
   // this tab runs a build with it at once, as the person approved it, in their place: with their files,
   // as gocoder.self.use does. Back to the deployed GoCoder undoes it.
   const after = {
+    // The most milliseconds that a call waits for an answer while a second chat reviews. Keep it short: the built-in
+    // browser of the Claude app runs the calls of all chats one after the other. The chat that made the changes waited
+    // here for 41 seconds, again and again, and the second chat could not get in to review: rounds took many minutes.
+    // With short looks, and the browser free in between, an answer came within a minute (Doug 2026-12-24). So no rule,
+    // hint or text may tell a chat to wait in the browser either.
+    longest: 3000,
     patience: 120000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it: longer than the check of NO_WAKE
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
@@ -1145,9 +1151,11 @@ const rounds = (function () {
           const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
           return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '')) + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
         },
-        // answer waits up to options.wait milliseconds (25000) for the person's answer to the review.
+        // answer waits up to options.wait milliseconds (25000) for the person's answer to the review, and no longer
+        // than after.longest while a second chat reviews.
         answer: function (options) {
-          const wait = options && options.wait !== undefined ? options.wait : 25000
+          const asked = options && options.wait !== undefined ? options.wait : 25000
+          const wait = typeof reviewer !== 'undefined' && reviewer.info().on ? Math.min(asked, after.longest) : asked
           heard()
           if (pending) return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, pending))
           const round = current()
@@ -1161,7 +1169,7 @@ const rounds = (function () {
               const i = waiting.indexOf(resolve)
               if (i !== -1) {
                 waiting.splice(i, 1)
-                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'The person has not answered yet: call gocoder.rounds.answer() again.' + NO_WAKE })
+                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
               }
             }, wait)
           })

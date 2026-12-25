@@ -55,6 +55,22 @@ test('a second chat reads a round, and its approval commits once the tests pass,
   t.deepEqual([last.state, last.reviews.length], ['committed', 1])
 })
 
+test('while a second chat reviews, no wait of either chat holds the browser', async function (t) {
+  await openRound(t, 'a.js')
+  t.stub(rounds.after, 'longest', 50)
+  let from = Date.now()
+  const cut = await gocoder.rounds.answer({ wait: 20000 })
+  t.ok(Date.now() - from < 3000, 'the wait is cut short')
+  t.equal(cut.answered, false)
+  t.match(cut.hint, /cut short, as a second chat reviews.*outside the browser/)
+  t.ok(!/cut short/.test((await gocoder.rounds.answer({ wait: 10 })).hint), 'a short look is not')
+  await window.review.sendBack('The b should be a c.')
+  from = Date.now()
+  t.ok(!(await window.review.wait(25000)).ready)
+  t.ok(Date.now() - from < 8000, 'nor does the second chat wait long')
+  t.match(reviewer.text(), /Never wait in the browser/)
+})
+
 test('the person sees how far the tests are', async function (t) {
   let go = null
   const o = await openRound(t, 'a.js', { during: function () { return new Promise(function (resolve) { go = resolve }) } })
@@ -677,7 +693,7 @@ test('after a commit the second chat goes on listening for 10 minutes', async fu
   t.ok((await window.review.approve('It does what the plan says.')).ok)
   const early = await window.review.next(30)
   t.equal(early.error.kind, 'early')
-  t.match(early.hint, /review\.wait\(\) again and again/)
+  t.match(early.hint, /review\.wait\(\) every 20 to 60 seconds until then, and wait outside the browser/)
   t.equal(reviewer.info().next, null, 'it has not gone')
   const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
   list[list.length - 1].ended -= 10 * 60000
