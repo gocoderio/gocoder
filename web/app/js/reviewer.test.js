@@ -684,7 +684,7 @@ test('Rounds shows the text for the second chat again only when the person asks'
     reviewer.panel(box, function () {})
     return [!!box.querySelector('textarea'), Array.from(box.querySelectorAll('button')).map(function (b) { return b.textContent }).find(function (words) { return /reviewer text/.test(words) })]
   }
-  t.deepEqual(shown(), [true, 'Hide the reviewer text'], 'just turned on')
+  t.deepEqual(shown(), [false, 'Show the reviewer text'], 'the second chat has come, so it has the text')
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
@@ -790,6 +790,49 @@ test('with nothing to do, the second chat is told in how many seconds to look ag
   t.equal(none.lookAgain, 30)
   t.match(none.hint, /^Look again in 30 seconds\./)
   t.equal(rounds.lookAgain(Date.now() - 11 * 60000).lookAgain, 300, 'after 10 minutes, every 5')
+  t.equal(rounds.lookAgain(Date.now() - 11 * 60000, true).lookAgain, 60, 'but each minute while the person has something to answer')
+})
+
+test('the person reads in Rounds what the second chat says, and gets a notice when it needs them', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const body = document.body.appendChild(document.createElement('div'))
+  t.after(function () { body.remove() })
+  const shown = function () { body.textContent = ''; reviewer.panel(body, function () {}); return body.textContent }
+  t.match(reviewer.text(), /await review\.say\("text"\)/)
+  t.match(shown(), /Paste this text/)
+  t.ok((await window.review.say('I am connected.')).ok, 'also before it looked at a round')
+  t.ok(!/Paste this text/.test(shown()), 'it has come')
+  t.match(shown(), /I am connected\./)
+  t.ok(!/needs you/.test(document.body.textContent), 'no notice')
+  await window.review.status()
+  t.ok((await window.review.say('<b>May</b> I open the page?', { needsMe: true })).ok)
+  t.match(shown(), /A round of a test · it needs you, in its chat<b>May<\/b> I open the page\?.*I am connected\./s, 'the newest first, and as text')
+  t.equal(body.querySelector('b'), null)
+  t.match(document.querySelector('#roundNotices').textContent, /The reviewer chat needs you/)
+  const said = (await gocoder.rounds.status()).reviewer.said
+  t.deepEqual(said.map(function (m) { return [m.text, m.needed] }), [['I am connected.', false], ['<b>May</b> I open the page?', true]])
+  t.equal((await gocoder.rounds.status()).round.state, 'review', 'a message answers nothing')
+  t.equal(o.commits.length, 0)
+})
+
+test('a message of the second chat has a limit, never the secret code, and counts once', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  t.equal((await window.review.say('')).error.kind, 'input')
+  t.equal((await window.review.say('a'.repeat(2001))).error.kind, 'input')
+  const secret = await window.review.say('The code is ' + o.code)
+  t.equal(secret.error.kind, 'input')
+  t.ok(!JSON.stringify(secret).includes(o.code), 'nor does the answer have it')
+  const turn = { id: 'one', asked: false }
+  await reviewer.handle('say', { text: 'Once.' }, turn)
+  t.ok((await reviewer.handle('say', { text: 'Once.' }, turn)).ok)
+  t.deepEqual(reviewer.info().said.map(function (m) { return m.text }), ['Once.'])
+  for (let i = 0; i < 35; i++) await reviewer.handle('say', { text: 'Message ' + i }, { id: 'm' + i, asked: false })
+  const body = document.createElement('div')
+  reviewer.panel(body, function () {})
+  t.equal(body.querySelectorAll('.rdSaid > div').length, 30, 'the last 30 are kept')
+  t.equal(reviewer.info().said.length, 5)
 })
 
 test('after a commit the second chat goes on listening for 10 minutes', async function (t) {

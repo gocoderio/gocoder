@@ -251,7 +251,8 @@ const rounds = (function () {
     })
   }
   // An answer that the person gave while no agent waited for it (Doug 2026-12-24: he approved, and the agent did
-  // not see it). A page cannot wake a chat, so the person is asked to tell it, unless the agent comes first.
+  // not see it). While the agent is still to look, the person reads when it does, and has nothing to do (Doug 2026-12-25: he
+  // was asked to tell it, between two looks). Only an agent that is late has to be told: a page cannot wake a chat.
   // unheard is kept with the round, as the page loads again after a commit to GoCoder.
   function alone(id) {
     update(id, { unheard: true })
@@ -260,14 +261,21 @@ const rounds = (function () {
   let telling = null
   function askToTell() {
     clearTimeout(telling)
-    telling = setTimeout(function () {
+    telling = setTimeout(late, after.patience)
+    function late() {
       const round = latest()
       const got = round && round.unheard && saved()
       if (!got) return
+      const until = (round.looks || 0) + after.grace
+      if (until > Date.now()) {
+        setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved. You do not need to do anything.', more: 'The agent looks again by ' + new Date(round.looks).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ', and then goes on.', at: Date.now() }]))
+        telling = setTimeout(late, until - Date.now())
+        return
+      }
       const words = { approved: 'committed', plan_approved: 'plan approved', changes: 'sent back', plan_changes: 'plan sent back', discarded: 'discarded' }[got.answer]
-      setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'The agent has not seen your answer. Tell it: ' + words, at: Date.now() }]))
+      setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved, but the agent is late, and did not come for it. To wake it, write in its chat: ' + words, at: Date.now() }]))
       titled(TITLES.alone)
-    }, after.patience)
+    }
   }
   // heard is for each call with which an agent learns of the answer, or goes on.
   function heard() {
@@ -295,13 +303,15 @@ const rounds = (function () {
   // lookAgain says in how many seconds an agent looks again when nothing is there for it yet, as a number of its own and in the
   // first words of the hint (Doug 2026-12-25: an agent looked every 5 minutes, and missed his click by 3 seconds). since is
   // when the wait began.
-  const LOOK = { soon: 30, later: 300, while: 600000 }
-  function lookAgain(since) {
-    const seconds = Date.now() - (since || Date.now()) < LOOK.while ? LOOK.soon : LOOK.later
-    return { lookAgain: seconds, hint: 'Look again in ' + (seconds < 60 ? seconds + ' seconds' : seconds / 60 + ' minutes') + '.' }
+  // later is for a second chat with nothing to review. An agent whose plan or review waits for an answer looks each minute
+  // then, not every 5 (Doug 2026-12-25).
+  const LOOK = { soon: 30, waits: 60, later: 300, while: 600000 }
+  function lookAgain(since, waits) {
+    const seconds = Date.now() - (since || Date.now()) < LOOK.while ? LOOK.soon : waits ? LOOK.waits : LOOK.later
+    return { lookAgain: seconds, hint: 'Look again in ' + (seconds < 120 ? seconds + ' seconds' : seconds / 60 + ' minutes') + '.' }
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). After 10 minutes without an answer, or if you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
+  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person when you look again.'
 
   const silent = function () { try { return localStorage.getItem(SOUND) === 'off' } catch (err) { return false } }
   function soundButton() {
@@ -1011,7 +1021,8 @@ const rounds = (function () {
     // With short looks, and the browser free in between, an answer came within a minute (Doug 2026-12-24). So no rule,
     // hint or text may tell a chat to wait in the browser either.
     longest: 3000,
-    patience: 120000, // milliseconds that an agent has to come for an answer, before the person is asked to tell it: longer than the check of NO_WAKE
+    patience: 45000, // milliseconds that an agent has to come for an answer, before the person reads when it does: longer than between two looks
+    grace: 120000, // and how late it may be, before the person is asked to tell it: a scheduled check starts late at times
     // audio makes the chime. A browser lets a page make sounds only after the person has clicked in it
     // since it loaded: ready, at each click or key, makes it then, so that a review later sounds,
     // also one that comes long after. Before the first click after a load, there is none.
@@ -1174,6 +1185,7 @@ const rounds = (function () {
     answered: function (id, answer) { return update(id, { answer: answer }) },
     SHARED: SHARED,
     lookAgain: lookAgain,
+    redraw: showDrawer,
     api: function () {
       return {
         start: async function (goal) {
@@ -1325,7 +1337,8 @@ const rounds = (function () {
               const i = waiting.indexOf(resolve)
               if (i !== -1) {
                 waiting.splice(i, 1)
-                const again = lookAgain(round.state === 'review' ? round.shownAt : round.plan.at)
+                const again = lookAgain(round.state === 'review' ? round.shownAt : round.plan.at, true)
+                update(round.id, { looks: Date.now() + again.lookAgain * 1000 }) // for the person: see alone
                 resolve({ ok: true, error: null, answered: false, id: round.id, lookAgain: again.lookAgain, hint: again.hint + ' There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
               }
             }, wait)

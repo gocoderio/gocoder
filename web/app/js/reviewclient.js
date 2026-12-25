@@ -21,7 +21,7 @@ function reviewClient(code, name) {
   }
   const ask = async function (op, args, ms) {
     const id = crypto.randomUUID()
-    const about = round && op !== 'status' && op !== 'next' ? { round: round.id, shownAt: round.shownAt } : {}
+    const about = round && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
     const body = JSON.stringify({ id: id, at: Date.now(), session: session, op: op, args: Object.assign({}, args, about) })
     const message = { to: 'gocoder', body: body, mac: await sign('gocoder ' + body) }
     let timer
@@ -60,6 +60,8 @@ function reviewClient(code, name) {
     uses: function (name, options) { return ask('uses', { name: name, options: options }) },
     test: function (pick) { return ask('test', pick) },
     next: function (minutes) { return ask('next', { minutes: minutes }) },
+    // say posts words for the person in GoCoder. With { needsMe: true } they also get a notice.
+    say: function (text, options) { return ask('say', { text: text, needed: !!(options && options.needsMe), about: round ? round.id : '' }) },
     approve: function (note) { return ask('answer', { answer: 'approve', note: note, version: version }) },
     sendBack: function (note) { return ask('answer', { answer: 'send_back', note: note, version: version }) },
   }
