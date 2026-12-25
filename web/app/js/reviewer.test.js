@@ -246,10 +246,12 @@ test('the second chat says when it looks again, and a long note is refused, not 
   await openRound(t, 'a.js')
   t.after(clearNotices)
   t.equal((await window.review.next(0)).error.kind, 'input')
-  t.ok((await window.review.next(30)).ok)
-  t.ok(reviewer.info().next > Date.now() + 29 * 60000)
+  const next = await window.review.next(30)
+  t.ok(next.ok)
+  t.match(next.hint, /Look again in 5 minutes, not in 30/, 'other chats wait for it')
+  t.ok(reviewer.info().next > Date.now() + 4 * 60000 && reviewer.info().next <= Date.now() + 5 * 60000)
   const round = (await gocoder.rounds.status()).round
-  t.match(reviewer.words(round), /looks again at .*, in 30 min/)
+  t.match(reviewer.words(round), /looks again at .*, in 5 min/)
   t.equal(reviewer.late(round), false)
   t.equal((await window.review.sendBack('x'.repeat(8001))).error.kind, 'input')
   t.equal((await gocoder.rounds.status()).round.state, 'review', 'nothing was answered')
@@ -290,7 +292,8 @@ test('a change to the rules is one between the marks, to them, or to a line that
   t.ok(reviewer.ruleFiles(['web/app/index.html'], { 'web/app/index.html': '<script src="js/rounds.js"></script>' }, { 'web/app/index.html': '' }).length === 1, 'not loaded any more')
   // In GoCoder itself the marks are there, in pairs, and the code that matters is between them.
   const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'const byPerson', "byPerson(approve", 'byPerson(b,', 'byPerson(mine', 'function answerPlan', 'approving = {}', 'async function answerFor', 'options.small === true'],
-    'web/app/js/github.js': ['function personCommits', 'function asShown', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'] }
+    'web/app/js/github.js': ['function personCommits', 'function asShown', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'],
+    'web/app/js/reviewproto.js': ['function next', 'function turn', 'function counts'], 'web/app/js/reviewclient.js': ['function reviewClient', 'window.review = {'] }
   for (const file of Object.keys(need)) {
     const lines = (await (await fetch(file.slice('web/app/'.length))).text()).split('\n')
     let inside = false
@@ -310,6 +313,7 @@ test('a small fix goes ahead without the person\'s yes only when they let it, an
   const o = await openRound(t, 'a.js')
   t.after(clearNotices)
   const plan = async function (more) {
+    await gocoder.rounds.end()
     await gocoder.rounds.start('A small one')
     return gocoder.rounds.plan(Object.assign({ files: ['a.js'], changes: 'Change a.', small: true }, more))
   }
@@ -386,6 +390,7 @@ test('a plan for another project goes ahead, and a second chat reviews and commi
   t.stub(reviewer, 'version', async function (project) { return project ? repoVersion(await repoChanges(project)) : version() })
   const name = await otherProject(t, o)
   const plan = async function (more) {
+    await gocoder.rounds.end()
     await gocoder.rounds.start('Another project')
     return gocoder.rounds.plan(Object.assign({ project: name, files: 'abcdefgh'.split('').map(function (f) { return f + '.js' }), changes: 'Change a.' }, more))
   }
@@ -447,6 +452,7 @@ test('a round for another project starts from the newest code of test, and never
     return { commit: 'd', files: { 'a.js': { text: 'newest\n' } }, shas: Object.assign({}, args.have, { 'a.js': sha }), skipped: [] }
   }
   const plan = async function () {
+    await gocoder.rounds.end()
     await gocoder.rounds.start('Another project')
     return gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })
   }
@@ -482,6 +488,7 @@ test('finish writes, tests and opens the review in one call, and opens none when
   const name = await otherProject(t, o)
   const state = async function () { return (await gocoder.rounds.status()).round.state }
   const text = function () { return easyfs.readTextFile('/' + PROJECTS + '/' + name + '/a.js') }
+  await gocoder.rounds.end()
   await gocoder.rounds.start('Another project')
   t.equal((await gocoder.rounds.finish({ project: name, files: { 'a.js': 'x\n' }, message: 'M' })).error.kind, 'plan')
   t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })).state, 'approved')
@@ -721,19 +728,68 @@ test('a review that a second chat may not answer does not offer one', async func
   t.ok(document.querySelector('.rvBar') && !document.querySelector('.rvOffer'))
 })
 
-test('a window says that a second chat is connected to another one, in place of a new code', async function (t) {
-  reviewer.turnOff()
-  const box = document.body.appendChild(document.createElement('div'))
-  const other = new BroadcastChannel(reviewer.WINDOWS)
-  t.after(function () { box.remove(); other.close() })
-  reviewer.panel(box, function () {})
-  await t.wait(700)
-  t.match(box.textContent, /Let a second chat review/)
-  other.onmessage = function (event) { if (event.data.ask) other.postMessage({ here: event.data.ask }) }
-  box.textContent = ''
-  reviewer.panel(box, function () {})
-  await t.until(function () { return /through another window/.test(box.textContent) }, 2000)
-  t.equal(box.querySelector('button'), null)
+// otherTab puts a round of another tab in the list, as that tab would.
+function otherTab(more) {
+  const list = JSON.parse(localStorage.getItem('gocoder.rounds')) || []
+  const round = Object.assign({ id: 'round-other', goal: 'That of another chat', started: Date.now(), state: 'working', tab: 'another', rev: 1 }, more)
+  localStorage.setItem('gocoder.rounds', JSON.stringify(list.concat([round])))
+}
+
+test('the second chat gets the review of a tab that is open, and is told when the tab of its round was closed', async function (t) {
+  await openRound(t, 'a.js')
+  const mine = (await gocoder.rounds.status()).round.id
+  otherTab({ state: 'review', shownAt: 1 })
+  t.equal((await window.review.wait(1000)).round.id, mine, 'the other one waits longer, but its tab is closed')
+  const gone = await reviewer.handle('answer', { answer: 'approve', note: 'It looks right to me.', round: 'round-other' }, Object.assign({ id: 'x', asked: true }, await rounds.turn('round-other')))
+  t.equal(gone.error.kind, 'gone')
+  t.match(gone.hint, /Go on with review\.status\(\)/)
+  t.equal((await gocoder.rounds.list()).rounds.pop().state, 'review', 'nothing was done to it')
+})
+
+test('the same question twice is answered twice, and done once', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await window.review.diff()
+  const channel = new BroadcastChannel(o.name)
+  t.after(function () { channel.close() })
+  const answers = []
+  channel.onmessage = function (event) { if (event.data.to === 'reviewer') answers.push(JSON.parse(event.data.body)) }
+  const sent = BroadcastChannel.prototype.postMessage
+  let message = null
+  t.stub(BroadcastChannel.prototype, 'postMessage', function (m) { if (m && m.to === 'gocoder' && /"op":"answer"/.test(m.body)) message = m; return sent.call(this, m) })
+  t.ok((await window.review.sendBack('The b should be a c.')).ok)
+  await gocoder.rounds.review({ message: 'Again' })
+  const before = answers.length
+  sent.call(channel, message)
+  await t.until(function () { return answers.length > before }, 2000)
+  const last = answers[answers.length - 1]
+  t.deepEqual([last.id, last.result.ok], [JSON.parse(message.body).id, true], 'the same answer')
+  const round = (await gocoder.rounds.status()).round
+  t.deepEqual([round.state, round.reviews.length], ['review', 1], 'the review that opened since is not sent back')
+})
+
+test('an answer does not count for a review that opened after the one that was read', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await window.review.status()
+  await window.review.diff()
+  await t.wait(5)
+  await gocoder.rounds.review({ message: 'Another try' })
+  t.equal((await window.review.approve('It does what the plan says.')).error.kind, 'changed')
+  t.equal((await window.review.sendBack('The b should be a c.')).error.kind, 'changed')
+  await window.review.status()
+  t.ok((await window.review.sendBack('The b should be a c.')).ok, 'once it looked again')
+})
+
+test('with nothing to do, the second chat is told in how many seconds to look again', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  t.equal((await window.review.status()).lookAgain, undefined, 'there is a review')
+  await window.review.sendBack('The b should be a c.')
+  const none = await window.review.status()
+  t.equal(none.lookAgain, 30)
+  t.match(none.hint, /^Look again in 30 seconds\./)
+  t.equal(rounds.lookAgain(Date.now() - 11 * 60000).lookAgain, 300, 'after 10 minutes, every 5')
 })
 
 test('after a commit the second chat goes on listening for 10 minutes', async function (t) {
@@ -783,6 +839,9 @@ test('the person sees that the second chat is called, and for how long', async f
   await gocoder.rounds.review({ message: 'Again' })
   const round = (await gocoder.rounds.status()).round
   const words = function (more) { return reviewer.words(Object.assign({}, round, { id: 'another' }, more)) }
+  t.match(words({ shownAt: Date.now() + 5 }), /^It is on another review now, and comes to this one after it\./)
+  await window.review.status()
+  await window.review.sendBack('The b should be a c.') // it is done with that one
   t.match(words({ shownAt: Date.now() + 5 }), /^It is called now\. 0 s so far\.$/)
   t.match(words({ shownAt: Date.now() - 200000 }), /^It was last here at .*It comes when it is told\.$/)
   t.equal(reviewer.busy(Object.assign({}, round, { id: 'another' })), false)

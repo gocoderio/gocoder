@@ -36,6 +36,68 @@ const rounds = (function () {
     try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
   }
   const withoutDiff = function (round) { const copy = Object.assign({}, round); delete copy.diff; return copy }
+  // The tab (Doug 2026-12-25). Each tab with GoCoder open has its own copy of the files, so a round belongs to the tab that
+  // made it: only that tab changes it. me is this tab's id, which it keeps when it loads again. While the tab is open it
+  // holds a lock with that id, which the browser frees however the tab ends: see js/reviewproto.js. A preview with files of
+  // its own, and a frame such as that of the tests, are apart from the person's tabs.
+  const SHARED = window.top === window && (!location.pathname.startsWith('/preview/') || !!globalThis.gocoderUsesRealFiles)
+  const TAB = 'gocoder.tab'
+  const LOCK = 'gocoder-tab-'
+  let me = Math.random().toString(36).slice(2, 12)
+  if (SHARED) try { me = sessionStorage.getItem(TAB) || me; sessionStorage.setItem(TAB, me) } catch (err) {}
+  const own = new Map() // the rounds of this tab, as it last wrote them
+  // hold takes the lock of a tab, and resolves to whether it got it within ms.
+  function hold(id, ms) {
+    return new Promise(function (resolve) {
+      const stop = new AbortController()
+      const timer = setTimeout(function () { stop.abort() }, ms)
+      navigator.locks.request(LOCK + id, { signal: stop.signal }, function () {
+        clearTimeout(timer)
+        resolve(true)
+        return new Promise(function () {}) // until the tab ends
+      }).catch(function () { resolve(false) })
+    })
+  }
+  // alive resolves to the ids of the tabs that are open.
+  async function alive() {
+    if (!SHARED || !navigator.locks) return new Set([me])
+    const held = (await navigator.locks.query()).held
+    return new Set(held.filter(function (l) { return l.name.startsWith(LOCK) }).map(function (l) { return l.name.slice(LOCK.length) }).concat([me]))
+  }
+  // settled is once this tab has its id. A tab that the browser made as a copy of another has the other's id, and takes a new
+  // one. A tab that opens goes on with a round whose tab was closed: it has just loaded the files.
+  const settled = (async function () {
+    if (!SHARED || !navigator.locks) return
+    if (!await hold(me, 1500)) {
+      me = Math.random().toString(36).slice(2, 12)
+      try { sessionStorage.setItem(TAB, me) } catch (err) {}
+      await hold(me, 1500)
+    }
+    await navigator.locks.request('gocoder-left', async function () {
+      const round = current() ? null : reviewProto.left(load(), await alive())
+      if (!round) return
+      const list = load()
+      const mine = list.find(function (r) { return r.id === round.id })
+      mine.tab = me
+      mine.rev = (mine.rev || 0) + 1
+      own.set(mine.id, mine)
+      save(list)
+    })
+  })().catch(function () {})
+  // putBack writes the rounds of this tab again when another tab wrote the list from before them: two tabs that write
+  // at the same moment do not see each other. Each round has one writer, so the newest is that writer's.
+  function putBack() {
+    const list = load()
+    let changed = false
+    own.forEach(function (mine, id) {
+      const i = list.findIndex(function (r) { return r.id === id })
+      if (i !== -1 && (list[i].rev || 0) >= mine.rev) return
+      if (i !== -1) list[i] = mine
+      else list.splice(list.filter(function (r) { return r.started <= mine.started }).length, 0, mine)
+      changed = true
+    })
+    if (changed) save(list)
+  }
   const save = function (list) {
     const kept = list.map(function (round, i) { return i < list.length - MAX_WITH_DIFF && 'diff' in round ? withoutDiff(round) : round })
     try { localStorage.setItem(KEY, JSON.stringify(kept)) } catch (err) {
@@ -45,16 +107,14 @@ const rounds = (function () {
     showDrawer()
     showStrip()
   }
-  const current = function () {
-    const list = load()
-    const last = list[list.length - 1]
-    return last && (last.state === 'working' || last.state === 'review') ? last : null
-  }
+  const current = function () { return reviewProto.current(load(), me) }
+  const latest = function () { return reviewProto.latest(load(), me) }
   const update = function (id, change) {
     const list = load()
     const round = list.find(function (r) { return r.id === id })
-    if (!round) return null
-    Object.assign(round, change)
+    if (!round || !reviewProto.isOf(round, me)) return null // that of another tab is not for this one to change
+    Object.assign(round, change, { rev: (round.rev || 0) + 1 })
+    own.set(id, round)
     save(list)
     return round
   }
@@ -90,12 +150,12 @@ const rounds = (function () {
     '#roundsDrawer .rdCard.committed { border-left-color: #188038 } #roundsDrawer .rdCard.discarded, #roundsDrawer .rdCard.failed { border-left-color: #c5221f }',
     '#roundsDrawer .rdGoal { font-weight: 600 } #roundsDrawer .rdMeta { color: #555; font-size: 12px }',
     '#roundsDrawer .rdState { float: right; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555 }',
-    '.rvBar { position: sticky; top: 33px; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #e6f4ea;',
+    '.rvBar { position: sticky; top: 33px; z-index: 1; box-sizing: border-box; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: #e6f4ea;',
     '  border-bottom: 2px solid #188038; font: 13px system-ui, sans-serif }',
     '.rvBar textarea { font: 13px/1.4 system-ui, sans-serif; width: 100%; box-sizing: border-box; min-height: 4em; max-height: 40vh; resize: vertical; padding: 4px 6px }',
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
-    '.rvBar .rvNote { color: #555 }',
+    '.rvBar .rvNote { color: #555 } .rvBar > * { flex: none }',
     // The question of a commit, large, so that it is not taken for the plan (Doug 2026-12-24). Not while a second chat has it.
     '.rvAsk { font-size: 20px; line-height: 1.3; font-weight: 700; color: #0d652d; overflow-wrap: anywhere } .rvAsk div { font-size: 14px; font-weight: 600; color: #333 }',
     '.rvBar.rvTheirs { background: #fffbeb; border-bottom: 1px solid #f2d48a } .rvBar.rvTheirs .rvAsk { display: none }',
@@ -129,7 +189,7 @@ const rounds = (function () {
     '#planPanel .plGoal { font-weight: 600 } #planPanel .rvNote { color: #555 }',
     '#planPanel ul { margin: 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace } #planPanel .plChanges { white-space: pre-wrap }',
     '#planPanel textarea { font: inherit; min-height: 3em; padding: 4px 6px; box-sizing: border-box; width: 100% }',
-    '#planPanel .rvButtons { display: flex; gap: 6px }',
+    '#planPanel > * { flex: none } #planPanel .rvButtons { position: sticky; bottom: -10px; display: flex; gap: 6px; margin: 0 -12px -10px; padding: 8px 12px; background: #fffbeb; border-top: 1px solid #f2d48a }',
     '#planPanel button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     '#planPanel button.rvMain { background: #188038; border-color: #188038; color: #fff }',
   ].join('\n')
@@ -201,7 +261,7 @@ const rounds = (function () {
   function askToTell() {
     clearTimeout(telling)
     telling = setTimeout(function () {
-      const round = load().pop()
+      const round = latest()
       const got = round && round.unheard && saved()
       if (!got) return
       const words = { approved: 'committed', plan_approved: 'plan approved', changes: 'sent back', plan_changes: 'plan sent back', discarded: 'discarded' }[got.answer]
@@ -212,7 +272,7 @@ const rounds = (function () {
   // heard is for each call with which an agent learns of the answer, or goes on.
   function heard() {
     clearTimeout(telling)
-    const round = load().pop()
+    const round = latest()
     if (round && round.unheard) update(round.id, { unheard: false })
     if (!notices.some(function (n) { return n.kind === 'alone' })) return
     setNotices(notices.filter(function (n) { return n.kind !== 'alone' }))
@@ -221,7 +281,7 @@ const rounds = (function () {
   // saved is the person's last answer as the newest round has it, or null: pending is gone after a load, such as
   // the one after each commit to GoCoder itself.
   function saved() {
-    const round = load().pop()
+    const round = latest()
     if (!round) return null
     const last = (round.reviews || []).slice(-1)[0]
     if (round.state === 'committed' && round.commit) return Object.assign({ id: round.id, answer: 'approved', commit: round.commit, url: round.url }, last && last.answer === 'approve' ? { by: 'reviewer', note: last.note } : {})
@@ -231,6 +291,14 @@ const rounds = (function () {
     if (round.sentBack && !(plan && plan.answered > round.sentBackAt)) return { id: round.id, answer: 'changes', feedback: round.feedback }
     if (plan && plan.state === 'approved') return Object.assign({ id: round.id, answer: 'plan_approved' }, plan.small ? { small: true } : {})
     return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
+  }
+  // lookAgain says in how many seconds an agent looks again when nothing is there for it yet, as a number of its own and in the
+  // first words of the hint (Doug 2026-12-25: an agent looked every 5 minutes, and missed his click by 3 seconds). since is
+  // when the wait began.
+  const LOOK = { soon: 30, later: 300, while: 600000 }
+  function lookAgain(since) {
+    const seconds = Date.now() - (since || Date.now()) < LOOK.while ? LOOK.soon : LOOK.later
+    return { lookAgain: seconds, hint: 'Look again in ' + (seconds < 60 ? seconds + ' seconds' : seconds / 60 + ' minutes') + '.' }
   }
   // What an agent has to know before it stops waiting.
   const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). After 10 minutes without an answer, or if you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute for 10 minutes, then every 30 minutes, and tell the person when you look again.'
@@ -321,7 +389,7 @@ const rounds = (function () {
   // rules: start
   // rulesBox warns that a plan or a review changes who may approve and commit, or gives null. found is what the
   // diff says of it. A plan has no diff: then it warns of what is nothing but rules, and showPlan says the rest.
-  const ALL_RULES = /^(commit\/.*|web\/app\/js\/reviewer\.js)$/
+  const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|proto)\.js)$/
   function rulesBox(files, found, plan) {
     const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, plan ? files.filter(function (f) { return ALL_RULES.test(f) }) : found)
     if (rules.length === 0) return null
@@ -522,7 +590,8 @@ const rounds = (function () {
     }
     list.slice().reverse().filter(function (round) { return only === '' || (round.project || '.') === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
-      card.appendChild(element('span', round.state === 'review' ? 'waits for you' : round.state, 'rdState'))
+      const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
+      card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
       card.appendChild(element('div', round.goal, 'rdGoal'))
       const files = round.files || []
       const added = files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
@@ -688,7 +757,7 @@ const rounds = (function () {
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
-    bar.appendChild(buttons)
+    bar.prepend(buttons) // above the message, so that they show in a low window too
     const before = past(round)
     if (before) bar.querySelector('.rvNote').after(before)
     const second = typeof reviewer !== 'undefined' && reviewer.info().on
@@ -706,6 +775,11 @@ const rounds = (function () {
     asks.appendChild(element('div', round.goal))
     bar.prepend(asks)
     view.querySelector('.dvHead').after(bar)
+    // The bar stays in view while the person reads the changes, and leaves room for them: with the output open it was higher
+    // than the view, so that its buttons and the changes could not be reached (Doug 2026-12-25).
+    const room = function () { bar.style.maxHeight = Math.max(110, Math.round((view.clientHeight - 33) * 0.7)) + 'px' }
+    room()
+    new ResizeObserver(room).observe(view)
     titled(may ? 'Second chat reviews' : 'Commit this?')
     if (may && !ruled) reviewer.prepare()
     return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
@@ -1040,7 +1114,16 @@ const rounds = (function () {
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true }, got)) })
     if (gave === key) heard()
   }
-  window.addEventListener('storage', function (event) { if (event.key === KEY) fromElsewhere() })
+  window.addEventListener('storage', function (event) {
+    if (event.key !== KEY) return
+    putBack()
+    fromElsewhere()
+  })
+  settled.then(function () { // it may have a round now that was left
+    showDrawer()
+    showStrip()
+    restore()
+  })
 
   // restore shows the review that waits for the person, as the round is now, when none is shown: an agent
   // may have shown it again, with another message, since the page loaded.
@@ -1079,14 +1162,31 @@ const rounds = (function () {
     // rules: end
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
     currentRound: function () { return current() },
+    // turn says which round a question of the second chat is about, and whether this tab answers it: see js/reviewproto.js.
+    turn: async function (id) {
+      await settled
+      return reviewProto.turn(load(), await alive(), me, id)
+    },
+    isMine: function (round) { return reviewProto.isOf(round, me) },
+    // mark keeps why only the person can answer a review, or '', so that the second chat goes on with others.
+    mark: function (id, why) { return update(id, { why: why }) },
+    // answered keeps the result of an answer of the second chat, for when it asks again: { id, result }.
+    answered: function (id, answer) { return update(id, { answer: answer }) },
+    SHARED: SHARED,
+    lookAgain: lookAgain,
     api: function () {
       return {
         start: async function (goal) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
-          heard()
+          await settled
           const open = current()
-          if (open) update(open.id, { state: 'failed', ended: Date.now(), note: 'a new round started' })
-          const round = { id: 'round-' + Date.now().toString(36), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working' }
+          if (open) { // it may be that of another chat that uses this tab (Doug 2026-12-25)
+            return { ok: false, error: { kind: 'busy', message: 'gocoder.rounds.start: a round is open in this tab, so nothing was started: ' + open.goal },
+              hint: 'If it is yours, go on with it, or end it first with gocoder.rounds.end({ note }). If another chat works on it, leave it, and open GoCoder in a tab of your own: each tab has its own round.' }
+          }
+          heard()
+          const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+          own.set(round.id, round)
           save(load().concat([round]))
           paused = false
           pending = null
@@ -1172,7 +1272,7 @@ const rounds = (function () {
             if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
           }
           update(round.id, { state: 'review', project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(),
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(), why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
             forPerson: round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
@@ -1225,7 +1325,8 @@ const rounds = (function () {
               const i = waiting.indexOf(resolve)
               if (i !== -1) {
                 waiting.splice(i, 1)
-                resolve({ ok: true, error: null, answered: false, id: round.id, hint: 'There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
+                const again = lookAgain(round.state === 'review' ? round.shownAt : round.plan.at)
+                resolve({ ok: true, error: null, answered: false, id: round.id, lookAgain: again.lookAgain, hint: again.hint + ' There is no answer yet.' + (wait < asked ? ' This wait was cut short, as a second chat reviews, and cannot while you hold the browser.' : '') + NO_WAKE })
               }
             }, wait)
           })

@@ -444,3 +444,56 @@ test('each round starts with the rules for the agent', async function (t) {
   t.deepEqual(got.rules, AGENT_RULES)
   t.ok(got.rules.some(function (rule) { return /gocoder\.code\.uses/.test(rule) }))
 })
+
+test('a chat does not end the round of another chat, in this tab or in another', async function (t) {
+  const before = localStorage.getItem('gocoder.rounds')
+  t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
+  const first = await gocoder.rounds.start('The first')
+  t.after(function () { return gocoder.rounds.end() })
+  const second = await gocoder.rounds.start('The second')
+  t.equal(second.error.kind, 'busy')
+  t.match(second.hint, /in a tab of your own/)
+  t.equal((await gocoder.rounds.status()).round.id, first.id)
+
+  const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  list.push({ id: 'round-other', goal: 'Of another tab', started: Date.now(), state: 'working', tab: 'another', rev: 1 })
+  localStorage.setItem('gocoder.rounds', JSON.stringify(list))
+  t.equal((await gocoder.rounds.status()).round.id, first.id, 'that of this tab, though the other is newer')
+  await gocoder.rounds.end({ note: 'done' })
+  const states = (await gocoder.rounds.list()).rounds.slice(-2).map(function (r) { return r.state })
+  t.deepEqual(states, ['failed', 'working'], 'only its own ended')
+  t.equal(rounds.mark('round-other', 'x'), null, 'another tab\'s round is not changed')
+})
+
+test('a round that another tab wrote over comes back', async function (t) {
+  const before = localStorage.getItem('gocoder.rounds')
+  t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
+  const mine = await gocoder.rounds.start('Mine')
+  t.after(function () { return gocoder.rounds.end() })
+  const other = { id: 'round-other', goal: 'Theirs', started: Date.now() + 5, state: 'working', tab: 'another', rev: 4 }
+  localStorage.setItem('gocoder.rounds', JSON.stringify([other])) // written from a list without mine
+  window.dispatchEvent(new StorageEvent('storage', { key: 'gocoder.rounds' }))
+  const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  t.deepEqual([list.some(function (r) { return r.id === mine.id && r.state === 'working' }), list.find(function (r) { return r.id === 'round-other' }).rev], [true, 4])
+})
+
+test('the buttons of a review, and of a plan, can be reached in a low window', async function (t) {
+  const bar = await openReview(t, 'A long summary. '.repeat(20))
+  bar.querySelector('textarea').value = 'A line of the message\n'.repeat(60)
+  bar.querySelector('textarea').dispatchEvent(new Event('input'))
+  const view = document.querySelector('#diffView')
+  view.style.height = '260px'
+  view.style.bottom = 'auto'
+  await t.wait(100)
+  const at = function (e) { const box = e.getBoundingClientRect(); return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === e }
+  bar.querySelectorAll('.rvButtons button').forEach(function (button) { t.ok(at(button), button.textContent + ' shows') })
+  t.ok(bar.offsetHeight < view.clientHeight - 33, 'and some of the changes')
+  await gocoder.rounds.end()
+  view.remove()
+  await gocoder.rounds.start('A round with a long plan')
+  await gocoder.rounds.plan({ files: ['a.js'], changes: 'One more thing that changes.\n'.repeat(80) })
+  t.ok(at(document.querySelector('#planPanel .rvMain')), 'Approve plan shows without scrolling')
+  const none = await gocoder.rounds.answer({ wait: 10 })
+  t.deepEqual([none.answered, none.lookAgain], [false, 30])
+  t.match(none.hint, /^Look again in 30 seconds\./)
+})
