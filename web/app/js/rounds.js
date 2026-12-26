@@ -155,6 +155,7 @@ const rounds = (function () {
     '.rvBar textarea { font: 13px/1.4 system-ui, sans-serif; width: 100%; box-sizing: border-box; min-height: 4em; max-height: 40vh; resize: vertical; padding: 4px 6px }',
     '.rvBar .rvButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }',
     '.rvBar button.rvMain { background: #188038; border-color: #188038; color: #fff }',
+    '.rvBar a.rvSignIn { align-self: flex-start; background: #24292f; color: white; padding: 5px 10px; border-radius: 5px; font-weight: 600; text-decoration: underline }',
     '.rvBar .rvNote { color: #555 } .rvBar > * { flex: none }',
     // The question of a commit, large, so that it is not taken for the plan (Doug 2026-12-24). Not while a second chat has it.
     '.rvAsk { font-size: 20px; line-height: 1.3; font-weight: 700; color: #0d652d; overflow-wrap: anywhere } .rvAsk div { font-size: 14px; font-weight: 600; color: #333 }',
@@ -842,6 +843,14 @@ const rounds = (function () {
   // reached, the commit itself will say, and the review does not wait more than CHECK_WAIT for it.
   const CHECK_WAIT = 8000
   const CHECK_SAYS = ['permission', 'refused', 'signin', 'denied']
+  function showSignIn(bar) {
+    if (bar.querySelector('.rvSignIn')) return
+    const link = element('a', 'Sign in with GitHub', 'rvSignIn')
+    link.href = 'https://commit.gocoder.io/signin'
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    bar.querySelector('.rvNote').after(link)
+  }
   function commitCheck(round, bar) {
     const asked = (async function () {
       let got
@@ -853,6 +862,10 @@ const rounds = (function () {
         got = { ok: false, error: { kind: err.kind || 'internal', message: err.message }, hint: err.hint }
       }
       if (got.ok || !CHECK_SAYS.includes(got.error.kind)) return null
+      if (got.error.kind === 'signin') {
+        if (bar.isConnected) showSignIn(bar)
+        return got.error
+      }
       const words = got.error.kind === 'permission'
         ? 'Allow GoCoder first, in the box at the bottom of the page, or this commit will be refused: ' + got.error.message + '.'
         : 'This commit would not be taken: ' + got.error.message + '.' + (got.hint ? ' ' + got.hint : '')
@@ -921,7 +934,10 @@ const rounds = (function () {
           }
         }
         const still = ' You can still discard the round, or send it back to the agent.'
-        if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
+        if (made.error.kind === 'signin') {
+          note.textContent = 'Sign in, then return here to approve the commit.'
+          showSignIn(bar)
+        } else if (made.error.kind === 'refused') note.textContent = made.error.message + '. ' + (made.hint || '') + still // the message says why
         else if (made.error.kind === 'denied') note.textContent = 'GoCoder may not commit there: ' + (made.hint || made.error.message) + still
         else note.textContent = 'The commit did not work: ' + made.error.message + (made.hint ? ' ' + made.hint : '')
         bar.querySelectorAll('button').forEach(function (b) { b.disabled = false })

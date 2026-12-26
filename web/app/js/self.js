@@ -501,6 +501,14 @@ function sameFiles(from, fromDir, to, toDir) {
   return result
 }
 
+function selfCheckResult(value, requireOk) {
+  const saved = value === undefined ? null : JSON.parse(JSON.stringify(value))
+  if (requireOk === true && (!saved || typeof saved !== 'object' || Array.isArray(saved) || saved.ok !== true)) {
+    return { ok: false, value: saved, error: { kind: 'check', message: 'requireOk needs the check to return an object with ok: true. See check.value.' } }
+  }
+  return { ok: true, value: saved }
+}
+
 // trySelf is one round of changing GoCoder, in one call: options.edits change its source as
 // gocoder.projects.edit does, a build makes the preview, options.check runs in that preview, in a
 // frame of this page, and the result has the diff to review and how long each step took. check is a
@@ -509,6 +517,7 @@ function sameFiles(from, fromDir, to, toDir) {
 async function trySelf(options) {
   options = options || {}
   notInPreview()
+  if (options.requireOk === true && options.check === undefined) throw new TypeError('gocoder.self.try: requireOk needs a check')
   if (options.check !== undefined && typeof options.check !== 'function' && typeof options.check !== 'string') {
     throw new TypeError('gocoder.self.try: check is a function, such as async function (gocoder) { ... }, or the text of its body')
   }
@@ -565,7 +574,7 @@ async function trySelf(options) {
       }
       const source = typeof options.check === 'function' ? options.check.toString() : 'async function (gocoder) {\n' + options.check + '\n}'
       const value = await frame.contentWindow.eval('(' + source + ')')(frame.contentWindow.gocoder)
-      result.check = { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }
+      result.check = selfCheckResult(value, options.requireOk)
     } catch (err) {
       result.check = { ok: false, error: { kind: 'check', message: String(err && err.message || err) } }
     } finally {

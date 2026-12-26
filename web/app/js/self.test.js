@@ -1,5 +1,18 @@
 // Tests of web/app/js/self.js and github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('self.try requireOk preserves failed values and requires explicit success', function (t) {
+  const failed = { ok: false, reason: 'sentinel' }
+  for (const value of [failed, {}, null, undefined, true, { ok: 1 }, { ok: 'true' }, []]) {
+    const result = selfCheckResult(value, true)
+    t.equal(result.ok, false)
+    t.equal(result.error.kind, 'check')
+    t.deepEqual(result.value, value === undefined ? null : value)
+  }
+  t.deepEqual(selfCheckResult({ ok: true }, true), { ok: true, value: { ok: true } })
+  t.deepEqual(selfCheckResult(failed), { ok: true, value: failed })
+  t.deepEqual(selfCheckResult(undefined, false), { ok: true, value: null })
+})
+
 test('selfFileMatcher takes the files that scripts/selfbuild.go takes', async function (t) {
   const config = await (await fetch('/self/build.json')).json()
   const source = await (await fetch('/self/source.json')).json()

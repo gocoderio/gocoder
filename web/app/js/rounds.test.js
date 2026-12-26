@@ -31,6 +31,26 @@ async function openReview(t, summary, hear, ownGithub) {
   return document.querySelector('.rvBar')
 }
 
+test('a signed-out review links to GitHub sign-in in a new tab', async function (t) {
+  t.stub(window, 'checkCommit', async function () { throw Object.assign(new Error('Signed out'), { kind: 'signin' }) })
+  const bar = await openReview(t, '', false, true)
+  const link = bar.querySelector('a.rvSignIn')
+  t.ok(link)
+  t.equal(link.href, 'https://commit.gocoder.io/signin')
+  t.equal(link.target, '_blank')
+  t.match(link.rel, /noopener/)
+})
+
+test('an expired GitHub sign-in leaves one link and keeps the review open', async function (t) {
+  const bar = await openReview(t)
+  t.equal(bar.querySelectorAll('.rvSignIn').length, 0)
+  t.stub(gocoder.self, 'commit', async function () { return { ok: false, error: { kind: 'signin', message: 'Signed out' } } })
+  press(bar.querySelector('.rvMain'))
+  await t.until(function () { return bar.querySelector('.rvSignIn') }, 2000, 'sign-in link')
+  t.equal(bar.querySelectorAll('.rvSignIn').length, 1)
+  t.equal((await gocoder.rounds.status()).round.state, 'review')
+})
+
 test('a plan waits for the person: Approve plan answers the agent, and Send back says what to change', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   await gocoder.rounds.start('A round of a test')
