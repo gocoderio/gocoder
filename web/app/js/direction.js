@@ -38,5 +38,54 @@ const productDirection = (function () {
     if (options.offline) result.coverage.deployments = 'not requested'
     return result
   }
-  return { history }
+  // Reviewed snapshots travel with the source. Search is done by the researching
+  // agent, never by transmitting private goals or reviewer notes to a provider.
+  const checked = '2026-12-25'
+  const sources = [
+    { id: 'go-2025', topic: 'verification', kind: 'survey', published: '2026-01-21',
+      title: 'Go Developer Survey 2025', url: 'https://go.dev/blog/survey2025',
+      finding: 'In the AI tools question, 53% cited nonfunctional code and 30% cited poor quality even when code worked. Generating tests was a frequently reported benefit.',
+      limitation: 'Self-reported experiences do not measure GoCoder defects or demand.' },
+    { id: 'so-2026', topic: 'verification', kind: 'survey', published: '2026',
+      title: 'Stack Overflow Developer Survey 2026, AI trust', url: 'https://survey.stackoverflow.co/2026/ai/data',
+      finding: 'Of 14,304 respondents, 48% chose trust when verification is easy. Only 6.6% extended trust to important work decisions.',
+      limitation: 'These are stated attitudes across developer tools, not adoption data.' },
+    { id: 'chrome-webmcp', topic: 'portability', kind: 'guidance', published: '2026-05-18',
+      title: 'Chrome WebMCP best practices', url: 'https://developer.chrome.com/docs/ai/webmcp/best-practices',
+      finding: 'Chrome recommends sharing validation and permissions between UI, tools and tests, and evaluating agent behavior on repeatable tasks.',
+      limitation: 'Vendor guidance does not establish support in any particular agent host.' },
+    { id: 'metr-2026', topic: 'measurement', kind: 'research update', published: '2026-02-24',
+      title: 'METR developer productivity experiment update', url: 'https://metr.org/blog/2026-02-24-uplift-update/',
+      finding: 'Task selection and concurrent agents made time-based estimates of productivity unreliable in the follow-up experiment.',
+      limitation: 'This study cannot supply a speedup estimate for GoCoder.' }
+  ]
+  const experiments = [
+    { topic: 'verification', proposal: 'Show a reproducible failing check before a fix and the same passing check after it, tied to the reviewed revision.',
+      metric: 'Share of seeded defects caught before approval and correct fixes accepted.' },
+    { topic: 'portability', proposal: 'Run the same external project tasks in two browser agent hosts with host messaging off.',
+      metric: 'Correct completions, failed handoffs and human interventions per host.' },
+    { topic: 'measurement', proposal: 'Preselect tasks and compare guided verification with the current workflow. Count abandoned tasks.',
+      metric: 'Accepted fixes passing independent checks per attempted task, alongside human review time.' }
+  ]
+  async function evidence({ topic, local = true } = {}) {
+    const selected = sources.filter(s => topic === undefined || s.topic === topic)
+    if (!selected.length) return { ok: false, error: { kind: 'input', message: 'Choose verification, portability or measurement.' } }
+    const report = { ok: true, checked, sources: selected.map(s => ({ ...s })),
+      experiments: experiments.filter(e => topic === undefined || e.topic === topic).map(e => ({ ...e,
+        sourceIds: selected.filter(s => s.topic === e.topic).map(s => s.id) })), local: null }
+    if (local) {
+      const h = await history({ offline: true })
+      if (!h.ok) report.local = { available: false }
+      else {
+        const done = h.rounds.filter(r => r.state === 'committed')
+        const reviewed = done.filter(r => r.reviews.some(v => v.answer === 'approve'))
+        report.local = { available: true, scope: 'GoCoder commits in this browser only', committed: done.length,
+          reviewerApproved: reviewed.length,
+          revisedBeforeApproval: reviewed.filter(r => r.reviews.some((v, i) => v.answer === 'send_back' &&
+            r.reviews.slice(i + 1).some(later => later.answer === 'approve'))).length }
+      }
+    }
+    return report
+  }
+  return { history, evidence }
 })()
