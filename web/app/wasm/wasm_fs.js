@@ -72,6 +72,32 @@ function defaultFile(folder, names, exists) {
   return at(other || 'main.go')
 }
 
+// hasReadme tells whether a folder has something to show at the left: its README.md, or, at the top of a
+// repository (home/src/github.com/user/repo), the MENU.md with its lessons.
+function hasReadme(folder) {
+    folder = trimSlashes(folder)
+    return easyfs.exists('/' + folder + '/README.md') || (folder.split('/').length === 5 && easyfs.exists('/' + folder + '/MENU.md'))
+}
+
+// openWithoutReadme opens a file in the editor with the list of files beside it, as when the page loads:
+// a README opens only on Run, or when its folder is clicked.
+function openWithoutReadme(file) {
+    file = trimSlashes(file)
+    showFiles()
+    makeFileNavigation(getPath(file), '')
+    openInEditor(file)
+    markOpenFile()
+    fileStore.changed()
+}
+
+// showReadmeOfRun shows the README of the folder that runs, unless it shows already: it keeps its place then.
+function showReadmeOfRun() {
+    const folder = trimSlashes(currentPath)
+    const name = document.querySelector('#readmeFolder')
+    const shows = document.querySelector('#readme').style.display === 'block' && name !== null && name.title === '/' + folder
+    if (!shows && hasReadme(folder)) runReadme(folder + '/README.md')
+}
+
 function pathOpen(filepath,focusName,openRightSide){
     debugLog("FUNC pathOpen(",filepath,",",focusName,",",openRightSide,")")
     fileStore.saveEditor() //or what the user typed would be lost
@@ -108,14 +134,11 @@ function pathOpen(filepath,focusName,openRightSide){
         //debugLog("done makeFileNavigation, currentPath=",currentPath)
         //debugLog("openInEditor: fileList.length=",fileList.length,"fileList=",fileList)
  
-        for (i=0;i<fileList.length;i++){
-            if (fileList[i]=="README.md"){
-                runReadme(filepath+"/README.md")
-                openFileName=document.querySelector("#fileName").title                    
-                if (openFileName.length==0){
-                    openInEditor(defaultFile(filepath, fileList)) // a file that is there, not main.go in a folder without Go
-                }
-                break
+        if (hasReadme(filepath)){
+            runReadme(filepath+"/README.md")
+            openFileName=document.querySelector("#fileName").title
+            if (openFileName.length==0){
+                openInEditor(defaultFile(filepath, fileList)) // a file that is there, not main.go in a folder without Go
             }
         }
         

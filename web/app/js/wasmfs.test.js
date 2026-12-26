@@ -20,3 +20,36 @@ test('opening a folder of a web page shows its start in the editor, not a main.g
   await t.until(function () { return document.querySelector('#fileName').title.endsWith('/src/main.tsx') }, 2000, 'src/main.tsx in the editor, not ' + document.querySelector('#fileName').title)
   t.equal(editor.getValue(), 'console.log(1)\n')
 })
+
+test('a README stays hidden when a file opens as on load, and shows on Run and when its folder opens', async function (t) {
+  const name = 'jstest-readme-' + Date.now().toString(36)
+  const folder = PROJECTS + '/' + name
+  const shows = function () { return document.querySelector('#readme').style.display === 'block' }
+  t.after(function () { return gocoder.projects.remove(name) })
+  await gocoder.projects.write(name, { 'README.md': '# Read me first\n', 'main.go': 'package main\nfunc main() {}\n', 'plain/main.go': 'package main\nfunc main() {}\n' })
+  t.ok(hasReadme(folder), 'a folder with a README.md')
+  t.ok(!hasReadme(folder + '/plain'), 'a folder without one')
+
+  openWithoutReadme('/' + folder + '/main.go')
+  t.ok(!shows(), 'hidden after openWithoutReadme')
+  t.equal(document.querySelector('#files').style.display, 'block', 'the list of files')
+  t.equal(document.querySelector('#fileName').title, folder + '/main.go')
+  t.equal(trimSlashes(currentPath), folder)
+
+  showReadmeOfRun()
+  t.ok(shows(), 'shown on Run')
+  t.match(document.querySelector('#readmeContent').textContent, /Read me first/)
+  t.equal(document.querySelector('#fileName').title, folder + '/main.go', 'the same file in the editor')
+  const heading = document.querySelector('#readmeContent h1')
+  showReadmeOfRun()
+  t.ok(document.querySelector('#readmeContent h1') === heading, 'not made again when it shows already')
+
+  openWithoutReadme(folder + '/main.go')
+  t.ok(!shows(), 'hidden again')
+  pathOpen(folder)
+  t.ok(shows(), 'shown after a click on the folder')
+
+  openWithoutReadme(folder + '/plain/main.go')
+  showReadmeOfRun()
+  t.ok(!shows(), 'a folder without a README shows none on Run')
+})

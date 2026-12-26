@@ -1346,19 +1346,9 @@ async function downloadWASM(url) {
       }
       goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
     }else if (lastOpen) {
-      const dir = getPath(lastOpen.path)
-      if (lastOpen.lesson) pathOpen(dir)
-      else showFiles()
-      if (document.querySelector('#fileName').title !== lastOpen.path) {
-        if (lastOpen.lesson) openInEditor(lastOpen.path)
-        else pathOpen(lastOpen.path)
-      }
+      openWithoutReadme(lastOpen.path)
     }else{
-      //pathOpen might be general, we'll see how this works
-    
-      pathOpen("home/src/github.com/gocoderio/tour")
-      showNavigation()
-      openInEditor("home/src/github.com/gocoderio/tour") //default path if one was not provided in the url #bar
+      openWithoutReadme("home/src/github.com/gocoderio/tour/main.go") // the first visit
     }
   }).catch((err) => {
     console.error("Could not start the Go runner:", err);
@@ -1701,7 +1691,10 @@ function importModule(input, open) {
 // importDone is called from Go (goGetterWrapper) when a download started by goGetter has ended.
 function importDone() {
   var job = importPending
-  if (!job) return // a module loaded from the #address bar, not from the import box
+  if (!job) { // a module loaded from the #address bar, not from the import box
+    showFiles() // Go has opened its README, which waits for Run or a click on its folder
+    return
+  }
   importPending = null
   document.querySelector('#importButton').disabled = false
   var output = document.querySelector('#output')
@@ -2636,6 +2629,7 @@ function runner(buttonName) {
   debugLog("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
   outputTurn++ // what still checks types, or runs tests in TypeScript, no longer writes in the output box
+  if (buttonName !== 'test') showReadmeOfRun()
   if (buttonName !== 'test' && isSelf(currentPath)) { // GoCoder's own source
     runSelf()
     return

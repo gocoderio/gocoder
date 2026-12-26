@@ -210,10 +210,7 @@ const fileStore = (function () {
   }
 
   function whatIsOpen() {
-    return {
-      path: document.querySelector('#fileName').title,
-      lesson: document.querySelector('#readme').style.display === 'block',
-    }
+    return { path: document.querySelector('#fileName').title }
   }
 
   // copy puts all that the database from has in the database to, in place of what it had.
@@ -262,7 +259,7 @@ const fileStore = (function () {
       paused = true
     },
 
-    // start resolves to what was open when the page was last used: { path, lesson }, or null.
+    // start resolves to what was open when the page was last used: { path }, or null.
     start: async function () {
       if (base === null) {
         base = new Map()
@@ -309,7 +306,7 @@ const fileStore = (function () {
         // where the editor was in it.
         const view = lastView()
         if (view && view.path && easyfs.exists('/' + view.path)) {
-          open = { path: view.path, lesson: view.lesson }
+          open = { path: view.path }
           setTimeout(function () { putBackView(view) }, 0)
         }
       } catch (err) {
