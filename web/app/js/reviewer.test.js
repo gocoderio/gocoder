@@ -23,7 +23,7 @@ async function openRound(t, file, more) {
   })
   const name = 'jstest-review-' + Math.random()
   reviewer.turnOn(name)
-  o.code = /\("([0-9a-f]{32})"/.exec(reviewer.text())[1]
+  o.code = /#([0-9a-f]{32})\n/.exec(reviewer.text())[1]
   o.name = name
   o.notifications = []
   reviewer.client(o.code, name, id => o.notifications.push(id))
@@ -274,9 +274,9 @@ test('only a chat with the code gets an answer, one chat, and no message counts 
   await t.wait(200)
   t.equal(handled, 1, 'neither the same message nor one with a wrong mark')
   // Another chat with the same code.
-  const session = sessionStorage.reviewSession
-  sessionStorage.reviewSession = 'another'
-  t.after(function () { sessionStorage.reviewSession = session })
+  const session = localStorage.reviewSession
+  localStorage.reviewSession = 'another'
+  t.after(function () { localStorage.reviewSession = session })
   reviewer.client(o.code, o.name)
   t.equal((await window.review.status()).error.kind, 'taken')
   t.equal(JSON.stringify(await gocoder.rounds.status()).includes(o.code), false, 'the status does not say the code')
@@ -770,12 +770,29 @@ test('Rounds offers one copy button before and after reviewer pairing', async fu
     reviewer.panel(box, function () {})
     t.ok(!box.querySelector('textarea'))
     const labels = Array.from(box.querySelectorAll('button'), b => b.textContent)
-    t.deepEqual(labels.filter(label => /^Copy/.test(label)), ['Copy reviewer code'])
-    t.ok(box.querySelector('a[href$="reviewer.html"]'))
+    t.deepEqual(labels.filter(label => /^Copy/.test(label)), ['Copy message for the reviewer'])
+    t.ok(!/[0-9a-f]{32}/.test(box.innerHTML), 'the code is not on the screen')
   }
   check()
   await window.review.status()
   check()
+})
+
+test('the one message has the page, the code and what to do', async function (t) {
+  const o = await openRound(t, 'a.js')
+  let copied = ''
+  t.stub(navigator.clipboard, 'writeText', async function (text) { copied = text })
+  const box = document.createElement('div')
+  reviewer.panel(box, function () {})
+  press(Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Copy message for the reviewer'))
+  await t.until(function () { return copied }, 2000)
+  t.equal(copied, reviewer.text())
+  t.match(copied, new RegExp('\\n' + location.origin.replaceAll('.', '\\.') + '/\\S*app/reviewer\\.html#' + o.code + '\\n'))
+  t.match(copied, /In the browser that has GoCoder open/)
+  t.equal(copied.split(o.code).length, 2, 'the code is there once')
+  for (const what of ['review_wait', 'review_ack', 'review.diff', 'review.test', 'review.approve', 'review.sendBack', 'review.say', 'Never review your own work']) t.ok(copied.includes(what), what)
+  reviewer.turnOff()
+  t.equal(reviewer.text(), '')
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
@@ -805,7 +822,7 @@ test('a review that waits for the person offers a second chat, which has it once
   reviewer.turnOn(o.name + '-2')
   await t.wait(1200)
   t.ok(document.querySelector('.rvOffer'), 'the second chat is not there yet')
-  reviewer.client(/\("([0-9a-f]{32})"/.exec(reviewer.text())[1], o.name + '-2')
+  reviewer.client(/#([0-9a-f]{32})\n/.exec(reviewer.text())[1], o.name + '-2')
   await window.review.status()
   await t.until(function () { return document.querySelector('.rvSecond') }, 3000)
   t.ok(!document.querySelector('.rvOffer'))

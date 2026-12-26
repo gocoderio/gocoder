@@ -8,7 +8,9 @@ function reviewClient(code, name, onReady) {
   const bytes = function (text) { return new TextEncoder().encode(text) }
   const key = crypto.subtle.importKey('raw', bytes(code), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const sign = async function (text) { return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', await key, bytes(text))), function (b) { return b.toString(16).padStart(2, '0') }).join('') }
-  const session = sessionStorage.reviewSession = sessionStorage.reviewSession || crypto.randomUUID()
+  // One for this browser, so that a reviewer that opens its link again, in another tab too, is the same one.
+  let session = ''
+  try { session = localStorage.reviewSession = localStorage.reviewSession || sessionStorage.reviewSession || crypto.randomUUID() } catch (err) { session = crypto.randomUUID() }
   const waiting = new Map()
   const AGAIN = 6000 // milliseconds after which a question is asked again
   let version = ''
@@ -142,6 +144,14 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
     const notice = document.querySelector('#notice')
     const field = document.querySelector('#code')
     form.addEventListener('submit', event => event.preventDefault())
+    // The code comes with the link in the reviewer's message, after the #: out of the address at once, so that it is not in
+    // the history or on the screen.
+    const fromLink = function () {
+      const code = /^#((?:app-)?[0-9a-f]{32})$/.exec(location.hash)
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+      return code ? code[1] : ''
+    }
+    const linked = fromLink()
     if (window.top !== window) {
       notice.textContent = 'Open this page in its own tab.'
       return
@@ -172,20 +182,24 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
         return
       }
     }
-    notice.textContent = (webMCP ? 'Ready to pair.' : 'JavaScript API only. Pair only if your reviewer can call window.review.') + ' Do not paste the code into a chat.'
+    notice.textContent = (webMCP ? 'Ready to pair.' : 'JavaScript API only. Pair only if your reviewer can call window.review.') + ' Open the link of the message from Rounds, or put in its code.'
     const button = form.querySelector('button')
     button.disabled = false
-    form.addEventListener('submit', async event => {
-      if (!event.isTrusted || button.disabled || !form.reportValidity()) return
+    form.addEventListener('submit', event => { if (event.isTrusted && !button.disabled && form.reportValidity()) connect(field.value) })
+    window.addEventListener('hashchange', function () { // the link again, in this tab
+      const code = fromLink()
+      if (code && !button.disabled) connect(code)
+    })
+    async function connect(code) {
       button.disabled = true
       notice.textContent = 'Waiting for GoCoder…'
       let link = null
       try {
-        if (appCode(field.value)) link = reviewLink(field.value, 'gocoder-review', 'reviewer', function (now) { // GoCoder is in another app
+        if (appCode(code)) link = reviewLink(code, 'gocoder-review', 'reviewer', function (now) { // GoCoder is in another app
           if (!paired) return
-          notice.textContent = now === 'on' ? 'Connected. Check the current queue.' : now === 'replaced' ? 'Another page uses this code now. Reload this tab to connect here again.' : 'The connection was lost. Connecting again…'
+          notice.textContent = now === 'on' ? 'Connected. Check the current queue.' : now === 'replaced' ? 'Another page uses this code now. Open the link again to connect here.' : 'The connection was lost. Connecting again…'
         })
-        reviewClient(field.value, 'gocoder-review', function () {
+        reviewClient(code, 'gocoder-review', function () {
         if (!paired) return
         document.title = 'Review requested · GoCoder'
         notice.textContent = 'Review requested. Check review_status for the current queue.'
@@ -199,9 +213,11 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
       } catch (error) {
         if (link) link.close()
         field.value = ''
-        notice.textContent = 'Could not connect. Check Rounds in the editor, then reload this tab to retry.'
+        button.disabled = false
+        notice.textContent = 'Could not connect. GoCoder has to be open, and in Rounds the review on, with this code. Then open the link again.'
       }
-    })
+    }
+    if (linked) connect(linked)
   })()
 }
 // rules: end
