@@ -134,7 +134,9 @@ function reviewerTools(client) {
   return tools
 }
 
-if (document.documentElement.hasAttribute('data-gocoder-reviewer') && location.pathname.endsWith('/reviewer.html')) {
+// The deployed site sends reviewer.html to reviewer, and a preview does not: the page starts at both.
+const reviewerPage = function (path) { return /\/reviewer(\.html)?$/.test(path) }
+if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPage(location.pathname)) {
   ;(async function () {
     const form = document.querySelector('#pair')
     const notice = document.querySelector('#notice')

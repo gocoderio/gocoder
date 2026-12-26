@@ -135,6 +135,11 @@ test('a second chat reads a round, and its approval commits once the tests pass,
   t.deepEqual([last.state, last.reviews.length], ['committed', 1])
 })
 
+test('the reviewer page starts with and without .html, as the deployed site leaves it out', function (t) {
+  const at = ['/app/reviewer.html', '/app/reviewer', '/preview/app/reviewer.html', '/app/', '/app/reviewer/x', '/app/reviewerxhtml', '/app/myreviewer']
+  t.deepEqual(at.map(reviewerPage), [true, true, true, false, false, false, false])
+})
+
 test('while a second chat reviews, no wait of either chat holds the browser', async function (t) {
   await openRound(t, 'a.js')
   t.stub(rounds.after, 'longest', 50)
