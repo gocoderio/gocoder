@@ -417,6 +417,10 @@ const deploys = (function () {
     if (ownTab) setInterval(seeCommit, 3000)
   })
 
-  const self = { first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, count: count, seeCommit: seeCommit, show: show, watch: watch, look: look, address: address }
+  // Only this public repository is queried. No local round data leaves the browser.
+  function history() {
+    return asked('gocoderio/gocoder/actions/workflows/deploy.yml/runs?event=push&per_page=100')
+  }
+  const self = { history, first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, count: count, seeCommit: seeCommit, show: show, watch: watch, look: look, address: address }
   return self
 })()
