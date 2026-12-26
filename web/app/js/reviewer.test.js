@@ -36,6 +36,48 @@ async function openRound(t, file, more) {
   return o
 }
 
+test('browser-only review_wait recovers missed delivery and persists an idempotent receipt', async function (t) {
+  const o = await openRound(t, 'a.js')
+  await t.until(() => o.notifications.length === 1)
+  // This client joined after the broadcast. Only the stored queue can deliver it.
+  reviewer.client(o.code, o.name)
+  const tools = reviewerTools(() => window.review)
+  const call = (name, input) => tools.find(tool => tool.name === 'review_' + name).execute(input)
+  const first = await call('wait', { timeout: 0 })
+  t.ok(first.ready && first.event === 'review_ready')
+  const receipt = { round: first.round.id, shownAt: first.round.shownAt }
+  t.equal((await call('ack', { round: receipt.round })).error.kind, 'input')
+  const ack = await call('ack', receipt)
+  t.ok(ack.ok && ack.acknowledgedAt)
+  t.deepEqual(await call('ack', receipt), ack)
+  t.equal((await gocoder.rounds.status()).round.acknowledgedAt, ack.acknowledgedAt)
+  reviewer.client(o.code, o.name)
+  const resumed = await call('wait', { timeout: 1000 })
+  t.ok(resumed.ready)
+  t.equal(resumed.round.acknowledgedAt, ack.acknowledgedAt)
+  await gocoder.rounds.review({ message: 'Revised' })
+  t.equal((await call('ack', receipt)).error.kind, 'changed')
+  const next = await call('wait')
+  t.ok(next.round.shownAt > receipt.shownAt && !next.round.acknowledgedAt)
+  t.equal(o.commits.length, 0)
+})
+
+test('browser-only review_wait receives a live resubmission without host messaging', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const first = await window.review.status()
+  t.ok((await window.review.sendBack('Please correct this line.')).ok)
+  const idle = await window.review.wait({ timeout: 300 })
+  t.ok(idle.ok && idle.timedOut && !idle.ready)
+  const waiting = window.review.wait({ timeout: 5000 })
+  await t.wait(150)
+  const again = await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
+  t.ok(again.reviewer.posted && !again.reviewer.wakeRequested)
+  const got = await waiting
+  t.ok(got.ready && got.round.id === again.id && got.round.shownAt > first.round.shownAt)
+  t.ok((await window.review.ack(got.round.id, got.round.shownAt)).ok)
+  t.equal(o.commits.length, 0)
+})
+
 test('review_ready reaches the client and requests an independent host wake', async function (t) {
   const o = await openRound(t, 'a.js')
   const request = o.shown.reviewer
@@ -106,7 +148,8 @@ test('while a second chat reviews, no wait of either chat holds the browser', as
   from = Date.now()
   t.ok(!(await window.review.wait(25000)).ready)
   t.ok(Date.now() - from < 8000, 'nor does the second chat wait long')
-  t.match(reviewer.text(), /Never wait in the browser/)
+  t.match(reviewer.text(), /review_ack/)
+  t.ok(!/Claude|Codex/.test(reviewer.text()))
 })
 
 test('the person sees how far the tests are', async function (t) {

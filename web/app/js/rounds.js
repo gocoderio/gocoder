@@ -1239,6 +1239,14 @@ const rounds = (function () {
     isMine: function (round) { return reviewProto.isOf(round, me) },
     // mark keeps why only the person can answer a review, or '', so that the second chat goes on with others.
     mark: function (id, why) { return update(id, { why: why }) },
+    // Receipt belongs to this submission only. Re-read after writing to detect storage failure.
+    acknowledge: function (id, shownAt) {
+      const round = current()
+      if (!round || round.id !== id || round.state !== 'review' || round.shownAt !== shownAt || round.forPerson || round.why) return null
+      if (!round.acknowledgedAt) update(id, { acknowledgedAt: Date.now() })
+      const saved = current()
+      return saved && saved.id === id && saved.shownAt === shownAt && saved.acknowledgedAt
+    },
     // answered keeps the result of an answer of the second chat, for when it asks again: { id, result }.
     answered: function (id, answer) { return update(id, { answer: answer }) },
     SHARED: SHARED,
@@ -1313,7 +1321,7 @@ const rounds = (function () {
           }
           const not = noWake('plan', options)
           if (not) return not
-          update(round.id, { wake: wakeOf(options), plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Date.now() }) })
+          update(round.id, { wake: wakeOf(options), plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
           pending = null
           showStrip()
           after.chime()
@@ -1345,14 +1353,18 @@ const rounds = (function () {
             const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })
             if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
           }
-          update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Date.now(), why: '',
+          const submitted = update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
             forPerson: round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
           // rules: end
           pending = null
-          const shown = await showReview(current())
+          const stored = current()
+          if (!submitted || !stored || stored.id !== submitted.id || stored.shownAt !== submitted.shownAt || stored.state !== 'review') {
+            return { ok: false, error: { kind: 'storage', message: 'Could not confirm the pending review in browser storage. Check available space and round status before retrying.' } }
+          }
+          const shown = await showReview(stored)
           if (!shown.ok) return shown
           // Not when the page shows it again after a load. A second chat that has it tells the person itself.
           if (shown.ruled) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'Commit this?')
@@ -1365,8 +1377,8 @@ const rounds = (function () {
           const result = { ok: true, error: null, id: round.id, state: 'review' }
           if (shown.theirs && !shown.ruled && current()?.id === round.id && current().state === 'review') {
             const posted = await reviewer.notifyReady(round.id)
-            result.reviewer = { event: 'review_ready', round: round.id, wakeRequested: true, posted, reminder: reviewer.REMINDER }
-            result.hint = 'With user authorization, wake the designated independent reviewer once for this submission via host messaging, or run its existing reminder "' + reviewer.REMINDER + '". Send only review_ready and the round ID. Never approve your own work. Wait with gocoder.rounds.answer({ wait }).'
+            result.reviewer = { event: 'review_ready', round: round.id, shownAt: stored.shownAt, wakeRequested: options.browserOnly !== true, posted, reminder: reviewer.REMINDER }
+            result.hint = 'The paired reviewer can receive this through review_wait. Check round.acknowledgedAt in rounds.status for receipt and rounds.answer for the decision. Host wake is optional and requires user authorization. Never approve your own work.'
           } else {
             result.hint = 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '') + '. gocoder.rounds.answer({ wait }) waits for it.' + NO_WAKE
           }

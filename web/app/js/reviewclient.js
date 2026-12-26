@@ -36,17 +36,18 @@ function reviewClient(code, name, onReady) {
   }
   const ask = async function (op, args, ms) {
     const id = crypto.randomUUID()
-    const about = round && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
+    const about = round && op !== 'ack' && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
     const body = JSON.stringify({ id: id, at: Date.now(), session: session, op: op, args: Object.assign({}, args, about) })
     const message = { to: 'gocoder', body: body, mac: await sign('gocoder ' + body) }
-    let timer
+    let timer, deadline
     const answer = new Promise(function (resolve) {
       waiting.set(id, resolve)
-      setTimeout(function () { resolve({ ok: false, error: { kind: 'no_answer', message: 'GoCoder did not answer. It loads again after a commit: try again in 20 seconds. If it stays so, the person may have turned the review off, or closed GoCoder.' } }) }, ms || 25000)
+      deadline = setTimeout(function () { resolve({ ok: false, error: { kind: 'no_answer', message: 'GoCoder did not answer. It loads again after a commit: try again in 20 seconds. If it stays so, the person may have turned the review off, or closed GoCoder.' } }) }, ms || 25000)
       timer = setInterval(function () { channel.postMessage(message) }, AGAIN)
     })
     channel.postMessage(message)
     const result = await answer
+    clearTimeout(deadline)
     clearInterval(timer)
     waiting.delete(id)
     if (op === 'status' && result.ok) {
@@ -59,14 +60,19 @@ function reviewClient(code, name, onReady) {
   }
   window.review = {
     status: function () { return ask('status') },
-    // At most 3 seconds: chats that share a browser take turns, and a longer wait keeps the other chat from its work.
-    wait: async function (ms) {
-      const end = Date.now() + Math.min(ms || 3000, 3000)
+    ack: function (round, shownAt) { return ask('ack', { round, shownAt }) },
+    // Keep numeric calls short for hosts that serialize browser access.
+    wait: async function (options = {}) {
+      const legacy = typeof options === 'number'
+      const timeout = legacy ? options : options?.timeout ?? 3000
+      if (!Number.isInteger(timeout) || timeout < 0) return { ok: false, error: { kind: 'input', message: 'Expected a nonnegative timeout in milliseconds.' } }
+      const end = Date.now() + Math.min(timeout, legacy ? 3000 : 25000)
       for (;;) {
         const before = generation
-        const s = await ask('status')
+        const s = await ask('status', {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()))
         const left = end - Date.now()
-        if (!s.ok || s.ready || left <= 0) return s
+        if (!s.ok || s.ready || s.running) return s
+        if (left <= 0) return Object.assign(s, { timedOut: true })
         if (before !== generation) continue
         await new Promise(function (resolve) {
           function resume() {
@@ -77,6 +83,7 @@ function reviewClient(code, name, onReady) {
           const timer = setTimeout(resume, Math.min(left, 2000))
           sleepers.add(resume)
         })
+        if (Date.now() >= end && before === generation) return Object.assign(s, { timedOut: true })
       }
     },
     diff: function (file, from) { return ask('diff', { file: file, from: from }) },
@@ -104,13 +111,14 @@ function reviewerTools(client) {
         try {
           const r = client()
           if (!r) return { ok: false, error: { kind: 'pairing', message: 'Ask the person to pair this reviewer tab in Rounds.' } }
-          if (required.some(k => typeof input[k] !== 'string' || !input[k].trim())) return { ok: false, error: { kind: 'input', message: 'Required: ' + required.join(', ') } }
+          if (required.some(k => properties[k].type === 'integer' ? !Number.isSafeInteger(input[k]) || input[k] < 0 : typeof input[k] !== 'string' || !input[k].trim())) return { ok: false, error: { kind: 'input', message: 'Required: ' + required.join(', ') } }
           return await run(r, input)
         } catch (e) { return { ok: false, error: { kind: 'review', message: String(e.message || e) } } }
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
-  add('wait', 'Wait briefly for a review or the outcome of an approval.', {}, [], r => r.wait())
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). Retry after timedOut. Acknowledge ready revisions with review_ack.', { timeout: { ...num, maximum: 25000 } }, [], (r, i) => r.wait(i))
+  add('ack', 'Record receipt only. Use round.id and round.shownAt from a ready result. This does not approve or remove the review.', { round: str, shownAt: num }, ['round', 'shownAt'], (r, i) => r.ack(i.round, i.shownAt))
   add('diff', 'List changes. Read each full diff, passing its next offset as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
   add('read', 'Read numbered source lines for the pending review.', { file: str, first: num, last: num }, ['file'], (r, i) => r.read(i.file, { lines: [i.first || 1, i.last || (i.first || 1) + 199] }))
   add('grep', 'Search the project under review by regular expression.', { pattern: str }, ['pattern'], (r, i) => r.grep(i.pattern))
