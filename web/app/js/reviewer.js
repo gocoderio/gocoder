@@ -68,7 +68,6 @@ const reviewer = (function () {
   // again, and activity { key, words } what it did last, of the review with that key.
   let state = null
   let channel = null
-  let showsText = false
   let tested = null  // { version, result }: the tests of the changes as they are
   let testing = null // the promise of the tests that run
   const replies = new Map() // the questions that came, by their ids, with the promise of the answer: { at, result }
@@ -138,9 +137,8 @@ const reviewer = (function () {
     if (!turn.speaks || !state) return null
     if (state.session && state.session !== body.session) return fail('taken', 'another chat uses this code already', 'The person can turn the review off and on again in Rounds, for a new text.')
     const first = !state.heard
-    if (first) showsText = false
     keep({ session: body.session, heard: Date.now(), next: 0 })
-    if (first) rounds.redraw() // Rounds asked to paste its text
+    if (first) rounds.redraw() // Show the first signed contact in Rounds
     try { return await self.handle(body.op, args, Object.assign({ id: body.id, asked: typeof args.round === 'string' }, turn)) } catch (err) { return fail(err.kind || 'internal', err.message, err.hint) }
   }
 
@@ -570,13 +568,11 @@ const reviewer = (function () {
     got = { version: '', files: new Map() }
     tested = testing = null
     keep({ code: hex(crypto.getRandomValues(new Uint8Array(16)).buffer), session: '', heard: 0 })
-    showsText = true
     listen(name)
   }
   function turnOff() {
     if (channel) channel.close()
     channel = null
-    showsText = false
     keep(null)
   }
 
@@ -622,8 +618,8 @@ const reviewer = (function () {
       button('Let a second chat review', function () { turnOn(); again() })
       return
     }
-    add('div', state.heard ? 'A second chat reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Using the Claude script fallback? Paste this text in a new chat of the Claude app once. That chat then reviews the changes of all your other chats.')
-    add('p', 'For WebMCP, open a separate tab in this browser. Paste the code there and give only the independent reviewer access to that tab.')
+    add('div', state.heard ? 'A second chat reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Waiting for the reviewer to connect.')
+    add('p', 'Open the reviewer in the independent chat’s browser tab. Copy the code below and paste it into that page. Keep the code out of chat.')
     const link = add('a', 'Open WebMCP reviewer')
     link.href = new URL('reviewer.html', location.href).href
     link.target = '_blank'
@@ -648,18 +644,6 @@ const reviewer = (function () {
         one.appendChild(document.createTextNode(m.text))
       })
     }
-    if (showsText || !state.heard) {
-      const area = add('textarea', '')
-      area.value = text()
-      area.readOnly = true
-      area.setAttribute('aria-label', 'The text for the second chat')
-      button('Copy the text', async function (b) {
-        try { await navigator.clipboard.writeText(area.value) } catch (err) { area.select(); document.execCommand('copy') }
-        b.textContent = 'Copied'
-      })
-    }
-    // The same text again, for a chat that is connected, such as after GoCoder got a new one.
-    if (state.heard) button(showsText ? 'Hide the reviewer text' : 'Show the reviewer text', function () { showsText = !showsText; again() })
     const label = add('label', '')
     const box2 = label.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !asks() }))
     label.appendChild(document.createTextNode(' Small fixes to GoCoder, and all plans in my other projects, go ahead without asking me'))

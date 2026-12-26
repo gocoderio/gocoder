@@ -699,15 +699,19 @@ test('a change to more than scripts of the page runs all tests, and Go tests run
   t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
-test('Rounds shows the text for the second chat again only when the person asks', async function (t) {
+test('Rounds offers one copy button before and after reviewer pairing', async function (t) {
   await openRound(t, 'a.js')
-  await window.review.status()
-  const shown = function () {
+  const check = function () {
     const box = document.createElement('div')
     reviewer.panel(box, function () {})
-    return [!!box.querySelector('textarea'), Array.from(box.querySelectorAll('button')).map(function (b) { return b.textContent }).find(function (words) { return /reviewer text/.test(words) })]
+    t.ok(!box.querySelector('textarea'))
+    const labels = Array.from(box.querySelectorAll('button'), b => b.textContent)
+    t.deepEqual(labels.filter(label => /^Copy/.test(label)), ['Copy reviewer code'])
+    t.ok(box.querySelector('a[href$="reviewer.html"]'))
   }
-  t.deepEqual(shown(), [false, 'Show the reviewer text'], 'the second chat has come, so it has the text')
+  check()
+  await window.review.status()
+  check()
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
@@ -823,9 +827,9 @@ test('the person reads in Rounds what the second chat says, and gets a notice wh
   t.after(function () { body.remove() })
   const shown = function () { body.textContent = ''; reviewer.panel(body, function () {}); return body.textContent }
   t.match(reviewer.text(), /await review\.say\("text"\)/)
-  t.match(shown(), /Paste this text/)
+  t.match(shown(), /Waiting for the reviewer to connect/)
   t.ok((await window.review.say('I am connected.')).ok, 'also before it looked at a round')
-  t.ok(!/Paste this text/.test(shown()), 'it has come')
+  t.ok(!/Waiting for the reviewer to connect/.test(shown()), 'it has come')
   t.match(shown(), /I am connected\./)
   t.ok(!/needs you/.test(document.body.textContent), 'no notice')
   await window.review.status()
