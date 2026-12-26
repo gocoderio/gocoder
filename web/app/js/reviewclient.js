@@ -3,7 +3,7 @@
 // nothing: it asks, and the tab with the round answers. A question that gets no answer is asked again with the
 // same id, and GoCoder then gives the same answer and does nothing twice (js/reviewproto.js).
 // rules: start
-function reviewClient(code, name) {
+function reviewClient(code, name, onReady) {
   const channel = new BroadcastChannel(name)
   const bytes = function (text) { return new TextEncoder().encode(text) }
   const key = crypto.subtle.importKey('raw', bytes(code), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
@@ -13,10 +13,25 @@ function reviewClient(code, name) {
   const AGAIN = 6000 // milliseconds after which a question is asked again
   let version = ''
   let round = null // { id, shownAt } of the review that the last status gave
+  const sleepers = new Set()
+  const seen = new Map()
+  let generation = 0
   channel.onmessage = async function (event) {
     const m = event.data
     if (!m || m.to !== 'reviewer' || await sign('reviewer ' + m.body) !== m.mac) return
-    const body = JSON.parse(m.body)
+    let body
+    try { body = JSON.parse(m.body) } catch (err) { return }
+    if (body?.event === 'review_ready') {
+      const now = Date.now()
+      if (typeof body.round !== 'string' || !Number.isFinite(body.at) || Math.abs(now - body.at) >= 120000) return
+      for (const [id, at] of seen) if (now - at >= 120000) seen.delete(id)
+      if (seen.get(body.round) >= body.at) return
+      seen.set(body.round, body.at)
+      generation++
+      for (const resume of sleepers) resume()
+      if (onReady) onReady(body.round)
+      return
+    }
     if (waiting.has(body.id)) waiting.get(body.id)(body.result)
   }
   const ask = async function (op, args, ms) {
@@ -48,9 +63,20 @@ function reviewClient(code, name) {
     wait: async function (ms) {
       const end = Date.now() + Math.min(ms || 3000, 3000)
       for (;;) {
+        const before = generation
         const s = await ask('status')
-        if (s.ready || Date.now() > end) return s
-        await new Promise(function (resolve) { setTimeout(resolve, 2000) })
+        const left = end - Date.now()
+        if (!s.ok || s.ready || left <= 0) return s
+        if (before !== generation) continue
+        await new Promise(function (resolve) {
+          function resume() {
+            clearTimeout(timer)
+            sleepers.delete(resume)
+            resolve()
+          }
+          const timer = setTimeout(resume, Math.min(left, 2000))
+          sleepers.add(resume)
+        })
       }
     },
     diff: function (file, from) { return ask('diff', { file: file, from: from }) },
@@ -106,21 +132,37 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && location.p
     const notice = document.querySelector('#notice')
     const field = document.querySelector('#code')
     form.addEventListener('submit', event => event.preventDefault())
-    if (window.top !== window || !document.modelContext?.registerTool) {
-      notice.textContent = 'Open this page in its own tab in a WebMCP browser.'
+    if (window.top !== window) {
+      notice.textContent = 'Open this page in its own tab.'
       return
     }
-    const controller = new AbortController()
     let paired = false
-    try {
-      const tools = reviewerTools(() => paired ? window.review : null)
-      for (const tool of tools) await document.modelContext.registerTool(tool, { signal: controller.signal })
-    } catch (error) {
-      controller.abort()
-      notice.textContent = 'Could not register the reviewer tools. Reload to retry.'
-      return
+    const webMCP = !!document.modelContext?.registerTool
+    if (webMCP) {
+      const controller = new AbortController()
+      try {
+        const tools = reviewerTools(() => paired ? window.review : null)
+        const title = document.title
+        for (const tool of tools) {
+          if (!['review_status', 'review_wait'].includes(tool.name)) continue
+          const run = tool.execute
+          tool.execute = async function (input) {
+            const result = await run(input)
+            if (result.ok) {
+              document.title = result.ready ? 'Review ready · GoCoder' : title
+              notice.textContent = result.ready ? 'Connected. A review is ready.' : 'Connected. Waiting for a review.'
+            }
+            return result
+          }
+        }
+        for (const tool of tools) await document.modelContext.registerTool(tool, { signal: controller.signal })
+      } catch (error) {
+        controller.abort()
+        notice.textContent = 'Could not register the reviewer tools. Reload to retry.'
+        return
+      }
     }
-    notice.textContent = 'Ready to pair. Do not paste the code into a chat.'
+    notice.textContent = (webMCP ? 'Ready to pair.' : 'JavaScript API only. Pair only if your reviewer can call window.review.') + ' Do not paste the code into a chat.'
     const button = form.querySelector('button')
     button.disabled = false
     form.addEventListener('submit', async event => {
@@ -128,13 +170,17 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && location.p
       button.disabled = true
       notice.textContent = 'Waiting for GoCoder…'
       try {
-        reviewClient(field.value, 'gocoder-review')
+        reviewClient(field.value, 'gocoder-review', function () {
+        if (!paired) return
+        document.title = 'Review requested · GoCoder'
+        notice.textContent = 'Review requested. Check review_status for the current queue.'
+      })
         field.value = ''
         const status = await window.review.status()
         if (!status.ok) throw new Error('Pairing failed')
         paired = true
         form.hidden = true
-        notice.textContent = 'Connected. The reviewer can now call review_status and review_diff. Close this tab to disconnect.'
+        notice.textContent = webMCP ? 'Connected. Check review_status for reviews.' : 'Connected. Call window.review.status() for reviews.'
       } catch (error) {
         field.value = ''
         notice.textContent = 'Could not connect. Check Rounds in the editor, then reload this tab to retry.'

@@ -25,14 +25,29 @@ async function openRound(t, file, more) {
   reviewer.turnOn(name)
   o.code = /\("([0-9a-f]{32})"/.exec(reviewer.text())[1]
   o.name = name
-  reviewer.client(o.code, name)
+  o.notifications = []
+  reviewer.client(o.code, name, id => o.notifications.push(id))
   await gocoder.rounds.start('A round of a test')
   await gocoder.rounds.plan({ files: o.files, changes: 'Change a.' })
   press(document.querySelector('#planPanel .rvMain'))
   const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.' })
   t.ok(shown.ok, JSON.stringify(shown.error))
+  o.shown = shown
   return o
 }
+
+test('review_ready reaches the client and requests an independent host wake', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const request = o.shown.reviewer
+  t.ok(request.wakeRequested && request.posted)
+  t.equal(request.event, 'review_ready')
+  t.equal(request.round, o.shown.id)
+  t.ok(!JSON.stringify(request).includes(o.code))
+  for (let i = 0; !o.notifications.length && i < 50; i++) await t.wait(10)
+  t.deepEqual(o.notifications, [o.shown.id])
+  t.equal(o.commits.length, 0)
+  t.equal((await window.review.status()).round.id, o.shown.id)
+})
 
 test('WebMCP reviewer requires pairing and a current review before committing', async function (t) {
   const o = await openRound(t, 'a.js')
@@ -284,7 +299,8 @@ test('the second chat says when it looks again, and a long note is refused, not 
 })
 
 test('a review that only the person can answer says why, and their button is as before', async function (t) {
-  await openRound(t, 'web/app/js/rounds.js', { rules: ['web/app/js/rounds.js'] })
+  const protectedReview = await openRound(t, 'web/app/js/rounds.js', { rules: ['web/app/js/rounds.js'] })
+  t.ok(!protectedReview.shown.reviewer, 'no host wake for protected changes')
   t.after(clearNotices)
   const box = document.querySelector('.rvRules')
   t.match(box.textContent, /This changes the reviewer.*Only you can approve it.*web\/app\/js\/rounds\.js/s)

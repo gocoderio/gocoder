@@ -1362,8 +1362,15 @@ const rounds = (function () {
             return { ok: true, error: null, id: round.id, state: 'review', commitCheck: shown.check,
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
-          const wake = shown.theirs && !reviewer.here() ? ' The second chat is not here now. If you can start scheduled tasks, start its reminder "' + reviewer.REMINDER + '" at once: that only makes it look.' : ''
-          return { ok: true, error: null, id: round.id, state: 'review', hint: (shown.theirs ? 'The second chat answers, or the person in the page' : 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '')) + '. gocoder.rounds.answer({ wait }) waits for it.' + (wake || (shown.theirs ? '' : NO_WAKE)) }
+          const result = { ok: true, error: null, id: round.id, state: 'review' }
+          if (shown.theirs && !shown.ruled && current()?.id === round.id && current().state === 'review') {
+            const posted = await reviewer.notifyReady(round.id)
+            result.reviewer = { event: 'review_ready', round: round.id, wakeRequested: true, posted, reminder: reviewer.REMINDER }
+            result.hint = 'With user authorization, wake the designated independent reviewer once for this submission via host messaging, or run its existing reminder "' + reviewer.REMINDER + '". Send only review_ready and the round ID. Never approve your own work. Wait with gocoder.rounds.answer({ wait }).'
+          } else {
+            result.hint = 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '') + '. gocoder.rounds.answer({ wait }) waits for it.' + NO_WAKE
+          }
+          return result
         },
         // finish does the last steps of a round in one call: it writes the changes, runs the tests and the type check,
         // and opens the review when all pass (Doug 2026-12-24). It approves nothing: the plan has its yes before, and the

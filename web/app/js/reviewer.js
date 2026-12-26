@@ -107,6 +107,19 @@ const reviewer = (function () {
     return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(words)))
   }
 
+  // A hint to check the queue. Only a signed status reply selects the review.
+  async function notifyReady(id) {
+    const mine = channel
+    if (!state || !mine) return false
+    const body = JSON.stringify({ event: 'review_ready', round: id, at: Date.now() })
+    try {
+      const mac = await sign('reviewer ' + body)
+      if (mine !== channel) return false
+      mine.postMessage({ to: 'reviewer', body, mac })
+      return true // posted, not a delivery receipt
+    } catch (err) { return false } // polling and the host handoff still work
+  }
+
   function listen(name) {
     if (channel) channel.close()
     channel = new BroadcastChannel(name || CHANNEL)
@@ -658,7 +671,7 @@ const reviewer = (function () {
   }
 
   const self = {
-    panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
+    notifyReady: notifyReady, panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.
     tests: async function (project) {
