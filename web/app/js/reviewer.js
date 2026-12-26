@@ -638,6 +638,7 @@ const reviewer = (function () {
     '.rdReviewer .rdSaid { margin: 8px 0; max-height: 15em; overflow-y: auto; border-top: 1px solid #ddd } .rdReviewer .rdSaid > div { padding: 6px 0; border-bottom: 1px solid #ddd; white-space: pre-wrap; overflow-wrap: anywhere }',
     '.rdReviewer .rdSaid .rdMeta { white-space: normal } .rdReviewer .rdSaid .rdNeeds { border-left: 4px solid #c5221f; padding-left: 8px }',
     '#roundsDrawer .rdReviewer button, .rvOffer .rdReviewer button { margin: 6px 6px 0 0 }',
+    '.rdReviewer button:first-of-type { font-weight: 600 }',
   ].join('\n')
   document.head.appendChild(css)
   // rules: start
@@ -657,17 +658,18 @@ const reviewer = (function () {
     }
     if (!state) {
       add('div', 'A second chat can review the changes to GoCoder and to your projects from GitHub, and commit those that it approves to test, or another branch to work on. Small fixes to GoCoder, and all plans in your other projects, then go ahead without asking you, which you can turn off here. You still approve the other plans, and do each merge and deploy.')
-      button('Let a second chat review', function () { turnOn(); again() })
-      add('div', 'For a chat in the browser of another app, such as ChatGPT while GoCoder is open in Claude: its code works from anywhere, so give it to nobody else. The messages go through commit.gocoder.io, which cannot read them.')
-      button('Let a reviewer in another app connect', function () { turnOn(undefined, true); again() })
+      add('p', 'Use Claude or ChatGPT with browser access. Anyone with the instructions can approve eligible commits from another browser. Share them only with your independent reviewer. Messages are encrypted through commit.gocoder.io.')
+      button('Enable cross-app review', function () { turnOn(undefined, true); again() })
+      button('Use this browser only', function () { turnOn(); again() })
       return
     }
     add('div', state.heard ? 'A second chat' + (link ? ' in another app' : '') + ' reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Waiting for the reviewer to connect.')
     if (link && link.state === 'connecting') add('div', 'Another tab of GoCoder has the connection to the other app, or it is being made.')
     if (link && link.state === 'replaced') add('div', 'The connection to the other app is used elsewhere. Turn off, and let a reviewer connect again.')
-    add('p', 'Copy the message, and paste it in the reviewer’s chat' + (link ? ' in the other app' : '') + '. It has the page to open, the code and what to do. With it a chat can approve commits, so give it to nobody else.')
-    if (!appCode(state.code)) add('p', 'Open this link in the same browser profile that has GoCoder open. For a different app, turn off this reviewer and choose “Let a reviewer in another app connect”.')
-    button('Copy message for the reviewer', async function (b) {
+    const crossApp = appCode(state.code)
+    add('p', crossApp ? 'Paste the instructions into a separate Claude or ChatGPT chat with browser access. Keep GoCoder open. Anyone with the link can approve eligible commits, so share it only with your reviewer.' : 'Only share the instructions with your independent reviewer. This link can approve eligible commits.')
+    if (!crossApp) add('p', 'Open this link in the same browser profile that has GoCoder open. To switch, turn off this reviewer and choose “Enable cross-app review”.')
+    button('Copy reviewer instructions', async function (b) {
       try {
         await navigator.clipboard.writeText(text())
         b.textContent = 'Copied'

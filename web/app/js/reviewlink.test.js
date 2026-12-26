@@ -84,14 +84,16 @@ test('only the code of a reviewer in another app leaves this browser, and turnin
   t.deepEqual([relay.sockets.length, reviewer.info().app], [0, false], 'a reviewer in this browser needs no relay')
   reviewer.turnOff()
   const body = document.createElement('div')
-  const button = function () { body.textContent = ''; reviewer.panel(body, function () {}); return Array.from(body.querySelectorAll('button')).find(function (b) { return b.textContent === 'Let a reviewer in another app connect' }) }
+  const button = function () { body.textContent = ''; reviewer.panel(body, function () {}); return body.querySelector('button') }
+  t.equal(button().textContent, 'Enable cross-app review')
+  t.equal(body.querySelectorAll('button')[1].textContent, 'Use this browser only')
   button().click()
   t.equal(reviewer.info().on, false, 'a click of a script does not turn it on')
   press(button())
   await t.until(function () { return relay.sockets.length === 1 && relay.sockets[0].readyState === 1 }, 2000)
   t.equal(reviewer.info().app, true)
   button()
-  t.match(body.textContent, /paste it in the reviewer’s chat in the other app/)
+  t.match(body.textContent, /separate Claude or ChatGPT chat/)
   t.match(reviewer.text(), /\nhttps?:\/\/[^/]+\/app\/reviewer\.html#app-[0-9a-f]{32}\n/, 'the deployed page, as another app has no trial version')
   t.ok(!/app-[0-9a-f]{32}/.test(body.textContent + JSON.stringify((await gocoder.rounds.status()).reviewer)), 'the code is not shown, and agents do not get it')
   reviewer.turnOff()
@@ -108,7 +110,7 @@ test('a reviewer in another app reads a round and sends it back', async function
   t.stub(navigator.clipboard, 'writeText', async function (text) { code = text })
   const body = document.createElement('div')
   reviewer.panel(body, function () {})
-  press(Array.from(body.querySelectorAll('button')).find(function (b) { return b.textContent === 'Copy message for the reviewer' }))
+  press(Array.from(body.querySelectorAll('button')).find(function (b) { return b.textContent === 'Copy reviewer instructions' }))
   await t.until(function () { return code }, 2000)
   code = /#(app-[0-9a-f]{32})\n/.exec(code)[1]
   const far = reviewLink(code, name, 'reviewer')
