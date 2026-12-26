@@ -532,12 +532,104 @@ function listFiles(path, focusName) {
         row.onclick = function () { pathOpen(path + '/' + entry.name, '', false) }
         return row
     }))
+    showTrash(null) //its row is gone
     const tests = path.startsWith('home/src/') && entries.some(function (entry) { return !entry.folder && entry.name.endsWith('_test.go') }) || tsTestsIn(path) !== ''
     document.getElementById('testButton').style.display = tests ? '' : 'none'
     const index = function (name) { return entries.findIndex(function (entry) { return entry.name === name }) }
     buttonFocusIndex = index(focusName)
     if (focusName === 'main.go' && index('README.md') >= 0) buttonFocusIndex = index('README.md') //the lesson comes first
     markOpenFile()
+}
+
+//canDelete tells whether a path in the list gets a trash can: not the folders that hold all the others.
+function canDelete(path) {
+    path = trimSlashes(path)
+    return path.includes('/') && path !== 'home/src' && path !== PROJECTS && easyfs.exists('/' + path)
+}
+
+//showTrash puts the trash can at the end of a row of the list, or hides it when row is null. There is one, beside the
+//list and not in it, as the arrow keys go through the buttons there.
+function showTrash(row) {
+    const trash = document.getElementById('trashButton')
+    if (row === null || !canDelete(row.dataset.path)) {
+        trash.style.display = 'none'
+        return
+    }
+    const at = row.getBoundingClientRect(), files = document.getElementById('files').getBoundingClientRect()
+    trash.style.display = 'block'
+    trash.style.top = at.top - files.top + (at.height - trash.offsetHeight) / 2 + 'px'
+    trash.style.left = at.right - files.left - trash.offsetWidth - 2 + 'px'
+    trash.setAttribute('aria-label', 'delete ' + row.title)
+    trash.title = 'Delete ' + row.title
+    trash.dataset.path = row.dataset.path
+}
+document.addEventListener('pointerover', function (event) {
+    if (event.pointerType === 'touch' || !event.target.closest || event.target.closest('#trashButton')) return
+    showTrash(event.target.closest('#fileDirs button'))
+})
+document.addEventListener('scroll', function (event) {
+    if (event.target.id === 'fileDirs') showTrash(null)
+}, true)
+document.addEventListener('keydown', function (event) {
+    const row = event.key === 'Delete' && event.target.closest && event.target.closest('#fileDirs button')
+    if (row) askDelete(row.dataset.path)
+})
+
+//askDelete asks whether to delete a file or folder, and says how many files that are.
+function askDelete(path) {
+    path = trimSlashes(path)
+    if (!canDelete(path) || document.getElementById('deleteQuestion')) return
+    fileStore.saveEditor()
+    const folder = easyfs.stat('/' + path).isDirectory
+    const count = folder ? filesIn('/' + path).length : 1
+    const files = count.toLocaleString('en-US') + (count === 1 ? ' file' : ' files')
+    const box = document.createElement('dialog')
+    box.id = 'deleteQuestion'
+    box.setAttribute('aria-labelledby', 'deleteTitle')
+    const add = function (tag, text, parent) {
+        const element = document.createElement(tag)
+        element.textContent = text
+        parent.append(element)
+        return element
+    }
+    add('h2', 'Are you sure?', box).id = 'deleteTitle'
+    add('p', 'Delete the ' + (folder ? 'folder ' : 'file ') + path.split('/').pop() + '?', box).title = '/' + path
+    add('p', count === 0 ? 'The folder has no files in it.' : files + ' will be deleted' + (folder ? ', counting those in the folders inside.' : '.'), box).className = 'deleteCount'
+    add('p', 'This cannot be undone.', box)
+    const buttons = add('div', '', box)
+    const yes = add('button', count === 0 ? 'Delete the folder' : 'Delete ' + files, buttons)
+    const no = add('button', 'Cancel', buttons)
+    yes.type = no.type = 'button'
+    yes.id = 'deleteYes'
+    no.id = 'deleteNo'
+    no.autofocus = true
+    yes.onclick = function () {
+        box.close()
+        deletePath(path)
+    }
+    no.onclick = function () { box.close() }
+    box.onkeydown = function (event) { event.stopPropagation() } //Escape is for the question, not for the list
+    box.onclose = function () { box.remove() }
+    document.body.append(box)
+    box.showModal()
+}
+
+//deletePath deletes a file, or a folder with all that is in it, and shows what is left.
+function deletePath(path) {
+    path = trimSlashes(path)
+    if (!canDelete(path)) return
+    fileStore.saveEditor() //now, or it would make the file again
+    const shown = document.querySelector('#fileView b')
+    if (shown && (trimSlashes(shown.title) + '/').startsWith(path + '/')) closeFileView()
+    const row = [...document.querySelectorAll('#fileDirs button')].findIndex(function (row) { return row.dataset.path === path })
+    easyfs.remove('/' + path)
+    if (getPath(path) === PROJECTS) dropSupaSecrets(path)
+    fileStore.changed()
+    closeRemoved()
+    listFiles(currentPath, '')
+    const rows = document.getElementById('fileDirs').children
+    buttonFocusIndex = Math.min(Math.max(row, 0), rows.length - 1) //the keyboard goes to the next one
+    focusList()
 }
 
 //markOpenFile highlights the open file in the list: the one shown over the editor, or else the one in it.

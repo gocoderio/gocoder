@@ -67,6 +67,47 @@ test('the panel of the files closes all the way to the left, and opens again', f
   t.equal(first.offsetWidth, 200, 'open')
 })
 
+test('the trash can of a row asks first, says how many files go, and deletes only on yes', async function (t) {
+  const name = 'jstest-trash-' + Date.now().toString(36)
+  const folder = PROJECTS + '/' + name
+  const row = function (path) { return [...document.querySelectorAll('#fileDirs button')].find(function (row) { return row.dataset.path === path }) }
+  const hover = function (path) { row(path).dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })) }
+  const trash = document.querySelector('#trashButton')
+  const question = function () { return document.querySelector('#deleteQuestion') }
+  t.after(function () { if (question()) question().close(); if (easyfs.exists('/' + folder)) return gocoder.projects.remove(name) })
+  await gocoder.projects.write(name, { 'main.go': 'package main\nfunc main() {}\n', 'docs/a.txt': 'a\n', 'docs/more/b.txt': 'b\n', 'docs/more/c.txt': 'c\n' })
+
+  openWithoutReadme(folder + '/main.go')
+  t.equal(trash.style.display, 'none', 'no trash can before the mouse is on a row')
+  hover(folder + '/docs')
+  t.equal(trash.style.display, 'block')
+  t.equal(trash.dataset.path, folder + '/docs')
+  trash.click()
+  t.match(question().textContent, /Delete the folder docs\?/)
+  t.match(question().textContent, /3 files will be deleted/)
+  t.equal(document.activeElement.id, 'deleteNo', 'the keyboard is on Cancel')
+  document.querySelector('#deleteNo').click()
+  await t.until(function () { return !question() }, 1000, 'the question to close')
+  t.ok(easyfs.exists('/' + folder + '/docs/more/c.txt'), 'Cancel deletes nothing')
+
+  hover(folder + '/docs')
+  trash.click()
+  document.querySelector('#deleteYes').click()
+  t.ok(!easyfs.exists('/' + folder + '/docs'), 'the folder is gone')
+  t.ok(!row(folder + '/docs'), 'also from the list')
+  t.equal(document.querySelector('#fileName').title, folder + '/main.go', 'the open file stays')
+  await t.until(function () { return !question() }, 1000, 'the question to close')
+
+  row(folder + '/main.go').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+  t.match(question().textContent, /1 file will be deleted\./)
+  document.querySelector('#deleteYes').click()
+  t.ok(!easyfs.exists('/' + folder + '/main.go'))
+  t.equal(document.querySelector('#fileName').title, '', 'the editor is empty')
+  t.equal(editor.getValue(), '')
+
+  for (const path of ['home', 'home/src', PROJECTS]) t.ok(!canDelete(path), 'no trash can for ' + path)
+})
+
 test('the folder that is open is kept for the next load, also without an open file', async function (t) {
   const name = 'jstest-place-' + Date.now().toString(36)
   const folder = PROJECTS + '/' + name
