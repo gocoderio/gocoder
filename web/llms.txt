@@ -500,7 +500,7 @@ What is new for scripts, by the day in gocoder.version.
 - Programs cannot reach the person's computer or local network unless the person allows an address, in a card in the page or in Options. gocoder.network.ask asks them.
 - gocoder.projects.grep and gocoder.projects.read find and read parts of files. An edit whose old differs from the file only in spaces or tabs at the starts of lines is made, in the file's indentation, and edited says loose. gocoder.self.try takes files too.
 - gocoder.self.use makes a build the GoCoder of the browser, with the person's files and a backup of them, before it is deployed.
-- gocoder.self.try changes GoCoder, builds it and checks the preview in one call. A file that GoCoder has as the project does no longer counts as a change.
+- gocoder.self.try changes GoCoder, builds it and checks the preview in one call. A file that already matches the project version no longer counts as a change.
 - The page shows what a script or an agent does with gocoder as it happens, with the time each call took. Results have timing. repo.diff and self.diff with show: true show the diff in the place of the editor. WebMCP has tools for GitHub.
 - gocoder.test runs the other tests when some test files cannot load in GoCoder, and skipped says which and why. The option folder runs the tests of a package in a folder of a project.
 - GoCoder reads from and commits to GitHub itself: gocoder.github, gocoder.repo and gocoder.self.commit, with the person's GitHub sign-in, which commit.gocoder.io keeps. gocoder.repo.commit commits only the files that were edited, byte for byte. gocoder.repo.diff and gocoder.self.diff show the changed lines before a commit, and opening a repository again fetches only what changed.
