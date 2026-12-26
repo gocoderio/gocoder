@@ -20,6 +20,21 @@ test('linkSources leaves a file that is not there as it is', function (t) {
   t.equal(linkSources('nothere_xyz.go:12: bad', 'home/src/projects/none'), 'nothere_xyz.go:12: bad')
 })
 
+test('linkSources links module diagnostics only for existing files', function (t) {
+  for (const ext of ['mts', 'cts', 'cjs', 'mjs']) {
+    const file = 'jstest_module.' + ext
+    const diagnostic = '(' + file + ':12:4)'
+    easyfs.writeFile('/tmp/' + file, '')
+    try {
+      t.equal(linkSources(diagnostic, 'tmp'),
+        '(<a href="#" class="srcLink" data-file="tmp/' + file + '" data-line="12">' + file + ':12:4</a>)')
+    } finally {
+      easyfs.remove('/tmp/' + file)
+    }
+    t.equal(linkSources(diagnostic, 'tmp'), diagnostic)
+  }
+})
+
 test('linkSources links a file that is there', function (t) {
   easyfs.writeFile('/tmp/jstest_a_test.go', 'package a\n')
   try {
