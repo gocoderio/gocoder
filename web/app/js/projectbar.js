@@ -12,7 +12,7 @@
 // opens that line, when there is such a file.
 function linkSources(html, dir) {
   dir = trimSlashes(dir || '')
-  return html.replace(/(^|[\s\[(])((?:[\w.-]+\/)*[\w.-]+\.(?:go|tsx?|jsx?|[cm][jt]s|css|html|json)):(\d+)(?::(\d+))?/g, function (all, before, file, line, col) {
+  return html.replace(/(^|[\s\[(])((?:[\w.-]+\/)*(?:go\.(?:mod|work)|[\w.-]+\.(?:go|tsx?|jsx?|[cm][jt]s|css|html|json))):(\d+)(?::(\d+))?/g, function (all, before, file, line, col) {
     const path = sourcePath(file, dir)
     if (!path) return all
     return before + '<a href="#" class="srcLink" data-file="' + path + '" data-line="' + line + '">' + file + ':' + line + (col ? ':' + col : '') + '</a>'

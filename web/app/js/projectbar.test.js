@@ -35,6 +35,27 @@ test('linkSources links module diagnostics only for existing files', function (t
   }
 })
 
+test('linkSources opens only existing Go module and workspace diagnostics', function (t) {
+  const dir = 'jstest-' + crypto.randomUUID()
+  easyfs.mkdir('/tmp/' + dir)
+  try {
+    for (const name of ['go.mod', 'go.work', 'other.mod', 'other.work']) {
+      const path = dir + '/' + name
+      const diagnostic = path + ':7: error'
+      t.equal(linkSources(diagnostic, 'tmp'), diagnostic)
+      easyfs.writeFile('/tmp/' + path, '')
+      try {
+        const linked = '<a href="#" class="srcLink" data-file="tmp/' + path + '" data-line="7">' + path + ':7</a>: error'
+        t.equal(linkSources(diagnostic, 'tmp'), name.startsWith('go.') ? linked : diagnostic)
+      } finally {
+        easyfs.remove('/tmp/' + path)
+      }
+    }
+  } finally {
+    easyfs.remove('/tmp/' + dir)
+  }
+})
+
 test('linkSources links a file that is there', function (t) {
   easyfs.writeFile('/tmp/jstest_a_test.go', 'package a\n')
   try {
