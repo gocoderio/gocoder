@@ -53,3 +53,41 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
   showReadmeOfRun()
   t.ok(!shows(), 'a folder without a README shows none on Run')
 })
+
+test('the panel of the files closes all the way to the left, and opens again', function (t) {
+  const first = document.getElementById('first')
+  t.after(showFiles)
+  panelDragged = true
+  first.style.width = '300px'
+  closeNavigation()
+  t.ok(first.offsetWidth <= 5, 'closed, not ' + first.offsetWidth + ' wide')
+  restoreLayout()
+  t.ok(first.offsetWidth <= 5, 'still closed after restoreLayout')
+  showFiles()
+  t.equal(first.offsetWidth, 200, 'open')
+})
+
+test('the folder that is open is kept for the next load, also without an open file', async function (t) {
+  const name = 'jstest-place-' + Date.now().toString(36)
+  const folder = PROJECTS + '/' + name
+  t.after(function () { return gocoder.projects.remove(name) })
+  await gocoder.projects.write(name, { 'README.md': '# Read me\n', 'main.go': 'package main\nfunc main() {}\n', 'docs/a.txt': 'a\n' })
+
+  pathOpen(folder + '/docs')
+  t.deepEqual(fileStore.whatIsOpen(), { path: '', folder: folder + '/docs' }, 'a folder without an open file')
+  const place = fileStore.placeOf(fileStore.whatIsOpen())
+  pathOpen(folder)
+  openWithoutReadme(place.path, place.folder)
+  t.equal(trimSlashes(currentPath), folder + '/docs')
+  t.equal(document.querySelector('#fileName').title, '')
+  t.equal(document.querySelector('#fileName').textContent, '', 'no name of a file after the folder')
+  t.equal(document.querySelector('#readme').style.display, 'none')
+
+  openWithoutReadme(folder + '/docs/a.txt', folder)
+  t.deepEqual(fileStore.whatIsOpen(), { path: folder + '/docs/a.txt', folder: folder }, 'a file of a folder in it')
+
+  t.deepEqual(fileStore.placeOf({ path: folder + '/gone.go', folder: folder }), { path: '', folder: folder }, 'the file is gone')
+  t.deepEqual(fileStore.placeOf({ path: folder + '/main.go' }), { path: folder + '/main.go', folder: folder }, 'saved by an earlier version')
+  t.equal(fileStore.placeOf({ path: '', folder: folder + '/gone' }), null)
+  t.equal(fileStore.placeOf({ path: '', folder: '' }), null)
+})

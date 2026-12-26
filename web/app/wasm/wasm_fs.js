@@ -80,12 +80,14 @@ function hasReadme(folder) {
 }
 
 // openWithoutReadme opens a file in the editor with the list of files beside it, as when the page loads:
-// a README opens only on Run, or when its folder is clicked.
-function openWithoutReadme(file) {
+// a README opens only on Run, or when its folder is clicked. folder is the one to list, when it is not that
+// of the file. file can be '': then only the folder opens.
+function openWithoutReadme(file, folder) {
     file = trimSlashes(file)
     showFiles()
-    makeFileNavigation(getPath(file), '')
-    openInEditor(file)
+    makeFileNavigation(folder || getPath(file), '')
+    if (file !== '') openInEditor(file)
+    else document.querySelector('#fileName').textContent = '' //the page starts with the name main.go there
     markOpenFile()
     fileStore.changed()
 }
@@ -400,6 +402,13 @@ function showNavigation(){
     panelDragged = false
     const lesson = document.querySelector("#readme").style.display == 'block'
     first.style.width = lesson ? "max(32%, 230px)" : "200px"
+}
+
+//closeNavigation closes the left panel, with its slider all the way to the left, as the page does when it has loaded.
+function closeNavigation(){
+    panelDragged = false
+    document.getElementById("first").style.width = '0px'
+    document.getElementById("second").style.width = '' //the rest of the window
 }
 
 function getPath(fileName){

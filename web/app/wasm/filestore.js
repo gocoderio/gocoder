@@ -110,7 +110,8 @@ const fileStore = (function () {
     const add = [...apiFolders].filter(function ([path, run]) { return apiStored.get(path) !== run })
     const drop = [...apiStored.keys()].filter(function (path) { return !apiFolders.has(path) })
     const changes = put.size + remove.size + add.length + drop.length
-    const open = JSON.stringify(whatIsOpen())
+    const place = whatIsOpen()
+    const open = place.path === '' && place.folder === '' ? openSaved : JSON.stringify(place) // nothing is open while the page loads
     if (changes > 0 || open !== openSaved) {
       try {
         if (!db) throw new Error('this browser does not let the page save files')
@@ -173,6 +174,8 @@ const fileStore = (function () {
   window.addEventListener('pagehide', function () {
     try {
       const view = Object.assign(whatIsOpen(), { at: Date.now() })
+      if (view.path === '' && view.folder === '') return // still loading: what was saved before stays
+      view.address = importPending ? '' : location.hash // whose module this place belongs to: see index.html
       if (typeof editor !== 'undefined') {
         view.top = editor.getScrollInfo().top
         view.cursor = editor.getCursor()
@@ -190,10 +193,10 @@ const fileStore = (function () {
       return null
     }
   }
-  // putBackView puts the editor and the list where they were, once the file is open again.
+  // putBackView puts the editor and the list where they were, once the folder and its file are open again.
   function putBackView(view, tries) {
     tries = tries || 0
-    if (document.querySelector('#fileName').title.replace(/^\//, '') !== view.path.replace(/^\//, '')) {
+    if (document.querySelector('#fileName').title.replace(/^\//, '') !== view.path.replace(/^\//, '') || trimSlashes(currentPath) !== view.folder) {
       if (tries < 60) setTimeout(function () { putBackView(view, tries + 1) }, 100)
       else document.documentElement.classList.remove('restoring')
       return
@@ -203,14 +206,23 @@ const fileStore = (function () {
       if (typeof view.top === 'number') editor.scrollTo(null, view.top)
       const list = document.querySelector('#fileDirs')
       if (list && typeof view.listTop === 'number') list.scrollTop = view.listTop
-      if (typeof restoreLayout === 'function') restoreLayout() // the sliders too: see index.html
+      if (typeof restoreLayout === 'function') restoreLayout() // the slider above the output too: see index.html
       // The panels are shown again once all is in place: see the head of index.html.
       requestAnimationFrame(function () { document.documentElement.classList.remove('restoring') })
     } catch (err) {}
   }
 
   function whatIsOpen() {
-    return { path: document.querySelector('#fileName').title }
+    return { path: document.querySelector('#fileName').title, folder: trimSlashes(currentPath) }
+  }
+
+  // placeOf gives what of a saved place is still there: { path, folder }, with path '' when no file was
+  // open or it is gone, or null when nothing is left. An earlier version saved no folder.
+  function placeOf(saved) {
+    const path = saved.path && easyfs.exists('/' + trimSlashes(saved.path)) ? saved.path : ''
+    const isFolder = function (folder) { return Boolean(folder) && easyfs.exists('/' + folder) && easyfs.stat('/' + folder).isDirectory }
+    const folder = [saved.folder, getPath(trimSlashes(saved.path || ''))].find(isFolder)
+    return folder ? { path: path, folder: folder } : null
   }
 
   // copy puts all that the database from has in the database to, in place of what it had.
@@ -259,7 +271,8 @@ const fileStore = (function () {
       paused = true
     },
 
-    // start resolves to what was open when the page was last used: { path }, or null.
+    // start resolves to what was open when the page was last used: { path, folder, address }, or null.
+    // address, the part of the page's address after #, is only there when that was within a day.
     start: async function () {
       if (base === null) {
         base = new Map()
@@ -299,15 +312,15 @@ const fileStore = (function () {
         }
         if (state) {
           openSaved = state
-          open = JSON.parse(state)
-          if (!open.path || !easyfs.exists('/' + open.path)) open = null
+          open = placeOf(JSON.parse(state))
         }
         // What was open when the page went away, also when no file changed after it was opened, and
         // where the editor was in it.
         const view = lastView()
-        if (view && view.path && easyfs.exists('/' + view.path)) {
-          open = { path: view.path }
-          setTimeout(function () { putBackView(view) }, 0)
+        const place = view && placeOf(view)
+        if (place) {
+          open = Object.assign(place, { address: view.address })
+          setTimeout(function () { putBackView(Object.assign({}, view, place)) }, 0)
         }
       } catch (err) {
         db = null // go on without saving; showState says so after the first change
@@ -334,6 +347,8 @@ const fileStore = (function () {
     saveEditor: saveEditor,
 
     save: save,
+    whatIsOpen: whatIsOpen,
+    placeOf: placeOf,
 
     // problem returns why the last save failed, or ''.
     problem: function () { return failure ? failure.message : '' },
