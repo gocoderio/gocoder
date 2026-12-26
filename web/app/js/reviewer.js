@@ -47,7 +47,7 @@ const reviewer = (function () {
   const asks = function () { try { return localStorage.getItem(ASK) === 'yes' } catch (err) { return true } }
   // What decides who may commit: the person approves changes to it. FILES is all that has some of it, for where
   // only the names of files are known.
-  const FILES = /^(web\/app\/js\/(reviewer|reviewclient|reviewproto|rounds|github|projects|self)\.js|commit\/.*)$/
+  const FILES = /^(web\/app\/reviewer\.html|web\/app\/js\/(reviewer|reviewclient|reviewproto|rounds|github|projects|self)\.js|commit\/.*)$/
   const MARK = /^\s*\/\/ rules: (start|end)\s*$/
   // Outside the marks too: a line that asks for the person's yes, or gives something of the rules another meaning.
   const RULE_LINE = new RegExp('\\b(approving|personCommits|planGate)\\b|js/(reviewer|reviewclient|reviewproto|rounds|github|projects|self)\\.js|' +
@@ -171,7 +171,7 @@ const reviewer = (function () {
   // the whole texts, by name: a diff could be written so that it looks like something else.
   function ruleFiles(files, before, after) {
     return files.filter(function (f) {
-      if (f.startsWith('commit/') || marked(before[f]) !== marked(after[f])) return true
+      if (f === 'web/app/reviewer.html' || f.startsWith('commit/') || marked(before[f]) !== marked(after[f])) return true
       return /\.(js|html)$/.test(f) && !/\.test\.js$/.test(f) && otherLines(before[f], after[f])
     })
   }
@@ -622,7 +622,20 @@ const reviewer = (function () {
       button('Let a second chat review', function () { turnOn(); again() })
       return
     }
-    add('div', state.heard ? 'A second chat reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Paste this text in a new chat of the Claude app, once. That chat then reviews the changes of all your other chats.')
+    add('div', state.heard ? 'A second chat reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Using the Claude script fallback? Paste this text in a new chat of the Claude app once. That chat then reviews the changes of all your other chats.')
+    add('p', 'For WebMCP, open a separate tab in this browser. Paste the code there and give only the independent reviewer access to that tab.')
+    const link = add('a', 'Open WebMCP reviewer')
+    link.href = new URL('reviewer.html', location.href).href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    button('Copy reviewer code', async function (b) {
+      try {
+        await navigator.clipboard.writeText(state.code)
+        b.textContent = 'Copied'
+      } catch (error) {
+        b.textContent = 'Clipboard unavailable. Allow clipboard access and retry.'
+      }
+    })
     const said = (state.said || []).slice().reverse()
     if (said.length > 0) {
       const messages = add('div', '')

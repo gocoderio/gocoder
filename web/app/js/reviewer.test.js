@@ -34,6 +34,29 @@ async function openRound(t, file, more) {
   return o
 }
 
+test('WebMCP reviewer requires pairing and a current review before committing', async function (t) {
+  const o = await openRound(t, 'a.js')
+  let paired = false
+  const tools = reviewerTools(() => paired ? window.review : null)
+  const call = (name, input) => tools.find(tool => tool.name === 'review_' + name).execute(input)
+  t.equal((await call('status')).error.kind, 'pairing')
+  paired = true
+  const status = await call('status')
+  t.ok(status.ready)
+  const round = status.round.id
+  const note = 'The change matches the approved plan.'
+  t.equal((await call('approve', { round: 'stale', note })).error.kind, 'changed')
+  t.equal((await call('approve', { round, note: ' ' })).error.kind, 'input')
+  t.equal((await call('approve', { round, note })).error.kind, 'changed')
+  t.equal(o.commits.length, 0)
+  t.match((await call('diff')).diff, /\+b/)
+  const result = await call('approve', { round, note })
+  t.ok(result.ok, JSON.stringify(result))
+  t.equal(o.commits.length, 1)
+  t.ok(o.ran > 0)
+  t.deepEqual(reviewer.ruleFiles(['web/app/reviewer.html'], {}, {}), ['web/app/reviewer.html'])
+})
+
 test('a second chat reads a round, and its approval commits once the tests pass, with its note', async function (t) {
   const o = await openRound(t, 'a.js')
   t.match(document.querySelector('.rvBar').textContent, /Leave this one to me/)

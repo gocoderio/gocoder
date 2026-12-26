@@ -1,0 +1,24 @@
+<!doctype html>
+<html data-gocoder-reviewer lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>GoCoder reviewer</title>
+<style>body{font:17px/1.55 system-ui;color:#18302b;background:#f6f8f6;margin:10vh auto;padding:1.5rem;max-width:36rem}main{background:white;padding:2rem;border:1px solid #ccd8d0;border-radius:12px}h1{margin:0;font-size:1.6rem}input,button{font:inherit;padding:.6rem;border:1px solid #84978e;border-radius:6px}input{width:100%;box-sizing:border-box;margin:.4rem 0 1rem}button{background:#246343;color:white}output{display:block;margin-top:1rem}</style>
+</head>
+<body>
+<main>
+<h1>GoCoder reviewer</h1>
+<p>Keep the editor open in this browser. Pair this tab only with the independent reviewer. Approving a review can commit to GitHub.</p>
+<form id="pair">
+<label>Reviewer code from Rounds<input type="password" autocomplete="off" required pattern="[0-9a-f]{32}" id="code">
+</label>
+<button type="submit" disabled>Connect reviewer</button>
+</form>
+<output id="notice" role="status">Checking WebMCP support…</output>
+</main>
+<script src="js/reviewclient.js">
+</script>
+</body>
+</html>

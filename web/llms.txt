@@ -286,6 +286,18 @@ An agent that changes a project for a person works in rounds, which the person s
 A project from GitHub gets the button Deploy when it has a GitHub Actions workflow, in .github/workflows, that starts at push to branches deploy/<name>, such as deploy/test or deploy/production. It works for any host: the workflow does the deploy, with keys in the repository's settings on GitHub. The person clicks Deploy, sees which commits go out in a window of commit.gocoder.io, and says yes there: that moves the branch. An agent cannot do that, and a commit to a branch deploy/... is refused: tell the person that it is ready. A comment in the workflow such as "# deploy/test https://test.example.com, from the branch dev" says the site, and which branch goes out: without it, that is the branch that the project was opened from. The GitHub App may not change workflows, so the person adds that file on GitHub. An example is in commit/README.md of github.com/gocoderio/gocoder.
 ### A second chat that reviews
 
+For WebMCP, enable the second chat in Rounds and choose Open WebMCP reviewer.
+Keep both tabs open in the same browser profile. The person copies the reviewer
+code from Rounds into the reviewer page only. Never put it in a URL or chat.
+Give the paired tab to a separate reviewer agent. It can call review_status or
+review_wait, inspect review_diff (follow offsets through every file), use
+review_read, review_grep, review_uses and review_touched for context, and run
+review_test. Repeat while tests are running. Use review_send_back with a note
+for changes or review_approve with the current round.id as round and a reason
+as note. Approval can commit to GitHub. The editor enforces the existing rules
+and test checks. Keep polling for outcomes. Reloading requires pairing again.
+
+
 The person can let another chat review the rounds, of GoCoder itself and of projects from GitHub: Rounds, Let a second chat review, gives a text to paste there. gocoder.rounds.status() then has reviewer: { on: true, heard }. For the agent that makes the changes nothing is different: review, then answer. An answer of the second chat has by: "reviewer" and its note.
 - The person sets it up once, and it reviews the rounds of every chat, in every tab with GoCoder open in the same browser, the one that waits the longest first. Reviews that only the person can answer do not keep it from the others.
 - To work on several projects at once, give each chat one project, and a tab of GoCoder of its own in the same browser. A new chat or project needs nothing from the second chat: its rounds join the others. Keep a tab open until its round is committed, as the second chat reads the files from it.

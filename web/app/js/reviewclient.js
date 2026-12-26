@@ -67,4 +67,79 @@ function reviewClient(code, name) {
   }
   return 'ready: await review.status()'
 }
+
+function reviewerTools(client) {
+  const str = { type: 'string' }, num = { type: 'integer', minimum: 0 }
+  const tools = []
+  function add(name, description, properties, required, run) {
+    tools.push({ name: 'review_' + name, description,
+      inputSchema: { type: 'object', properties, required, additionalProperties: false },
+      async execute(input = {}) {
+        try {
+          const r = client()
+          if (!r) return { ok: false, error: { kind: 'pairing', message: 'Ask the person to pair this reviewer tab in Rounds.' } }
+          if (required.some(k => typeof input[k] !== 'string' || !input[k].trim())) return { ok: false, error: { kind: 'input', message: 'Required: ' + required.join(', ') } }
+          return await run(r, input)
+        } catch (e) { return { ok: false, error: { kind: 'review', message: String(e.message || e) } } }
+      } })
+  }
+  add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
+  add('wait', 'Wait briefly for a review or the outcome of an approval.', {}, [], r => r.wait())
+  add('diff', 'List changes. Read each full diff, passing its next offset as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
+  add('read', 'Read numbered source lines for the pending review.', { file: str, first: num, last: num }, ['file'], (r, i) => r.read(i.file, { lines: [i.first || 1, i.last || (i.first || 1) + 199] }))
+  add('grep', 'Search the project under review by regular expression.', { pattern: str }, ['pattern'], (r, i) => r.grep(i.pattern))
+  add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
+  add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
+  add('test', 'Run reviewer tests. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
+  add('send_back', 'Return this round for changes with specific feedback.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
+  add('approve', 'Approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
+    const s = await r.status()
+    if (!s.ok || !s.ready || !s.round || s.round.id !== i.round) return { ok: false, error: { kind: 'changed', message: 'Check review_status and read the current changes again.' } }
+    return r.approve(i.note)
+  })
+  return tools
+}
+
+if (document.documentElement.hasAttribute('data-gocoder-reviewer') && location.pathname.endsWith('/reviewer.html')) {
+  ;(async function () {
+    const form = document.querySelector('#pair')
+    const notice = document.querySelector('#notice')
+    const field = document.querySelector('#code')
+    form.addEventListener('submit', event => event.preventDefault())
+    if (window.top !== window || !document.modelContext?.registerTool) {
+      notice.textContent = 'Open this page in its own tab in a WebMCP browser.'
+      return
+    }
+    const controller = new AbortController()
+    let paired = false
+    try {
+      const tools = reviewerTools(() => paired ? window.review : null)
+      for (const tool of tools) await document.modelContext.registerTool(tool, { signal: controller.signal })
+    } catch (error) {
+      controller.abort()
+      notice.textContent = 'Could not register the reviewer tools. Reload to retry.'
+      return
+    }
+    notice.textContent = 'Ready to pair. Do not paste the code into a chat.'
+    const button = form.querySelector('button')
+    button.disabled = false
+    form.addEventListener('submit', async event => {
+      if (!event.isTrusted || button.disabled || !form.reportValidity()) return
+      button.disabled = true
+      notice.textContent = 'Waiting for GoCoder…'
+      try {
+        reviewClient(field.value, 'gocoder-review')
+        field.value = ''
+        const status = await window.review.status()
+        if (!status.ok) throw new Error('Pairing failed')
+        paired = true
+        form.hidden = true
+        notice.textContent = 'Connected. The reviewer can now call review_status and review_diff. Close this tab to disconnect.'
+      } catch (error) {
+        field.value = ''
+        notice.textContent = 'Could not connect. Check Rounds in the editor, then reload this tab to retry.'
+      }
+    })
+  })()
+}
 // rules: end
