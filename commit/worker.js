@@ -5,6 +5,8 @@
 // codes, no addresses. See README.md.
 
 import page from './page.html'
+import { relay } from './relay.js'
+export { Relay } from './relay.js' // the way to a reviewer in another app: apart from the sign-in, and without its secrets
 
 export default {
   async fetch(request, env) {
@@ -13,6 +15,7 @@ export default {
       return swap(request, env, url)
     }
     if (request.method === 'POST' && url.pathname === '/api/check') return check(request, env, url)
+    if (request.method === 'GET' && url.pathname.startsWith('/relay/')) return relay(request, { RELAY: env.RELAY, RELAY_LIMIT: env.RELAY_LIMIT }, url, parents(env))
     if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
       return showPage(env)
     }

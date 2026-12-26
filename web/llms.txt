@@ -291,6 +291,12 @@ A project from GitHub gets the button Deploy when it has a GitHub Actions workfl
 For WebMCP, enable the second chat in Rounds and choose Open WebMCP reviewer.
 Keep both tabs open in the same browser profile. The person copies the reviewer
 code from Rounds into the reviewer page only. Never put it in a URL or chat.
+For a reviewer in another app, such as ChatGPT while GoCoder is open in Claude, the
+person chooses Let a reviewer in another app connect in Rounds. They open the reviewer
+page in the browser of that app, and paste that code there. All review tools work the
+same, and GoCoder has to stay open. The messages go through commit.gocoder.io, encrypted
+with a key made from the code. rounds.status().reviewer.app is true then. Never turn this
+on for the person: that code works outside their browser.
 Give the paired tab to a separate reviewer agent. It can call review_status or
 review_wait. While active, repeat review_wait({timeout: 3000}) after timedOut.
 Use up to 25000 ms only on concurrent hosts. Zero requests one status check.
@@ -415,6 +421,7 @@ What is new for scripts, by the day in gocoder.version.
 ### 2026-12-25
 - One second chat, set up once, reviews the rounds of all tabs of GoCoder. A round belongs to the tab that made it, and gocoder.rounds.start gives error.kind busy while one is open there: it ended that of another chat before.
 - gocoder.rounds.answer gives lookAgain, the seconds after which to look again, while there is no answer. review.status() gives it to a second chat.
+- A reviewer in the browser of another app, such as ChatGPT, can connect: Rounds, Let a reviewer in another app connect.
 - The buttons of a review and of a plan show in a low window too.
 - gocoder.rounds.plan, review and finish need wake, how the agent comes back if it stops, when they show something that waits. An agent that is late to look for the answer is shown to the person, and told.
 - The messages of a second chat are in Rounds, and in gocoder.rounds.status() as reviewer.said.

@@ -5,6 +5,11 @@
   "compatibility_date": "2026-12-01",
   "routes": [{ "pattern": "commit.gocoder.io", "custom_domain": true }],
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  // The relay for a reviewer in another app (relay.js). It stores nothing.
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
+  // New connections to the relay in a minute, for one IP address.
+  "ratelimits": [{ "name": "RELAY_LIMIT", "namespace_id": "20261225", "simple": { "limit": 60, "period": 60 } }],
   "vars": {
     // The GitHub App's client ID, and the address where a person installs it on a repository.
     "GITHUB_CLIENT_ID": "Iv23li0FoHqqN37mcJg9",

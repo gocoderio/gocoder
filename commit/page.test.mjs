@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash, webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { LIMITS, Relay, relay } from './relay.js'
 
 const script = /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(readFileSync(new URL('page.html', import.meta.url), 'utf8'))[1]
   .replace('{{CHECK}}', '').replace('{{CLIENT_ID}}', 'client').replace('{{APP_URL}}', 'https://github.com/apps/x').replace('{{PARENTS}}', '["https://gocoder.io"]')
@@ -465,7 +466,7 @@ test('with a Turnstile key a deploy waits for the check of Cloudflare, and the s
 })
 
 test('the server asks Cloudflare about the check, for this site and a deploy only', async () => {
-  const source = readFileSync(new URL('worker.js', import.meta.url), 'utf8').replace("import page from './page.html'", "const page = '{{CHECK}}'")
+  const source = readFileSync(new URL('worker.js', import.meta.url), 'utf8').replace("import page from './page.html'", "const page = '{{CHECK}}'").replaceAll("'./relay.js'", "'" + new URL('relay.js', import.meta.url).href + "'")
   const worker = (await import('data:text/javascript,' + encodeURIComponent(source))).default
   const env = { TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET: 'x', PARENTS: 'https://gocoder.io' }
   const good = { success: true, hostname: 'commit.gocoder.io', action: 'deploy' }
@@ -487,6 +488,68 @@ test('the server asks Cloudflare about the check, for this site and a deploy onl
   assert.match((await page()).headers.get('Content-Security-Policy'), /script-src 'nonce-\w+' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges/)
   assert.doesNotMatch((await page({ TURNSTILE_SITE_KEY: '' })).headers.get('Content-Security-Policy'), /cloudflare/)
   assert.equal(await (await page()).text(), 'site-key')
+})
+
+// sides has a Relay with stand-ins for Cloudflare's sockets.
+function sides() {
+  const open = []
+  const ctx = { setWebSocketAutoResponse() {}, getWebSockets: (tag) => open.filter((s) => s.tag === tag && !s.closed), acceptWebSocket: (s, tags) => { s.tag = tags[0]; open.push(s) } }
+  globalThis.WebSocketRequestResponsePair = class {}
+  const relay = new Relay(ctx)
+  const connect = (side) => {
+    const s = { got: [], closed: 0, send: (m) => s.got.push(m), close: (code) => { s.closed = code }, serializeAttachment: (a) => { s.kept = structuredClone(a) }, deserializeAttachment: () => structuredClone(s.kept) }
+    globalThis.WebSocketPair = class { constructor() { this[0] = {}; this[1] = s } }
+    const real = globalThis.Response
+    globalThis.Response = class { constructor(body, init) { this.status = init.status } } // Node has no status 101
+    try { assert.equal(relay.fetch(new Request('https://commit.gocoder.io/relay/x?side=' + side)).status, 101) } finally { globalThis.Response = real }
+    return s
+  }
+  return { relay, connect }
+}
+
+test('the relay passes a message to the other side only, and the newest of a side is the one', () => {
+  const { relay, connect } = sides()
+  const editor = connect('editor'), first = connect('reviewer')
+  relay.webSocketMessage(editor, 'one')
+  assert.deepEqual([editor.got, first.got], [[], ['one']])
+  const second = connect('reviewer')
+  assert.equal(first.closed, 4000)
+  relay.webSocketMessage(editor, 'two')
+  relay.webSocketMessage(second, 'three')
+  assert.deepEqual([editor.got, first.got, second.got], [['three'], ['one'], ['two']])
+})
+
+test('the relay ends a side that sends too much', () => {
+  const { relay, connect } = sides()
+  const editor = connect('editor')
+  let from = connect('reviewer')
+  relay.webSocketMessage(from, 'x'.repeat(LIMITS.characters + 1))
+  assert.equal(from.closed, 1009)
+  from = connect('reviewer')
+  relay.webSocketMessage(from, new ArrayBuffer(1))
+  assert.equal(from.closed, 1009)
+  from = connect('reviewer')
+  for (let i = 0; i <= LIMITS.messages; i++) relay.webSocketMessage(from, 'x')
+  assert.deepEqual([from.closed, editor.got.length], [1008, LIMITS.messages])
+})
+
+test('only a page of GoCoder gets to the relay, at an address of a code, and it gets no secret', async () => {
+  const asked = []
+  const env = { RELAY: { idFromName: (name) => name, get: (id) => ({ fetch: async () => { asked.push(id); return Response.json({}) } }) }, RELAY_LIMIT: { limit: async () => ({ success: busy === false }) } }
+  let busy = false
+  const room = 'a'.repeat(64)
+  const call = async (path, headers) => (await relay({ headers: new Headers(headers) }, env, new URL('https://commit.gocoder.io' + path), ['https://gocoder.io'])).status
+  const good = { Origin: 'https://gocoder.io', Upgrade: 'websocket' }
+  assert.equal(await call('/relay/' + room + '?side=editor', good), 200)
+  assert.deepEqual(asked, [room])
+  for (const path of ['/relay/abc?side=editor', '/relay/' + room, '/relay/' + room + '?side=other', '/relay/' + room + '/x?side=editor']) assert.equal(await call(path, good), 404, path)
+  assert.equal(await call('/relay/' + room + '?side=editor', { ...good, Origin: 'https://example.com' }), 403)
+  assert.equal(await call('/relay/' + room + '?side=editor', { Upgrade: 'websocket' }), 403)
+  assert.equal(await call('/relay/' + room + '?side=editor', { Origin: good.Origin }), 426)
+  busy = true
+  assert.equal(await call('/relay/' + room + '?side=editor', good), 429)
+  assert.equal(asked.length, 1)
+  assert.match(readFileSync(new URL('worker.js', import.meta.url), 'utf8'), /return relay\(request, \{ RELAY: env\.RELAY, RELAY_LIMIT: env\.RELAY_LIMIT \}, /)
 })
 
 test('a deploy to production takes one click more', async () => {

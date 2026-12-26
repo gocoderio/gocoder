@@ -24,6 +24,13 @@ storage, and does the calls to GitHub itself.
 One Worker and one GitHub App serve everyone. Each person signs in with their own GitHub account, and can
 only commit where they have write access and the app is installed.
 
+- `relay.js`: passes the messages between GoCoder in the browser of one app, such as Claude, and its reviewer page in
+  that of another, such as ChatGPT (`web/app/js/reviewlink.js`). Both sides encrypt them with a key made from the
+  reviewer code, which never comes here. The relay cannot read or change them. It sees their size and time, and
+  the addresses of both sides, and keeps and logs nothing. Each code has a Durable Object of its own, with at most one
+  connection for each side. When the free allowance of a day is used up, reviewers in another app cannot connect until the
+  next day; the sign-in and the commits go on.
+
 ## Set it up
 
 1. Make a GitHub App (GitHub: Settings, Developer settings, GitHub Apps, New GitHub App), owned by

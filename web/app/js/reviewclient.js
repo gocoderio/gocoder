@@ -179,7 +179,12 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
       if (!event.isTrusted || button.disabled || !form.reportValidity()) return
       button.disabled = true
       notice.textContent = 'Waiting for GoCoder…'
+      let link = null
       try {
+        if (appCode(field.value)) link = reviewLink(field.value, 'gocoder-review', 'reviewer', function (now) { // GoCoder is in another app
+          if (!paired) return
+          notice.textContent = now === 'on' ? 'Connected. Check the current queue.' : now === 'replaced' ? 'Another page uses this code now. Reload this tab to connect here again.' : 'The connection was lost. Connecting again…'
+        })
         reviewClient(field.value, 'gocoder-review', function () {
         if (!paired) return
         document.title = 'Review requested · GoCoder'
@@ -192,6 +197,7 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
         form.hidden = true
         notice.textContent = webMCP ? 'Connected. Check review_status for reviews.' : 'Connected. Call window.review.status() for reviews.'
       } catch (error) {
+        if (link) link.close()
         field.value = ''
         notice.textContent = 'Could not connect. Check Rounds in the editor, then reload this tab to retry.'
       }

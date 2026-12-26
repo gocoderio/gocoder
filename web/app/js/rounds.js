@@ -436,7 +436,7 @@ const rounds = (function () {
   // rules: start
   // rulesBox warns that a plan or a review changes who may approve and commit, or gives null. found is what the
   // diff says of it. A plan has no diff: then it warns of what is nothing but rules, and showPlan says the rest.
-  const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|proto)\.js)$/
+  const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|link|proto)\.js)$/
   function rulesBox(files, found, plan) {
     const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, plan ? files.filter(function (f) { return ALL_RULES.test(f) }) : found)
     if (rules.length === 0) return null

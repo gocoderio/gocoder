@@ -47,11 +47,11 @@ const reviewer = (function () {
   const asks = function () { try { return localStorage.getItem(ASK) === 'yes' } catch (err) { return true } }
   // What decides who may commit: the person approves changes to it. FILES is all that has some of it, for where
   // only the names of files are known.
-  const FILES = /^(web\/app\/reviewer\.html|web\/app\/js\/(reviewer|reviewclient|reviewproto|rounds|github|projects|self)\.js|commit\/.*)$/
+  const FILES = /^(web\/app\/reviewer\.html|web\/app\/js\/(reviewer|reviewclient|reviewlink|reviewproto|rounds|github|projects|self)\.js|commit\/.*)$/
   const MARK = /^\s*\/\/ rules: (start|end)\s*$/
   // Outside the marks too: a line that asks for the person's yes, or gives something of the rules another meaning.
-  const RULE_LINE = new RegExp('\\b(approving|personCommits|planGate)\\b|js/(reviewer|reviewclient|reviewproto|rounds|github|projects|self)\\.js|' +
-    ['\\b(?:function|const|let|var|class)\\s+(NAMES)\\b', '\\b(NAMES)(\\s*\\.\\s*\\w+|\\[[^\\]]*\\])*\\s*=(?![=>])'].join('|').replaceAll('NAMES', 'reviewer|reviewClient|reviewProto|rounds|diffSelf|diffOf|commitSelf|selfBase|keepSelfBase|selfFiles|changedFrom'))
+  const RULE_LINE = new RegExp('\\b(approving|personCommits|planGate)\\b|js/(reviewer|reviewclient|reviewlink|reviewproto|rounds|github|projects|self)\\.js|' +
+    ['\\b(?:function|const|let|var|class)\\s+(NAMES)\\b', '\\b(NAMES)(\\s*\\.\\s*\\w+|\\[[^\\]]*\\])*\\s*=(?![=>])'].join('|').replaceAll('NAMES', 'reviewer|reviewClient|reviewLink|reviewProto|rounds|diffSelf|diffOf|commitSelf|selfBase|keepSelfBase|selfFiles|changedFrom'))
 
   // A frame of this tab, such as that of the tests, and a preview with files of its own do not touch it.
   const ownTab = window.top === window
@@ -68,6 +68,7 @@ const reviewer = (function () {
   // again, and activity { key, words } what it did last, of the review with that key.
   let state = null
   let channel = null
+  let link = null    // to a reviewer in another app, when the code is for one: { code, state, close }, see js/reviewlink.js
   let tested = null  // { version, result }: the tests of the changes as they are
   let testing = null // the promise of the tests that run
   const replies = new Map() // the questions that came, by their ids, with the promise of the answer: { at, result }
@@ -120,7 +121,28 @@ const reviewer = (function () {
     } catch (err) { return false } // polling and the host handoff still work
   }
 
+  // relink makes the way to a reviewer in another app, or ends it, as the code is now. One tab has it for all, which the
+  // lock gives to the next one when it closes: that tab passes what the others answer.
+  function relink(name) {
+    const code = state && appCode(state.code) ? state.code : ''
+    if (link && link.code === code) return
+    if (link) link.close()
+    link = null
+    if (!code) return
+    const mine = link = { code: code, state: 'connecting', stop: null, close: function () { mine.over = true; if (mine.stop) mine.stop() } }
+    const hold = function () {
+      if (mine.over) return
+      return new Promise(function (resolve) {
+        const made = reviewLink(code, name || CHANNEL, 'editor', function (now) { mine.state = now; rounds.redraw() })
+        mine.stop = function () { made.close(); resolve() }
+      })
+    }
+    if (SHARED && navigator.locks) navigator.locks.request('gocoder-link', hold).catch(function () {})
+    else hold()
+  }
+
   function listen(name) {
+    relink(name)
     if (channel) channel.close()
     channel = new BroadcastChannel(name || CHANNEL)
     const mine = channel
@@ -584,18 +606,20 @@ const reviewer = (function () {
     return result || { ok: true, running: true, hint: 'The tests run. review.wait() and review.status() say how it ended, in lastAnswer and round.' }
   }
 
-  function turnOn(name) {
+  // app is for a reviewer in another app: then its code works outside this browser too, so only a click of the person does that.
+  function turnOn(name, app) {
     keep(null)
     replies.clear()
     got = { version: '', files: new Map() }
     tested = testing = null
-    keep({ code: hex(crypto.getRandomValues(new Uint8Array(16)).buffer), session: '', heard: 0 })
+    keep({ code: (app === true ? APP_CODE : '') + hex(crypto.getRandomValues(new Uint8Array(16)).buffer), session: '', heard: 0 })
     listen(name)
   }
   function turnOff() {
     if (channel) channel.close()
     channel = null
     keep(null)
+    relink()
   }
 
   // rules: end
@@ -638,14 +662,21 @@ const reviewer = (function () {
     if (!state) {
       add('div', 'A second chat can review the changes to GoCoder and to your projects from GitHub, and commit those that it approves to test, or another branch to work on. Small fixes to GoCoder, and all plans in your other projects, then go ahead without asking you, which you can turn off here. You still approve the other plans, and do each merge and deploy.')
       button('Let a second chat review', function () { turnOn(); again() })
+      add('div', 'For a chat in the browser of another app, such as ChatGPT while GoCoder is open in Claude: its code works from anywhere, so give it to nobody else. The messages go through commit.gocoder.io, which cannot read them.')
+      button('Let a reviewer in another app connect', function () { turnOn(undefined, true); again() })
       return
     }
-    add('div', state.heard ? 'A second chat reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Waiting for the reviewer to connect.')
-    add('p', 'Open the reviewer in the independent chat’s browser tab. Copy the code below and paste it into that page. Keep the code out of chat.')
-    const link = add('a', 'Open WebMCP reviewer')
-    link.href = new URL('reviewer.html', location.href).href
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
+    add('div', state.heard ? 'A second chat' + (link ? ' in another app' : '') + ' reviews the changes of every chat, in all tabs of GoCoder in this browser. It was last here at ' + clock(state.heard) + '.' + (state.next > Date.now() ? ' It looks again at ' + clock(state.next) + '.' : '') : 'Waiting for the reviewer to connect.')
+    if (link && link.state === 'connecting') add('div', 'Another tab of GoCoder has the connection to the other app, or it is being made.')
+    if (link && link.state === 'replaced') add('div', 'The connection to the other app is used elsewhere. Turn off, and let a reviewer connect again.')
+    if (link) add('p', 'In the other app, open ' + new URL('reviewer.html', location.href.replace('/preview/', '/')).href + ' in its browser. Copy the code below and paste it into that page only. Keep the code out of chat.')
+    else add('p', 'Open the reviewer in the independent chat’s browser tab. Copy the code below and paste it into that page. Keep the code out of chat.')
+    if (!link) {
+      const way = add('a', 'Open WebMCP reviewer')
+      way.href = new URL('reviewer.html', location.href).href
+      way.target = '_blank'
+      way.rel = 'noopener noreferrer'
+    }
     button('Copy reviewer code', async function (b) {
       try {
         await navigator.clipboard.writeText(state.code)
@@ -689,7 +720,7 @@ const reviewer = (function () {
       return result
     },
     // info is what gocoder.rounds.status says: never the code.
-    info: function () { return state ? { on: true, heard: state.heard || null, next: state.next || null, small: self.small(),
+    info: function () { return state ? { on: true, heard: state.heard || null, next: state.next || null, small: self.small(), app: !!link,
       said: (state.said || []).slice(-SAID.told).map(function (m) { return { at: m.at, text: m.text, needed: m.needed, goal: m.goal } }) } : { on: false } },
     // may says whether the reviewer can answer the round of the review that shows.
     may: function (round, diff) { return !!state && whyNot(round, diff) === '' },
@@ -719,6 +750,7 @@ const reviewer = (function () {
       if (!state && channel) {
         channel.close()
         channel = null
+        relink()
       }
       rounds.redraw()
     })
