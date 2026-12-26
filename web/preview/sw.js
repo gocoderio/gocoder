@@ -15,6 +15,11 @@ async function previewFile(url) {
   const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname
   const own = await (await caches.open('gocoder-preview')).match(path)
   if (own) return own
+  // A missing preview must never open the deployed reviewer or editor. Let Pages
+  // serve the static preview loader or the inert preview 404 at the original URL.
+  if (url.pathname === '/preview/' || path === '/preview/app/index.html' || path === '/preview/app/reviewer.html' || path === '/preview/app/reviewer') {
+    return fetch(url.pathname + url.search, { cache: 'no-store' })
+  }
   // With ?v= an address always has the same file. Others can have changed.
   const cache = url.searchParams.has('v') ? 'default' : 'no-cache'
   const response = await fetch(url.pathname.slice('/preview'.length) + url.search, { cache: cache })

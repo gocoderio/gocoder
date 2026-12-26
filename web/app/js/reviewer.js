@@ -666,6 +666,7 @@ const reviewer = (function () {
     if (link && link.state === 'connecting') add('div', 'Another tab of GoCoder has the connection to the other app, or it is being made.')
     if (link && link.state === 'replaced') add('div', 'The connection to the other app is used elsewhere. Turn off, and let a reviewer connect again.')
     add('p', 'Copy the message, and paste it in the reviewer’s chat' + (link ? ' in the other app' : '') + '. It has the page to open, the code and what to do. With it a chat can approve commits, so give it to nobody else.')
+    if (!appCode(state.code)) add('p', 'Open this link in the same browser profile that has GoCoder open. For a different app, turn off this reviewer and choose “Let a reviewer in another app connect”.')
     button('Copy message for the reviewer', async function (b) {
       try {
         await navigator.clipboard.writeText(text())
