@@ -66,6 +66,30 @@ test('the functions run here get Supabase\'s secrets; a line of supabase/functio
   t.deepEqual(edgeChosenOf(files), [], 'none without either, as before')
 })
 
+// Keep dummy keys out of password managers while exercising the real save handler.
+async function saveTestSecrets(t, dialog, key = '') {
+  const form = dialog.querySelector('form')
+  const save = form.querySelector('button[value=save]')
+  t.ok(save && save.form === form, 'Save belongs to the Secrets form')
+  t.equal(save.type, 'submit')
+  t.ok(save.matches(':enabled'), 'Save is enabled')
+  const input = form.elements.key
+  t.equal(input.type, 'password')
+  t.equal(input.value, '')
+  const fixture = document.createElement('input')
+  fixture.type = 'hidden'
+  fixture.name = 'key'
+  fixture.value = key
+  input.replaceWith(fixture)
+  try {
+    const event = new Event('submit', { cancelable: true })
+    await form.onsubmit(event)
+    t.ok(event.defaultPrevented)
+  } finally {
+    fixture.replaceWith(input)
+  }
+}
+
 test('the Secrets dialog saves the setting, checks it, and never shows the key again', async function (t) {
   t.after(function () { saveSupaSecretsSetting(SECRETS_DIR, null); const d = document.getElementById('supaSecrets'); if (d) d.remove() })
   t.stub(window, 'fetch', answer(200, { success: true, names: ['A', 'MS_CLIENT_ID'], secrets: { A: '1', MS_CLIENT_ID: 'cid' } }))
@@ -73,9 +97,8 @@ test('the Secrets dialog saves the setting, checks it, and never shows the key a
   const d = document.getElementById('supaSecrets')
   t.ok(d && d.open, 'open')
   d.querySelector('[name=url]').value = 'https://abcdefghijklmnopqrst.supabase.co'
-  d.querySelector('[name=key]').value = 'svc'
   d.querySelector('[name=functions]').value = '*'
-  d.querySelector('button[value=save]').click()
+  await saveTestSecrets(t, d, 'svc')
   await t.until(function () { return /2 secrets/.test(d.textContent) }, 3000)
   t.match(d.textContent, /A, MS_CLIENT_ID/)
   t.ok(!/cid/.test(d.textContent), 'names only, never values')
@@ -84,7 +107,7 @@ test('the Secrets dialog saves the setting, checks it, and never shows the key a
   const again = document.getElementById('supaSecrets')
   t.equal(again.querySelector('[name=key]').value, '', 'the saved key is not shown')
   t.equal(again.querySelector('[name=url]').value, 'https://abcdefghijklmnopqrst.supabase.co')
-  again.querySelector('button[value=save]').click()
+  await saveTestSecrets(t, again)
   await t.until(function () { return /2 secrets/.test(again.textContent) }, 3000)
   t.equal(supaSecretsSetting(SECRETS_DIR).key, 'svc', 'saving with the key box empty keeps the saved key')
 })
@@ -97,12 +120,11 @@ test('the saved key does not go to another address', async function (t) {
   openSupaSecrets(SECRETS_DIR)
   const d = document.getElementById('supaSecrets')
   d.querySelector('[name=url]').value = 'https://other.supabase.co'
-  d.querySelector('button[value=save]').click()
+  await saveTestSecrets(t, d)
   await t.until(function () { return /give the key/.test(d.textContent) })
   t.deepEqual(asked, [], 'nothing is asked')
   t.deepEqual(supaSecretsSetting(SECRETS_DIR), saved, 'and the setting is as it was')
-  d.querySelector('[name=key]').value = 'other'
-  d.querySelector('button[value=save]').click()
+  await saveTestSecrets(t, d, 'other')
   await t.until(function () { return /1 secrets/.test(d.textContent) })
   t.equal(supaSecretsSetting(SECRETS_DIR).key, 'other')
 })
