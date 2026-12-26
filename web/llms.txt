@@ -259,6 +259,14 @@ GoCoder can build itself in the browser, so that you can try a change to it in s
 - await gocoder.self.commit({ message }) commits the changes to GoCoder itself, on the branch test, as one commit, when the person approves a round's review: see Rounds and GoCoder and GitHub below.
 - Not in the browser: the Go tests (go test), other Go packages than those that GoCoder uses already, and changes to yaegi. A build from the repository does those.
 
+## Contributing a public pull request to GoCoder
+
+Choose Contribute in a clean editor before starting a self round. This prepares the source from test and opens GitHub OAuth on contribute.gocoder.io. The public_repo scope can write to public repositories. Sign in with a personal GitHub account. No GitHub App installation is needed for this path. Close the sign-in window and return to the same editor tab. Cancel contribution clears the choice before a round starts.
+
+For scripts, await gocoder.contribute.start() prepares the next round and returns signin for the person. gocoder.contribute.status() reports active for the next round and round for a current contribution. Run the usual rounds.start, plan, tests, review and answer calls without a project. Never submit for the person. Review public PR opens a separate window to check the public changes and click Submit public PR. A fork named gocoder-contributions and a branch per round are created or reused. The result has answer 'submitted', url, author and the fork commit. This is not upstream approval. No local build activates. Trusted rounds are unchanged.
+
+Supported changes are root Go files, web/app/index.html, web/app/js/*.js and web/llms.txt, up to 30 text files and 2 MB including before and after. Never include secrets. Check the PR before retrying after a lost response. A new contribution can restore the previous submitted edits with your confirmation if they have not changed.
+
 ## Rounds: working with the person
 
 An agent that changes a project for a person works in rounds, which the person sees and steers in the page:

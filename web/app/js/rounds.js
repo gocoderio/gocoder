@@ -294,6 +294,7 @@ const rounds = (function () {
     const round = latest()
     if (!round) return null
     const last = (round.reviews || []).slice(-1)[0]
+    if (round.state === 'submitted') return { id: round.id, answer: 'submitted', url: round.url, commit: round.commit, author: round.author }
     if (round.state === 'committed' && round.commit) return Object.assign({ id: round.id, answer: 'approved', commit: round.commit, url: round.url }, last && last.answer === 'approve' ? { by: 'reviewer', note: last.note } : {})
     if (round.state === 'discarded') return { id: round.id, answer: 'discarded' }
     if (round.state !== 'working') return null
@@ -670,7 +671,7 @@ const rounds = (function () {
         actions.appendChild(show)
       }
       if (round.url) {
-        const link = element('a', ' commit ' + String(round.commit).slice(0, 7))
+        const link = element('a', round.state === 'submitted' ? ' View pull request' : ' commit ' + String(round.commit).slice(0, 7))
         link.href = round.url
         link.target = '_blank'
         link.rel = 'noopener'
@@ -802,7 +803,11 @@ const rounds = (function () {
       buttons.appendChild(b)
     }
     const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.rules)
-    add('Approve & commit to ' + whereTo(round), 'approved', true)
+    if (round.contribution) {
+      await contributionMode.load()
+      add('Review public PR', 'submitted', true)
+    }
+    else add('Approve & commit to ' + whereTo(round), 'approved', true)
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
@@ -811,7 +816,7 @@ const rounds = (function () {
     const before = past(round)
     if (before) bar.querySelector('.rvNote').after(before)
     const second = typeof reviewer !== 'undefined' && reviewer.info().on
-    if (self) await deployFirst(round, diff)
+    if (self && !round.contribution) await deployFirst(round, diff)
     theirs = ''
     const may = second && reviewer.may(current(), diff)
     if (ruled) {
@@ -819,7 +824,7 @@ const rounds = (function () {
       bar.prepend(ruled)
     } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
     else if (typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
-    const asks = element('div', 'Commit this to ' + whereTo(round) + '?', 'rvAsk')
+    const asks = element('div', round.contribution ? 'Propose changes to gocoderio/gocoder · test?' : 'Commit this to ' + whereTo(round) + '?', 'rvAsk')
     asks.setAttribute('role', 'heading')
     asks.setAttribute('aria-level', '2')
     asks.appendChild(element('div', round.goal))
@@ -832,7 +837,7 @@ const rounds = (function () {
     new ResizeObserver(room).observe(view)
     titled(may ? 'Second chat reviews' : 'Commit this?')
     if (may && !ruled) reviewer.prepare()
-    return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: await commitCheck(round, bar) }
+    return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: round.contribution ? null : await commitCheck(round, bar) }
   }
 
   // commitCheck asks, as the review opens, whether its commit would be taken (Doug 2026-12-18: a
@@ -903,6 +908,9 @@ const rounds = (function () {
     try { return await carryOut(round, answer, text, bar, button, review, version) } finally { answering = false }
   }
   async function carryOut(round, answer, text, bar, button, review, version) {
+    if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
+      return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
+    }
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
     // The note keeps its height when its text changes, such as to Committing, so that nothing under it moves.
@@ -910,7 +918,19 @@ const rounds = (function () {
     bar.querySelectorAll('button').forEach(function (b) { b.disabled = true })
     const done = busy(button, answer === 'approved' ? 'Committing \u2026' : answer === 'discarded' ? 'Putting back \u2026' : 'Sending \u2026')
     let result = { answer: answer }
-    if (answer === 'approved') {
+    if (answer === 'submitted') {
+      note.textContent = 'Check the public changes and submit in the contribution window.'
+      try {
+        result = await contributions.submit(round, text, bar.shownVersion)
+        update(round.id, { state: 'submitted', submittedVersion: bar.shownVersion, commit: result.commit, url: result.url, author: result.author, ended: Date.now() })
+      } catch (err) {
+        bar.querySelectorAll('button').forEach(b => { b.disabled = false })
+        done()
+        if (err.kind === 'changed') await showReview(current())
+        else note.textContent = err.message
+        return { ok: false, error: { kind: 'contribution', message: err.message } }
+      }
+    } else if (answer === 'approved') {
       note.textContent = 'Committing \u2026'
       let made
       const pass = approving = {}
@@ -1141,6 +1161,37 @@ const rounds = (function () {
   document.addEventListener('pointerdown', function () { after.ready() }, true)
   document.addEventListener('keydown', function () { after.ready() }, true)
   document.addEventListener('DOMContentLoaded', function () {
+    const contribute = document.querySelector('#contributeButton')
+    if (contribute) {
+      const label = () => { contribute.textContent = contributionMode.active() ? 'Cancel contribution' : 'Contribute' }
+      label()
+      byPerson(contribute, async function () {
+        if (contributionMode.consume()) return label()
+        if (current()) return alert('Finish the current round first.')
+        const popup = window.open('about:blank', '_blank')
+        if (!popup) return alert('Allow the GitHub sign-in window to contribute.')
+        contribute.disabled = true
+        try {
+          popup.opener = null
+          const tools = await contributionMode.load()
+          const previous = latest()
+          if (previous?.state === 'submitted' && previous.submittedVersion) {
+            const base = await selfBase(), files = selfFiles()
+            if (await selfVersion(base, files) === previous.submittedVersion && !current() &&
+                confirm('Your submitted edits are saved on GitHub. Restore just this submitted version locally to begin a new contribution?')) {
+              const now = selfFiles()
+              if (changedFrom(files, now).length || current()) throw Error('Files changed. Your edits were kept.')
+              const paths = changedFrom(base, now)
+              putSelf(Object.fromEntries(paths.filter(p => p in base).map(p => [p, base[p]])), paths.filter(p => !(p in base)))
+              await fileStore.save()
+            }
+          }
+          popup.location.replace((await tools.start()).signin)
+          label()
+        } catch (err) { popup.close(); alert(err.message) }
+        finally { contribute.disabled = false }
+      })
+    }
     const links = document.querySelector('#headLinks')
     if (links) {
       const button = element('button', 'Rounds')
@@ -1264,6 +1315,10 @@ const rounds = (function () {
           }
           heard()
           const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+          if (contributionMode.consume()) {
+            round.contribution = true
+            document.querySelector('#contributeButton').textContent = 'Contribute'
+          }
           own.set(round.id, round)
           save(load().concat([round]))
           paused = false
@@ -1336,6 +1391,9 @@ const rounds = (function () {
           heard()
           const round = current()
           if (!round) return { ok: false, error: { kind: 'missing', message: 'there is no round', hint: 'gocoder.rounds.start(goal) starts one.' } }
+          if (round.contribution && (options.project || round.plan?.state !== 'approved' || round.plan.project)) {
+            return { ok: false, error: { kind: 'plan', message: 'Contributions require an approved GoCoder self plan.' } }
+          }
           if (options.project !== undefined && typeof options.branch !== 'string') {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.review: for a project from GitHub, give branch too, such as "gocoder/fix-tests"' } }
           }
@@ -1357,7 +1415,7 @@ const rounds = (function () {
             message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
-            forPerson: round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
+            forPerson: round.contribution ? 'Public pull requests require the contributor to submit.' : round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
           // rules: end
           pending = null
           const stored = current()

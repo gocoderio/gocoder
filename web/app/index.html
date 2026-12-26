@@ -796,6 +796,7 @@ function lessonOpen(obj){
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
       <div id="headLinks">
         <button type="button" id="examplesButton" aria-haspopup="menu" aria-expanded="false" onclick="showExamples()">Examples ▾</button><a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">Use from a script or AI</a>
+        <button type="button" id="contributeButton" title="Prepare GoCoder for a public GitHub pull request">Contribute</button>
         <div id="examplesMenu" role="menu" aria-label="Examples" style="display:none"></div>
       </div>
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>
@@ -993,6 +994,30 @@ function lessonOpen(obj){
 <script charset="utf-8" src="js/tscheck.js"></script>
 <script charset="utf-8" src="js/tscode.js"></script>
 <script charset="utf-8" src="js/deploys.js"></script>
+<script>
+// No contributor script or OAuth request on a trusted round.
+const contributionMode = (() => {
+  const key = 'gocoder.contribute.next'
+  let loading
+  function active() { try { return sessionStorage.getItem(key) === 'yes' } catch { return false } }
+  function consume() {
+    if (!active()) return false
+    sessionStorage.removeItem(key)
+    return true
+  }
+  function load() {
+    if (!loading) loading = new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      script.onload = () => resolve(contributions)
+      script.onerror = () => { loading = null; reject(Error('Could not load contribution tools.')) }
+      script.src = 'js/contribute.js'
+      document.head.append(script)
+    })
+    return loading
+  }
+  return { active, consume, load }
+})()
+</script>
 <script charset="utf-8" src="js/direction.js"></script>
 <script charset="utf-8" src="js/macapp.js"></script>
 <script charset="utf-8" src="js/savings.js"></script>
@@ -2440,6 +2465,7 @@ window.gocoder = (function () {
     network: localNetwork.api(),
     // rounds are the loop of an agent as the person sees and steers it: see js/rounds.js.
     rounds: rounds.api(),
+    contribute: { start: apiCall(async () => (await contributionMode.load()).start()), status: () => ({ active: contributionMode.active(), round: !!rounds.currentRound()?.contribution }) },
     direction: productDirection,
     repo: repoApi(),
     // web builds pages in TypeScript and React and shows them (js/webpage.js), checks the types of
