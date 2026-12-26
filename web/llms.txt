@@ -257,7 +257,7 @@ GoCoder can build itself in the browser, so that you can try a change to it in s
 - When it does not compile, error is { kind: "compile", message, errors }, as for gocoder.run, and the preview is still that of the last good build. A script that does not parse gives the kind "script".
 - gocoder.self.build({ compile: true }) compiles Go files that are not changed too. same then tells whether the program is the same, byte for byte, as that of this site.
 - await gocoder.self.commit({ message }) commits the changes to GoCoder itself, on the branch test, as one commit, when the person approves a round's review: see Rounds and GoCoder and GitHub below.
-- Not in the browser: the Go tests (go test), other Go packages than those that GoCoder uses already, and changes to yaegi. A build from the repository does those.
+- Run GoCoder’s Go tests in the browser with gocoder.self.goTest(). Check skipped for tests that require a web server. Use a repository build for those tests, additional Go packages, or changes to yaegi.
 
 ## Rounds: working with the person
 
