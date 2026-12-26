@@ -22,6 +22,7 @@
   main.framed { max-width: none; padding: 10px 12px; border: none; box-shadow: none; font-size: 13px } body:has(main.framed) { padding: 0; min-height: 0; background: #fff }
   main.framed .brand, main.framed .repo { display: none } main.framed h1 { font-size: 16px } main.framed p { margin-bottom: 6px } main.framed .buttons { margin: 8px 0 } main.framed button { padding: 5px 12px }
   main.framed .list { max-height: 120px; overflow-y: auto } main.framed .list li { padding: 4px 0; font-size: 12px } main.framed h2 { margin: 8px 0 4px; font-size: 12px }
+  #deploySeparate { display: inline-block; padding: 6px 12px; border-radius: 6px; background: #0969da; color: white; font-weight: 600 }
   .all { color: #a50e0e } .all #deployYes { background: #c5221f; border-color: #c5221f } #deploySure { display: block; margin: 8px 0; font-weight: 600 }
   [hidden] { display: none !important }
 </style>
@@ -36,6 +37,10 @@ the page / only, so that it does not stand between them and the answer. -->
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
 <div id="deployCheck" hidden></div>
 <div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
+<div id="deployHelp" hidden role="status">
+<p>This browser can’t verify that the buttons are fully visible. Uncover them, scroll them into view or try 100% zoom. You can also review and confirm in a separate tab.</p>
+<a id="deploySeparate" target="_blank" rel="noopener noreferrer">Continue in a secure tab</a>
+</div>
 <h2 id="deployHead">What goes live</h2>
 <ul id="deployList" class="list"></ul>
 </div>
@@ -623,7 +628,29 @@ async function deploy() {
     box.hidden = false
     say('')
     // The row of the button: the button itself is pale while it is off, and the browser says so of it.
-    if (framed) whileSeen(document.getElementById('deployButtons'), function (is) { seen = is; set() })
+    if (framed) {
+      const help = document.getElementById('deployHelp')
+      document.getElementById('deploySeparate').href = location.pathname + location.search
+      let timer = null
+      // Missing observer notifications must fail closed too. Only whileSeen can enable the button.
+      function explain() {
+        if (timer !== null || !help.hidden || started) return
+        timer = setTimeout(function () {
+          timer = null
+          if (!seen && !started) { help.hidden = false; fits() }
+        }, 5000)
+      }
+      set()
+      explain()
+      whileSeen(document.getElementById('deployButtons'), function (is) {
+        seen = is
+        set()
+        if (!is) return explain()
+        clearTimeout(timer)
+        timer = null
+        if (!help.hidden) { help.hidden = true; fits() }
+      })
+    }
     else setTimeout(function () { seen = true; set() }, 1000) // not with a click that was for what was here before
     yes.onclick = async function () {
       if (yes.disabled) return

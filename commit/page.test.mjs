@@ -402,6 +402,17 @@ test('nothing is deployed when it cannot be, and the page says why', async () =>
   assert.ok((await deployPage({ workflow: "on:\n  push:\n    branches:\n      - 'deploy/*'\n" })).shows())
 })
 
+test('a silent visibility observer offers a separate review and never enables deploy', async () => {
+  class IntersectionObserver { observe() {} }
+  class IntersectionObserverEntry { get isVisible() { return false } }
+  const p = await deployPage({ framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
+  const { deployHelp, deployYes } = p.t.elements
+  await new Promise(resolve => setTimeout(resolve, 80))
+  assert.deepEqual([deployHelp.hidden, deployYes.disabled], [false, true])
+  await deployYes.onclick()
+  assert.deepEqual(p.wrote, [])
+})
+
 test('in the panel of GoCoder the button works only while all of it is in sight', async () => {
   let see
   class IntersectionObserver { constructor(fn, options) { assert.ok(options.trackVisibility); see = (isVisible, ratio = 1) => fn([{ isVisible, intersectionRatio: ratio }]) } observe() {} }
@@ -414,6 +425,10 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   see(false)
   await wait()
   assert.equal(yes.disabled, true, 'something lies over it')
+  assert.equal(p.t.elements.deployHelp.hidden, false, 'explain when visibility stays unverified')
+  assert.equal(p.t.elements.deploySeparate.href, '/deploy?repo=o/r&from=test&to=deploy/test')
+  await yes.onclick()
+  assert.deepEqual(p.wrote, [], 'the timeout grants no authority')
   see(true, 0.5)
   await wait()
   assert.equal(yes.disabled, true, 'half of it')
@@ -421,6 +436,7 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   assert.equal(yes.disabled, true, 'not at once')
   await wait()
   assert.equal(yes.disabled, false)
+  assert.equal(p.t.elements.deployHelp.hidden, true, 'remove the hint after recovery')
   see(false)
   await yes.onclick()
   assert.deepEqual([yes.disabled, p.wrote], [true, []], 'covered again')
