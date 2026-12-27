@@ -182,6 +182,37 @@ test('whereTo names the repository and the branch that a round commits to', func
   t.equal(rounds.whereTo({}), 'GoCoder')
 })
 
+test('Rounds groups local copies with GoCoder and hides the filter for a single repository', function (t) {
+  const before = localStorage.getItem('gocoder.rounds')
+  t.after(function () {
+    if (before === null) localStorage.removeItem('gocoder.rounds')
+    else localStorage.setItem('gocoder.rounds', before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const list = [{}, { project: 'copy', repo: 'gocoderio/gocoder' }, { project: 'another', repo: 'gocoderio/gocoder' }]
+  function save() {
+    localStorage.setItem('gocoder.rounds', JSON.stringify(list.map(function (r, i) {
+      return { id: 'copy-' + i, started: Date.now(), state: 'committed', goal: 'Round ' + i, ...r }
+    })))
+    const drawer = document.querySelector('#roundsDrawer')
+    if (drawer) drawer.hidden = true
+    t.click('#roundsButton')
+  }
+  save()
+  const pick = document.querySelector('#roundsDrawer select')
+  t.ok(pick.hidden, pick.textContent)
+  list.push({ project: 'other', repo: 'someone/thing' })
+  save()
+  t.ok(!pick.hidden)
+  t.deepEqual(Array.from(pick.options, o => o.value), ['', 'gocoderio/gocoder', 'someone/thing'])
+  pick.value = 'gocoderio/gocoder'
+  pick.dispatchEvent(new Event('change'))
+  t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 3)
+  pick.value = ''
+  pick.dispatchEvent(new Event('change'))
+  t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 4)
+})
+
 test('the review of a project names its repository on the button, and the list of rounds can show one repository', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   const name = 'jstest-round'
@@ -204,7 +235,7 @@ test('the review of a project names its repository on the button, and the list o
   const pick = document.querySelector('#roundsDrawer select')
   t.ok(pick, 'a choice of repository')
   t.ok(document.querySelectorAll('#roundsDrawer .rdCard').length > 1, 'all the rounds at first')
-  pick.value = name
+  pick.value = 'someone/thing'
   pick.dispatchEvent(new Event('change'))
   const cards = document.querySelectorAll('#roundsDrawer .rdCard')
   t.equal(cards.length, 1)

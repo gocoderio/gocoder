@@ -15,7 +15,7 @@ const rounds = (function () {
   let strip = null
   let drawer = null
   let pending = null // the person's answer to the last review, once they have given it
-  let only = '' // the rounds that the drawer shows: of this project, '.' for GoCoder itself, or '' for all
+  let only = '' // selected repository, or '' for all
   const waiting = [] // the calls of gocoder.rounds.answer that wait for it
   // The marks rules: start and rules: end are around what decides who approves: see reviewer.js.
   // rules: start
@@ -479,9 +479,13 @@ const rounds = (function () {
 
   // whereTo names where the commit of a round goes: the repository and the branch, as far as they are
   // known. A person with projects from several repositories must see which one a review commits to.
+  function repositoryOf(round) {
+    return round.project ? round.repo || round.project : 'gocoderio/gocoder'
+  }
+
   function whereTo(round) {
     if (!round.project) return round.branch ? 'gocoderio/gocoder · ' + round.branch : 'GoCoder'
-    return (round.repo || round.project) + (round.branch ? ' · ' + round.branch : '')
+    return repositoryOf(round) + (round.branch ? ' · ' + round.branch : '')
   }
 
   // The plan (Doug 2026-12-19): before an agent changes a project from GitHub, or GoCoder, the person
@@ -645,21 +649,20 @@ const rounds = (function () {
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
-    const names = new Map()
-    list.forEach(function (round) { names.set(round.project || '.', round.project ? round.repo || round.project : 'gocoderio/gocoder') })
+    const names = new Set(list.map(repositoryOf))
     const pick = drawer.querySelector('select')
     if (!names.has(only)) only = ''
     pick.hidden = names.size < 2
     pick.textContent = ''
     pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
-    names.forEach(function (label, key) { pick.appendChild(Object.assign(element('option', label), { value: key })) })
+    names.forEach(function (name) { pick.appendChild(Object.assign(element('option', name), { value: name })) })
     pick.value = only
     // The way out of a build that turns out bad: see buildNotice in self.js.
     if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
       const back = body.appendChild(element('p', 'This tab runs a GoCoder with changes that may not be live yet. ', 'rdMeta'))
       back.appendChild(Object.assign(element('a', 'Go to the live version'), { href: '/app/' }))
     }
-    list.slice().reverse().filter(function (round) { return only === '' || (round.project || '.') === only }).forEach(function (round) {
+    list.slice().reverse().filter(function (round) { return only === '' || repositoryOf(round) === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
