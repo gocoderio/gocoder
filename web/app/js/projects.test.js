@@ -26,6 +26,18 @@ test('outlineOf lists what TypeScript defines', function (t) {
   t.deepEqual(found.map(function (d) { return d.kind + ' ' + d.name }), ['function A', 'function B', 'const c', 'interface D', 'type E', 'enum F', 'class G', 'member m', 'const h'])
 })
 
+test('project reads include both endpoints and stop at the last line', async function (t) {
+  const name = 'jstest-range-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'one\ntwo\nthree\nfour' })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const middle = await gocoder.projects.read(name, 'a.txt', { lines: [2, 3] })
+  t.equal(middle.text, '2\ttwo\n3\tthree')
+  t.deepEqual([middle.first, middle.last, middle.lines], [2, 3, 4])
+  const tail = await gocoder.projects.read(name, 'a.txt', { lines: [4, 10] })
+  t.equal(tail.last, 4)
+  t.equal(tail.text, '4\tfour')
+})
+
 test('gocoder.projects.read reads several files in one call, and names one it cannot read', async function (t) {
   const name = 'jstest-readmany'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
