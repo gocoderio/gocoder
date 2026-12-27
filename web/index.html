@@ -1,1 +1,7 @@
-<!doctype html><meta charset="utf-8"><title>GoCoder</title><meta http-equiv="refresh" content="0; url=/app/"><a href="/app/">GoCoder</a>
+<!doctype html><meta charset="utf-8"><title>GoCoder</title>
+<script>
+const repo = /^#github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100}$/i.test(location.hash) && !/\/(\.|\.\.)$|\.zip$/i.test(location.hash)
+location.replace('/app/' + (repo ? location.hash : ''))
+</script>
+<noscript><meta http-equiv="refresh" content="0; url=/app/"></noscript>
+<a href="/app/">GoCoder</a>
