@@ -36,6 +36,30 @@ async function openRound(t, file, more) {
   return o
 }
 
+test('reviewer heartbeat distinguishes queue checks from contact and never approves', async function (t) {
+  const o = await openRound(t, 'a.js')
+  t.equal(reviewer.info().status, 'Disconnected')
+  await window.review.say('Here')
+  t.equal(reviewer.info().checkedAt, null)
+  t.equal(reviewer.info().status, 'Idle')
+  const first = await window.review.status()
+  const checked = reviewer.info().checkedAt
+  t.ok(checked > 0)
+  t.equal(reviewer.info().status, 'Reviewing')
+  const round = first.round
+  const at = round.shownAt
+  let now = at + 59999
+  t.stub(Date, 'now', () => now)
+  t.equal(reviewer.unreceived(round), false)
+  now++
+  t.equal(reviewer.unreceived(round), true)
+  t.equal(reviewer.unreceived({ ...round, forPerson: true }), false)
+  t.equal(reviewer.unreceived({ ...round, acknowledgedAt: now }), false)
+  t.equal(reviewer.unreceived({ ...round, state: 'committed' }), false)
+  t.match(reviewer.text(), /schedule a recurring check/)
+  t.equal(o.commits.length, 0)
+})
+
 test('browser-only review_wait recovers missed delivery and persists an idempotent receipt', async function (t) {
   const o = await openRound(t, 'a.js')
   await t.until(() => o.notifications.length === 1)
@@ -996,6 +1020,11 @@ test('the person sees that the second chat is called, and for how long', async f
   await window.review.status()
   await window.review.sendBack('The b should be a c.') // it is done with that one
   t.match(words({ shownAt: Date.now() + 5 }), /^It is called now\. 0 s so far\.$/)
-  t.match(words({ shownAt: Date.now() - 200000 }), /^It was last here at .*It comes when it is told\.$/)
+  t.match(words({ shownAt: Date.now() - 200000 }), /No receipt after 60 seconds/)
   t.equal(reviewer.busy(Object.assign({}, round, { id: 'another' })), false)
+  await window.review.status()
+  t.equal(reviewer.info().status, 'Watching')
+  const checked = reviewer.info().checkedAt
+  t.stub(Date, 'now', () => checked + 60000)
+  t.equal(reviewer.info().status, 'Idle')
 })

@@ -377,7 +377,9 @@ const rounds = (function () {
     }
     theirs = round.id
     bar.classList.add('rvTheirs')
-    box.appendChild(element('div', 'The second chat reviews this. You do not need to do anything.', 'rvHead'))
+    const normal = 'The second chat reviews this. You do not need to do anything.'
+    const heading = () => reviewer.unreceived(current()) ? 'Waiting for the reviewer to acknowledge this round.' : normal
+    const head = box.appendChild(element('div', heading(), 'rvHead'))
     const now = box.appendChild(element('div', reviewer.words(round), 'rvNow'))
     const line = box.appendChild(element('div', 'It commits the changes if it approves. You can still answer first. '))
     const mine = element('button', 'Leave this one to me')
@@ -399,12 +401,18 @@ const rounds = (function () {
     const timer = setInterval(function () {
       if (!box.isConnected) return clearInterval(timer)
       if (!reviewer.info().on) return yours()
-      const words = reviewer.words(round)
+      const latest = current()
+      if (!latest || latest.id !== round.id || latest.state !== 'review' || latest.shownAt !== round.shownAt) return clearInterval(timer)
+      const words = reviewer.words(latest)
+      if (head.textContent !== heading()) head.textContent = heading()
       if (now.textContent !== words) {
         now.textContent = words
         showStrip()
       }
-      if (!told && reviewer.late(round)) {
+      if (!told && reviewer.unreceived(latest)) {
+        told = true
+        tell('needed', 'No reviewer receipt after 60 seconds for ' + latest.goal, words)
+      } else if (!told && reviewer.late(latest)) {
         told = true
         tell('needed', 'The second chat is late with this review: ' + round.goal, words)
       }
