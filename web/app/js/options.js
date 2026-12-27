@@ -42,7 +42,7 @@ function optionsOpen() {
 function showOptions(focus) {
   const panel = document.querySelector('#optionsPanel')
   const button = document.querySelector('#optionsButton')
-  const at = button.getBoundingClientRect()
+  const at = document.querySelector('#runMore').getBoundingClientRect()
   panel.style.display = 'block'
   panel.style.bottom = (window.innerHeight - at.top + 6) + 'px'
   panel.style.maxHeight = Math.max(at.top - 12, 120) + 'px'
@@ -244,6 +244,19 @@ function showHints(stdout, stderr) {
 (function () {
   const button = document.querySelector('#optionsButton')
   const args = document.querySelector('#argString')
+  const more = document.querySelector('#runMore')
+  const menu = document.querySelector('#runMenu')
+  menu.onbeforetoggle = function (event) {
+    if (event.newState !== 'open') return
+    const at = document.querySelector('#runButton').getBoundingClientRect()
+    menu.style.left = at.left + 'px'
+    menu.style.bottom = (window.innerHeight - at.top + 5) + 'px'
+    menu.style.maxHeight = Math.max(40, at.top - 14) + 'px'
+  }
+  menu.onclick = function (event) {
+    if (event.target !== menu) menu.hidePopover()
+  }
+  window.addEventListener('resize', () => menu.hidePopover())
   button.onclick = function () { optionsOpen() ? hideOptions() : showOptions() }
   args.oninput = function () {
     programArgs.set(currentPath, args.value)
@@ -282,7 +295,7 @@ function showHints(stdout, stderr) {
     if (event.key === 'Escape' && optionsOpen()) {
       event.stopPropagation() // cc.js uses it for the file list
       hideOptions()
-      button.focus()
+      more.focus()
     }
   }, true)
 

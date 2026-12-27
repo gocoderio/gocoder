@@ -363,13 +363,17 @@
 #runButton.stop { background-color: #c0392b; }
 #runButton.stop:hover { background-color: #a93226; }
 #runButton:disabled { background-color: #999; cursor: default; }
-#testButton { flex: none; margin-right: 16px; padding: 0 12px; height: 24px; border: 1px solid #1e8449; border-radius: 4px; background: none; color: #1e8449; font-size: 13px; cursor: pointer; }
-#testButton:hover { background-color: #e9f7ef; }
-#testButton:disabled { border-color: #999; color: #999; cursor: default; }
+#runButton { border-radius: 4px 0 0 4px; }
+#runMore { height: 22px; width: 30px; border: 0; border-left: 1px solid #ffffff66; border-radius: 0 4px 4px 0; background: #1e8449; color: white; cursor: pointer; }
+#runMore:hover { background: #196f3d; }
+#runMenu { inset: auto; margin: 0; padding: 4px; border: 1px solid #ccc; border-radius: 8px; box-shadow: 0 3px 14px #0002; }
+#runMenu > * { display: block; width: 100%; min-width: 128px; padding: 9px 12px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#runMenu > :enabled:is(:hover,:focus-visible) { background: #e9f7ef; }
+#runMenu > :disabled { color: #999; cursor: default; }
 #runKeys { margin: 0 16px 0 8px; font-size: 12px; color: #666; white-space: nowrap; }
 @media screen and (max-width: 700px) {
   #runKeys { display: none; }
-  #runButton { margin-right: 12px; }
+  #runMore { margin-right: 12px; }
 }
 .nextLink {
   color: brown;
@@ -470,9 +474,7 @@ ul {
 
 
 
-#optionsButton, #shareButton { flex: none; margin-right: 12px; padding: 0; border: none; background: none; font-size: 12px; color: brown; cursor: pointer; }
-#optionsButton:hover, #shareButton:hover { text-decoration: underline; }
-#shareButton:disabled { color: #999; text-decoration: none; cursor: default; }
+
 .item2 { min-width: 0; }
 #optionsInUse { display: block; line-height: 22px; font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #optionsPanel {
@@ -876,10 +878,13 @@ function lessonOpen(obj){
         <div class="item1" >
           <div style="display: flex; align-items: center;">
           <input id="runButton" type="button" name="button" value="loading.." onclick="runOrStop()" disabled/>
-          <span id="runKeys"></span>
+          <button type="button" id="runMore" popovertarget="runMenu" aria-label="More run actions">▾</button>
+          <div id="runMenu" popover>
           <input id="testButton" type="button" name="button" value="Test" title="Run the tests of this folder, as go test -v does (Shift with the keys of Run)" style="display:none" onclick="runTests()" disabled/>
-          <button type="button" id="optionsButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionsPanel">Options ▾</button>
+          <button type="button" id="optionsButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="optionsPanel">Options</button>
           <button type="button" id="shareButton" title="Copy a link that opens this program with what it printed" onclick="shareProgram()" disabled>Share</button>
+          </div>
+          <span id="runKeys"></span>
           <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
