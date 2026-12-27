@@ -23,7 +23,7 @@
 
   const style = document.createElement('style')
   style.textContent = [
-    '#agentActivity { position: fixed; top: 76px; right: 12px; width: min(380px, 70vw); max-height: 45vh; overflow-y: auto; z-index: 60;',
+    '#agentActivity { position: fixed; top: 76px; right: 12px; width: min(380px, 70vw); box-sizing: border-box; max-height: calc(100dvh - 88px); overflow-y: auto; z-index: 60;',
     '  background: rgba(255,255,255,.96); border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15);',
     '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
     '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
@@ -55,7 +55,7 @@
     if (!box) return
     try {
       const ol = box.querySelector('ol')
-      const rows = Array.from(ol.children).slice(0, MAX).map(function (li) {
+      const rows = Array.from(ol.children).filter(li => li !== noticePosition).slice(0, MAX).map(function (li) {
         const text = selector => li.querySelector(selector)?.textContent || ''
         const details = li.querySelector('details')
         const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
@@ -91,6 +91,7 @@
           const heading = details.appendChild(document.createElement('summary'))
           if (row.state !== 'aaHistory') heading.className = 'aaName'
           heading.textContent = row.summary
+          details.style.whiteSpace = 'pre-wrap'
           details.append(row.more)
         } else {
           add('span', 'aaName', row.name)
@@ -111,6 +112,20 @@
       box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><ol></ol>'
       box.querySelector('button').onclick = function () { closed = true; box.hidden = true }
       document.body.appendChild(box)
+      const controls = document.querySelector('#controls')
+      const fit = function () {
+        const edge = document.querySelector('#controls')?.getBoundingClientRect().top
+        const bottom = edge > 0 ? Math.min(innerHeight, edge) : innerHeight
+        box.style.maxHeight = Math.max(80, bottom - parseFloat(getComputedStyle(box).top) - 8) + 'px'
+      }
+      fit()
+      window.addEventListener('resize', fit)
+      if (controls) {
+        const observer = new ResizeObserver(fit)
+        for (const part of controls.parentElement.children) observer.observe(part)
+        observer.observe(controls.parentElement)
+        window.addEventListener('load', fit)
+      }
       addButton()
     }
     box.hidden = closed || Boolean(document.querySelector('#diffView')) // not over a diff that the person reads
@@ -122,7 +137,8 @@
   let latestNotice, noticePosition
   // Reserve the notice's place as steps arrive, even when timestamps tie.
   window.showAgentNotices = function (section, notice) {
-    const fresh = latestNotice !== notice
+    if (latestNotice === notice && notice && !noticePosition) return
+    const fresh = latestNotice !== notice || !noticePosition?.isConnected
     if (fresh && noticePosition?.isConnected) {
       const row = document.createElement('li')
       row.className = 'aaHistory'
@@ -143,11 +159,12 @@
     if (fresh && notice.kind !== 'start') closed = false
     latestNotice = notice
     const ol = list()
-    if (!section.isConnected) ol.before(section)
     if (fresh) {
-      noticePosition = document.createComment('current notice')
+      noticePosition = section
+      if (notice.at === restoredAt && restoredIndex < 0) { noticePosition = null; return }
       if (notice.at === restoredAt && restoredIndex >= 0) ol.insertBefore(noticePosition, ol.children[restoredIndex] || null)
       else ol.prepend(noticePosition)
+      while (ol.children.length > MAX) ol.lastElementChild.remove()
       restoredAt = null
       box.scrollTop = 0
     }
@@ -195,7 +212,10 @@
       item.prepend(goal)
     }
     ol.prepend(item)
-    while (ol.children.length > MAX) ol.lastChild.remove()
+    while (ol.children.length > MAX) {
+      if (ol.lastChild === noticePosition) noticePosition = null
+      ol.lastChild.remove()
+    }
     return item
   }
 
@@ -265,12 +285,23 @@
         item.className = result && result.running ? 'aaRun' : ok ? 'aaOk' : 'aaFail' // still running is neither
         const more = item.querySelector('.aaMore')
         more.textContent = summary(result, Math.round(performance.now() - began))
-        // Group only adjacent successful checks with the same goal and result, ignoring elapsed time.
+        // Count distinct files across adjacent successful checks in the same round and project.
         if (item.className === 'aaOk' && (name === 'self.diff' || name === 'repo.diff')) {
           const previous = item.nextElementSibling
           const key = JSON.stringify([name, words, args, result.version, item.dataset.round, latestNotice?.at, result.files])
           item.dataset.check = key
-          if (previous?.dataset.check === key) {
+          if (result.files?.length) {
+            const scope = JSON.stringify([name, name === 'repo.diff' ? args[0] : '', result.version, item.dataset.round])
+            item.dataset.scope = scope
+            const files = new Set(result.files.map(f => f.file))
+            if (previous?.dataset.scope === scope) {
+              for (const file of previous.checkedFiles) files.add(file)
+              previous.remove()
+            }
+            item.checkedFiles = files
+            item.querySelector('.aaName').textContent = 'Checked changes in ' + files.size + (files.size === 1 ? ' file' : ' files')
+            more.textContent = ''
+          } else if (previous?.dataset.check === key) {
             const count = Number(previous.dataset.count || 1) + 1
             item.dataset.count = count
             item.querySelector('.aaName').textContent += ' ×' + count

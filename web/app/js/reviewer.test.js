@@ -358,7 +358,8 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.equal(document.querySelector('.rvAsk').offsetHeight, 0, 'the person is not asked while a second chat has it')
   t.match(document.querySelector('#roundStrip').textContent, /^Waiting for the reviewer/)
   await window.review.status()
-  t.match(document.querySelector('#roundNotices').textContent, /has started on this review: A round of a test/)
+  t.ok(!document.querySelector('#roundNotices .start'))
+  t.match(document.querySelector('#agentActivity ol').textContent, /Reviewer picked up the review/)
   await window.review.diff('a.js')
   await t.wait(1200)
   t.match(box(), /It reads the changes of a\.js: 1 of 1 file/)
@@ -369,7 +370,7 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.match(notice, /sent this back.*Look at line 1/s)
   t.ok(!/has started/.test(notice), 'the newer notice takes the place of the start')
   t.match(document.title, /Sent back/)
-  // It stays after a reload, which draws it again, and until the person closes it.
+  // Redrawing a saved notice restores its timeline row.
   document.querySelector('#roundNotices').remove()
   rounds.showNotices()
   t.match(document.querySelector('#roundNotices').textContent, /sent this back/)

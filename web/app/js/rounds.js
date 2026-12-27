@@ -176,11 +176,7 @@ const rounds = (function () {
     '.rvRules .rvHead { font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
     '.rvPast { color: #555 } .rvPast summary { cursor: pointer } .rvPast div { white-space: pre-wrap; max-height: 40vh; overflow-y: auto; padding: 4px 0 4px 14px }',
     // The latest notice and its timestamp: see tell.
-    '#roundNotices .rnOne { padding: 6px 8px; border-bottom: 1px solid #eee; border-left: 4px solid #1a73e8; overflow-wrap: anywhere }',
-    '#roundNotices .rnOne.failed { border-left-color: #c5221f } #roundNotices .rnOne.live { border-left-color: #188038 }',
-    '#roundNotices .rnOne.back { border-left-color: #f9ab00 } #roundNotices .rnOne.commit { border-left-color: #188038 } #roundNotices .rnOne.needed { border-left-color: #c5221f }',
-    '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; max-height: 9em; overflow-y: auto; color: #444 }',
-    '#roundNotices .rnFoot { display: flex; gap: 6px; align-items: center; margin-top: 6px; color: #555; font-size: 12px }',
+    '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; overflow-wrap: anywhere; color: #444 }',
     '#roundsDrawer .rnSound { font: inherit; padding: 1px 8px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     // The plan of a round, for the person's yes before anything changes: see showPlan.
     '#planPanel { position: fixed; top: 34px; right: 8px; width: min(440px, 92vw); max-height: 70vh; overflow-y: auto; z-index: 76; box-sizing: border-box;',
@@ -230,20 +226,24 @@ const rounds = (function () {
       return
     }
     if (!box) {
-      box = element('div')
+      box = element('li')
       box.id = 'roundNotices'
       box.setAttribute('role', 'status')
     }
-    // Older tabs saved up to three notices. Restore them in order, pinning only the last.
+    // Older tabs saved up to three notices. Restore them in order.
     notices.forEach(function (notice) { window.showAgentNotices(box, notice) })
     notices = notices.slice(-MOST_NOTICES)
     box.textContent = ''
     notices.slice().reverse().forEach(function (notice) {
       const one = box.appendChild(element('div', undefined, 'rnOne ' + notice.kind))
       one.appendChild(element('div', notice.words, 'rnWords'))
-      if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
-      const foot = one.appendChild(element('div', undefined, 'rnFoot'))
-      foot.appendChild(element('div', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
+      if (notice.more && notice.kind === 'alone') one.appendChild(element('div', notice.more, 'rnMore'))
+      else if (notice.more) {
+        const details = one.appendChild(element('details'))
+        details.appendChild(element('summary', 'Details'))
+        details.appendChild(element('div', notice.more, 'rnMore'))
+      }
+      one.prepend(element('span', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), 'aaAt'))
     })
   }
   // An answer that the person gave while no agent waited for it (Doug 2026-12-24: he approved, and the agent did
@@ -608,6 +608,7 @@ const rounds = (function () {
       document.body.appendChild(strip)
       window.addEventListener('resize', function () { if (strip) showStrip() })
     }
+    if (strip.classList.contains('reviewing') !== reviewing) showMore('')
     strip.classList.toggle('paused', paused && !reviewing)
     strip.classList.toggle('reviewing', reviewing)
     // Take over is there only once the person opened the whole story: it was in the way (Doug 2026-12-24).
@@ -1428,6 +1429,10 @@ const rounds = (function () {
     note: note,
     restore: restore,
     tell: tell,
+    reviewStarted: function () {
+      setNotices(notices.filter(lasting))
+      window.gocoder.say('Reviewer picked up the review')
+    },
     saved: saved,
     soundButton: soundButton,
     // secondHas is whether a second chat has the review of a round, and not only the person.

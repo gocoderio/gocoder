@@ -423,7 +423,7 @@ const reviewer = (function () {
     if (!state || !round || round.state !== 'review') return
     const first = !begun(round)
     keep({ activity: { key: keyOf(round), words: words, busy: true } })
-    if (first && rounds.secondHas(round.id)) rounds.tell('start', 'The second chat has started on this review: ' + round.goal)
+    if (first && rounds.secondHas(round.id)) rounds.reviewStarted()
   }
   const clock = function (at) { return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }
   const inMinutes = function (at) {
