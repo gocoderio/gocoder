@@ -17,6 +17,7 @@ async function openRound(t, file, more) {
   t.after(function () {
     reviewer.turnOff()
     delete window.review
+    document.querySelector('.rvBar[hidden]')?.remove()
     const view = document.querySelector('#diffView')
     if (view) view.remove()
     return gocoder.rounds.end()
@@ -408,8 +409,9 @@ test('protected review requires independent checks before the person can commit'
   t.after(clearNotices)
   const button = () => document.querySelector('.rvBar .rvMain')
   t.ok(o.shown.reviewer)
-  const details = document.querySelector('.rvBar').closest('details')
-  t.ok(details && !details.open)
+  t.ok(!document.querySelector('#diffView'))
+  t.equal(document.querySelector('.rvBar').getClientRects().length, 0)
+  t.ok(document.querySelector('#roundStrip.reviewing'))
   t.ok(!button())
   const status = await window.review.status()
   t.ok(status.ready && status.round.requiresHumanCommit)

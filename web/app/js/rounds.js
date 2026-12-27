@@ -390,6 +390,7 @@ const rounds = (function () {
     mine.type = 'button'
     const yours = function () {
       theirs = ''
+      if (bar.hidden) { showReview(current(), true); return }
       bar.classList.remove('rvTheirs')
       box.remove()
       showStrip()
@@ -677,7 +678,8 @@ const rounds = (function () {
         const show = element('button', 'Show the changes')
         show.type = 'button'
         show.onclick = function () {
-          window.showDiff(round.goal, { files: round.files || [], diff: round.diff, truncated: round.truncated })
+          if (round.state === 'review' && current()?.id === round.id) showReview(current(), true)
+          else window.showDiff(round.goal, { files: round.files || [], diff: round.diff, truncated: round.truncated })
           drawer.hidden = true
         }
         actions.appendChild(show)
@@ -771,7 +773,7 @@ const rounds = (function () {
   }
 
   // The review: the diff, with the person's three answers under its head.
-  async function showReview(round) {
+  async function showReview(round, manual = false) {
     const self = !round.project
     // All of the diff for the person to read, not the first 20000 characters that a script gets.
     const diff = self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 })
@@ -781,8 +783,7 @@ const rounds = (function () {
     const toDeploy = typeof toDeployNote === 'function' ? toDeployNote(diff.toDeploy) : ''
     const allToDeploy = diff.toDeploy ? diff.toDeploy.functions.concat(diff.toDeploy.migrations).join(', ') : '' // all of them, when the sentence only counts them
     update(round.id, { files: diff.files, diff: diff.diff.slice(0, MAX_DIFF), truncated: diff.truncated || diff.diff.length > MAX_DIFF, toDeploy: toDeploy, allToDeploy: allToDeploy, sentBack: false })
-    window.showDiff(round.goal, diff)
-    const view = document.querySelector('#diffView')
+    document.querySelector('.rvBar[hidden]')?.remove()
     const bar = element('div', undefined, 'rvBar')
     bar.setAttribute('role', 'group')
     bar.shownVersion = diff.version // Approve commits only these changes
@@ -848,21 +849,23 @@ const rounds = (function () {
     asks.setAttribute('aria-level', '2')
     asks.appendChild(element('div', round.goal))
     bar.prepend(asks)
-    view.querySelector('.dvHead').after(bar)
-    if (self && ruled && may) {
-      theirs = round.id
-      const details = element('details')
-      details.appendChild(element('summary', 'Independent review in progress. No action needed. Show changes and options'))
-      const head = view.querySelector('.dvHead')
-      for (const child of Array.from(view.children)) if (child !== head) details.appendChild(child)
-      view.appendChild(details)
-      details.addEventListener('toggle', () => { if (details.open) { fit(); room() } })
+    if (self && ruled && may) theirs = round.id
+    if (may && !manual) {
+      // Keep the reviewer’s answer controls connected without replacing the editor.
+      document.querySelector('#diffView .rvBar')?.closest('#diffView')?.remove()
+      bar.hidden = true
+      bar.style.display = 'none'
+      document.body.appendChild(bar)
+    } else {
+      window.showDiff(round.goal, diff)
+      const view = document.querySelector('#diffView')
+      view.querySelector('.dvHead').after(bar)
+      // The bar stays in view while the person reads the changes, and leaves room for them: with the output open it was higher
+      // than the view, so that its buttons and the changes could not be reached (Doug 2026-12-25).
+      const room = function () { bar.style.maxHeight = Math.max(110, Math.round((view.clientHeight - 33) * 0.7)) + 'px' }
+      room()
+      new ResizeObserver(room).observe(view)
     }
-    // The bar stays in view while the person reads the changes, and leaves room for them: with the output open it was higher
-    // than the view, so that its buttons and the changes could not be reached (Doug 2026-12-25).
-    const room = function () { bar.style.maxHeight = Math.max(110, Math.round((view.clientHeight - 33) * 0.7)) + 'px' }
-    room()
-    new ResizeObserver(room).observe(view)
     if (self && ruled) showStrip()
     titled(may ? 'Second chat reviews' : 'Commit this?')
     if (may) reviewer.prepare()
@@ -1027,8 +1030,8 @@ const rounds = (function () {
     if (review) Object.assign(result, { by: 'reviewer', note: review.note })
     setNotices(notices.filter(lasting))
     titled('')
-    const view = document.querySelector('#diffView')
-    if (view) view.remove()
+    if (bar.hidden) bar.remove()
+    else document.querySelector('#diffView')?.remove()
     // A project with a page (js/webpage.js): once committed, the page shows again, where the person tries
     // the change, not the code that the review showed over it (Doug 2026-12-16).
     // A page that is not open, such as after a reload, is built and shown, as Run does.
@@ -1264,8 +1267,8 @@ const rounds = (function () {
     const round = current()
     const bar = document.querySelector('.rvBar')
     if (bar && bar.roundId && !(round && round.id === bar.roundId && round.state === 'review')) {
-      const view = document.querySelector('#diffView')
-      if (view) view.remove()
+      if (bar.hidden) bar.remove()
+      else document.querySelector('#diffView')?.remove()
       setNotices(notices.filter(lasting))
       titled('')
     }
