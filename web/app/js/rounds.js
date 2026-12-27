@@ -444,9 +444,8 @@ const rounds = (function () {
   // rules: start
   // rulesBox warns that a plan or a review changes who may approve and commit, or gives null. found is what the
   // diff says of it. A plan has no diff: then it warns of what is nothing but rules, and showPlan says the rest.
-  const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|link|proto)\.js)$/
   function rulesBox(files, found, plan) {
-    const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, plan ? files.filter(function (f) { return ALL_RULES.test(f) }) : found)
+    const rules = typeof reviewer === 'undefined' ? [] : reviewer.rules(files, plan ? [] : found)
     if (rules.length === 0) return null
     const box = element('div', undefined, 'rvRules')
     box.setAttribute('role', 'alert')
@@ -1540,7 +1539,7 @@ const rounds = (function () {
             tell('start', 'A plan goes ahead in ' + project + ': ' + round.goal, changes.slice(0, 500), 'Plan')
             return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets plans for this project go ahead: change the files now, only those of the plan. When you need others, give the plan again with them. A second chat reviews the changes: open the review for the branch test, or another one to work on, not for main or a deploy branch.' + fresh.hint }
           }
-          const mayGo = !project && typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && !files.some(function (f) { return ALL_RULES.test(f) }) && (!round.plan || !!round.plan.small)
+          const mayGo = !project && typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && reviewer.rules(files, []).length === 0 && (!round.plan || !!round.plan.small)
           if (options.small === true && mayGo) {
             update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'approved', small: true, at: Date.now() } })
             pending = { id: round.id, answer: 'plan_approved', small: true }

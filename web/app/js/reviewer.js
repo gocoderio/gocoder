@@ -47,6 +47,7 @@ const reviewer = (function () {
   const asks = function () { try { return localStorage.getItem(ASK) === 'yes' } catch (err) { return true } }
   // What decides who may commit: the person approves changes to it. FILES is all that has some of it, for where
   // only the names of files are known.
+  const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|link|proto)\.js)$/
   const FILES = /^(web\/app\/reviewer\.html|web\/app\/js\/(reviewer|reviewclient|reviewlink|reviewproto|rounds|github|projects|self)\.js|commit\/.*)$/
   const MARK = /^\s*\/\/ rules: (start|end)\s*$/
   // Outside the marks too: a line that asks for the person's yes, or gives something of the rules another meaning.
@@ -781,7 +782,11 @@ const reviewer = (function () {
     ruleFiles: ruleFiles,
     // rules gives the files of a change that change who may approve and commit. found is what ruleFiles said of it,
     // in the diff of GoCoder itself. Without that, all files count that have some of the rules.
-    rules: function (files, found) { return Array.isArray(found) ? found : files.filter(function (f) { return FILES.test(f) }) },
+    rules: function (files, found) {
+      if (!Array.isArray(found)) return files.filter(f => FILES.test(f))
+      // A plan has no marked lines yet. Whole-file protections also apply to the final diff.
+      return Array.from(new Set(found.concat(files.filter(f => ALL_RULES.test(f)))))
+    },
     // here is whether it asked for something in the last minute. words and late: see above.
     here: function () { return !!state && !!state.heard && Date.now() - state.heard < MINUTE },
     words: words, unreceived: unreceived, late: late, busy: busy, REMINDER: REMINDER, MOST_AWAY: MOST_AWAY,

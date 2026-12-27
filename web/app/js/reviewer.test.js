@@ -459,6 +459,20 @@ test('protected review returns objections directly to the developer', async func
   t.equal(o.commits.length, 0)
 })
 
+test('reviewer edits outside marked lines open the human decision automatically', async function (t) {
+  const o = await openRound(t, 'web/app/js/reviewer.js', { rules: [] })
+  t.after(clearNotices)
+  const status = await window.review.status()
+  t.ok(status.ready && status.round.requiresHumanCommit)
+  await window.review.diff()
+  const result = await window.review.approve('Checked the reviewer edit.')
+  t.equal(result.answer, 'reviewed')
+  t.equal(o.commits.length, 0)
+  const button = document.querySelector('.rvBar .rvMain')
+  t.ok(button && !button.closest('[hidden], details:not([open])') && button.getClientRects().length > 0)
+  t.equal(reviewer.rules(['web/app/js/rounds.js'], []).length, 0)
+})
+
 test('protected review leaves the final commit to the person after sign-off', async function (t) {
   const file = 'web/app/js/rounds.js'
   const o = await openRound(t, file, { rules: [file], forPerson: 'Reserved for the person' })
