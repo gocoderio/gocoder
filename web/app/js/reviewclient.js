@@ -137,6 +137,48 @@ function reviewerTools(client) {
 }
 
 // The deployed site sends reviewer.html to reviewer, and a preview does not: the page starts at both.
+// Only the original unpaired reviewer document can redeem an offer.
+function reviewerPairTools(doc, available, connect, now = Date.now) {
+  const algorithm = { name: 'RSA-OAEP', hash: 'SHA-256' }
+  const active = () => doc.defaultView?.document === doc && doc.defaultView.top === doc.defaultView &&
+    doc.URL === 'https://test.gocoder.io/app/reviewer' && available()
+  let pending, busy = false
+  function tool(name, description, fields, run) {
+    return { name: 'review_pair_' + name, description,
+      inputSchema: { type: 'object', required: fields, additionalProperties: false,
+        properties: Object.fromEntries(fields.map(k => [k, { type: 'string' }])) },
+      async execute(input = {}) {
+        const failure = { ok: false, error: { kind: 'pairing', message: 'Pairing unavailable or expired.' } }
+        if (busy) return failure
+        busy = true
+        try {
+          if (!active() || fields.some(k => typeof input[k] !== 'string' || !input[k] || input[k].length > 512)) return failure
+          return await run(input) || failure
+        } catch { return failure } finally { busy = false }
+      } }
+  }
+  return [tool('offer', 'Create a one-use public key for an authorized reviewer handoff.', ['context'], async ({ context }) => {
+    pending = null
+    const keys = await crypto.subtle.generateKey({ ...algorithm, modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]) }, false, ['encrypt', 'decrypt'])
+    const spki = await crypto.subtle.exportKey('spki', keys.publicKey)
+    if (!active()) return
+    pending = { key: keys.privateKey, expires: now() + 120000, label: new TextEncoder().encode(context) }
+    return { ok: true, publicKey: btoa(String.fromCharCode(...new Uint8Array(spki))) }
+  }), tool('accept', 'Redeem an encrypted reviewer handoff once. Never send plaintext.', ['box'], async ({ box }) => {
+    const offer = pending
+    pending = null
+    if (!offer || now() >= offer.expires) return
+    const bytes = await crypto.subtle.decrypt({ name: algorithm.name, label: offer.label }, offer.key,
+      Uint8Array.from(atob(box), c => c.charCodeAt(0)))
+    try {
+      const code = new TextDecoder().decode(bytes)
+      if (!/^app-[0-9a-f]{32}$/.test(code) || now() >= offer.expires || !active()) return
+      if (await connect(code)) return { ok: true }
+    } finally { new Uint8Array(bytes).fill(0) }
+  })]
+}
+
 const reviewerPage = function (path) { return /\/reviewer(\.html)?$/.test(path) }
 if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPage(location.pathname)) {
   ;(async function () {
@@ -162,6 +204,12 @@ if (document.documentElement.hasAttribute('data-gocoder-reviewer') && reviewerPa
       const controller = new AbortController()
       try {
         const tools = reviewerTools(() => paired ? window.review : null)
+        if (location.href === 'https://test.gocoder.io/app/reviewer') {
+          tools.push(...reviewerPairTools(document, () => !paired && !button.disabled, async code => {
+            await connect(code)
+            return paired
+          }))
+        }
         const title = document.title
         for (const tool of tools) {
           if (!['review_status', 'review_wait'].includes(tool.name)) continue

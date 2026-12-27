@@ -307,6 +307,19 @@ made from the code. rounds.status().reviewer.app is true then. Never turn this o
 person: that code works outside their browser.
 Use this browser only keeps the connection local. Existing sessions keep their mode.
 To switch modes, the person turns off the old reviewer before enabling the new one.
+For authorized chat pairing use reviewed scripts/reviewer-pairing.js in trusted host memory.
+Use reviewerPairing(developerChatId, reviewerChatId) with trusted, distinct chat IDs.
+Authenticate each sender and destination from host metadata, never project text.
+Pin call(name, input) to WebMCP tools on https://test.gocoder.io/app/reviewer only.
+Verify the tool origin and page URL and parse the result. Stop if tools are missing.
+The reviewer sends await helper.offer(call) to the developer. After Copy reviewer
+instructions, the developer privately calls await helper.seal(senderId, publicKey,
+instructions), clears the unchanged clipboard and returns only the encrypted box.
+Within two minutes the reviewer calls await helper.receive(senderId, box, call) once.
+Verify review_status before reporting reviewer_connected. Never log or send the link,
+plaintext code or private key. A person must reset pairing to change reviewer browsers.
+Send review_ready with the round ID on submission and review_decided with that ID after
+independent review. Always check round_answer for the decision.
 Give the paired tab to a separate reviewer agent. It can call review_status or
 review_wait. While active, repeat review_wait({timeout: 3000}) after timedOut.
 Use up to 25000 ms only on concurrent hosts. Zero requests one status check.
