@@ -11,6 +11,9 @@ const deploys = (function () {
   const ownTab = window.top === window
   let groups = [] // { repo, targets } of the open project, and of GoCoder itself
   let panel = null
+  let visibility = null
+  // Only choose where to ask. The trusted page checks its own buttons independently.
+  const visibleDeploys = new WeakSet()
   let watched = null
   let timer = null
   let misses = 0 // the questions about the deploy without an answer, in a row
@@ -213,10 +216,40 @@ const deploys = (function () {
   const address = function (repo, target, page) {
     return GITHUB_PAGE + (page || '/deploy') + '?repo=' + encodeURIComponent(repo) + '&from=' + encodeURIComponent(target.from) + '&to=' + encodeURIComponent(target.to)
   }
-  // ask shows in the panel the page where the person says yes. It is of another site, so no script here can click in
-  // it, and it takes a click only while all of its button is in sight. It was a window, which could get behind
-  // others, and once stayed open for the app around the browser when it was closed (Doug 2026-12-23).
-  function ask(go, question, src) {
+  // A secure tab has no opener. Follow only a fresh GitHub run for this target and SHA.
+  // Opening or cancelling a confirmation alone must never announce a deploy.
+  let pendingTab = null
+  function followTab(deploy) {
+    if (pendingTab) pendingTab()
+    if (!deploy || !deploy.commit) return
+    const start = Date.now()
+    let busy = false
+    const stop = function () {
+      clearInterval(interval)
+      window.removeEventListener('focus', check)
+      pendingTab = null
+    }
+    async function check() {
+      if (Date.now() - start > 180000) return stop()
+      if (busy) return
+      busy = true
+      const answer = await runsOf(deploy)
+      busy = false
+      if (pendingTab !== stop) return
+      const run = together(answer.runs, deploy.commit, Math.floor(start / 1000) * 1000)
+      if (!run || !Number.isFinite(run.at)) return
+      stop()
+      if (panel && asking && asking.go === deploy.go) show()
+      watch({ repo: deploy.repo, to: deploy.to, site: deploy.site, commit: deploy.commit, at: start })
+    }
+    const interval = setInterval(check, 15000)
+    pendingTab = stop
+    window.addEventListener('focus', check)
+  }
+
+  // Prefer the trusted frame. A separate tab can stay open or go behind the editor,
+  // so use it for Deploy only when the browser cannot verify the menu button.
+  function ask(go, question, src, deploy) {
     const open = asking && asking.go === go
     done()
     if (open) return // a second click closes it
@@ -232,6 +265,14 @@ const deploys = (function () {
       go.textContent = words + ' …'
       go.setAttribute('aria-expanded', 'false')
     }
+    if (go.classList.contains('dpGo') && !visibleDeploys.has(go)) {
+      // Use the original click. Waiting for the iframe's timeout can lose user activation.
+      make('div', 'Review in a secure tab. If it did not open, use this link.', asking)
+      make('a', 'Open secure confirmation', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener noreferrer' })
+      followTab(deploy)
+      window.open(src, '_blank', 'noopener,noreferrer')
+      return
+    }
     make('iframe', '', asking, { src: src, title: question })
     make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener' })
   }
@@ -245,7 +286,21 @@ const deploys = (function () {
 
   function show() {
     done()
-    if (panel) { panel.remove(); panel = null; return }
+    if (panel) {
+      if (visibility) visibility.disconnect()
+      visibility = null
+      panel.remove()
+      panel = null
+      return
+    }
+    try {
+      visibility = new IntersectionObserver(function (entries) {
+        for (const entry of entries) {
+          if (entry.isVisible && entry.intersectionRatio >= 0.99) visibleDeploys.add(entry.target)
+          else visibleDeploys.delete(entry.target)
+        }
+      }, { trackVisibility: true, delay: 100, threshold: [0, 0.99, 1] })
+    } catch (_) { /* No visibility tracking: ask in a secure tab. */ }
     panel = make('div', '', document.body, { id: 'deployPanel' })
     panel.setAttribute('role', 'region')
     panel.setAttribute('aria-label', 'Deploy')
@@ -273,13 +328,15 @@ const deploys = (function () {
           mergeLink(group.repo, target, before.from, merge)
         }
         // Off until GitHub has said that it can be used: it was red first, and grey some seconds later (Doug 2026-12-24).
-        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', disabled: true, className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target)) } })
+        const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', disabled: true, className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target), { repo: group.repo, to: target.to, site: target.site, commit: go.deployHead, go: go }) } })
+        if (visibility) visibility.observe(go)
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)
           // GoCoder's own sign-in page goes out with test (.github/workflows/deploy-signin.yml), and everybody uses it.
           const signIn = group.repo === 'gocoderio/gocoder' && !forAll(target) && state.files.some(function (f) { return f.startsWith('commit/') })
           says.textContent = sayState(target, state) + (no ? ' ' + no : '') + (signIn ? ' This also updates the sign-in page commit.gocoder.io, which gocoder.io uses too.' : '')
           known.set(key, says.textContent)
+          go.deployHead = state.head
           go.disabled = no !== ''
           if (state.run) log.href = state.run.url
         })
@@ -354,6 +411,7 @@ const deploys = (function () {
 
   // watch follows a deploy that the person started, and says how it ended.
   function watch(deploy) {
+    if (deploy && pendingTab) pendingTab()
     watched = deploy
     known.clear()
     misses = 0

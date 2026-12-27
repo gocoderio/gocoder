@@ -12,6 +12,14 @@ test('a workflow says where a project can be deployed, and from which branch', f
 })
 
 test('the button Deploy shows for a project with such a workflow, says how it is, and opens the page where the person says yes', async function (t) {
+  let report, disconnected = false, unsupported = false
+  const opened = []
+  t.stub(window, 'open', function (...args) { opened.push(args); return null })
+  t.stub(window, 'IntersectionObserver', class {
+    constructor(fn, options) { if (unsupported) throw new Error('unsupported'); t.ok(options.trackVisibility); this.fn = fn }
+    observe(target) { report = visible => this.fn([{ target, intersectionRatio: 1, isVisible: visible }]) }
+    disconnect() { disconnected = true }
+  })
   const name = 'jstest-deploys'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   const title = document.querySelector('#fileName').title
@@ -34,7 +42,9 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   await t.wait(100)
   const panel = document.querySelector('#deployPanel')
   t.match(panel.textContent, /o\/r.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
+  report(true)
   panel.querySelector('.dpGo').click()
+  t.equal(opened.length, 0, 'verified visibility keeps confirmation embedded')
   const frame = panel.querySelector('iframe')
   t.equal(frame.src, 'https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest')
   t.equal(panel.querySelector('.dpOther').rel, 'noopener')
@@ -50,7 +60,35 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   go.click()
   says({ gocoderDeployNot: true }, panel.querySelector('iframe').contentWindow)
   t.equal(panel.querySelector('iframe'), null, 'Not now')
+  report(undefined)
+  go.click()
+  t.equal(opened.length, 1, 'missing isVisible opens a tab')
+  opened.length = 0
+  go.click()
+  report(false)
+  go.click()
+  t.deepEqual(opened, [[frame.src, '_blank', 'noopener,noreferrer']], 'open only the trusted confirmation')
+  t.equal(panel.querySelector('iframe'), null, 'no duplicate embedded confirmation')
+  t.equal(panel.querySelector('.dpOther').href, frame.src, 'manual link if blocked')
+  go.click()
+  report(true)
+  go.click()
+  t.ok(panel.querySelector('iframe'), 'embedded confirmation recovers')
   document.querySelector('#deployButton').click()
+  t.ok(disconnected, 'stop observing a closed panel')
+  unsupported = true
+  document.querySelector('#deployButton').click()
+  const next = document.querySelector('#deployPanel .dpGo')
+  await t.until(function () { return !next.disabled }, 2000)
+  next.click()
+  t.equal(opened.length, 2, 'throwing observer opens a tab')
+  t.after(function () { return deploys.watch(null) })
+  window.dispatchEvent(new Event('focus'))
+  await t.wait(50)
+  t.ok(!document.querySelector('#deployButton').textContent.includes('Deploying'), 'no matching run yet')
+  t.stub(window, 'fetch', async function () { return { ok: true, json: async function () { return { workflow_runs: [{ head_sha: 'aaaaaaa1', created_at: new Date().toISOString(), status: 'in_progress' }] } } } })
+  window.dispatchEvent(new Event('focus'))
+  await t.until(function () { return document.querySelector('#deployButton').textContent.includes('Deploying test') }, 2000)
   t.equal(document.querySelector('#deployPanel'), null)
 })
 
