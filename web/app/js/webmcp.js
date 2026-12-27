@@ -112,8 +112,8 @@
       },
     },
     {
-      name: 'grep_go_project', title: 'Search a Go project', annotations: reads,
-      description: 'Returns the lines of the files of a project that match a regular expression, each with its file and line number, and context lines around it if asked.',
+      name: 'grep_go_project', title: 'Search project text', annotations: reads,
+      description: 'Search labels, messages and other text by regular expression. Returns matching lines with file names, line numbers and optional context. For definitions and callers in Go, JavaScript or TypeScript, use find_code_uses.',
       inputSchema: {
         type: 'object',
         properties: {
