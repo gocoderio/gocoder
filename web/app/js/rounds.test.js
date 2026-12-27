@@ -22,6 +22,7 @@ test('phone plan is single use, expires and belongs to one connection', async fu
   const phone = rounds.phoneView()
   const first = await phone.show()
   t.deepEqual(first.view.actions, ['approve_plan', 'send_back'])
+  t.ok(!await phone.answer({ nonce: first.nonce, action: 'approve_plan' }))
   t.ok(!await rounds.phoneView().matches(first.nonce, 'approve_plan'))
   t.ok(await phone.matches(first.nonce, 'approve_plan'))
   t.ok(!await phone.matches(first.nonce, 'approve_plan'))
@@ -47,6 +48,7 @@ test('phone review needs a complete unchanged diff and a current independent ver
   t.stub(reviewer, 'verdict', () => verdict)
   const first = await phone.show()
   t.equal(first.view.diff, 'original')
+  t.ok(!await phone.answer({ nonce: first.nonce, action: 'approve_commit' }))
   t.ok(!await phone.matches(first.nonce, 'deploy'))
   const old = await phone.show()
   diff.diff = 'changed'

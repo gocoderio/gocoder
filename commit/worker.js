@@ -5,7 +5,8 @@
 // codes, no addresses. See README.md.
 
 import page from './page.html'
-import { relay } from './relay.js'
+import { phoneQR, renderPhone } from './phone.js'
+import { relay, phoneRoute } from './relay.js'
 export { Relay } from './relay.js' // the way to a reviewer in another app: apart from the sign-in, and without its secrets
 
 export default {
@@ -14,10 +15,11 @@ export default {
     if (request.method === 'POST' && (url.pathname === '/api/token' || url.pathname === '/api/refresh')) {
       return swap(request, env, url)
     }
+    if (url.pathname.startsWith('/phone-link/')) return phoneRoute(request, env, url)
     if (request.method === 'POST' && url.pathname === '/api/check') return check(request, env, url)
     if (request.method === 'GET' && url.pathname.startsWith('/relay/')) return relay(request, { RELAY: env.RELAY, RELAY_LIMIT: env.RELAY_LIMIT }, url, parents(env))
-    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
-      return showPage(env)
+    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/phone', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
+      return showPage(env, url.pathname === '/phone', url.host)
     }
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   },
@@ -27,9 +29,10 @@ function parents(env) {
   return String(env.PARENTS || '').split(/\s+/).filter(Boolean)
 }
 
-function showPage(env) {
+function showPage(env, phone, host) {
   const nonce = crypto.randomUUID().replace(/-/g, '')
   const body = page
+    .replace('/*PHONE_MODULE*/', () => phone ? 'const drawQR = ' + phoneQR.toString() + '; const drawRound = ' + renderPhone.toString() + ';' : '')
     .replaceAll('{{NONCE}}', nonce)
     .replace('{{CLIENT_ID}}', String(env.GITHUB_CLIENT_ID || ''))
     .replace('{{APP_URL}}', String(env.GITHUB_APP_URL || ''))
@@ -47,10 +50,10 @@ function showPage(env) {
         "script-src 'nonce-" + nonce + "'" + (env.TURNSTILE_SITE_KEY ? ' https://challenges.cloudflare.com' : ''),
         'frame-src ' + (env.TURNSTILE_SITE_KEY ? 'https://challenges.cloudflare.com' : "'none'"),
         "style-src 'unsafe-inline'",
-        "connect-src 'self' https://api.github.com https://raw.githubusercontent.com",
+        "connect-src 'self' https://api.github.com https://raw.githubusercontent.com" + (phone ? ' wss://' + host : ''),
         "base-uri 'none'",
         "form-action 'none'",
-        'frame-ancestors ' + (parents(env).join(' ') || "'none'"),
+        'frame-ancestors ' + (phone ? "'none'" : parents(env).join(' ') || "'none'"),
       ].join('; '),
     },
   })

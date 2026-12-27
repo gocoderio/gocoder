@@ -534,6 +534,8 @@ const rounds = (function () {
       answerPlan(round.id, answer, words)
       if (!there) alone(round.id)
     }
+    approve.dataset.phoneAction = 'approve_plan'
+    back.dataset.phoneAction = 'send_back'
     byPerson(approve, function () { answers('approved', '') })
     byPerson(back, function () { answers('changes', text.value.trim() || 'Change the plan.') })
     // rules: end
@@ -626,6 +628,7 @@ const rounds = (function () {
   }
 
   // The drawer: all the rounds, the last first.
+  let phonePanel
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
     const list = load()
@@ -633,6 +636,12 @@ const rounds = (function () {
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
+    // rules: start
+    if (typeof phonePairing === 'function' && window.top === window) {
+      phonePanel ||= phonePairing(() => phoneView(true))
+      phonePanel(body, showDrawer)
+    }
+    // rules: end
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
@@ -811,6 +820,8 @@ const rounds = (function () {
       b.type = 'button'
       if (title) b.title = title
       // rules: start
+      if (answer === 'approved') b.dataset.phoneAction = 'approve_commit'
+      if (answer === 'changes') b.dataset.phoneAction = 'send_back'
       byPerson(b, function () { answerReview(round, answer, text.value, bar, b) })
       // rules: end
       buttons.appendChild(b)
@@ -934,12 +945,12 @@ const rounds = (function () {
   // rules: start
   // answerReview carries out an answer. review is that of a second chat (js/reviewer.js), when it is not the
   // person's: { answer, note, at }.
-  async function answerReview(round, answer, text, bar, button, review, version) {
+  async function answerReview(round, answer, text, bar, button, review, version, phoneValid) {
     if (answering) return { ok: false, error: { kind: 'busy', message: 'the round is being answered' } }
     answering = true
-    try { return await carryOut(round, answer, text, bar, button, review, version) } finally { answering = false }
+    try { return await carryOut(round, answer, text, bar, button, review, version, phoneValid) } finally { answering = false }
   }
-  async function carryOut(round, answer, text, bar, button, review, version) {
+  async function carryOut(round, answer, text, bar, button, review, version, phoneValid) {
     if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
       return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
     }
@@ -947,6 +958,9 @@ const rounds = (function () {
       const diff = await gocoder.self.diff({ max: 2000000 })
       const live = current()
       const seen = review ? version : bar.shownVersion
+      if (phoneValid && (!phoneValid(live) || diff.version !== seen || diff.truncated)) {
+        return { ok: false, error: { kind: 'changed', message: 'Refresh the phone before deciding.' } }
+      }
       if (!diff.ok || !live || live.id !== round.id || live.state !== 'review' || live.shownAt !== round.shownAt ||
           (rulesBox(diff.files.map(f => f.file), diff.rules) && (review || !seen || seen !== diff.version || !bar.verdict || reviewer.verdict(live, seen) !== bar.verdict))) {
         if (live && live.state === 'review') await showReview(live)
@@ -1302,9 +1316,33 @@ const rounds = (function () {
     return showReview(round)
   }
 
-  // One instance per paired phone. This only compares a reply with what was shown.
-  // It grants no authority, sends nothing and cannot answer a round.
-  function phoneView() {
+  // rules: start
+  // The laptop renders the panel once. Send inert elements, text and a small
+  // set of presentation properties, never HTML, URLs, event handlers or IDs.
+  function phonePanelTree(node) {
+    if (node.nodeType === 3) return node.textContent
+    const tag = node.localName
+    if (node.hidden || !['div','ul','li','span','strong','b','textarea','button','p','br'].includes(tag)) return null
+    const action = node.dataset.phoneAction
+    if (tag === 'button' && (!action || node.disabled)) return null
+    const css = getComputedStyle(node)
+    const style = {}
+    for (const key of ['color','backgroundColor','fontSize','fontWeight','lineHeight','padding','border','borderRadius','gap','flexDirection','whiteSpace']) style[key] = css[key]
+    if (css.display === 'flex') style.display = 'flex'
+    const item = { tag, style, action }
+    if (tag === 'textarea') item.placeholder = node.placeholder
+    else if (tag === 'button') item.label = node.textContent
+    else item.children = Array.from(node.childNodes, phonePanelTree).filter(v => v != null)
+    return item
+  }
+  // The independent verdict is issued only after the full page suite passes.
+  function phoneReady(round, bar, version) {
+    return !!bar && bar.isConnected && bar.roundId === round.id && bar.shownVersion === version &&
+      !!bar.verdict && reviewer.verdict(round, version) === bar.verdict &&
+      !round.tests?.failed && !round.goTest?.failed && round.check?.ok !== false &&
+      !!bar.querySelector('textarea')?.value.trim() && !!bar.querySelector('button.rvMain:enabled')
+  }
+  function phoneView(paired = false) {
     let pendingView = null
     let revoked = false
     let generation = 0
@@ -1316,15 +1354,28 @@ const rounds = (function () {
         plan: plan && { at: plan.at, state: plan.state, files: plan.files, changes: plan.changes },
         tests: r.tests, goTest: r.goTest, check: r.check, actions: [] }
       if (r.state === 'working' && plan?.state === 'waiting') view.actions = ['approve_plan', 'send_back']
-      if (r.state !== 'review') return view
+      if (r.state !== 'review') {
+        view.status = wholeStory()
+        if (plan?.state === 'waiting' && paired) {
+          if (!planPanel || planPanel.dataset.at !== String(plan.at)) return null
+          view.panel = phonePanelTree(planPanel)
+        }
+        return view
+      }
       const diff = await gocoder.self.diff({ max: 2000000 })
       const live = current()
       if (paused || !diff.ok || diff.truncated || !diff.version || !diff.diff || !live ||
           live.id !== r.id || live.state !== 'review' || live.shownAt !== r.shownAt) return null
+      if (JSON.stringify(live) !== JSON.stringify(r)) return null
       const verdict = reviewer.verdict(live, diff.version)
-      return Object.assign(view, { shownAt: r.shownAt, message: r.message, summary: r.summary,
+      const bar = document.querySelector('.rvBar')
+      const shown = bar?.roundId === live.id && bar.shownVersion === diff.version
+      if (paired && shown && !bar.hidden && verdict) view.panel = phonePanelTree(bar)
+      else if (paired) view.status = wholeStory()
+      return Object.assign(view, { shownAt: r.shownAt, message: shown ? bar.querySelector('textarea')?.value ?? unwrap(r.message || r.goal) : unwrap(r.message || r.goal), summary: r.summary,
+        target: whereTo(r),
         diff: diff.diff, version: diff.version, verdict: verdict,
-        actions: verdict ? ['approve_commit', 'send_back'] : [] })
+        actions: verdict && (!paired || (view.panel && phoneReady(live, bar, diff.version))) && !r.tests?.failed && !r.goTest?.failed && r.check?.ok !== false ? ['approve_commit', 'send_back'] : [] })
     }
     return {
       async show() {
@@ -1347,11 +1398,33 @@ const rounds = (function () {
         return !!view && request === generation && Date.now() < prior.expires &&
           view.actions.includes(action) && JSON.stringify(view) === prior.text
       },
+      async answer({ nonce, action, feedback }) {
+        const prior = pendingView
+        if (!paired || !await this.matches(nonce, action) || revoked || paused || answering) return false
+        const seen = JSON.parse(prior.text)
+        const round = current()
+        if (!round || round.id !== seen.id || round.project || round.contribution) return false
+        const back = action === 'send_back'
+        const note = typeof feedback === 'string' && feedback.trim().slice(0, 4000) || 'Please revise.'
+        if (round.state === 'working' && round.plan?.state === 'waiting' && (back || action === 'approve_plan')) {
+          answerPlan(round.id, back ? 'changes' : 'approved', note)
+          return true
+        }
+        const bar = document.querySelector('.rvBar')
+        const valid = live => !revoked && !paused && Date.now() < prior.expires && live?.state === 'review' &&
+          live.id === seen.id && live.shownAt === seen.shownAt && phoneReady(live, bar, seen.version) &&
+          bar.querySelector('textarea').value === seen.message
+        if (!valid(round) || (!back && action !== 'approve_commit')) return false
+        const result = await answerReview(round, back ? 'changes' : 'approved',
+          back ? note : seen.message, bar, null, null, null, valid)
+        return result.ok === true
+      },
       revoke() { revoked = true; generation++; pendingView = null }
     }
   }
   return {
-    phoneView: phoneView,
+    phoneView: () => phoneView(),
+    // rules: end
     after: after,
     whereTo: whereTo,
     note: note,

@@ -788,12 +788,131 @@ async function callback() {
   } catch (err) {} // the name is only to show
   const then = sessionStorage.getItem('gocoder-github-then')
   sessionStorage.removeItem('gocoder-github-then')
-  if (then) return location.replace(/^\/(deploy|merge)\?/.test(then) ? then : '/allow?repo=' + encodeURIComponent(then))
+  if (then) return location.replace(/^\/phone#[a-f0-9]{32}$/.test(then) || /^\/(deploy|merge)\?/.test(then) ? then : '/allow?repo=' + encodeURIComponent(then))
   show()
   document.getElementById('state').textContent += ' You can close this page and go back to GoCoder.'
 }
 
-if (location.pathname === '/signin') signIn()
+/*PHONE_MODULE*/
+async function openPhone() {
+  const main = document.getElementById('main')
+  document.body.replaceChildren(main)
+  main.hidden = false
+  const key = location.hash.slice(1)
+  history.replaceState(null, '', '/phone')
+  const laptop = key === 'laptop'
+  let port, socket, timer, cleanup, poll, pending, ended = false
+  function stop(message) {
+    if (ended) return
+    ended = true
+    clearTimeout(timer)
+    clearTimeout(poll)
+    cleanup?.()
+    socket?.close()
+    port?.postMessage({ type: 'stop' })
+    port?.close()
+    pending?.(false)
+    main.textContent = message || 'Disconnected. Pair again from Rounds.'
+  }
+  function button(label, fn) {
+    const b = document.createElement('button')
+    b.textContent = label
+    b.onclick = event => { if (event.isTrusted && !ended) fn() }
+    main.appendChild(b)
+  }
+  if (window !== window.top || (!laptop && !/^[a-f0-9]{32}$/.test(key))) return stop()
+  window.addEventListener('pagehide', () => stop(), { once: true })
+  main.textContent = 'Checking GitHub…'
+  if (laptop) {
+    if (!window.opener) return stop()
+    port = await new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 10000)
+      function accept(e) {
+        if (e.source !== window.opener || !PARENTS.includes(e.origin) || e.data !== 'phone-start' || !e.ports[0]) return
+        window.removeEventListener('message', accept)
+        clearTimeout(timer)
+        resolve(e.ports[0])
+      }
+      window.addEventListener('message', accept)
+      for (const origin of PARENTS) window.opener.postMessage('phone-ready', origin)
+    })
+    if (!port || ended) return stop()
+  }
+  const access = await token()
+  if (!access && laptop) return stop('Sign in with GitHub on the laptop and pair again.')
+  if (!access) {
+    main.textContent = 'Sign in with the GitHub account on your laptop. '
+    button('Sign in', () => {
+      sessionStorage.setItem('gocoder-github-then', '/phone#' + key)
+      signIn()
+    })
+    return
+  }
+  const response = await fetch('/phone-link/' + (laptop ? 'new/laptop' : key + '/phone'), {
+    method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer ' + access }
+  })
+  if (!response.ok || ended) return stop('Pairing refused. Check both GitHub accounts and scan a fresh code.')
+  const path = response.headers.get('X-Phone-Path')
+  socket = new WebSocket('wss://' + location.host + path)
+  socket.onclose = socket.onerror = () => stop()
+  function send(value) {
+    const text = JSON.stringify(value)
+    if (socket.readyState !== 1 || text.length > 1000000) return stop('Connection lost or diff too large. Review on the laptop.')
+    socket.send(text)
+  }
+  function read() {
+    if (ended || pending) return
+    clearTimeout(poll)
+    cleanup?.()
+    main.textContent = 'Checking the current round…'
+    send({ type: 'read' })
+    timer = setTimeout(() => stop(), 15000)
+  }
+  socket.onopen = () => {
+    timer = setTimeout(() => stop('Pairing expired. Start again from Rounds.'), 120000)
+    if (!laptop) return
+    main.textContent = 'Scan within two minutes using the same GitHub account. Keep this window open.'
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 328
+    canvas.style.cssText = 'display:block;max-width:100%;margin:auto'
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, 328, 328)
+    ctx.fillStyle = 'black'
+    const grid = drawQR(location.origin + '/phone#' + path.split('/')[2])
+    grid.forEach((row, y) => row.forEach((bit, x) => { if (bit) ctx.fillRect(32+x*8, 32+y*8, 8, 8) }))
+    main.appendChild(canvas)
+    button('Disconnect phone', () => stop())
+    port.onmessage = e => send(e.data)
+  }
+  socket.onmessage = e => {
+    if (ended) return
+    clearTimeout(timer)
+    if (e.data === 'paired') {
+      if (!laptop) return read()
+      main.textContent = 'Phone paired. Keep this window and GoCoder open. '
+      button('Disconnect phone', () => stop())
+      return
+    }
+    const data = JSON.parse(e.data)
+    if (laptop) {
+      if (data?.type === 'read' || data?.type === 'answer') port.postMessage(data)
+      return
+    }
+    if (pending) { pending(data.ok === true); pending = null; return }
+    cleanup = drawRound(main, data.snapshot, (nonce, action, feedback) => new Promise(resolve => {
+      pending = resolve
+      timer = setTimeout(() => stop('No confirmation. Check the laptop before retrying.'), 30000)
+      send({ type: 'answer', nonce, action, feedback })
+    }))
+    button('Refresh round', read)
+    button('Disconnect phone', () => stop())
+    if (!data.snapshot?.view.actions.length) poll = setTimeout(read, 6000)
+  }
+}
+
+if (location.pathname === '/phone') openPhone().catch(() => { document.body.textContent = 'Unable to pair. Start again from Rounds.' })
+else if (location.pathname === '/signin') signIn()
 else if (location.pathname === '/callback') callback()
 else if (location.pathname === '/allow') allow()
 else if (location.pathname === '/deploy' || location.pathname === '/merge') deploy()
