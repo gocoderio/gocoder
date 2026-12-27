@@ -114,6 +114,20 @@ test('similarLines gives nothing when nothing is like it', function (t) {
   t.deepEqual(similarLines('package main\n\nfunc main() {}\n', 'completely unrelated words here'), [])
 })
 
+test('a failed second edit leaves both files unchanged', async function (t) {
+  const name = 'jstest-atomic-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'one', 'b.txt': 'two' })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const result = await gocoder.projects.edit(name, [
+    { file: 'a.txt', old: 'one', new: 'changed' },
+    { file: 'b.txt', old: 'missing', new: 'changed' },
+  ])
+  t.equal(result.ok, false)
+  t.equal(result.error.kind, 'nomatch')
+  const got = await gocoder.projects.read(name, ['a.txt', 'b.txt'])
+  t.deepEqual(got.files.map(function (f) { return f.text }), ['1\tone', '1\ttwo'])
+})
+
 test('a failed edit says which lines are most like its old text', async function (t) {
   const name = 'jstest-edit-' + Date.now().toString(36)
   await gocoder.projects.write(name, { 'main.go': 'package main\n\nfunc main() {\n\tprintln("hello, world")\n}\n' })
