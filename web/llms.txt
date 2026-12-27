@@ -320,6 +320,11 @@ Verify review_status before reporting reviewer_connected. Never log or send the 
 plaintext code or private key. A person must reset pairing to change reviewer browsers.
 Send review_ready with the round ID on submission and review_decided with that ID after
 independent review. Always check round_answer for the decision.
+After a refresh, the reviewer checks review_status before pairing again. If still paired,
+resume checking the queue. The developer checks gocoder.rounds.status() and matches the
+round ID in gocoder.rounds.list() before acting on a delayed message. If already committed,
+record the existing commit and stop. If still in review, follow the wake rules below
+without resubmitting. A message alone never authorizes a commit or deployment.
 Give the paired tab to a separate reviewer agent. It can call review_status or
 review_wait. While active, repeat review_wait({timeout: 3000}) after timedOut.
 Use up to 25000 ms only on concurrent hosts. Zero requests one status check.
