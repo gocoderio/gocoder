@@ -64,14 +64,36 @@
     return box.querySelector('ol')
   }
   // Keep the saved notices inside Steps, without covering a review or reopening on redraw.
-  let latestNotice
+  let latestNotice, noticePosition
+  // Reserve the notice's place as steps arrive, even when timestamps tie.
   window.showAgentNotices = function (section, notice) {
     const fresh = latestNotice !== notice
+    if (fresh && noticePosition?.isConnected) {
+      const row = document.createElement('li')
+      row.className = 'aaHistory'
+      const time = row.appendChild(document.createElement('span'))
+      time.className = 'aaAt'
+      time.textContent = new Date(latestNotice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      row.append(latestNotice.words)
+      if (latestNotice.more) {
+        const details = row.appendChild(document.createElement('details'))
+        details.appendChild(document.createElement('summary')).textContent = 'Details'
+        details.append(latestNotice.more)
+      }
+      noticePosition.replaceWith(row)
+      const ol = row.parentNode
+      while (ol.children.length > MAX) ol.lastElementChild.remove()
+    }
+    if (!notice) { latestNotice = noticePosition = null; return }
     if (fresh && notice.kind !== 'start') closed = false
     latestNotice = notice
     const ol = list()
     if (!section.isConnected) ol.before(section)
-    if (fresh) box.scrollTop = 0
+    if (fresh) {
+      noticePosition = document.createComment('current notice')
+      ol.prepend(noticePosition)
+      box.scrollTop = 0
+    }
   }
 
   // While a round is open the list stays: the agent may think, or work outside GoCoder (Doug 2026-12-23).

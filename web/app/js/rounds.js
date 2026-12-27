@@ -204,7 +204,7 @@ const rounds = (function () {
   // pane of the Claude app has no notifications of the system, so they are in the page, with a sound.
   const NOTICES = 'gocoder.notices' // in sessionStorage: this tab's
   const SOUND = 'gocoder.sound'     // in localStorage: 'off', or nothing
-  const MOST_NOTICES = 3
+  const MOST_NOTICES = 1 // superseded notices belong in Steps
   const TITLES = { start: 'Review started', back: 'Sent back', commit: 'Committed', needed: 'You are needed', live: 'Deployed', failed: 'Deploy failed', alone: 'Tell the agent' }
   const ownTab = window.top === window // a frame, such as that of the tests, has the same sessionStorage
   let notices = []
@@ -225,6 +225,7 @@ const rounds = (function () {
   function showNotices() {
     let box = document.querySelector('#roundNotices')
     if (notices.length === 0) {
+      window.showAgentNotices(null, null)
       if (box) box.remove()
       return
     }
@@ -233,7 +234,9 @@ const rounds = (function () {
       box.id = 'roundNotices'
       box.setAttribute('role', 'status')
     }
-    window.showAgentNotices(box, notices[notices.length - 1])
+    // Older tabs saved up to three notices. Restore them in order, pinning only the last.
+    notices.forEach(function (notice) { window.showAgentNotices(box, notice) })
+    notices = notices.slice(-MOST_NOTICES)
     box.textContent = ''
     notices.slice().reverse().forEach(function (notice) {
       const one = box.appendChild(element('div', undefined, 'rnOne ' + notice.kind))

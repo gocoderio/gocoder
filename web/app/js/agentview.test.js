@@ -1,6 +1,23 @@
 // Tests of web/app/js/agentview.js, the list of what an agent does: gocoder.self.jsTest() runs them in a
 // preview of GoCoder.
 
+test('Steps keeps only the approval pinned and leaves the send-back between steps', function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  gocoder.say('Before review')
+  rounds.tell('back', 'Sent back', 'Check the window')
+  gocoder.say('Fixed the window')
+  rounds.tell('commit', 'Approved')
+  const panel = document.querySelector('#agentActivity')
+  t.equal(panel.querySelectorAll('#roundNotices .rnOne').length, 1)
+  t.equal(panel.querySelector('.rnWords').textContent, 'Approved')
+  const rows = panel.querySelectorAll('ol > li')
+  t.match(rows[0].textContent, /Fixed the window/)
+  t.match(rows[1].textContent, /Sent back.*Check the window/)
+  t.match(rows[2].textContent, /Before review/)
+  panel.querySelector('.rnFoot button').click()
+  t.ok(!panel.querySelector('#roundNotices'))
+})
+
 test('Steps includes reviewer feedback and groups only consecutive matching checks', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   t.stub(window, 'github', async function () { return { commit: 'c', files: {} } })

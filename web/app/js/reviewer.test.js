@@ -795,7 +795,7 @@ test('each notice has a sound, which the person can turn off', async function (t
   localStorage.removeItem('gocoder.sound')
   ;['start', 'back', 'commit', 'needed'].forEach(function (kind) { rounds.tell(kind, 'A notice') })
   t.deepEqual(played, [1, 2, 3, 4])
-  t.equal(document.querySelectorAll('#roundNotices .rnOne').length, 3, 'the newest three')
+  t.equal(document.querySelectorAll('#roundNotices .rnOne').length, 1, 'only the latest')
   box.click()
   t.match(box.textContent, /Turn the sound on/)
   rounds.tell('back', 'A notice')
