@@ -294,7 +294,7 @@ const rounds = (function () {
     if (round.state !== 'working') return null
     const plan = round.plan
     if (round.sentBack && !(plan && plan.answered > round.sentBackAt)) return { id: round.id, answer: 'changes', feedback: round.feedback }
-    if (plan && plan.state === 'approved') return Object.assign({ id: round.id, answer: 'plan_approved' }, plan.small ? { small: true } : {})
+    if (plan && plan.state === 'approved' && !plan.small && !plan.ahead) return { id: round.id, answer: 'plan_approved' }
     return plan && plan.state === 'changes' ? { id: round.id, answer: 'plan_changes', feedback: plan.feedback } : null
   }
   // lookAgain says in how many seconds an agent looks again when nothing is there for it yet, as a number of its own and in the
@@ -1515,9 +1515,7 @@ const rounds = (function () {
         // rules: start
         // plan shows the person which files the round will change, and how, for their yes before any
         // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
-        // With small it is a small fix to GoCoder itself: it goes ahead at once when the person lets those (see
-        // reviewer.js), and not in place of a plan that they have before them, or sent back. With project it is for that
-        // project, and goes ahead in the same way, of any size, when reviewer.whyAsk has no reason to ask.
+        // Reuse the person's approval only within this round and its approved scope.
         plan: async function (options) {
           options = options || {}
           const round = current()
@@ -1544,21 +1542,11 @@ const rounds = (function () {
           }
           const still = current()
           if (!still || still.id !== round.id || still.state !== 'working' || still.plan && !round.plan) return { ok: false, error: { kind: 'missing', message: 'the round changed while GoCoder got the newest code', hint: 'gocoder.rounds.status() says how it is now.' } }
-          const ask = typeof reviewer === 'undefined' ? 'no second chat reviews' : project ? reviewer.whyAsk(repo, files) : ''
-          if (project && !ask && (!round.plan || round.plan.state === 'approved')) {
-            update(round.id, { plan: { project: project, files: files, changes: changes.slice(0, 4000), state: 'approved', ahead: true, at: Date.now() } })
-            pending = { id: round.id, answer: 'plan_approved', ahead: true }
-            showStrip()
-            tell('start', 'A plan goes ahead in ' + project + ': ' + round.goal, changes.slice(0, 500), 'Plan')
-            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets plans for this project go ahead: change the files now, only those of the plan. When you need others, give the plan again with them. A second chat reviews the changes: open the review for the branch test, or another one to work on, not for main or a deploy branch.' + fresh.hint }
-          }
-          const mayGo = !project && typeof reviewer !== 'undefined' && reviewer.small() && files.length <= reviewer.mostSmall && reviewer.rules(files, []).length === 0 && (!round.plan || !!round.plan.small)
-          if (options.small === true && mayGo) {
-            update(round.id, { plan: { files: files, changes: changes.slice(0, 4000), state: 'approved', small: true, at: Date.now() } })
-            pending = { id: round.id, answer: 'plan_approved', small: true }
-            showStrip()
-            tell('start', 'A small fix goes ahead: ' + round.goal, changes.slice(0, 500), 'Small fix')
-            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'The person lets small fixes to GoCoder go ahead: change the files now, only those of the plan. A second chat reviews them. With more than ' + reviewer.mostSmall + ' files, or many lines, the review is the person\'s.' }
+          const plan = still.plan
+          if (plan?.state === 'approved' && !plan.small && !plan.ahead && (plan.project || null) === project &&
+              plan.changes === changes && files.every(file => plan.files.includes(file))) {
+            pending = { id: round.id, answer: 'plan_approved' }
+            return { ok: true, error: null, id: round.id, state: 'approved', hint: 'Already covered by this round’s approved plan.' }
           }
           const not = noWake('plan', options)
           if (not) return not
@@ -1567,7 +1555,7 @@ const rounds = (function () {
           showStrip()
           after.chime()
           return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' +
-            (ask ? ' It did not go ahead by itself: ' + ask + '.' : !project && typeof reviewer !== 'undefined' && reviewer.small() ? ' For another project than GoCoder itself give project: "its-name" too: the person lets those plans go ahead.' : '') + fresh.hint }
+            fresh.hint }
         },
         // rules: end
         // review shows the round's changes to the person with their three answers. For a project
@@ -1590,8 +1578,8 @@ const rounds = (function () {
           if (options.project) {
             try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
           }
-          // A plan that went ahead can be given again with more files, so the agent does that, and the person is not asked.
-          if (options.project && round.plan && round.plan.ahead) {
+          if (round.plan && (round.plan.small || round.plan.ahead || round.plan.state !== 'approved' || (round.plan.project || null) !== (options.project || null))) return { ok: false, error: { kind: 'plan', message: 'Get approval for this project and goal before review.' } }
+          if (options.project && round.plan) {
             const now = await gocoder.repo.status(options.project)
             if (!now.ok) return now
             const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })

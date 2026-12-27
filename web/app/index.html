@@ -2084,7 +2084,6 @@ window.gocoder = (function () {
     const dir = projectFolder(name)
     if (files === null || easyfs.exists('/' + dir)) ownProject(name)
     // A change to a project from GitHub, or to GoCoder, waits for the person's yes to the round's plan (planGate in js/projects.js).
-    if (easyfs.exists('/' + dir) && (edits !== undefined || files !== null)) planGate(name, dir, 'gocoder.run')
     let edited = null
     if (edits !== undefined) {
       fileStore.saveEditor() // the user may be changing one
@@ -2093,6 +2092,7 @@ window.gocoder = (function () {
       edited = made.edited
     }
     if (files === null) return { putBack: null, files: null, edited: null }
+    if (easyfs.exists('/' + dir)) planGate(name, dir, 'gocoder.run', Object.keys(files))
     checkFits(dir, Object.keys(files))
     const putBack = keep ? keepFiles(dir, files) : null
     if (!easyfs.exists('/' + dir)) makeProject(name)

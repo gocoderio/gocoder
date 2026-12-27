@@ -232,13 +232,12 @@ test('Rounds groups local copies with GoCoder and hides the filter for a single 
 
 test('the review of a project names its repository on the button, and the list of rounds can show one repository', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
-  const name = 'jstest-round'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
-  await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  const name = 'jstest-round' + '-' + crypto.randomUUID()
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })).ok)
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   reviewedFixture(t)
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false, toDeploy: { functions: ['send-mail'], migrations: [] } } })
-  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); easyfs.remove('/' + PROJECTS + '/' + name) })
   await gocoder.rounds.start('A round of a test, for a project')
   t.after(function () { return gocoder.rounds.end() })
   const shown = await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })
@@ -310,9 +309,8 @@ test('a review that is shown again after a load is the round as it is now', asyn
 })
 
 test('after a commit, the page of the project shows again', async function (t) {
-  const name = 'jstest-round-page'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
-  await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  const name = 'jstest-round-page' + '-' + crypto.randomUUID()
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })).ok)
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   reviewedFixture(t)
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
@@ -324,7 +322,7 @@ test('after a commit, the page of the project shows again', async function (t) {
   document.body.appendChild(tabs)
   let pageShown = 0
   tabs.querySelector('.wpPage').onclick = function () { pageShown++ }
-  t.after(function () { tabs.remove(); const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  t.after(function () { tabs.remove(); const view = document.querySelector('#diffView'); if (view) view.remove(); easyfs.remove('/' + PROJECTS + '/' + name) })
   await gocoder.rounds.start('A round of a test, with a page')
   t.after(function () { return gocoder.rounds.end() })
   t.ok((await gocoder.rounds.review({ project: name, branch: 'gocoder/a-fix', message: 'm', summary: 's' })).ok)
@@ -337,16 +335,15 @@ test('after a commit, the page of the project shows again', async function (t) {
 })
 
 test('after a commit, the page of the project is built and shown when it is not open', async function (t) {
-  const name = 'jstest-round-build'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
-  await gocoder.projects.create(name, { 'index.html': '<div id="root"></div>', 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
+  const name = 'jstest-round-build' + '-' + crypto.randomUUID()
+  t.ok((await gocoder.projects.create(name, { 'index.html': '<div id="root"></div>', 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })).ok)
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
   reviewedFixture(t)
   t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
   t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
   const built = []
   t.stub(webPage, 'run', async function (dir) { built.push(dir) })
-  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
+  t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); easyfs.remove('/' + PROJECTS + '/' + name) })
   t.ok(!document.querySelector('#codePageTabs'), 'no page is open')
   await gocoder.rounds.start('A round of a test, with a page that is not open')
   t.after(function () { return gocoder.rounds.end() })
@@ -586,6 +583,8 @@ test('only the person answers a plan or a review: a click of a script does nothi
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })
   document.querySelectorAll('#planPanel .rvButtons button').forEach(script)
   t.equal((await gocoder.rounds.status()).round.plan.state, 'waiting')
+  t.equal((await gocoder.rounds.review({ message: 'Too early' })).error.kind, 'plan')
+  await gocoder.rounds.end()
   const bar = await openReview(t)
   t.equal(bar.querySelectorAll('.rvButtons button').length, 3)
   bar.querySelectorAll('.rvButtons button').forEach(script)

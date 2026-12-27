@@ -5,7 +5,7 @@
 // approves it or sends it back, always with a note. It cannot change files.
 //
 // An approval commits only when all of this holds: the round is of GoCoder itself, for the branch test, or of another
-// project from GitHub, for a branch that is not held (HELD_BRANCH); its plan was approved, or went ahead as below, and
+// project from GitHub, for a branch that is not held (HELD_BRANCH); the person approved its plan, and
 // it changed no other files; it does not change the rules of approval, or the files of another project that are held
 // (HELD_FILES); it was not sent back MAX_BACK times; the reviewer read all of the changes, and they are still the same;
 // and the tests pass. The person can answer first, keep a round for themselves, or turn this off.
@@ -14,13 +14,6 @@
 //
 // The code that decides who approves and commits is between the marks "rules: start" and "rules: end", here and
 // in other files. Only the person approves a change between them, or to them: see ruleFiles.
-//
-// Small fixes (Doug 2026-12-23: approving each plan slows him down): once a second chat reviews, a plan of few
-// files goes ahead without the person's yes, unless they want to be asked: see small in whyNot, and plan in
-// rounds.js.
-// In the person's other projects all plans go ahead so, of any size (Doug 2026-12-24: agents have to develop those day
-// and night on test without waiting for him): see whyAsk. A repository of GoCoder opened as a project is not one of
-// those: the page that commits, and its own rules, are in there.
 // rules: start
 const reviewer = (function () {
   // In localStorage, so that one second chat reviews the rounds of all tabs (Doug 2026-12-25). It was in sessionStorage, for
@@ -42,9 +35,6 @@ const reviewer = (function () {
   const MOST_AWAY = 5 // minutes after which the second chat looks again (Doug 2026-12-25: it was up to a day)
   const REMINDER = 'Check for a GoCoder review round'
   const MOST_NOTE = { send_back: 8000, approve: 2000 } // characters; that of an approval is in the commit
-  const SMALL = { files: 6, lines: 150 } // the most that a small fix changes
-  const ASK = 'gocoder.askSmall' // in localStorage: 'yes' when the person wants to be asked about small fixes too
-  const asks = function () { try { return localStorage.getItem(ASK) === 'yes' } catch (err) { return true } }
   // What decides who may commit: the person approves changes to it. FILES is all that has some of it, for where
   // only the names of files are known.
   const ALL_RULES = /^(commit\/.*|web\/app\/js\/review(er|client|link|proto)\.js)$/
@@ -223,31 +213,17 @@ const reviewer = (function () {
     if (!signOnly && round.forPerson) return 'the person keeps this round for themselves'
     if (!signOnly && (round.reviews || []).filter(function (r) { return r.answer === 'send_back' }).length >= (other ? MAX_BACK_OTHER : MAX_BACK)) return 'the round was sent back ' + (other ? MAX_BACK_OTHER : MAX_BACK) + ' times, so the person decides'
     if (!round.plan || round.plan.state !== 'approved') return 'the person has not approved a plan of this round'
-    if (round.plan.small && other || round.plan.project && round.plan.project !== round.project) return 'the person reviews this one: its plan is for ' + (round.plan.project || 'GoCoder itself')
+    if ((round.plan.project || null) !== (round.project || null)) return 'the person reviews this one: its plan is for ' + (round.plan.project || 'GoCoder itself')
+    if (round.plan.small || round.plan.ahead) return 'the person has not approved this legacy plan'
     const files = diff.files.map(function (f) { return f.file })
     const outside = files.filter(function (f) { return !round.plan.files.includes(f) })
     if (outside.length > 0) return 'the person reviews this one: it changes files that are not in the plan: ' + outside.join(', ')
     const held = other ? files.filter(function (f) { return HELD_FILES.test(f) }) : []
     if (held.length > 0 && !signOnly) return 'the person reviews this one: it changes files that stay theirs: ' + held.join(', ')
     const rules = other ? [] : self.rules(files, diff.rules)
-    if (rules.length > 0 && (!advisory || round.plan.small || round.plan.ahead)) return 'the person reviews this one: it changes the rules of approval: ' + rules.join(', ')
+    if (rules.length > 0 && !advisory) return 'the person reviews this one: it changes the rules of approval: ' + rules.join(', ')
     if (diff.truncated) return 'the person reviews this one: its changes are too long'
-    if (round.plan.ahead && !self.small()) return 'the person has not seen its plan, and plans do not go ahead now'
-    if (round.plan.small) {
-      if (!self.small()) return 'the person has not seen its plan, and small fixes do not go ahead now'
-      const lines = diff.files.reduce(function (sum, f) { return sum + (f.added || 0) + (f.removed || 0) }, 0)
-      if (files.length > SMALL.files || lines > SMALL.lines) return 'the person has not seen its plan, and it is not small: ' + files.length + ' files and ' + lines + ' lines'
-    }
     return ''
-  }
-
-  // whyAsk says why the plan of a change to files of a project from repo waits for the person, or ''.
-  function whyAsk(repo, files) {
-    if (!self.small()) return state ? 'the person wants to be asked' : 'no second chat reviews'
-    if (!repo) return 'the project is not from GitHub'
-    if (GOCODER.test(repo)) return 'it is the repository of GoCoder'
-    const held = files.filter(function (f) { return HELD_FILES.test(f) })
-    return held.length > 0 ? 'only the person lets these change: ' + held.join(', ') : ''
   }
 
   // changesOf gives the changes of the round's project, or of one file. Those of another project it keeps for as long
@@ -493,8 +469,6 @@ const reviewer = (function () {
       const last = about ? list.find(function (r) { return r.id === about.id }) : list[list.length - 1]
       const result = { ok: true, ready: false, round: null }
       if (last) result.round = { id: last.id, goal: last.goal, state: last.state, summary: last.summary, message: last.message, plan: last.plan, reviews: last.reviews || [], commit: last.commit, url: last.url, project: last.project || null, repo: last.repo || null, branch: last.branch, toDeploy: last.toDeploy, shownAt: last.shownAt, acknowledgedAt: last.acknowledgedAt || null }
-      if (last && last.plan && last.plan.small) result.round.note = 'The person did not see this plan: they let small fixes go ahead, and rely on you. Send it back when it is more than a small fix, or may not be what they want.'
-      if (last && last.plan && last.plan.ahead) result.round.note = 'The person did not see this plan: they let the plans of this project go ahead while they are away, and rely on you. Judge the plan too. Send it back when it does more than its goal, could lose data or let in who should not, or when a mistake would be hard to undo.'
       const given = state && state.last // the last approval, also when this is the next round
       if (given && last && given.round === last.id) result.lastAnswer = given.result
       else if (given) result.before = given
@@ -712,7 +686,7 @@ const reviewer = (function () {
       })
     }
     if (!state) {
-      add('div', 'A second chat can review the changes to GoCoder and to your projects from GitHub, and commit those that it approves to test, or another branch to work on. Small fixes to GoCoder, and all plans in your other projects, then go ahead without asking you, which you can turn off here. You still approve the other plans, and do each merge and deploy.')
+      add('div', 'You approve the goal and plan once per round. A second chat reviews the changes and can commit approved work on a development branch. Protected commits, merges and deployments stay yours.')
       add('p', 'Use Claude or ChatGPT with browser access. Anyone with the instructions can approve eligible commits from another browser. Share them only with your independent reviewer. Messages are encrypted through commit.gocoder.io.')
       button('Enable cross-app review', function () { turnOn(undefined, true); again() })
       button('Use this browser only', function () { turnOn(); again() })
@@ -754,15 +728,6 @@ const reviewer = (function () {
         one.appendChild(document.createTextNode(m.text))
       })
     }
-    const label = add('label', '')
-    const box2 = label.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !asks() }))
-    label.appendChild(document.createTextNode(' Small fixes to GoCoder, and all plans in my other projects, go ahead without asking me'))
-    box2.addEventListener('click', function (event) {
-      if (!event.isTrusted) return event.preventDefault() // the person's click, not a script's
-      try { if (box2.checked) localStorage.removeItem(ASK); else localStorage.setItem(ASK, 'yes') } catch (err) {}
-      again()
-    })
-    add('div', 'Small is at most ' + SMALL.files + ' files and ' + SMALL.lines + ' lines. The second chat reads all of each change, and the tests have to pass. These stay yours: changes to who approves, main and other live branches, .github, CLAUDE.md and AGENTS.md, each merge and each deploy.')
     button('Turn off', function () { turnOff(); again() })
     box.appendChild(rounds.soundButton())
   }
@@ -777,12 +742,10 @@ const reviewer = (function () {
       return result
     },
     // info is what gocoder.rounds.status says: never the code.
-    info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, small: self.small(), app: !!link,
+    info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, app: !!link,
       said: (state.said || []).slice(-SAID.told).map(function (m) { return { at: m.at, text: m.text, needed: m.needed, goal: m.goal } }) } : { on: false, status: 'Disconnected', checkedAt: null } },
     // may says whether the reviewer can answer the round of the review that shows.
     may: function (round, diff) { return !!state && !signed(round, diff.version) && whyNot(round, diff, true) === '' },
-    // small is whether small fixes go ahead without the person's yes to the plan, and mostSmall how big they are.
-    small: function () { return !!state && !asks() }, mostSmall: SMALL.files, whyAsk: whyAsk,
     ruleFiles: ruleFiles,
     // rules gives the files of a change that change who may approve and commit. found is what ruleFiles said of it,
     // in the diff of GoCoder itself. Without that, all files count that have some of the rules.

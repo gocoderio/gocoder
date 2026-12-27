@@ -20,11 +20,11 @@ test('the button Deploy shows for a project with such a workflow, says how it is
     observe(target) { report = visible => this.fn([{ target, intersectionRatio: 1, isVisible: visible }]) }
     disconnect() { disconnected = true }
   })
-  const name = 'jstest-deploys'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const name = 'jstest-deploys-' + crypto.randomUUID()
   const title = document.querySelector('#fileName').title
-  t.after(function () { document.querySelector('#fileName').title = title; return gocoder.projects.remove(name) })
-  await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "main", "commit": "c1" }' })
+  t.after(function () { document.querySelector('#fileName').title = title })
+  t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "main", "commit": "c1" }' })).ok)
+  t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
   document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
   await deploys.refresh()
   t.equal(document.querySelector('#deployButton'), null, 'not without a workflow')
@@ -104,12 +104,12 @@ test('the words for a deploy that runs, that failed, that is the newest, or that
 })
 
 test('production looks like nothing else, and is off while there is nothing to deploy', async function (t) {
-  const name = 'jstest-deploys2'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const name = 'jstest-deploys2' + '-' + crypto.randomUUID()
   const title = document.querySelector('#fileName').title
-  t.after(function () { document.querySelector('#fileName').title = title; return gocoder.projects.remove(name) })
+  t.after(function () { document.querySelector('#fileName').title = title })
   const flow = '# deploy/test https://t.example.com, from the branch test\n# deploy/production https://example.com, from the branch main\non: { push: { branches: [deploy/test, deploy/production] } }\n'
-  await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "test", "commit": "c1" }', '.github/workflows/d.yml': flow })
+  t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "test", "commit": "c1" }', '.github/workflows/d.yml': flow })).ok)
+  t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
   document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
   t.stub(window, 'github', async function (op, args) { return { commit: args.ref + '1', files: args.ref === 'test' ? { '.github/workflows/d.yml': { text: flow } } : {} } })
   let ahead = 7
@@ -241,11 +241,11 @@ test('a deploy that the person started is followed until it is live, failed, or 
 test('the number on Deploy stays when GitHub does not answer, is of the open project, and is asked again after a commit or a deploy', async function (t) {
   const place = document.querySelector('#fileName')
   const title = place.title
-  const names = ['jstest-count-a', 'jstest-count-b']
-  t.after(async function () { await deploys.watch(null); place.title = title; for (const name of names) await gocoder.projects.remove(name) })
+  const names = ['jstest-count-a', 'jstest-count-b'].map(n => n + '-' + crypto.randomUUID())
+  t.after(async function () { await deploys.watch(null); place.title = title })
   for (const name of names) {
-    if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
-    await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': JSON.stringify({ repo: 'o/' + name, ref: 'main', commit: 'c1' }) })
+    t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': JSON.stringify({ repo: 'o/' + name, ref: 'main', commit: 'c1' }) })).ok)
+    t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
     easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
     easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
     easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('on: { push: { branches: [deploy/test] } }\n'))
@@ -263,7 +263,7 @@ test('the number on Deploy stays when GitHub does not answer, is of the open pro
   await open(names[1])
   await says('Deploy')
   await deploys.count(true)
-  t.match(document.querySelector('#deployButton').title, /commits of o\/jstest-count-b wait for test is not known/)
+  t.ok(document.querySelector('#deployButton').title.includes('commits of o/' + names[1] + ' wait for test is not known'))
   await open(names[0])
   await says('Deploy \u00b7 3')
   ahead = 0

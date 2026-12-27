@@ -194,7 +194,7 @@ function fileMatcher(patterns) {
 // AGENT_RULES are GoCoder's own rules for an agent (Doug 2026-12-19): gocoder.agentRules() gives them,
 // and gocoder.projects.rules(name) gives them with the project's own, so that one call has both.
 const AGENT_RULES = [
-  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For a small fix to GoCoder itself, of at most 6 files, give small: true too: it goes ahead at once when the person lets small fixes. For another project always give project: "its-name" to the plan: while a second chat reviews and the person lets it, plans of any size go ahead there. End with gocoder.rounds.finish({ project, branch, edits, message, summary }), with a branch to work on, such as test: in one call it writes the edits, runs the tests and the type check, and opens the review when all pass. When something fails it says what, and you finish again with the correction.',
+  'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For another project include project: "its-name". Stay within the approved goal, project and files. Ask again only when the scope changes. End with gocoder.rounds.finish({ project, branch, edits, message, summary }), with a branch to work on, such as test: in one call it writes the edits, runs the tests and the type check, and opens the review when all pass. When something fails it says what, and you finish again with the correction.',
   'Only the person commits, with Approve & commit in the review, or a second chat that they let review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
   'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
@@ -229,42 +229,33 @@ function copyOfGoCoder(dir) {
 // planGate (Doug 2026-12-19: "Block it"): a change to a project from GitHub, or to GoCoder's own, is
 // refused with error.kind plan until a round is open and the person has approved its plan
 // (gocoder.rounds.plan). A project made in this browser needs neither.
-function planGate(name, dir, call) {
+function planGate(name, dir, call, files = []) {
   if (typeof rounds === 'undefined') return
   if (!easyfs.exists('/' + dir + '/.gocoder/repo.json') && name !== 'gocoder') return
   const round = rounds.currentRound()
   const how = 'give the person your plan with gocoder.rounds.plan({ files, changes }) and wait for their yes with gocoder.rounds.answer()'
   if (!round) throw new ApiError('plan', call + ': no round is open, so nothing was changed', 'Start one with gocoder.rounds.start(goal), then ' + how + '. gocoder.agentRules() gives the rules.')
   const plan = round.plan
-  // A plan without the person's yes is good for one project only: a small fix for GoCoder itself, another for its own.
-  const elsewhere = !!plan && (plan.small ? name !== 'gocoder' : !!plan.ahead && dir.split('/').pop() !== plan.project)
+  const elsewhere = plan && (plan.project || 'gocoder') !== name
   // A round for GoCoder itself changes the project gocoder, which it builds and tests: a change in another copy of the
   // repository would pass the tests without being tested (Doug 2026-12-24).
   if (plan && !plan.project && dir.split('/').pop() !== 'gocoder' && copyOfGoCoder(dir)) {
     throw new ApiError('plan', call + ': ' + name + ' is another copy of GoCoder, and this round is for GoCoder itself, so nothing was changed',
       'Change the project "gocoder": that is the one that GoCoder builds and tests. For this copy give a plan of its own: gocoder.rounds.plan({ project: "' + name + '", files, changes }).')
   }
-  if (plan && plan.state === 'approved' && !elsewhere) return
+  if (plan && plan.state === 'approved' && !elsewhere && !plan.small && !plan.ahead) {
+    const outside = files.filter(file => !plan.files.includes(file))
+    if (outside.length) throw new ApiError('plan', call + ': files outside the approved plan: ' + outside.join(', '), how)
+    return
+  }
   throw new ApiError('plan', call + ': the person has not approved the plan of this round, so nothing was changed',
     !plan ? 'First ' + how + '.'
-      : elsewhere ? 'This plan went ahead without their yes, for ' + (plan.small ? 'GoCoder itself' : plan.project) + ' only. Give one for this project: gocoder.rounds.plan({ project: "' + name + '", files, changes }).'
+      : elsewhere ? 'This plan is for ' + (plan.project || 'GoCoder itself') + ' only. Get approval for this project.'
       : plan.state === 'changes' ? 'They sent it back: ' + plan.feedback + ' Change the plan, give it again with gocoder.rounds.plan, and wait for their yes.'
       : 'It waits for their answer: gocoder.rounds.answer({ wait }).')
 }
 
 // rules: end
-// planNote says in a result which changed files the approved plan did not name, so that the agent tells the person.
-function planNote(name, dir, files, result) {
-  if (!result || result.ok === false || typeof rounds === 'undefined') return result
-  if (!easyfs.exists('/' + dir + '/.gocoder/repo.json') && name !== 'gocoder') return result
-  const round = rounds.currentRound()
-  if (!round || !round.plan || round.plan.state !== 'approved') return result
-  const outside = files.filter(function (file) { return !round.plan.files.includes(file) && !file.startsWith('.gocoder/') })
-  if (outside.length === 0) return result
-  const note = 'Not in the plan the person approved: ' + outside.join(', ') + '. Tell them, in the review\'s summary.'
-  result.hint = result.hint ? result.hint + ' ' + note : note
-  return result
-}
 
 // READ_MANY is how many files one gocoder.projects.read may read.
 const READ_MANY = 50
@@ -835,7 +826,6 @@ function projectsApi(isBusy) {
       const dir = ownProject(name)
       if (typeof diff !== 'string' || diff.trim() === '') throw new TypeError('gocoder.projects.patch: give a unified diff, as git diff makes it')
       notBusy(name, dir)
-      planGate(name, dir, 'gocoder.projects.patch')
       fileStore.saveEditor() // the user may be changing one
       const parsed = parsePatch(diff)
       if (parsed.length === 0) throw new TypeError('gocoder.projects.patch: there is no file in it: each starts with --- a/name and +++ b/name')
@@ -863,10 +853,11 @@ function projectsApi(isBusy) {
         }
         patched.push({ file: file.file, status: file.from === null ? 'added' : file.to === null ? 'deleted' : 'changed', hunks: file.hunks.length })
       }
+      planGate(name, dir, 'gocoder.projects.patch', Object.keys(files).concat(removed))
       writeProject(dir, files)
       removed.forEach(function (file) { removeFile(dir, file) })
       if (removed.length > 0) closeRemoved()
-      return planNote(name, dir, Object.keys(files).concat(removed), Object.assign(await done(name, dir, Object.keys(files).concat(removed)), { patched: patched }))
+      return Object.assign(await done(name, dir, Object.keys(files).concat(removed)), { patched: patched })
     }),
 
     write: api(async function (name, files) {
@@ -874,28 +865,31 @@ function projectsApi(isBusy) {
       const there = easyfs.exists('/' + dir)
       if (there) ownProject(name)
       files = filesOf('gocoder.projects.write', files)
-      if (there) planGate(name, dir, 'gocoder.projects.write')
+      if (there) planGate(name, dir, 'gocoder.projects.write', Object.keys(files))
       notBusy(name, dir)
       if (!there) makeProject(name)
       writeProject(dir, files)
-      return planNote(name, dir, Object.keys(files), await done(name, dir, Object.keys(files)))
+      return done(name, dir, Object.keys(files))
     }),
 
     edit: api(async function (name, edits) {
       const dir = ownProject(name)
       notBusy(name, dir)
-      planGate(name, dir, 'gocoder.projects.edit')
       fileStore.saveEditor() // the user may be changing one
       const made = applyEdits(dir, edits)
+      planGate(name, dir, 'gocoder.projects.edit', Object.keys(made.files))
       writeProject(dir, made.files)
-      return planNote(name, dir, Object.keys(made.files), Object.assign(await done(name, dir, Object.keys(made.files)), { edited: made.edited }))
+      return Object.assign(await done(name, dir, Object.keys(made.files)), { edited: made.edited })
     }),
 
     remove: api(function (name, paths) {
       const dir = ownProject(name)
       const there = projectFiles(dir)
       const all = paths === undefined
-      if (!all) planGate(name, dir, 'gocoder.projects.remove')
+      if (all && (name === 'gocoder' || easyfs.exists('/' + dir + '/.gocoder/repo.json'))) {
+        throw new ApiError('plan', 'A file plan cannot authorize deleting a checkout. Remove individual approved files instead.')
+      }
+      if (!all) planGate(name, dir, 'gocoder.projects.remove', Array.isArray(paths) ? paths : [paths])
       if (all) paths = there
       if (typeof paths === 'string') paths = [paths]
       if (!Array.isArray(paths) || !all && paths.length === 0) {
