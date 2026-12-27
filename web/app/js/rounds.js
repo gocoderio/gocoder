@@ -175,13 +175,13 @@ const rounds = (function () {
     '.rvRules { padding: 6px 10px; background: #fef7e0; border: 1px solid #f9ab00; border-radius: 4px; color: #5f4300 }',
     '.rvRules .rvHead { font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
     '.rvPast { color: #555 } .rvPast summary { cursor: pointer } .rvPast div { white-space: pre-wrap; max-height: 40vh; overflow-y: auto; padding: 4px 0 4px 14px }',
-    // The notices, which stay until the person closes them: see tell.
+    // The latest notice and its timestamp: see tell.
     '#roundNotices .rnOne { padding: 6px 8px; border-bottom: 1px solid #eee; border-left: 4px solid #1a73e8; overflow-wrap: anywhere }',
     '#roundNotices .rnOne.failed { border-left-color: #c5221f } #roundNotices .rnOne.live { border-left-color: #188038 }',
     '#roundNotices .rnOne.back { border-left-color: #f9ab00 } #roundNotices .rnOne.commit { border-left-color: #188038 } #roundNotices .rnOne.needed { border-left-color: #c5221f }',
     '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; max-height: 9em; overflow-y: auto; color: #444 }',
     '#roundNotices .rnFoot { display: flex; gap: 6px; align-items: center; margin-top: 6px; color: #555; font-size: 12px }',
-    '#roundNotices button, .rdReviewer .rnSound { font: inherit; padding: 1px 8px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
+    '#roundsDrawer .rnSound { font: inherit; padding: 1px 8px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     // The plan of a round, for the person's yes before anything changes: see showPlan.
     '#planPanel { position: fixed; top: 34px; right: 8px; width: min(440px, 92vw); max-height: 70vh; overflow-y: auto; z-index: 76; box-sizing: border-box;',
     '  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #fffbeb; border: 1px solid #f2d48a; border-radius: 6px;',
@@ -199,8 +199,8 @@ const rounds = (function () {
   // titled puts words in front of the title of the tab, or takes them away with ''.
   const titled = function (words) { document.title = (words ? '\u25cf ' + words + ' \u2014 ' : '') + document.title.replace(/^\u25cf .*? \u2014 /, '') }
 
-  // The notices (Doug 2026-12-23): what a second chat did, and when the person is needed. They stay until
-  // the person closes them, also after a reload, such as that of each commit to GoCoder. The browser
+  // The notices (Doug 2026-12-23): what a second chat did, and when the person is needed. The latest survives
+  // a reload, such as that of each commit to GoCoder. The browser
   // pane of the Claude app has no notifications of the system, so they are in the page, with a sound.
   const NOTICES = 'gocoder.notices' // in sessionStorage: this tab's
   const SOUND = 'gocoder.sound'     // in localStorage: 'off', or nothing
@@ -220,7 +220,7 @@ const rounds = (function () {
   function tell(kind, words, more, title) {
     setNotices(notices.filter(lasting).concat([{ kind: kind, words: words, more: more || '', at: Date.now() }]))
     titled(title || TITLES[kind])
-    after.chime(kind)
+    if (kind === 'needed' || kind === 'failed') after.chime(kind)
   }
   function showNotices() {
     let box = document.querySelector('#roundNotices')
@@ -243,15 +243,6 @@ const rounds = (function () {
       one.appendChild(element('div', notice.words, 'rnWords'))
       if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
       const foot = one.appendChild(element('div', undefined, 'rnFoot'))
-      const close = element('button', 'Close')
-      close.type = 'button'
-      close.onclick = function () {
-        setNotices(notices.filter(function (n) { return n !== notice }))
-        const round = current()
-        if (notices.length === 0) titled(round && round.state === 'review' ? 'Review ready' : '')
-      }
-      foot.appendChild(close)
-      if (notice === notices[notices.length - 1]) foot.appendChild(soundButton())
       foot.appendChild(element('div', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })))
     })
   }
@@ -650,6 +641,7 @@ const rounds = (function () {
     }
     // rules: end
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
+    if (!body.querySelector('.rnSound')) body.appendChild(soundButton())
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
     const names = new Set(list.map(repositoryOf))

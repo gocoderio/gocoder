@@ -1,6 +1,28 @@
 // Tests of web/app/js/agentview.js, the list of what an agent does: gocoder.self.jsTest() runs them in a
 // preview of GoCoder.
 
+test('Steps bounds mixed messages and steps to the latest thirty', function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  for (let i = 0; i < 31; i++) gocoder.say('Step ' + i)
+  rounds.tell('back', 'Checking', 'Feedback')
+  rounds.tell('start', 'Pending')
+  t.stub(rounds, 'currentRound', () => ({ id: 'history', goal: 'Reload' }))
+  gocoder.say('Last step')
+  const time = document.querySelector('#agentActivity ol .aaAt').textContent
+  const store = new Map()
+  window.reloadTestSteps({ setItem: store.set.bind(store), getItem: store.get.bind(store) })
+  t.match(document.querySelector('#roundNotices').textContent, /Pending/)
+  rounds.tell('commit', 'Done')
+  const rows = document.querySelectorAll('#agentActivity ol > li')
+  t.equal(rows.length, 30)
+  t.match(rows[0].textContent, /Last step/)
+  t.equal(rows[0].querySelector('.aaAt').textContent, time)
+  t.match(rows[0].querySelector('.aaGoal').textContent, /Reload/)
+  t.match(rows[1].textContent, /Pending/)
+  t.match(rows[2].querySelector('details').textContent, /Feedback/)
+  t.match(rows[29].textContent, /Step 4\s*$/)
+})
+
 test('Steps keeps only the approval pinned and leaves the send-back between steps', function (t) {
   t.stub(rounds.after, 'chime', function () {})
   gocoder.say('Before review')
@@ -14,8 +36,7 @@ test('Steps keeps only the approval pinned and leaves the send-back between step
   t.match(rows[0].textContent, /Fixed the window/)
   t.match(rows[1].textContent, /Sent back.*Check the window/)
   t.match(rows[2].textContent, /Before review/)
-  panel.querySelector('.rnFoot button').click()
-  t.ok(!panel.querySelector('#roundNotices'))
+  t.ok(!panel.querySelector('#roundNotices button'))
 })
 
 test('Steps includes reviewer feedback and groups only consecutive matching checks', async function (t) {
@@ -39,8 +60,7 @@ test('Steps includes reviewer feedback and groups only consecutive matching chec
   t.match(notice.textContent, /Check the small window/)
   await gocoder.repo.diff(name)
   t.ok(!list('#agentActivity li').dataset.count)
-  notice.querySelector('button').click()
-  t.ok(!notice.isConnected)
+  t.ok(!notice.querySelector('button'))
 })
 
 test('activity groups steps by goal and keeps program timing in details', async function (t) {

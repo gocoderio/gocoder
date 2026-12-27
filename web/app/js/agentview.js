@@ -47,6 +47,61 @@
   ].join('\n')
   document.head.appendChild(style)
 
+  const goalStyle = 'font-weight:600; overflow-wrap:anywhere; margin-bottom:4px; color:#174ea6'
+  // Save display data only. Test frames share the tab's storage and must never overwrite it.
+  const historyKey = 'gocoder.steps.v1'
+  let restoredAt, restoredIndex
+  function saveSteps(storage) {
+    if (!box) return
+    try {
+      const ol = box.querySelector('ol')
+      const rows = Array.from(ol.children).slice(0, MAX).map(function (li) {
+        const text = selector => li.querySelector(selector)?.textContent || ''
+        const details = li.querySelector('details')
+        const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
+        return { state: li.className, round: li.dataset.round, goal: text('.aaGoal'), time: text('.aaAt'),
+          name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).map(n => n.textContent).join('') : text('.aaMore'),
+          summary: text('summary') }
+      })
+      storage.setItem(historyKey, JSON.stringify({ rows, at: latestNotice?.at, index: Array.from(ol.childNodes).indexOf(noticePosition) }))
+    } catch (err) {} // Storage may be unavailable.
+  }
+  function restoreSteps(storage) {
+    try {
+      const saved = JSON.parse(storage.getItem(historyKey))
+      if (!Array.isArray(saved?.rows) || !saved.rows.length) return
+      restoredAt = saved.at
+      restoredIndex = saved.index
+      const ol = list()
+      for (const row of saved.rows.slice(0, MAX)) {
+        const li = document.createElement('li')
+        if (row.round) li.dataset.round = row.round
+        const add = function (tag, cls, value) {
+          const el = li.appendChild(document.createElement(tag))
+          el.className = cls
+          el.textContent = value
+          return el
+        }
+        if (row.goal) add('div', 'aaGoal', row.goal).style.cssText = goalStyle
+        add('span', 'aaAt', row.time)
+        if (['aaOk', 'aaFail', 'aaHistory', 'aaSay'].includes(row.state)) li.className = row.state
+        if (row.summary) {
+          if (row.state === 'aaHistory') li.append(row.name)
+          const details = li.appendChild(document.createElement('details'))
+          const heading = details.appendChild(document.createElement('summary'))
+          if (row.state !== 'aaHistory') heading.className = 'aaName'
+          heading.textContent = row.summary
+          details.append(row.more)
+        } else {
+          add('span', 'aaName', row.name)
+          if (row.more) add('span', 'aaMore', ' ' + row.more)
+          if (row.state === 'aaRun') li.querySelector('.aaName').append(' (running at reload)')
+        }
+        ol.appendChild(li)
+      }
+    } catch (err) {}
+  }
+
   function list() {
     if (!box) {
       box = document.createElement('div')
@@ -91,7 +146,9 @@
     if (!section.isConnected) ol.before(section)
     if (fresh) {
       noticePosition = document.createComment('current notice')
-      ol.prepend(noticePosition)
+      if (notice.at === restoredAt && restoredIndex >= 0) ol.insertBefore(noticePosition, ol.children[restoredIndex] || null)
+      else ol.prepend(noticePosition)
+      restoredAt = null
       box.scrollTop = 0
     }
   }
@@ -133,7 +190,7 @@
       if (previous && previous.dataset.round === round.id) previous.querySelector('.aaGoal')?.remove()
       const goal = document.createElement('div')
       goal.className = 'aaGoal'
-      goal.style.cssText = 'font-weight:600; overflow-wrap:anywhere; margin-bottom:4px; color:#174ea6'
+      goal.style.cssText = goalStyle
       goal.textContent = 'Goal · ' + round.goal
       item.prepend(goal)
     }
@@ -307,6 +364,19 @@
     document.addEventListener('keydown', onKey)
     view.scrollTop = 0
     return true
+  }
+
+  if (window === window.top) {
+    try {
+      restoreSteps(sessionStorage)
+      window.addEventListener('pagehide', () => saveSteps(sessionStorage))
+    } catch (err) {}
+  } else window.reloadTestSteps = function (storage) {
+    saveSteps(storage)
+    box.querySelector('ol').replaceChildren()
+    latestNotice = noticePosition = null
+    restoreSteps(storage)
+    rounds.showNotices()
   }
 
   // window.gocoder is made by a script after this one.

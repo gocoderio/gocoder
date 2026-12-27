@@ -182,6 +182,14 @@ test('whereTo names the repository and the branch that a round commits to', func
   t.equal(rounds.whereTo({}), 'GoCoder')
 })
 
+test('Rounds has exactly one sound preference', function (t) {
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  t.after(function () { document.querySelector('#roundsDrawer').hidden = true })
+  t.equal(document.querySelectorAll('#roundsDrawer .rnSound').length, 1)
+})
+
 test('Rounds groups local copies with GoCoder and hides the filter for a single repository', function (t) {
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () {

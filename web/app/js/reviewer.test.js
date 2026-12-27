@@ -382,7 +382,7 @@ test('the person sees what the second chat does, and gets a notice when it start
 })
 
 function clearNotices() {
-  for (let close = document.querySelector('.rnFoot button'); close; close = document.querySelector('.rnFoot button')) close.click()
+  document.querySelector('#roundNotices')?.remove()
 }
 
 test('the second chat says when it looks again, and a long note is refused, not cut', async function (t) {
@@ -787,19 +787,19 @@ test('a review that is the person\'s for another reason says which', async funct
   t.equal(document.querySelector('.rvRules'), null)
 })
 
-test('each notice has a sound, which the person can turn off', async function (t) {
+test('only notices needing attention make a sound, which the person can turn off', async function (t) {
   const played = []
   t.stub(rounds.after, 'play', function (tones) { played.push(tones.length) })
   const box = document.body.appendChild(rounds.soundButton())
   t.after(function () { box.remove(); clearNotices(); localStorage.removeItem('gocoder.sound') })
   localStorage.removeItem('gocoder.sound')
-  ;['start', 'back', 'commit', 'needed'].forEach(function (kind) { rounds.tell(kind, 'A notice') })
-  t.deepEqual(played, [1, 2, 3, 4])
+  ;['start', 'back', 'commit', 'live', 'failed', 'needed'].forEach(function (kind) { rounds.tell(kind, 'A notice') })
+  t.deepEqual(played, [2, 4])
   t.equal(document.querySelectorAll('#roundNotices .rnOne').length, 1, 'only the latest')
   box.click()
   t.match(box.textContent, /Turn the sound on/)
-  rounds.tell('back', 'A notice')
-  t.equal(played.length, 4)
+  rounds.tell('needed', 'A notice')
+  t.equal(played.length, 2)
 })
 
 test('a review that the second chat cannot do is the person\'s, with the reason', async function (t) {
