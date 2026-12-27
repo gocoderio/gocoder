@@ -157,6 +157,15 @@ test('all replacements preserve literal dollar sequences', async function (t) {
   t.equal((await gocoder.projects.read(name, 'a.txt')).text, "1\t$& $&")
 })
 
+test('successive edits see the preceding replacement', async function (t) {
+  const name = 'jstest-edit-2-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': "red" })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const result = await gocoder.projects.edit(name, [{"file":"a.txt","old":"red","new":"blue"},{"file":"a.txt","old":"blue","new":"green"}])
+  t.equal(result.ok, true)
+  t.equal((await gocoder.projects.read(name, 'a.txt')).text, "1\tgreen")
+})
+
 test('a failed second edit leaves both files unchanged', async function (t) {
   const name = 'jstest-atomic-' + Date.now().toString(36)
   t.ok((await gocoder.projects.create(name, { 'a.txt': 'one', 'b.txt': 'two' })).ok)
