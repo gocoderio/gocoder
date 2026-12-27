@@ -1302,7 +1302,56 @@ const rounds = (function () {
     return showReview(round)
   }
 
+  // One instance per paired phone. This only compares a reply with what was shown.
+  // It grants no authority, sends nothing and cannot answer a round.
+  function phoneView() {
+    let pendingView = null
+    let revoked = false
+    let generation = 0
+    async function snapshot() {
+      const r = current()
+      if (!r || paused || r.project || r.plan?.project || r.contribution) return null
+      const plan = r.plan
+      const view = { id: r.id, goal: r.goal, state: r.state, repo: 'gocoderio/gocoder', branch: 'test',
+        plan: plan && { at: plan.at, state: plan.state, files: plan.files, changes: plan.changes },
+        tests: r.tests, goTest: r.goTest, check: r.check, actions: [] }
+      if (r.state === 'working' && plan?.state === 'waiting') view.actions = ['approve_plan', 'send_back']
+      if (r.state !== 'review') return view
+      const diff = await gocoder.self.diff({ max: 2000000 })
+      const live = current()
+      if (paused || !diff.ok || diff.truncated || !diff.version || !diff.diff || !live ||
+          live.id !== r.id || live.state !== 'review' || live.shownAt !== r.shownAt) return null
+      const verdict = reviewer.verdict(live, diff.version)
+      return Object.assign(view, { shownAt: r.shownAt, message: r.message, summary: r.summary,
+        diff: diff.diff, version: diff.version, verdict: verdict,
+        actions: verdict ? ['approve_commit', 'send_back'] : [] })
+    }
+    return {
+      async show() {
+        const request = ++generation
+        pendingView = null
+        if (revoked) return null
+        const view = await snapshot()
+        if (!view || request !== generation) return null
+        const nonce = crypto.randomUUID()
+        const expires = Date.now() + 120000
+        pendingView = { nonce, expires, text: JSON.stringify(view) }
+        return { nonce, expires, view }
+      },
+      async matches(nonce, action) {
+        const prior = pendingView
+        if (!prior || prior.nonce !== nonce) return false
+        pendingView = null
+        const request = generation
+        const view = await snapshot()
+        return !!view && request === generation && Date.now() < prior.expires &&
+          view.actions.includes(action) && JSON.stringify(view) === prior.text
+      },
+      revoke() { revoked = true; generation++; pendingView = null }
+    }
+  }
   return {
+    phoneView: phoneView,
     after: after,
     whereTo: whereTo,
     note: note,

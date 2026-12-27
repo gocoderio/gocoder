@@ -14,6 +14,54 @@ function press(button) {
   ;(clicksOf.get(button) || []).forEach(function (fn) { fn.call(button, { isTrusted: true }) })
 }
 
+test('phone plan is single use, expires and belongs to one connection', async function (t) {
+  await gocoder.rounds.start('Phone plan')
+  t.after(() => gocoder.rounds.end())
+  const plan = changes => gocoder.rounds.plan({ files: ['web/app/js/rounds.js'], changes, wake: 'none' })
+  await plan('First')
+  const phone = rounds.phoneView()
+  const first = await phone.show()
+  t.deepEqual(first.view.actions, ['approve_plan', 'send_back'])
+  t.ok(!await rounds.phoneView().matches(first.nonce, 'approve_plan'))
+  t.ok(await phone.matches(first.nonce, 'approve_plan'))
+  t.ok(!await phone.matches(first.nonce, 'approve_plan'))
+  const old = await phone.show()
+  await plan('Revised')
+  t.ok(!await phone.matches(old.nonce, 'approve_plan'))
+  const expired = await phone.show()
+  t.stub(Date, 'now', () => expired.expires)
+  t.ok(!await phone.matches(expired.nonce, 'approve_plan'))
+  const last = await phone.show()
+  phone.revoke()
+  t.ok(!await phone.matches(last.nonce, 'send_back'))
+  t.equal(await phone.show(), null)
+})
+
+test('phone review needs a complete unchanged diff and a current independent verdict', async function (t) {
+  await openReview(t)
+  const phone = rounds.phoneView()
+  const diff = { ok: true, diff: 'original', version: 'one', truncated: false }
+  t.stub(gocoder.self, 'diff', async () => diff)
+  t.deepEqual((await phone.show()).view.actions, [])
+  const verdict = { note: 'Checked', at: 1 }
+  t.stub(reviewer, 'verdict', () => verdict)
+  const first = await phone.show()
+  t.equal(first.view.diff, 'original')
+  t.ok(!await phone.matches(first.nonce, 'deploy'))
+  const old = await phone.show()
+  diff.diff = 'changed'
+  t.ok(!await phone.matches(old.nonce, 'approve_commit'))
+  const fresh = await phone.show()
+  t.ok(await phone.matches(fresh.nonce, 'approve_commit'))
+  diff.truncated = true
+  t.equal(await phone.show(), null)
+  diff.truncated = false
+  const prior = await phone.show()
+  await gocoder.rounds.end()
+  await gocoder.rounds.start('Another round')
+  t.ok(!await phone.matches(prior.nonce, 'approve_commit'))
+})
+
 // openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
 async function openReview(t, summary, hear, ownGithub) {
   if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
