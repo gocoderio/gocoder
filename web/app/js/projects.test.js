@@ -175,6 +175,15 @@ test('line range edits preserve surrounding lines', async function (t) {
   t.equal((await gocoder.projects.read(name, 'a.txt')).text, "1\ta\n2\tmiddle\n3\td")
 })
 
+test('grep file filters exclude matching sibling files', async function (t) {
+  const name = 'jstest-filter-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'hit', 'b.txt': 'hit' })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const result = await gocoder.projects.grep(name, 'hit', { files: ['b.txt'] })
+  t.equal(result.count, 1)
+  t.deepEqual(result.matches.map(function (m) { return m.file }), ['b.txt'])
+})
+
 test('a failed second edit leaves both files unchanged', async function (t) {
   const name = 'jstest-atomic-' + Date.now().toString(36)
   t.ok((await gocoder.projects.create(name, { 'a.txt': 'one', 'b.txt': 'two' })).ok)
