@@ -97,6 +97,10 @@ function reviewClient(code, name, onReady) {
     next: function (minutes) { return ask('next', { minutes: minutes }) },
     // say posts words for the person in GoCoder. With { needsMe: true } they also get a notice.
     say: function (text, options) { return ask('say', { text: text, needed: !!(options && options.needsMe), about: round ? round.id : '' }) },
+    signOff: function (id, shownAt, note) {
+      if (!round || round.id !== id || round.shownAt !== shownAt) return { ok: false, error: { kind: 'changed', message: 'Read the current submission first.' } }
+      return ask('answer', { answer: 'sign_off', note, version })
+    },
     approve: function (note) { return ask('answer', { answer: 'approve', note: note, version: version }) },
     sendBack: function (note) { return ask('answer', { answer: 'send_back', note: note, version: version }) },
   }
@@ -134,7 +138,8 @@ function reviewerTools(client) {
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
   add('test', 'Run reviewer tests. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
   add('send_back', 'Return the round to the developer with specific objections, including when only the person can commit.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
-  add('approve', 'When requiresHumanCommit is true, record independent sign-off only and leave the commit to the person. Otherwise approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
+  add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, note: str }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, i.note))
+  add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
     const s = await r.status()
     if (!s.ok || !s.ready || !s.round || s.round.id !== i.round) return { ok: false, error: { kind: 'changed', message: 'Check review_status and read the current changes again.' } }
     return r.approve(i.note)

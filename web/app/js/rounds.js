@@ -379,7 +379,7 @@ const rounds = (function () {
     }
     const head = box.appendChild(element('div', heading(), 'rvHead'))
     const now = box.appendChild(element('div', reviewer.words(round), 'rvNow'))
-    const line = box.appendChild(element('div', 'It commits the changes if it approves. You can still answer first. '))
+    const line = box.appendChild(element('div', 'You can reserve the final decision for yourself after review. '))
     const mine = element('button', 'Leave this one to me')
     mine.type = 'button'
     const yours = function () {
@@ -824,18 +824,19 @@ const rounds = (function () {
       // rules: end
       buttons.appendChild(b)
     }
-    const ruled = round.project && round.repo !== 'gocoderio/gocoder' ? null : rulesBox(diff.files.map(function (f) { return f.file }), diff.rules)
+    if (self && !round.contribution) await deployFirst(round, diff)
+    const ruled = (self && rulesBox(diff.files.map(f => f.file), diff.rules)) ||
+      (!round.contribution && reviewer.whyNot(current(), diff) ? element('div', '', 'rvSecond') : null)
     if (round.contribution) {
       await contributionMode.load()
       add('Review public PR', 'submitted', true)
     }
     // rules: start
-    else if (!self || !ruled) add('Approve & commit to ' + whereTo(round), 'approved', true)
-    else if ((bar.verdict = reviewer.verdict(round, diff.version))) {
+    else if (ruled && (bar.verdict = reviewer.verdict(round, diff.version))) {
       ruled.prepend(element('div', 'Reviewer recommends committing. ' + bar.verdict.note))
       add('Approve & commit to ' + whereTo(round), 'approved', true)
     }
-    else ruled.prepend(element('div', reviewer.info().on ? 'Waiting for independent review and passing tests before you can commit.' : 'Pair a reviewer before you can commit.'))
+    else if (ruled) ruled.prepend(element('div', !reviewer.info().on ? 'Pair a reviewer before you can commit.' : reviewer.whyNot(current(), diff, true) || 'Waiting for independent review and passing tests before you can commit.'))
     // rules: end
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
@@ -845,7 +846,6 @@ const rounds = (function () {
     const before = past(round)
     if (before) bar.querySelector('.rvNote').after(before)
     const second = typeof reviewer !== 'undefined' && reviewer.info().on
-    if (self && !round.contribution) await deployFirst(round, diff)
     theirs = ''
     const may = second && reviewer.may(current(), diff)
     if (ruled) {
@@ -853,12 +853,12 @@ const rounds = (function () {
       bar.prepend(ruled)
     } else if (second) showSecond(bar, current(), may ? '' : reviewer.whyNot(current(), diff))
     else if (typeof reviewer !== 'undefined' && reviewer.whyNot(current(), diff) === '') offerSecond(bar, current()) // not for one that it may not answer
-    const asks = element('div', round.contribution ? 'Propose changes to gocoderio/gocoder · test?' : 'Commit this to ' + whereTo(round) + '?', 'rvAsk')
+    const asks = element('div', round.contribution ? 'Propose changes to gocoderio/gocoder · test?' : bar.verdict ? 'Commit this to ' + whereTo(round) + '?' : 'Independent review required', 'rvAsk')
     asks.setAttribute('role', 'heading')
     asks.setAttribute('aria-level', '2')
     asks.appendChild(element('div', round.goal))
     bar.prepend(asks)
-    if (self && ruled && may) theirs = round.id
+    if (ruled && may) theirs = round.id
     if (may && !manual) {
       // Keep the reviewer’s answer controls connected without replacing the editor.
       document.querySelector('#diffView .rvBar')?.closest('#diffView')?.remove()
@@ -875,10 +875,10 @@ const rounds = (function () {
       room()
       new ResizeObserver(room).observe(view)
     }
-    if (self && ruled) showStrip()
-    titled(may ? 'Second chat reviews' : 'Commit this?')
+    if (ruled) showStrip()
+    titled(may ? 'Second chat reviews' : bar.verdict ? 'Commit this?' : 'Review required')
     if (may) reviewer.prepare()
-    return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: round.contribution ? null : await commitCheck(round, bar) }
+    return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff, true) : '', theirs: may, second: second, ruled: !!ruled, check: round.contribution ? null : await commitCheck(round, bar) }
   }
 
   // commitCheck asks, as the review opens, whether its commit would be taken (Doug 2026-12-18: a
@@ -952,15 +952,16 @@ const rounds = (function () {
     if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
       return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
     }
-    if (answer === 'approved' && !round.project) {
-      const diff = await gocoder.self.diff({ max: 2000000 })
+    if (answer === 'approved') {
+      const diff = round.project ? await gocoder.repo.diff(round.project, { max: 2000000 }) : await gocoder.self.diff({ max: 2000000 })
       const live = current()
       const seen = review ? version : bar.shownVersion
       if (phoneValid && (!phoneValid(live) || diff.version !== seen || diff.truncated)) {
         return { ok: false, error: { kind: 'changed', message: 'Refresh the phone before deciding.' } }
       }
       if (!diff.ok || !live || live.id !== round.id || live.state !== 'review' || live.shownAt !== round.shownAt ||
-          (rulesBox(diff.files.map(f => f.file), diff.rules) && (review || !seen || seen !== diff.version || !bar.verdict || reviewer.verdict(live, seen) !== bar.verdict))) {
+          diff.truncated || !seen || seen !== diff.version ||
+          (review ? !!reviewer.whyNot(live, diff) : !bar.verdict || reviewer.verdict(live, seen) !== bar.verdict)) {
         if (live && live.state === 'review') await showReview(live)
         return { ok: false, error: { kind: 'changed', message: 'Independent review required for the current changes.' } }
       }
@@ -1099,7 +1100,7 @@ const rounds = (function () {
     round = current()
     const bar = document.querySelector('.rvBar')
     if (!round || round.id !== id || !bar) return { ok: false, error: { kind: 'missing', message: 'the review does not show' } }
-    if (answer === 'reviewed' && !round.project && reviewer.signed(round, version)) {
+    if (answer === 'reviewed' && reviewer.signed(round, version)) {
       const result = await showReview(round)
       if (!result.ok || !reviewer.signed(current(), version)) return { ok: false, error: { kind: 'changed', message: 'Review again.' } }
       tell('needed', 'Independent review complete. Only you can decide.', note, 'Commit this?')
@@ -1344,13 +1345,19 @@ const rounds = (function () {
       !round.tests?.failed && !round.goTest?.failed && round.check?.ok !== false &&
       !!bar.querySelector('textarea')?.value.trim() && !!bar.querySelector('button.rvMain:enabled')
   }
-  function phoneView(paired = false) {
+  function phoneScope(r) {
+    if (!r || r.contribution) return false
+    if (!r.project) return !r.plan?.project
+    return r.state === 'review' && r.plan?.state === 'approved' && r.plan.project === r.project &&
+      r.repo === 'gocoderio/gocoder' && r.branch === 'test'
+  }
+  function phoneView(paired = false, render = paired) {
     let pendingView = null
     let revoked = false
     let generation = 0
     async function snapshot() {
       const r = current()
-      if (!r || paused || r.project || r.plan?.project || r.contribution) return null
+      if (paused || !phoneScope(r)) return null
       const plan = r.plan
       const view = { id: r.id, goal: r.goal, state: r.state, repo: 'gocoderio/gocoder', branch: 'test',
         plan: plan && { at: plan.at, state: plan.state, files: plan.files, changes: plan.changes },
@@ -1358,26 +1365,28 @@ const rounds = (function () {
       if (r.state === 'working' && plan?.state === 'waiting') view.actions = ['approve_plan', 'send_back']
       if (r.state !== 'review') {
         view.status = wholeStory()
-        if (plan?.state === 'waiting' && paired) {
+        if (plan?.state === 'waiting' && render) {
           if (!planPanel || planPanel.dataset.at !== String(plan.at)) return null
           view.panel = phonePanelTree(planPanel)
         }
         return view
       }
-      const diff = await gocoder.self.diff({ max: 2000000 })
+      const diff = r.project ? await gocoder.repo.diff(r.project, { max: 2000000 }) : await gocoder.self.diff({ max: 2000000 })
       const live = current()
       if (paused || !diff.ok || diff.truncated || !diff.version || !diff.diff || !live ||
           live.id !== r.id || live.state !== 'review' || live.shownAt !== r.shownAt) return null
+      // Reading a project's diff advances the activity revision. Compare every other field.
+      if (r.project) r.rev = live.rev
       if (JSON.stringify(live) !== JSON.stringify(r)) return null
       const verdict = reviewer.verdict(live, diff.version)
       const bar = document.querySelector('.rvBar')
       const shown = bar?.roundId === live.id && bar.shownVersion === diff.version
-      if (paired && shown && !bar.hidden && verdict) view.panel = phonePanelTree(bar)
-      else if (paired) view.status = wholeStory()
+      if (render && shown && !bar.hidden && verdict) view.panel = phonePanelTree(bar)
+      else if (render) view.status = wholeStory()
       return Object.assign(view, { shownAt: r.shownAt, message: shown ? bar.querySelector('textarea')?.value ?? unwrap(r.message || r.goal) : unwrap(r.message || r.goal), summary: r.summary,
         target: whereTo(r),
         diff: diff.diff, version: diff.version, verdict: verdict,
-        actions: verdict && (!paired || (view.panel && phoneReady(live, bar, diff.version))) && !r.tests?.failed && !r.goTest?.failed && r.check?.ok !== false ? ['approve_commit', 'send_back'] : [] })
+        actions: verdict && (!render || (view.panel && phoneReady(live, bar, diff.version))) && !r.tests?.failed && !r.goTest?.failed && r.check?.ok !== false ? ['approve_commit', 'send_back'] : [] })
     }
     return {
       async show() {
@@ -1405,7 +1414,7 @@ const rounds = (function () {
         if (!paired || !await this.matches(nonce, action) || revoked || paused || answering) return false
         const seen = JSON.parse(prior.text)
         const round = current()
-        if (!round || round.id !== seen.id || round.project || round.contribution) return false
+        if (!phoneScope(round) || round.id !== seen.id) return false
         const back = action === 'send_back'
         const note = typeof feedback === 'string' && feedback.trim().slice(0, 4000) || 'Please revise.'
         if (round.state === 'working' && round.plan?.state === 'waiting' && (back || action === 'approve_plan')) {
@@ -1413,7 +1422,7 @@ const rounds = (function () {
           return true
         }
         const bar = document.querySelector('.rvBar')
-        const valid = live => !revoked && !paused && Date.now() < prior.expires && live?.state === 'review' &&
+        const valid = live => !revoked && !paused && Date.now() < prior.expires && phoneScope(live) && live.state === 'review' &&
           live.id === seen.id && live.shownAt === seen.shownAt && phoneReady(live, bar, seen.version) &&
           bar.querySelector('textarea').value === seen.message
         if (!valid(round) || (!back && action !== 'approve_commit')) return false
@@ -1425,7 +1434,7 @@ const rounds = (function () {
     }
   }
   return {
-    phoneView: () => phoneView(),
+    phoneView: (render = false) => phoneView(false, render), // read-only even when testing the paired layout
     // rules: end
     after: after,
     whereTo: whereTo,
@@ -1470,7 +1479,7 @@ const rounds = (function () {
     // Receipt belongs to this submission only. Re-read after writing to detect storage failure.
     acknowledge: function (id, shownAt, protectedReview) {
       const round = current()
-      if (!round || round.id !== id || round.state !== 'review' || round.shownAt !== shownAt || round.why || (round.forPerson && !(protectedReview === true && !round.project))) return null
+      if (!round || round.id !== id || round.state !== 'review' || round.shownAt !== shownAt || round.why || (round.forPerson && !(protectedReview === true))) return null
       if (!round.acknowledgedAt) update(id, { acknowledgedAt: Date.now() })
       const saved = current()
       return saved && saved.id === id && saved.shownAt === shownAt && saved.acknowledgedAt
@@ -1602,7 +1611,7 @@ const rounds = (function () {
           const shown = await showReview(stored)
           if (!shown.ok) return shown
           // Not when the page shows it again after a load. A second chat that has it tells the person itself.
-          if (shown.ruled && !shown.theirs) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'Commit this?')
+          if (shown.ruled && !shown.theirs) tell('needed', 'Independent review required. ' + round.goal, shown.why || 'Pair a reviewer to continue.', 'Review required')
           else if (shown.second && !shown.theirs) tell('needed', 'This review is for you to answer: ' + round.goal)
           else if (!shown.theirs) after.chime()
           if (shown.check) {
@@ -1615,7 +1624,7 @@ const rounds = (function () {
             result.reviewer = { event: 'review_ready', round: round.id, shownAt: stored.shownAt, wakeRequested: options.browserOnly !== true, posted, reminder: reviewer.REMINDER }
             result.hint = 'The paired reviewer can receive this through review_wait. Check round.acknowledgedAt in rounds.status for receipt and rounds.answer for the decision. Host wake is optional and requires user authorization. Never approve your own work.'
           } else {
-            result.hint = 'The person answers in the page' + (shown.why ? ', and not the second chat: ' + shown.why : '') + '. gocoder.rounds.answer({ wait }) waits for it.' + NO_WAKE
+            result.hint = (shown.ruled ? 'Independent review required. ' + (shown.why || 'Pair a reviewer.') : 'The person answers in the page.') + ' gocoder.rounds.answer({ wait }) waits for it.' + NO_WAKE
           }
           return result
         },

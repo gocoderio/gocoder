@@ -65,12 +65,18 @@ test('phone review needs a complete unchanged diff and a current independent ver
 })
 
 // openReview shows a review of a round with changes of a test's own, in place of GoCoder's.
+// These UI tests start at the human decision, after independent review.
+function reviewedFixture(t) {
+  const verdict = { note: 'Checked this revision.', at: 1 }
+  t.stub(reviewer, 'verdict', (round, version) => version === 'fixture' ? verdict : null)
+}
 async function openReview(t, summary, hear, ownGithub) {
+  reviewedFixture(t)
   if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
   // The review asks commit.gocoder.io whether its commit would be taken: a test answers for it.
   if (!ownGithub) t.stub(window, 'checkCommit', async function () { return true })
   t.stub(gocoder.self, 'diff', async function () {
-    return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n', truncated: false }
+    return { ok: true, error: null, files: [{ file: 'a.js', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n', version: 'fixture', truncated: false }
   })
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
   await gocoder.rounds.start('A round of a test')
@@ -230,7 +236,8 @@ test('the review of a project names its repository on the button, and the list o
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
-  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false, toDeploy: { functions: ['send-mail'], migrations: [] } } })
+  reviewedFixture(t)
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false, toDeploy: { functions: ['send-mail'], migrations: [] } } })
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove(); return gocoder.projects.remove(name) })
   await gocoder.rounds.start('A round of a test, for a project')
   t.after(function () { return gocoder.rounds.end() })
@@ -307,7 +314,8 @@ test('after a commit, the page of the project shows again', async function (t) {
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
-  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  reviewedFixture(t)
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
   t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
   // The tabs Code and Page of a project's page (js/webpage.js), as they are while the page is open.
   const tabs = document.createElement('div')
@@ -333,7 +341,8 @@ test('after a commit, the page of the project is built and shown when it is not 
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
   await gocoder.projects.create(name, { 'index.html': '<div id="root"></div>', 'a.txt': 'a', '.gocoder/repo.json': JSON.stringify({ repo: 'someone/thing', ref: 'main', commit: 'abc' }) })
   t.stub(gocoder.repo, 'check', async function () { return { ok: true, error: null, checked: true } })
-  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
+  reviewedFixture(t)
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, version: 'fixture', files: [{ file: 'a.txt', status: 'changed', added: 1, removed: 1 }], diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n', truncated: false } })
   t.stub(gocoder.repo, 'commit', async function () { return { ok: true, error: null, commit: 'def', url: 'https://github.com/someone/thing/commit/def' } })
   const built = []
   t.stub(webPage, 'run', async function (dir) { built.push(dir) })
@@ -416,7 +425,7 @@ test('a commit that is refused says why in the review', async function (t) {
 
 test('Approve gives its commit a pass that is good once, and what the review showed', async function (t) {
   const bar = await openReview(t)
-  bar.shownVersion = 'v1'
+  t.equal(bar.shownVersion, 'fixture')
   const got = []
   t.stub(gocoder.self, 'commit', async function (options) {
     got.push(rounds.approving(), rounds.approving({}), rounds.approving(options.pass), rounds.approving(options.pass), options.version)
@@ -424,7 +433,7 @@ test('Approve gives its commit a pass that is good once, and what the review sho
   })
   press(bar.querySelector('.rvMain'))
   await t.until(function () { return got.length > 0 }, 2000, 'the commit')
-  t.deepEqual(got, [false, false, true, false, 'v1'])
+  t.deepEqual(got, [false, false, true, false, 'fixture'])
 })
 
 test('files that changed after the review showed them are not committed: the review shows them again', async function (t) {

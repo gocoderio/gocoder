@@ -1,3 +1,11 @@
+test('review_sign_off dispatches only to signOff', async function (t) {
+  const client = { signOff: (id, at, note) => [id, at, note] }
+  const sign = reviewerTools(() => client).find(tool => tool.name === 'review_sign_off')
+  const input = { round: 'r', shownAt: 42, note: 'Checked the current change.' }
+  t.deepEqual(await sign.execute(input), ['r', 42, input.note])
+  t.equal((await sign.execute({ ...input, shownAt: undefined })).error.kind, 'input')
+})
+
 test('reviewer pairing tools bind one encrypted handoff to one document', async function (t) {
   let time = 0, calls = 0
   const doc = { URL: 'https://test.gocoder.io/app/reviewer', defaultView: {} }
