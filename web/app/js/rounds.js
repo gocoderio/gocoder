@@ -377,8 +377,12 @@ const rounds = (function () {
     }
     theirs = round.id
     bar.classList.add('rvTheirs')
-    const normal = 'The second chat reviews this. You do not need to do anything.'
-    const heading = () => reviewer.unreceived(current()) ? 'Waiting for the reviewer to acknowledge this round.' : normal
+    const heading = () => {
+      const latest = current()
+      if (!latest || !latest.acknowledgedAt) return 'Waiting for the reviewer to acknowledge this round.'
+      if (reviewer.busy(latest)) return 'Review in progress. No decision recorded yet.'
+      return 'Picked up. No recent review activity or decision recorded. Check the reviewer chat.'
+    }
     const head = box.appendChild(element('div', heading(), 'rvHead'))
     const now = box.appendChild(element('div', reviewer.words(round), 'rvNow'))
     const line = box.appendChild(element('div', 'It commits the changes if it approves. You can still answer first. '))

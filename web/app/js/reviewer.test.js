@@ -74,6 +74,18 @@ test('browser-only review_wait recovers missed delivery and persists an idempote
   const ack = await call('ack', receipt)
   t.ok(ack.ok && ack.acknowledgedAt)
   t.deepEqual(await call('ack', receipt), ack)
+  const heading = () => document.querySelector('.rvSecond .rvHead').textContent
+  await window.review.diff('a.js')
+  let now = reviewer.info().heard + 5 * 60000 - 1
+  t.stub(Date, 'now', () => now)
+  await t.wait(1200)
+  t.match(heading(), /Review in progress/)
+  now++
+  await t.wait(1200)
+  t.match(heading(), /Picked up.*No recent review activity.*Check the reviewer chat/)
+  await window.review.diff('a.js')
+  await t.wait(1200)
+  t.match(heading(), /Review in progress/)
   t.equal((await gocoder.rounds.status()).round.acknowledgedAt, ack.acknowledgedAt)
   reviewer.client(o.code, o.name)
   const resumed = await call('wait', { timeout: 1000 })
@@ -319,7 +331,7 @@ test('the person sees what the second chat does, and gets a notice when it start
   const o = await openRound(t, 'a.js')
   t.after(clearNotices)
   const box = function () { return document.querySelector('.rvSecond').textContent }
-  t.match(box(), /You do not need to do anything/)
+  t.match(box(), /Waiting for the reviewer/)
   t.match(box(), /has not come yet/)
   t.ok(document.querySelector('.rvBar').classList.contains('rvTheirs'))
   t.equal(document.querySelector('.rvAsk').offsetHeight, 0, 'the person is not asked while a second chat has it')
@@ -713,7 +725,7 @@ test('each notice has a sound, which the person can turn off', async function (t
 test('a review that the second chat cannot do is the person\'s, with the reason', async function (t) {
   const o = await openRound(t, 'extra.go')
   t.after(clearNotices)
-  t.match(document.querySelector('.rvSecond').textContent, /You do not need to do anything/)
+  t.match(document.querySelector('.rvSecond').textContent, /Waiting for the reviewer/)
   t.ok(rounds.secondHas((await gocoder.rounds.status()).round.id))
   // A package that the deployed GoCoder does not have: its tests cannot be built here.
   t.stub(window, 'compiledStd', async function () { return { all: new Set(['fmt']) } })
@@ -729,7 +741,7 @@ test('a review that the second chat cannot do is the person\'s, with the reason'
   // After the deploy it can.
   t.stub(window, 'compiledStd', async function () { return { all: new Set(['fmt', 'example.com/new']) } })
   await gocoder.rounds.review({ message: 'Again' })
-  t.match(document.querySelector('.rvSecond').textContent, /You do not need to do anything/)
+  t.match(document.querySelector('.rvSecond').textContent, /Waiting for the reviewer/)
   // The agent can give a reason, for one review.
   await gocoder.rounds.review({ message: 'Again', forPerson: 'it needs your eyes' })
   t.match(document.querySelector('.rvSecond').textContent, /for you to answer.*it needs your eyes/s)
