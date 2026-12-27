@@ -38,6 +38,19 @@ test('project reads include both endpoints and stop at the last line', async fun
   t.equal(tail.text, '4\tfour')
 })
 
+test('grep limits results but preserves the total count and context', async function (t) {
+  const name = 'jstest-grep-limit-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'before\nhit one\nafter\nhit two' })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const r = await gocoder.projects.grep(name, 'hit', { max: 1, context: 1 })
+  t.equal(r.count, 2)
+  t.equal(r.truncated, true)
+  t.equal(r.matches.length, 1)
+  t.equal(r.matches[0].line, 2)
+  t.deepEqual(r.matches[0].before, ['before'])
+  t.deepEqual(r.matches[0].after, ['after'])
+})
+
 test('gocoder.projects.read reads several files in one call, and names one it cannot read', async function (t) {
   const name = 'jstest-readmany'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
