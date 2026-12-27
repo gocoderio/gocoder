@@ -33,9 +33,9 @@
     '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
     '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 } #agentActivity .aaSay { font-weight: 600 }',
     '#stepsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
-    '#agentActivity .aaRun::before { content: "\\25B6  "; color: #1a73e8 }',
-    '#agentActivity .aaOk::before { content: "\\2713  "; color: #188038 }',
-    '#agentActivity .aaFail::before { content: "\\2717  "; color: #c5221f }',
+    '#agentActivity .aaRun .aaName::before { content: "\\25B6  "; color: #1a73e8 }',
+    '#agentActivity .aaOk .aaName::before { content: "\\2713  "; color: #188038 }',
+    '#agentActivity .aaFail .aaName::before { content: "\\2717  "; color: #c5221f }',
     '#diffView { position: absolute; inset: 0; z-index: 20; overflow: auto; background: #fff; font: 13px/1.45 ui-monospace, Menlo, monospace }',
     '#diffView .dvHead { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; padding: 6px 10px; background: #f6f8fa;',
     '  border-bottom: 1px solid #ddd; font: 13px system-ui, sans-serif }',
@@ -89,6 +89,17 @@
     item.querySelector('.aaAt').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     item.querySelector('.aaName').textContent = words
     if (name) item.title = 'gocoder.' + name
+    const round = typeof rounds === 'undefined' ? null : rounds.currentRound()
+    if (round && round.goal) {
+      const previous = ol.firstElementChild
+      item.dataset.round = round.id
+      if (previous && previous.dataset.round === round.id) previous.querySelector('.aaGoal')?.remove()
+      const goal = document.createElement('div')
+      goal.className = 'aaGoal'
+      goal.style.cssText = 'font-weight:600; overflow-wrap:anywhere; margin-bottom:4px; color:#174ea6'
+      goal.textContent = 'Goal · ' + round.goal
+      item.prepend(goal)
+    }
     ol.prepend(item)
     while (ol.children.length > MAX) ol.lastChild.remove()
     return item
@@ -107,7 +118,7 @@
   function label(name, args) {
     const first = args[0]
     let about = ''
-    if (typeof first === 'string') about = first
+    if (typeof first === 'string' && name !== 'run') about = first
     else if (first && typeof first === 'object' && typeof first.project === 'string') about = first.project
     else if (args[1] && typeof args[1] === 'object' && typeof args[1].project === 'string') about = args[1].project
     const options = args.find(function (a) { return a && typeof a === 'object' && typeof a.args === 'string' })
@@ -158,7 +169,18 @@
       const began = performance.now()
       const end = function (result, ok) {
         item.className = result && result.running ? 'aaRun' : ok ? 'aaOk' : 'aaFail' // still running is neither
-        item.querySelector('.aaMore').textContent = summary(result, Math.round(performance.now() - began))
+        const more = item.querySelector('.aaMore')
+        more.textContent = summary(result, Math.round(performance.now() - began))
+        if (name === 'run' && item.className === 'aaOk' && item.dataset.round) {
+          const details = document.createElement('details')
+          const heading = document.createElement('summary')
+          heading.style.cursor = 'pointer'
+          const label = item.querySelector('.aaName')
+          label.textContent = 'Program finished'
+          heading.append(label)
+          details.append(heading, words + ' ', more)
+          item.append(details)
+        }
         if (!document.querySelector('#diffView')) list() // not over a diff that the person reads
       }
       try {

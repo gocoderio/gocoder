@@ -1,6 +1,28 @@
 // Tests of web/app/js/agentview.js, the list of what an agent does: gocoder.self.jsTest() runs them in a
 // preview of GoCoder.
 
+test('activity groups steps by goal and keeps program timing in details', async function (t) {
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.rounds.start('Check <labels>')
+  gocoder.say('Checking the panel')
+  await gocoder.run('package main\nfunc main() {}', { args: 'check-label' })
+  const list = document.querySelector('#agentActivity ol')
+  const row = list.firstElementChild
+  t.equal(row.querySelector('.aaGoal').textContent, 'Goal · Check <labels>')
+  t.ok(!row.nextElementSibling.querySelector('.aaGoal'))
+  const details = row.querySelector('details')
+  t.equal(details.open, false)
+  details.querySelector('summary').click()
+  t.ok(details.open && details.querySelector('.aaMore').textContent)
+  t.match(details.textContent, /Runs the program check-label/)
+  t.ok(!details.textContent.includes('package main'))
+  await gocoder.rounds.end()
+  await gocoder.rounds.start('Check the next goal')
+  gocoder.say('Checking boundaries')
+  t.equal(list.firstElementChild.querySelector('.aaGoal').textContent, 'Goal · Check the next goal')
+  t.equal(row.querySelector('.aaGoal').textContent, 'Goal · Check <labels>')
+})
+
 test('a call that is still running shows as running, not as failed', async function (t) {
   t.after(function () { return gocoder.stop() })
   const got = await gocoder.run('package main\nimport "time"\nfunc main() { time.Sleep(4 * time.Second) }', { wait: 50, timeout: 6000 })
