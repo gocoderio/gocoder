@@ -1318,7 +1318,7 @@ async function downloadWASM(url) {
   })
   engineReady.then((lastOpen) => {
     engineStarted()
-    if (typeof webPage !== 'undefined') webPage.reopen.open() // the page that was open before GoCoder's own reload
+    if (typeof webPage !== 'undefined' && !linkedRepo(location.hash)) webPage.reopen.open() // the page that was open before GoCoder's own reload
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
     document.querySelector('#testButton').disabled = false
@@ -1332,19 +1332,24 @@ async function downloadWASM(url) {
     if (linkData() !== '') {
       openLink(linkData()).then(closeNavigation)
     } else if (downloadURL != '' && !(reloaded && lastOpen && lastOpen.address === location.hash)){
-      if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
-        url="https://proxy.golang.org/"+downloadURL+"/@latest" //this proxy allows CORS
-      }else{
-        url="https://proxy.golang.org/"+downloadURL //@ in the url means the version is already set. WARNING, will likely be blocked by CORS
-        //must be proxied or else: No 'Access-Control-Allow-Origin' header is present on the requested resource
+      const repo = linkedRepo(location.hash)
+      const openGo = function () {
+        if (downloadURL.indexOf("@")<0 && !downloadURL.endsWith(".zip")){
+          url="https://proxy.golang.org/"+downloadURL+"/@latest" //this proxy allows CORS
+        }else{
+          url="https://proxy.golang.org/"+downloadURL //@ in the url means the version is already set. WARNING, will likely be blocked by CORS
+          //must be proxied or else: No 'Access-Control-Allow-Origin' header is present on the requested resource
+        }
+        debugLog("start url=",url)
+        fileToOpen="home"
+        arr = downloadURL.split("/")
+        if (arr.length>2){
+        fileToOpen="home/src/"+arr[0]+"/"+arr[1]+"/"+arr[2]+"/"+"README.md" //hope there is a README here
+        }
+        goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
       }
-      debugLog("start url=",url)
-      fileToOpen="home"
-      arr = downloadURL.split("/")
-      if (arr.length>2){
-      fileToOpen="home/src/"+arr[0]+"/"+arr[1]+"/"+arr[2]+"/"+"README.md" //hope there is a README here
-      }
-      goGetter(url,fileToOpen) //fetch file from #url bar, runs in a goroutine (so this returns instantly)    
+      if (repo) openLinkedRepo(repo, openGo)
+      else openGo()
     }else if (lastOpen) {
       openWithoutReadme(lastOpen.path, lastOpen.folder)
     }else{

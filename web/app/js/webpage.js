@@ -896,6 +896,17 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
     throw new ApiError('missing', 'there is no index.html', 'A page starts there, with a script such as <script type="module" src="/src/main.tsx"></script>.')
   }
   const page = new DOMParser().parseFromString(files['index.html'], 'text/html')
+  page.querySelectorAll('img[src]').forEach(function (image) {
+    const src = image.getAttribute('src')
+    if (/^(?:[a-z]+:|\/\/)/i.test(src)) return
+    const path = joinPath('', src.split(/[?#]/)[0])
+    const bytes = files[path]
+    const ext = path.split('.').pop().toLowerCase()
+    if (bytes instanceof Uint8Array && /^(png|jpe?g|gif|webp|svg|ico)$/.test(ext)) {
+      const type = { jpg: 'jpeg', svg: 'svg+xml', ico: 'x-icon' }[ext] || ext
+      image.setAttribute('src', 'data:image/' + type + ';base64,' + base64(bytes))
+    }
+  })
   const entries = []
   page.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach(function (element) {
     const address = element.getAttribute('src') || element.getAttribute('href')
@@ -1361,6 +1372,105 @@ function inPage(config) {
 
 // What GoCoder says of a page whose script sent it to another address: see inPage.
 const LEFT_PAGE = 'the page went to another address, which a page here cannot do, as it has no address of its own: a sign-in at another site, such as with Apple or Google, does not work here'
+
+// Only bare public GitHub repository links opt in. Versioned Go modules and shares keep their handlers.
+function linkedRepo(hash) {
+  const match = /^#github\.com\/([a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100})$/i.exec(hash)
+  return match && !/\/(\.|\.\.)$|\.zip$/i.test(match[1]) ? match[1] : ''
+}
+
+function trustRepo(repo) {
+  return new Promise(function (resolve) {
+    const dialog = document.createElement('dialog')
+    dialog.innerHTML = '<form method="dialog"><h2>Do you trust this project?</h2><strong></strong><p>GoCoder will download this project. Web pages run automatically<br>in a sandbox and can contact other sites. Go projects open for editing.</p><button autofocus>Cancel</button> <button value="open">Trust and open</button></form>'
+    dialog.querySelector('strong').textContent = 'github.com/' + repo
+    dialog.onclose = function () { dialog.remove(); resolve(dialog.returnValue === 'open') }
+    document.body.append(dialog)
+    dialog.showModal()
+  })
+}
+
+async function linkedFiles(repo, request) {
+  const api = 'https://api.github.com/repos/' + repo
+  const options = { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' }
+  const response = await request(api + '/git/trees/HEAD?recursive=1', options)
+  if (!response.ok) throw new Error('GitHub returned ' + response.status + (response.status === 403 || response.status === 429 ? ' (access denied or rate limit)' : ''))
+  const tree = await response.json()
+  const blobs = tree.tree.filter(f => f.type === 'blob' && /^100(644|755)$/.test(f.mode))
+  const names = new Set(blobs.map(f => f.path))
+  if (names.has('go.mod') || names.has('main.go')) return null
+  const script = ['index.js', 'main.js', 'app.js', 'index.mjs', 'main.mjs'].find(name => names.has(name))
+  if (!names.has('index.html') && !script) return null
+  const list = blobs.filter(f => !/(^|\/)(\.|node_modules\/)/.test(f.path) &&
+    (f.path === 'index.html' || Object.hasOwn(WEB_LOADERS, f.path.split('.').pop().toLowerCase())))
+  if (tree.truncated || list.length > 150 || list.reduce((sum, f) => sum + f.size, 0) > 10000000) throw new Error('This web project exceeds 150 files or 10 MB.')
+  for (const f of list) checkPath('GitHub', f.path)
+  const files = Object.create(null)
+  // Blob URLs pin every file to the tree we inspected, even if HEAD moves during download.
+  async function download() {
+    while (list.length) {
+      const f = list.pop()
+      const result = await request(api + '/git/blobs/' + f.sha, { ...options, headers: { Accept: 'application/vnd.github.raw+json' } })
+      if (!result.ok) throw new Error('Could not fetch ' + f.path + ' (GitHub ' + result.status + ')')
+      const bytes = new Uint8Array(await result.arrayBuffer())
+      if (bytes.length !== f.size) throw new Error('Incomplete download of ' + f.path)
+      files[f.path] = WEB_LOADERS[f.path.split('.').pop().toLowerCase()] === 'dataurl' ? bytes : new TextDecoder().decode(bytes)
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, download))
+  if (!names.has('index.html')) files['index.html'] = '<!doctype html><body><script type="module" src="./' + script + '"></script>'
+  return files
+}
+
+let linkAttempt = 0
+async function openLinkedRepo(repo, openGo, ask = trustRepo, request = fetch) {
+  const attempt = ++linkAttempt
+  const hash = location.hash
+  const current = () => attempt === linkAttempt && location.hash === hash
+  const output = document.querySelector('#output')
+  try {
+    if (!await ask(repo)) {
+      if (current()) history.replaceState(history.state, '', location.pathname + location.search)
+      return
+    }
+    if (!current()) return
+    output.textContent = 'Opening ' + repo + ' …'
+    const files = await linkedFiles(repo, request)
+    if (!current()) return
+    if (!files) return openGo()
+    const name = 'web-' + repo.split('/')[1].replace(/[^a-z0-9_-]/gi, '-').slice(0, 36).toLowerCase() + '-' + crypto.randomUUID().slice(0, 8)
+    if (easyfs.exists('/' + projectFolder(name))) throw new Error('Project already exists.')
+    const dir = makeProject(name)
+    addressFolder = dir
+    writeProject(dir, files)
+    if (typeof goLs === 'function') { // lightweight tests have no Go file browser
+      showFiles()
+      pathOpen(dir + '/index.html')
+    }
+    output.textContent = ''
+    await webPage.run(dir)
+    return name
+  } catch (err) {
+    if (current()) {
+      output.textContent = 'Could not open ' + repo + '. ' + err.message + '. Open the link again to retry.'
+      history.replaceState(history.state, '', location.pathname + location.search)
+    }
+  }
+}
+
+// Handle these before the general module hash listener in share.js.
+window.addEventListener('hashchange', function (event) {
+  const repo = linkedRepo(location.hash)
+  if (!repo) return
+  event.stopImmediatePropagation()
+  engineFirstReady.then(function () {
+    openLinkedRepo(repo, function () {
+      addressFolder = 'home/src/github.com/' + repo
+      if (easyfs.exists('/' + addressFolder)) openModule(addressFolder)
+      else importModule('github.com/' + repo, openModule)
+    })
+  })
+}, true)
 
 const webPage = (function () {
   let panel = null

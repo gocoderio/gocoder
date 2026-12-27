@@ -1,6 +1,61 @@
 // Tests of web/app/js/webpage.js: gocoder.self.jsTest() runs them in a preview of GoCoder. None gets a
 // package from esm.sh.
 
+test('repository link asks before fetching and keeps Go links', async function (t) {
+  t.equal(linkedRepo('#github.com/a/B-c'), 'a/B-c')
+  for (const hash of ['#run=x', '#github.com/a/b@v1', '#github.com/a/..', '#github.com/a/b/sub', '#github.com/a/b.zip']) t.equal(linkedRepo(hash), '')
+  let calls = 0
+  let go = 0
+  const get = async function () { calls++; return Response.json({ tree: [{ path: 'go.mod', mode: '100644', type: 'blob' }, { path: 'index.html', mode: '100644', type: 'blob' }] }) }
+  await openLinkedRepo('a/b', () => go++, () => false, get)
+  t.equal(calls, 0)
+  await openLinkedRepo('a/b', () => go++, () => true, get)
+  t.equal(calls, 1)
+  t.equal(go, 1)
+})
+
+function linkedFixture(files) {
+  const paths = Object.keys(files)
+  return async function (url, options) {
+    if (options.credentials !== 'omit') throw new Error('credentials')
+    if (url.includes('/trees/')) return Response.json({ tree: paths.map((path, i) => ({ path, sha: String(i), size: new TextEncoder().encode(files[path]).length, type: 'blob', mode: '100644' })) })
+    return new Response(files[paths[url.split('/').pop()]])
+  }
+}
+
+for (const entry of ['index.html', 'main.js']) test('repository link opens and runs ' + entry, async function (t) {
+  const files = entry === 'main.js' ? { 'main.js': 'document.body.textContent = "running JS"; console.log(document.body.textContent)' } :
+    { 'index.html': '<p>ready</p><script src="js/start.js"></script>', 'js/start.js': 'document.querySelector("p").textContent = "running HTML"; console.log(document.body.textContent)' }
+  const name = await openLinkedRepo('a/b', () => {}, () => true, linkedFixture(files))
+  t.ok(name, document.querySelector('#output').textContent)
+  t.after(function () { gocoder.web.close(); return gocoder.projects.remove(name) })
+  const frame = document.querySelector('iframe[title="The page of ' + name + '"]')
+  t.ok(frame && !frame.sandbox.contains('allow-same-origin'), 'isolated preview')
+  t.ok(document.querySelector('#output').textContent.includes('running '), 'local script ran')
+})
+
+test('repository link embeds a local image and rejects oversized downloads', async function (t) {
+  const files = await linkedFiles('a/b', linkedFixture({ 'index.html': '<img src="./images/a.png">', 'images/a.png': 'abc' }))
+  const built = await buildPage(files, {}, new Set())
+  t.ok(built.html.includes('data:image/png;base64,YWJj'))
+  let error = ''
+  try { await linkedFiles('a/b', async () => Response.json({ tree: [{ path: 'index.html', mode: '100644', type: 'blob', size: 10000001 }] })) } catch (err) { error = err.message }
+  t.ok(error.includes('10 MB'))
+})
+
+test('repository link reports GitHub errors without opening a Go module', async function (t) {
+  let imports = 0
+  for (const failure of ['network unavailable', '403', '429']) {
+    await openLinkedRepo('a/b', () => imports++, () => true, async function () {
+      if (failure === 'network unavailable') throw new TypeError(failure)
+      return new Response('', { status: Number(failure) })
+    })
+    const message = document.querySelector('#output').textContent
+    t.ok(message.includes(failure) && message.includes('retry'), message)
+  }
+  t.equal(imports, 0)
+})
+
 // page gives the files of a page with main.ts as its script.
 function pageWith(main, more) {
   return Object.assign({ 'index.html': '<p id="p">hi</p><script type="module" src="/main.ts"></script>', 'main.ts': main }, more)
