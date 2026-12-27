@@ -17,7 +17,7 @@
   const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself when no round is open
 
   let box = null
-  let closed = false // the person closed the list: it stays so until they open it with the button Steps
+  let closed = false, lastRound
   let hideTimer = null
   const running = new Map() // name -> how to end the item of a call that resolved while still running
 
@@ -83,13 +83,17 @@
 
   // line puts a new line at the top of the list.
   function line(words, name) {
+    const round = typeof rounds === 'undefined' ? null : rounds.currentRound()
+    if (round && round.id !== lastRound) {
+      lastRound = round.id
+      closed = false
+    }
     const ol = list()
     const item = document.createElement('li')
     item.innerHTML = '<span class="aaAt"></span><span class="aaName"></span> <span class="aaMore"></span>'
     item.querySelector('.aaAt').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     item.querySelector('.aaName').textContent = words
     if (name) item.title = 'gocoder.' + name
-    const round = typeof rounds === 'undefined' ? null : rounds.currentRound()
     if (round && round.goal) {
       const previous = ol.firstElementChild
       item.dataset.round = round.id

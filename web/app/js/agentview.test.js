@@ -16,11 +16,17 @@ test('activity groups steps by goal and keeps program timing in details', async 
   t.ok(details.open && details.querySelector('.aaMore').textContent)
   t.match(details.textContent, /Runs the program check-label/)
   t.ok(!details.textContent.includes('package main'))
+  const box = document.querySelector('#agentActivity')
+  t.click('#agentActivity button')
+  gocoder.say('Still on the same goal')
+  const last = list.firstElementChild
+  t.ok(box.hidden)
   await gocoder.rounds.end()
   await gocoder.rounds.start('Check the next goal')
   gocoder.say('Checking boundaries')
+  t.ok(!box.hidden)
   t.equal(list.firstElementChild.querySelector('.aaGoal').textContent, 'Goal · Check the next goal')
-  t.equal(row.querySelector('.aaGoal').textContent, 'Goal · Check <labels>')
+  t.equal(last.querySelector('.aaGoal').textContent, 'Goal · Check <labels>')
 })
 
 test('a call that is still running shows as running, not as failed', async function (t) {
@@ -71,6 +77,8 @@ test('a diff to review shows also while the page of a project shows in the place
   t.ok(!document.body.classList.contains('wpPageShown'), 'the code shows, with the diff over it')
   t.equal(getComputedStyle(document.querySelector('#diffView')).visibility, 'visible')
   t.ok(t.box('#diffView').height > 50)
+  gocoder.say('Checking a diff')
+  t.ok(document.querySelector('#agentActivity').hidden)
 })
 
 test('a program that goes on running has one line, however often it is waited for', async function (t) {
