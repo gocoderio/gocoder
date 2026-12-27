@@ -29,6 +29,7 @@
     '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
     '#agentActivity .aaHead { display: flex; justify-content: space-between; padding: 4px 8px; font-weight: 600; border-bottom: 1px solid #eee }',
     '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
+    '#agentActivity li.aaCommit { border-left: 4px solid #188038 }',
     '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
     '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
     '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 } #agentActivity .aaSay { font-weight: 600 }',
@@ -59,7 +60,7 @@
         const text = selector => li.querySelector(selector)?.textContent || ''
         const details = li.querySelector('details')
         const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
-        return { state: li.className, round: li.dataset.round, goal: text('.aaGoal'), time: text('.aaAt'),
+        return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, goal: text('.aaGoal'), time: text('.aaAt'),
           name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).map(n => n.textContent).join('') : text('.aaMore'),
           summary: text('summary') }
       })
@@ -85,6 +86,7 @@
         if (row.goal) add('div', 'aaGoal', row.goal).style.cssText = goalStyle
         add('span', 'aaAt', row.time)
         if (['aaOk', 'aaFail', 'aaHistory', 'aaSay'].includes(row.state)) li.className = row.state
+        if (row.commit && row.state === 'aaHistory') li.classList.add('aaCommit')
         if (row.summary) {
           if (row.state === 'aaHistory') li.append(row.name)
           const details = li.appendChild(document.createElement('details'))
@@ -142,6 +144,7 @@
     if (fresh && noticePosition?.isConnected) {
       const row = document.createElement('li')
       row.className = 'aaHistory'
+      row.classList.toggle('aaCommit', latestNotice.kind === 'commit')
       const time = row.appendChild(document.createElement('span'))
       time.className = 'aaAt'
       time.textContent = new Date(latestNotice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -157,6 +160,7 @@
     }
     if (!notice) { latestNotice = noticePosition = null; return }
     if (fresh && notice.kind !== 'start') closed = false
+    section.classList.toggle('aaCommit', notice.kind === 'commit')
     latestNotice = notice
     const ol = list()
     if (fresh) {

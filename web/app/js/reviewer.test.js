@@ -188,6 +188,8 @@ test('a second chat reads a round, and its approval commits once the tests pass,
   t.match(o.commits[0], /^The message\n\nApproved by a second chat that reviewed it: It does what the plan says\./)
   const heard = await answer
   t.deepEqual([heard.answer, heard.by, heard.commit], ['approved', 'reviewer', 'abc1234'])
+  t.equal(document.querySelector('#roundNotices.aaCommit .rnWords').textContent,
+    '✓ Round ' + (await gocoder.rounds.list()).rounds.length + ' committed · abc1234')
   const last = (await window.review.status()).round
   t.deepEqual([last.state, last.reviews.length], ['committed', 1])
 })

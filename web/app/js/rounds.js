@@ -1058,7 +1058,11 @@ const rounds = (function () {
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
     if (review) {
-      if (answer === 'approved') tell('commit', 'The second chat approved this, and it is committed to ' + whereTo(round) + ': ' + round.goal, review.note)
+      if (answer === 'approved') {
+        const number = load().findIndex(r => r.id === round.id) + 1
+        tell('commit', '✓ Round ' + number + ' committed · ' + result.commit.slice(0, 7),
+          whereTo(round) + ': ' + round.goal + '\n\n' + review.note)
+      }
       else tell('back', 'The second chat sent this back, to be corrected: ' + round.goal, review.note)
     }
     // A commit to GoCoder itself shows at once, a moment after the agent has its answer.

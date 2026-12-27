@@ -47,6 +47,14 @@ test('Steps puts approval in the timeline and leaves the send-back between steps
   t.match(rows[2].textContent, /Sent back.*Check the window/)
   t.match(rows[3].textContent, /Before review/)
   t.ok(!panel.querySelector('#roundNotices button'))
+  t.ok(rows[0].classList.contains('aaCommit'))
+  rounds.tell('start', 'Next round')
+  const store = new Map()
+  window.reloadTestSteps({ setItem: store.set.bind(store), getItem: store.get.bind(store) })
+  const restored = panel.querySelectorAll('ol > li')
+  t.ok(!restored[0].classList.contains('aaCommit'))
+  t.ok(restored[1].classList.contains('aaCommit'))
+  t.match(restored[1].textContent, /Approved/)
 })
 
 test('Steps includes reviewer feedback and groups only consecutive matching checks', async function (t) {
