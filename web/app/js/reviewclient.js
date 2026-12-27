@@ -133,8 +133,8 @@ function reviewerTools(client) {
   add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
   add('test', 'Run reviewer tests. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
-  add('send_back', 'Return this round for changes with specific feedback.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
-  add('approve', 'Approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
+  add('send_back', 'Return the round to the developer with specific objections, including when only the person can commit.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
+  add('approve', 'When requiresHumanCommit is true, record independent sign-off only and leave the commit to the person. Otherwise approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
     const s = await r.status()
     if (!s.ok || !s.ready || !s.round || s.round.id !== i.round) return { ok: false, error: { kind: 'changed', message: 'Check review_status and read the current changes again.' } }
     return r.approve(i.note)

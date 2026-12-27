@@ -8,7 +8,7 @@ async function openRound(t, file, more) {
   t.stub(rounds.after, 'useNewBuild', async function () {})
   t.stub(window, 'checkCommit', async function () { return true })
   t.stub(gocoder.self, 'diff', async function () {
-    return { ok: true, error: null, files: [{ file: file, status: 'changed', added: 1, removed: 1 }], diff: '--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-a\n+' + o.line + '\n', truncated: false, rules: o.rules || [] }
+    return { ok: true, error: null, files: [{ file: file, status: 'changed', added: 1, removed: 1 }], diff: '--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-a\n+' + o.line + '\n', version: o.version, truncated: false, rules: o.rules || [] }
   })
   t.stub(gocoder.self, 'commit', async function (options) { o.commits.push(options.message); return { ok: true, error: null, commit: 'abc1234', url: 'https://example.com/' } })
   t.stub(reviewer, 'version', async function () { return o.version })
@@ -30,7 +30,7 @@ async function openRound(t, file, more) {
   await gocoder.rounds.start('A round of a test')
   await gocoder.rounds.plan({ files: o.files, changes: 'Change a.' })
   press(document.querySelector('#planPanel .rvMain'))
-  const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.' })
+  const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.', forPerson: o.forPerson })
   t.ok(shown.ok, JSON.stringify(shown.error))
   o.shown = shown
   return o
@@ -402,21 +402,79 @@ test('the second chat says when it looks again, and a long note is refused, not 
   t.equal((await gocoder.rounds.status()).round.reviews[0].note, long)
 })
 
-test('a review that only the person can answer says why, and their button is as before', async function (t) {
-  const protectedReview = await openRound(t, 'web/app/js/rounds.js', { rules: ['web/app/js/rounds.js'] })
-  t.ok(!protectedReview.shown.reviewer, 'no host wake for protected changes')
+test('protected review requires independent checks before the person can commit', async function (t) {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules: [file] })
   t.after(clearNotices)
-  const box = document.querySelector('.rvRules')
-  t.match(box.textContent, /This changes the reviewer.*Only you can approve it.*web\/app\/js\/rounds\.js/s)
-  t.match(document.querySelector('.rvBar .rvMain').textContent, /^Approve & commit to gocoderio\/gocoder · test/)
-  t.equal(getComputedStyle(document.querySelector('.rvBar .rvMain')).backgroundColor, 'rgb(24, 128, 56)', 'green, as always')
-  const asks = document.querySelector('.rvBar').firstElementChild
-  t.match(asks.textContent, /^Commit this to gocoderio\/gocoder · test\?A round of a test$/)
-  t.ok(asks.offsetHeight > 0)
-  t.match(document.title, /Commit this\?/)
-  t.ok(!document.querySelector('.rvBar').classList.contains('rvTheirs'))
-  t.match(document.querySelector('#roundNotices').textContent, /changes the reviewer/)
-  t.equal(document.querySelector('#roundStrip'), null)
+  const button = () => document.querySelector('.rvBar .rvMain')
+  t.ok(o.shown.reviewer)
+  const details = document.querySelector('.rvBar').closest('details')
+  t.ok(details && !details.open)
+  t.ok(!button())
+  const status = await window.review.status()
+  t.ok(status.ready && status.round.requiresHumanCommit)
+  await window.review.diff()
+  const done = await window.review.approve('It does what the plan says.')
+  t.equal(done.answer, 'reviewed')
+  t.equal(o.commits.length, 0)
+  t.ok(o.ran > 0 && button())
+  t.ok(!(await window.review.status()).ready)
+  o.version = 'v2'
+  press(button())
+  await new Promise(resolve => setTimeout(resolve, 50))
+  t.equal(o.commits.length, 0)
+  t.ok(!button())
+  reviewer.turnOff()
+  t.ok(!reviewer.signed(status.round, 'v1'))
+})
+
+test('protected review automatically returns failed checks to the developer', async function (t) {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules: [file], tests: { ok: false, problems: ['failed'] } })
+  t.after(clearNotices)
+  t.ok(document.querySelector('#roundStrip.reviewing'))
+  await window.review.status()
+  await window.review.diff()
+  const answer = gocoder.rounds.answer({ wait: 3000 })
+  await window.review.test()
+  t.equal((await answer).answer, 'changes')
+  t.ok(!document.querySelector('.rvBar .rvMain'))
+  t.equal(o.commits.length, 0)
+})
+
+test('protected review returns objections directly to the developer', async function (t) {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules: [file] })
+  t.after(clearNotices)
+  await window.review.status()
+  await window.review.diff()
+  const answer = gocoder.rounds.answer({ wait: 3000 })
+  await window.review.sendBack('The change is too complex.')
+  t.equal((await answer).answer, 'changes')
+  t.match((await gocoder.rounds.status()).round.feedback, /too complex/)
+  t.ok(!document.querySelector('.rvBar .rvMain'))
+  t.equal(o.commits.length, 0)
+})
+
+test('protected review leaves the final commit to the person after sign-off', async function (t) {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules: [file], forPerson: 'Reserved for the person' })
+  t.after(clearNotices)
+  const status = await window.review.status()
+  t.ok(status.ready && status.round.requiresHumanCommit)
+  const kept = { ...status.round, forPerson: true, reviews: Array(10).fill({ answer: 'send_back' }) }
+  const diff = await gocoder.self.diff()
+  t.ok(reviewer.whyNot(kept, diff))
+  t.equal(reviewer.whyNot(kept, diff, true), '')
+  await window.review.diff()
+  t.equal((await window.review.approve('Checked the protected change.')).answer, 'reviewed')
+  t.equal(o.commits.length, 0)
+  const button = document.querySelector('.rvBar .rvMain')
+  t.ok(button && !button.closest('details'))
+  const answer = gocoder.rounds.answer({ wait: 3000 })
+  press(button)
+  t.equal((await answer).answer, 'approved')
+  t.equal(o.commits.length, 1)
 })
 
 test('a change to the rules is one between the marks, to them, or to a line that asks for the person\'s yes', async function (t) {

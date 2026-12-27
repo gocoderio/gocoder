@@ -209,15 +209,17 @@ const reviewer = (function () {
   }
 
   // whyNot says why the person, and not the reviewer, answers the round, or ''.
-  function whyNot(round, diff) {
+  function whyNot(round, diff, advisory = false) {
     if (!round || round.state !== 'review') return 'no round waits for a review'
     const other = !!round.project
     if (!other && round.branch !== 'test') return 'the person reviews this one: a second chat commits to GoCoder itself only on the branch test'
     if (other && (!round.repo || GOCODER.test(round.repo))) return 'the person reviews this one: ' + (round.repo ? 'the repository of GoCoder has the page that commits' : 'its repository is not known')
     if (other && (!round.branch || HELD_BRANCH.test(round.branch))) return 'the person reviews this one: only they commit to the branch ' + round.branch
-    if (typeof round.forPerson === 'string') return round.forPerson
-    if (round.forPerson) return 'the person keeps this round for themselves'
-    if ((round.reviews || []).filter(function (r) { return r.answer === 'send_back' }).length >= (other ? MAX_BACK_OTHER : MAX_BACK)) return 'the round was sent back ' + (other ? MAX_BACK_OTHER : MAX_BACK) + ' times, so the person decides'
+    // Keeping the final decision with the person still permits a non-committing review.
+    const signOnly = advisory && protectedDiff(round, diff) && round.plan && !round.plan.small && !round.plan.ahead
+    if (!signOnly && typeof round.forPerson === 'string') return round.forPerson
+    if (!signOnly && round.forPerson) return 'the person keeps this round for themselves'
+    if (!signOnly && (round.reviews || []).filter(function (r) { return r.answer === 'send_back' }).length >= (other ? MAX_BACK_OTHER : MAX_BACK)) return 'the round was sent back ' + (other ? MAX_BACK_OTHER : MAX_BACK) + ' times, so the person decides'
     if (!round.plan || round.plan.state !== 'approved') return 'the person has not approved a plan of this round'
     if (round.plan.small && other || round.plan.project && round.plan.project !== round.project) return 'the person reviews this one: its plan is for ' + (round.plan.project || 'GoCoder itself')
     const files = diff.files.map(function (f) { return f.file })
@@ -226,7 +228,7 @@ const reviewer = (function () {
     const held = other ? files.filter(function (f) { return HELD_FILES.test(f) }) : []
     if (held.length > 0) return 'the person reviews this one: it changes files that stay theirs: ' + held.join(', ')
     const rules = other ? [] : self.rules(files, diff.rules)
-    if (rules.length > 0) return 'the person reviews this one: it changes the rules of approval: ' + rules.join(', ')
+    if (rules.length > 0 && (!advisory || round.plan.small || round.plan.ahead)) return 'the person reviews this one: it changes the rules of approval: ' + rules.join(', ')
     if (diff.truncated) return 'the person reviews this one: its changes are too long'
     if (round.plan.ahead && !self.small()) return 'the person has not seen its plan, and plans do not go ahead now'
     if (round.plan.small) {
@@ -377,12 +379,21 @@ const reviewer = (function () {
       const one = testing
       return one.planned.then(function () { return covers(one, pick) ? one.promise : one.promise.then(function () { return testsOf(now, pick, project) }) })
     }
+    const submitted = !project && rounds.currentRound()
     const mine = { version: now, project: project, key: pick ? JSON.stringify(pick) : '', plan: null }
     const plan = planTests(now, pick, project).then(function (plan) { mine.plan = plan })
     mine.planned = plan.catch(function () {})
     mine.promise = plan.then(function () { return self.runTests(mine.plan) }).catch(function (err) { return { ok: false, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
       if (testing === mine) testing = null
       if (await self.version(project) !== now) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
+      if (!result.ok && submitted && submitted.state === 'review') {
+        const diff = await changesOf(project)
+        const live = rounds.currentRound()
+        if (live && live.id === submitted.id && live.shownAt === submitted.shownAt && live.state === 'review' &&
+            diff.version === now && protectedDiff(live, diff) && !signed(live, now)) {
+          await rounds.answerFor(live.id, 'send_back', 'Required checks failed: ' + result.problems.join('; ').slice(0, 500))
+        }
+      }
       tested = { version: now, project: project, key: mine.key, plan: result.all && mine.plan ? { only: null, go: mine.plan.go } : mine.plan, result: result }
       return result
     })
@@ -394,6 +405,14 @@ const reviewer = (function () {
   const forgetFailed = function (result) { if (result && !result.ok && tested && tested.result === result) tested = null }
   const within = function (promise, ms) { return Promise.race([promise, new Promise(function (resolve) { setTimeout(function () { resolve(null) }, ms) })]) }
 
+  // A reload or new pairing requires a fresh independent review.
+  let signoff = null
+  function signed(round, version) {
+    return !!(state && signoff && round && round.state === 'review' && version && signoff.id === round.id && signoff.at === round.shownAt && signoff.version === version && signoff.code === state.code)
+  }
+  function protectedDiff(round, diff) {
+    return !round.project && self.rules(diff.files.map(f => f.file), diff.rules).length > 0
+  }
   let answering = '' // the round whose approval is on its way
 
   // rules: end
@@ -478,7 +497,10 @@ const reviewer = (function () {
       else if (given) result.before = given
       if (round && round.state === 'review') {
         const diff = await changesOf(project)
-        const why = whyNot(round, diff)
+        const protectedChange = protectedDiff(round, diff)
+        result.round.requiresHumanCommit = protectedChange
+        if (protectedChange) result.round.note = 'Read all changes. Send objections back to the developer. Approval after passing tests requests a human decision. Only the person can commit.'
+        const why = signed(round, diff.version) ? 'Independent review complete. Waiting for the person to decide.' : whyNot(round, diff, true)
         if (why !== (round.why || '')) rounds.mark(round.id, why) // the next question then gets another round, if one waits
         result.round.files = diff.files
         if (answering) result.running = 'the tests run, and then the commit'
@@ -495,9 +517,9 @@ const reviewer = (function () {
     }
     if (op === 'ack') {
       if (!round || round.id !== args.round || round.state !== 'review' || !Number.isSafeInteger(args.shownAt) || round.shownAt !== args.shownAt) return fail('changed', 'Check the current review again.')
-      const why = whyNot(round, await changesOf(project))
+      const why = whyNot(round, await changesOf(project), true)
       if (why || answering) return fail('person', why || 'An answer is in progress.')
-      const acknowledgedAt = rounds.acknowledge(round.id, args.shownAt)
+      const acknowledgedAt = rounds.acknowledge(round.id, args.shownAt, protectedDiff(round, await changesOf(project)))
       if (!acknowledgedAt) return fail('unconfirmed', 'Receipt was not saved. Check review_status again.')
       return { ok: true, round: round.id, shownAt: args.shownAt, acknowledgedAt }
     }
@@ -573,18 +595,20 @@ const reviewer = (function () {
     const most = MOST_NOTE[args.answer] || MOST_NOTE.approve
     if (note.length > most) return fail('input', 'the note has ' + note.length + ' characters, and may have ' + most + ': nothing was answered', 'Make it shorter, and answer again.')
     const diff = await changesOf(project)
-    const why = whyNot(round, diff)
+    const protectedChange = protectedDiff(round, diff)
+    const pairing = state && state.code
+    const why = whyNot(round, diff, true)
     if (why) return fail('person', why)
     const counts = reviewProto.counts(round, { shownAt: args.shownAt, version: args.answer === 'send_back' ? args.version : '' }, now)
     if (counts.fail) return fail(counts.fail, 'the review is not the one that you read: it was opened again, or the files changed', 'Read it again: review.status(), then review.diff().')
-    if (args.answer === 'send_back') {
+    if (args.answer === 'send_back' && !protectedChange) {
       if (answering) return fail('busy', 'an approval of this round is on its way')
       if (state.activity) keep({ activity: Object.assign({}, state.activity, { busy: false }) })
       const back = await rounds.answerFor(round.id, 'send_back', note)
       if (back.ok && turn && turn.id) rounds.answered(round.id, { id: turn.id, result: back })
       return back
     }
-    if (args.answer !== 'approve') return fail('input', 'the answer is approve or send_back')
+    if (args.answer !== 'approve' && args.answer !== 'send_back') return fail('input', 'the answer is approve or send_back')
     if (args.version !== now) return fail('changed', 'the changes are not those that you read', 'Read them again with review.diff().')
     const unread = diff.files.map(function (f) { return f.file }).filter(function (f) { return got.files.get(f) !== true })
     if (unread.length > 0) return fail('unread', 'you have not read all changes of ' + unread.join(', '), 'review.diff("file") gives them.')
@@ -599,9 +623,20 @@ const reviewer = (function () {
         const still = rounds.currentRound()
         if (!state) return fail('off', 'the person turned the review off')
         if (!still || still.id !== round.id) return fail('missing', 'the round was answered already')
-        const later = whyNot(still, await changesOf(project))
+        const latest = await changesOf(project)
+        if (still.shownAt !== round.shownAt || state.code !== pairing || protectedDiff(still, latest) !== protectedChange) return fail('changed', 'Review the current submission again.')
+        const later = whyNot(still, latest, true)
         if (later) return fail('person', later)
         if (await self.version(project) !== now) return fail('changed', 'the changes changed while the tests ran, so nothing was committed')
+        if (protectedChange) {
+          if (!state || state.code !== pairing || latest.version !== now || diff.version !== now) return fail('changed', 'Read the current changes again.')
+          if (tests.all === false || !tests.page) return fail('tests', 'Full page checks required.')
+          if (signed(still, now)) return fail('person', 'A recommendation is already waiting for the person.')
+          if (args.answer === 'send_back') return await rounds.answerFor(round.id, 'send_back', note)
+          const verdict = Object.freeze({ note, at: Date.now() })
+          signoff = { id: round.id, at: round.shownAt, version: now, code: pairing, verdict }
+          return await rounds.answerFor(round.id, 'reviewed', note, now)
+        }
         if (tests.all === false) owes(true)
         return await rounds.answerFor(round.id, 'approve', note + '\n\nTests: ' + (tests.words ? tests.words + '.' : tests.page + ' of the page' + (tests.all === false ? ', those that this can touch,' : '') + (tests.go ? ' and ' + tests.go + ' of Go' : '') + ' passed here' + (tests.skipped ? ', and ' + tests.skipped + ' of Go cannot run in a browser.' : '.')), now)
       } catch (err) {
@@ -728,7 +763,7 @@ const reviewer = (function () {
   }
 
   const self = {
-    notifyReady: notifyReady, panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
+    notifyReady: notifyReady, panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, signed: signed, verdict: (round, version) => signed(round, version) ? signoff.verdict : null, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.
     tests: async function (project) {
@@ -740,7 +775,7 @@ const reviewer = (function () {
     info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, small: self.small(), app: !!link,
       said: (state.said || []).slice(-SAID.told).map(function (m) { return { at: m.at, text: m.text, needed: m.needed, goal: m.goal } }) } : { on: false, status: 'Disconnected', checkedAt: null } },
     // may says whether the reviewer can answer the round of the review that shows.
-    may: function (round, diff) { return !!state && whyNot(round, diff) === '' },
+    may: function (round, diff) { return !!state && !signed(round, diff.version) && whyNot(round, diff, true) === '' },
     // small is whether small fixes go ahead without the person's yes to the plan, and mostSmall how big they are.
     small: function () { return !!state && !asks() }, mostSmall: SMALL.files, whyAsk: whyAsk,
     ruleFiles: ruleFiles,

@@ -532,6 +532,42 @@ function testHost() {
 // runs the file with Vitest's runner.
 function testRealm() {
   const inPage = typeof document !== 'undefined'
+  // Sandboxed pages can get one timer tick per second. Race the native timeout
+  // with a worker clock, keeping the native handle and cancellation semantics.
+  let clock, clockURL
+  if (inPage) {
+    try {
+      clockURL = URL.createObjectURL(new Blob([`
+        const timers = new Map()
+        onmessage = ({ data: { id, ms } }) => {
+          clearTimeout(timers.get(id))
+          timers.delete(id)
+          if (ms !== undefined) timers.set(id, setTimeout(() => { timers.delete(id); postMessage(id) }, ms))
+        }`], { type: 'text/javascript' }))
+      clock = new Worker(clockURL)
+    } catch { /* Native timers still work when workers are unavailable. */ }
+    finally { if (clockURL) URL.revokeObjectURL(clockURL) }
+  }
+  if (clock) {
+    const pending = new Map(), start = window.setTimeout.bind(window), cancel = window.clearTimeout.bind(window)
+    function clear(id) {
+      id = Number(id)
+      if (pending.delete(id)) clock?.postMessage({ id })
+      cancel(id)
+    }
+    clock.onerror = function () { clock.terminate(); clock = null }
+    clock.onmessage = function (e) { pending.get(e.data)?.() }
+    window.setTimeout = function (fn, ms, ...args) {
+      if (!clock || typeof fn !== 'function') return start(fn, ms, ...args)
+      const delay = Number(ms) || 0
+      const fire = function () { if (pending.has(id)) { clear(id); fn.apply(window, args) } }
+      const id = start(fire, delay)
+      pending.set(id, fire)
+      clock.postMessage({ id, ms: delay })
+      return id
+    }
+    window.clearTimeout = window.clearInterval = clear
+  }
   const later = globalThis.setTimeout.bind(globalThis) // the real clock, also while a test has a fake one
   const send = inPage ? function (message) { parent.postMessage(message, '*') } : postMessage.bind(globalThis)
   const lines = [], unhandled = [], addresses = new Map(), stands = new Map()

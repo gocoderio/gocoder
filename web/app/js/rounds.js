@@ -819,7 +819,14 @@ const rounds = (function () {
       await contributionMode.load()
       add('Review public PR', 'submitted', true)
     }
-    else add('Approve & commit to ' + whereTo(round), 'approved', true)
+    // rules: start
+    else if (!self || !ruled) add('Approve & commit to ' + whereTo(round), 'approved', true)
+    else if ((bar.verdict = reviewer.verdict(round, diff.version))) {
+      ruled.prepend(element('div', 'Reviewer recommends committing. ' + bar.verdict.note))
+      add('Approve & commit to ' + whereTo(round), 'approved', true)
+    }
+    else ruled.prepend(element('div', reviewer.info().on ? 'Waiting for independent review and passing tests before you can commit.' : 'Pair a reviewer before you can commit.'))
+    // rules: end
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
     add('Discard', 'discarded')
@@ -842,13 +849,23 @@ const rounds = (function () {
     asks.appendChild(element('div', round.goal))
     bar.prepend(asks)
     view.querySelector('.dvHead').after(bar)
+    if (self && ruled && may) {
+      theirs = round.id
+      const details = element('details')
+      details.appendChild(element('summary', 'Independent review in progress. No action needed. Show changes and options'))
+      const head = view.querySelector('.dvHead')
+      for (const child of Array.from(view.children)) if (child !== head) details.appendChild(child)
+      view.appendChild(details)
+      details.addEventListener('toggle', () => { if (details.open) { fit(); room() } })
+    }
     // The bar stays in view while the person reads the changes, and leaves room for them: with the output open it was higher
     // than the view, so that its buttons and the changes could not be reached (Doug 2026-12-25).
     const room = function () { bar.style.maxHeight = Math.max(110, Math.round((view.clientHeight - 33) * 0.7)) + 'px' }
     room()
     new ResizeObserver(room).observe(view)
+    if (self && ruled) showStrip()
     titled(may ? 'Second chat reviews' : 'Commit this?')
-    if (may && !ruled) reviewer.prepare()
+    if (may) reviewer.prepare()
     return { ok: true, why: second && !may ? reviewer.whyNot(current(), diff) : '', theirs: may, second: second, ruled: !!ruled, check: round.contribution ? null : await commitCheck(round, bar) }
   }
 
@@ -923,6 +940,16 @@ const rounds = (function () {
     if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
       return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
     }
+    if (answer === 'approved' && !round.project) {
+      const diff = await gocoder.self.diff({ max: 2000000 })
+      const live = current()
+      const seen = review ? version : bar.shownVersion
+      if (!diff.ok || !live || live.id !== round.id || live.state !== 'review' || live.shownAt !== round.shownAt ||
+          (rulesBox(diff.files.map(f => f.file), diff.rules) && (review || !seen || seen !== diff.version || !bar.verdict || reviewer.verdict(live, seen) !== bar.verdict))) {
+        if (live && live.state === 'review') await showReview(live)
+        return { ok: false, error: { kind: 'changed', message: 'Independent review required for the current changes.' } }
+      }
+    }
     paused = false // the person answers: the calls that this makes must run
     const note = bar.querySelector('.rvNote')
     // The note keeps its height when its text changes, such as to Committing, so that nothing under it moves.
@@ -979,7 +1006,8 @@ const rounds = (function () {
       }
       result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
       if (review) keepReview(round.id, review)
-      update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now() })
+      update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now(),
+        ...(bar.verdict ? { recommendation: bar.verdict } : {}) })
     } else if (answer === 'changes') {
       result = { answer: 'changes', feedback: text }
       if (review) keepReview(round.id, review)
@@ -1052,6 +1080,12 @@ const rounds = (function () {
     round = current()
     const bar = document.querySelector('.rvBar')
     if (!round || round.id !== id || !bar) return { ok: false, error: { kind: 'missing', message: 'the review does not show' } }
+    if (answer === 'reviewed' && !round.project && reviewer.signed(round, version)) {
+      const result = await showReview(round)
+      if (!result.ok || !reviewer.signed(current(), version)) return { ok: false, error: { kind: 'changed', message: 'Review again.' } }
+      tell('needed', 'Independent review complete. Only you can decide.', note, 'Commit this?')
+      return { ok: true, answer: 'reviewed', committed: false }
+    }
     const review = { answer: answer, note: note, at: Date.now() }
     if (answer === 'approve') return answerReview(round, 'approved', unwrap(round.message || round.goal) + '\n\nApproved by a second chat that reviewed it: ' + note, bar, bar.querySelector('.rvMain'), review, version)
     return answerReview(round, 'changes', note, bar, null, review)
@@ -1303,9 +1337,9 @@ const rounds = (function () {
     // mark keeps why only the person can answer a review, or '', so that the second chat goes on with others.
     mark: function (id, why) { return update(id, { why: why }) },
     // Receipt belongs to this submission only. Re-read after writing to detect storage failure.
-    acknowledge: function (id, shownAt) {
+    acknowledge: function (id, shownAt, protectedReview) {
       const round = current()
-      if (!round || round.id !== id || round.state !== 'review' || round.shownAt !== shownAt || round.forPerson || round.why) return null
+      if (!round || round.id !== id || round.state !== 'review' || round.shownAt !== shownAt || round.why || (round.forPerson && !(protectedReview === true && !round.project))) return null
       if (!round.acknowledgedAt) update(id, { acknowledgedAt: Date.now() })
       const saved = current()
       return saved && saved.id === id && saved.shownAt === shownAt && saved.acknowledgedAt
@@ -1437,7 +1471,7 @@ const rounds = (function () {
           const shown = await showReview(stored)
           if (!shown.ok) return shown
           // Not when the page shows it again after a load. A second chat that has it tells the person itself.
-          if (shown.ruled) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'Commit this?')
+          if (shown.ruled && !shown.theirs) tell('needed', 'This review changes the reviewer, or how commits are approved. Only you can answer it: ' + round.goal, '', 'Commit this?')
           else if (shown.second && !shown.theirs) tell('needed', 'This review is for you to answer: ' + round.goal)
           else if (!shown.theirs) after.chime()
           if (shown.check) {
@@ -1445,7 +1479,7 @@ const rounds = (function () {
               hint: 'Approve would be refused now: ' + shown.check.message + '. Tell the person, in plain words, what to do first; the review says it too. Then gocoder.rounds.answer({ wait }) waits for their answer.' }
           }
           const result = { ok: true, error: null, id: round.id, state: 'review' }
-          if (shown.theirs && !shown.ruled && current()?.id === round.id && current().state === 'review') {
+          if (shown.theirs && current()?.id === round.id && current().state === 'review') {
             const posted = await reviewer.notifyReady(round.id)
             result.reviewer = { event: 'review_ready', round: round.id, shownAt: stored.shownAt, wakeRequested: options.browserOnly !== true, posted, reminder: reviewer.REMINDER }
             result.hint = 'The paired reviewer can receive this through review_wait. Check round.acknowledgedAt in rounds.status for receipt and rounds.answer for the decision. Host wake is optional and requires user authorization. Never approve your own work.'
