@@ -242,6 +242,7 @@ document.addEventListener('click', function (event) {
 const readmeHead = `<div id="readmeHead" class="panelHead">
 <button type="button" id="filesButton" aria-label="show the files" title="Show the files" onclick="showFiles()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 12.7V3.3h4.4l1.5 1.9h6.5v7.5z"/></svg></button>
 <b id="readmeFolder"></b>
+<button type="button" id="editReadme" aria-label="edit README" title="Edit README"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l.8-3.4L11.5 2l2.5 2.5-8.6 8.7zM9.5 4 12 6.5"/></svg></button>
 <button type="button" id="contentsButton" aria-label="go to the list of lessons, or back to the top" title="List of lessons" onclick="toggleContents()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4H14M5.5 8H14M5.5 12H14M2.3 4h.01M2.3 8h.01M2.3 12h.01"/></svg></button>
 <button type="button" id="prevButton" aria-label="previous lesson" title="Previous lesson" onclick="prevOpen()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
 <button type="button" id="nextButton" aria-label="next lesson" title="Next lesson" onclick="nextOpen()" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
@@ -273,6 +274,7 @@ function runReadme(filepath){
     
     document.querySelector("#settings-btn").style.display = 'block';
     document.querySelector("#readmeContent").innerHTML = readmeHead + result
+    document.querySelector('#readmeHead #editReadme').onclick = () => toggleEditor(filepath)
     document.querySelector("#readmeFolder").textContent = folderTitle(justPath)
     document.querySelector("#readmeFolder").title = '/' + justPath
    

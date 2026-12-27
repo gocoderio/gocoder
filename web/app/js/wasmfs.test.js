@@ -48,6 +48,11 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
   t.ok(!shows(), 'hidden again')
   pathOpen(folder)
   t.ok(shows(), 'shown after a click on the folder')
+  t.ok(document.querySelector('#fileTools #saveState'))
+  t.equal(document.querySelector('#fileTools button, #fileTools [role="button"]'), null)
+  t.ok(document.querySelector('#filesHead #download-button'))
+  document.querySelector('#readmeHead #editReadme').click()
+  t.equal(document.querySelector('#fileName').title, folder + '/README.md')
 
   openWithoutReadme(folder + '/plain/main.go')
   showReadmeOfRun()
