@@ -1,6 +1,31 @@
 // Tests of web/app/js/agentview.js, the list of what an agent does: gocoder.self.jsTest() runs them in a
 // preview of GoCoder.
 
+test('Steps includes reviewer feedback and groups only consecutive matching checks', async function (t) {
+  t.stub(rounds.after, 'chime', function () {})
+  t.stub(window, 'github', async function () { return { commit: 'c', files: {} } })
+  const name = 'jstest-steps-' + Date.now()
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'new' })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'test', commit: 'c', base: { 'a.txt': 'old' } }))
+  const list = document.querySelector.bind(document)
+  await gocoder.repo.diff(name)
+  await gocoder.repo.diff(name)
+  t.match(list('#agentActivity li .aaName').textContent, /×2/)
+  // Two different filters can both find zero files. Keep those checks separate.
+  await gocoder.repo.diff(name, { files: ['b.txt'] })
+  await gocoder.repo.diff(name, { files: ['c.txt'] })
+  t.ok(!list('#agentActivity li').dataset.count)
+  await gocoder.repo.diff(name)
+  rounds.tell('back', 'Sent back', 'Check the small window')
+  const notice = list('#agentActivity #roundNotices .rnOne.back')
+  t.match(notice.textContent, /Check the small window/)
+  await gocoder.repo.diff(name)
+  t.ok(!list('#agentActivity li').dataset.count)
+  notice.querySelector('button').click()
+  t.ok(!notice.isConnected)
+})
+
 test('activity groups steps by goal and keeps program timing in details', async function (t) {
   t.after(function () { return gocoder.rounds.end() })
   await gocoder.rounds.start('Check <labels>')

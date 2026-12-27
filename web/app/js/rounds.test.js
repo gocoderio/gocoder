@@ -208,6 +208,9 @@ test('Rounds groups local copies with GoCoder and hides the filter for a single 
   pick.value = 'gocoderio/gocoder'
   pick.dispatchEvent(new Event('change'))
   t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 3)
+  pick.value = 'someone/thing'
+  pick.dispatchEvent(new Event('change'))
+  t.deepEqual(Array.from(document.querySelectorAll('#roundsDrawer .rdCard .rdGoal'), el => el.textContent), ['Round 3'])
   pick.value = ''
   pick.dispatchEvent(new Event('change'))
   t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 4)
@@ -634,6 +637,8 @@ test('a round that another tab wrote over comes back', async function (t) {
 })
 
 test('the buttons of a review, and of a plan, can be reached in a low window', async function (t) {
+  // The preview can still be hiding the editor while it restores a saved project.
+  document.documentElement.classList.remove('restoring')
   const bar = await openReview(t, 'A long summary. '.repeat(20))
   bar.querySelector('textarea').value = 'A line of the message\n'.repeat(60)
   bar.querySelector('textarea').dispatchEvent(new Event('input'))

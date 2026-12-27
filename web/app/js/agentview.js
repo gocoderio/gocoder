@@ -63,6 +63,17 @@
     hideTimer = setTimeout(hide, HIDE_AFTER)
     return box.querySelector('ol')
   }
+  // Keep the saved notices inside Steps, without covering a review or reopening on redraw.
+  let latestNotice
+  window.showAgentNotices = function (section, notice) {
+    const fresh = latestNotice !== notice
+    if (fresh && notice.kind !== 'start') closed = false
+    latestNotice = notice
+    const ol = list()
+    if (!section.isConnected) ol.before(section)
+    if (fresh) box.scrollTop = 0
+  }
+
   // While a round is open the list stays: the agent may think, or work outside GoCoder (Doug 2026-12-23).
   function hide() {
     if (typeof rounds !== 'undefined' && rounds.currentRound()) hideTimer = setTimeout(hide, HIDE_AFTER)
@@ -175,6 +186,18 @@
         item.className = result && result.running ? 'aaRun' : ok ? 'aaOk' : 'aaFail' // still running is neither
         const more = item.querySelector('.aaMore')
         more.textContent = summary(result, Math.round(performance.now() - began))
+        // Group only adjacent successful checks with the same goal and result, ignoring elapsed time.
+        if (item.className === 'aaOk' && (name === 'self.diff' || name === 'repo.diff')) {
+          const previous = item.nextElementSibling
+          const key = JSON.stringify([name, words, args, result.version, item.dataset.round, latestNotice?.at, result.files])
+          item.dataset.check = key
+          if (previous?.dataset.check === key) {
+            const count = Number(previous.dataset.count || 1) + 1
+            item.dataset.count = count
+            item.querySelector('.aaName').textContent += ' ×' + count
+            previous.remove()
+          }
+        }
         if (name === 'run' && item.className === 'aaOk' && item.dataset.round) {
           const details = document.createElement('details')
           const heading = document.createElement('summary')

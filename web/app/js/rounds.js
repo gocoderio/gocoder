@@ -176,8 +176,7 @@ const rounds = (function () {
     '.rvRules .rvHead { font-weight: 700 } .rvRules ul { margin: 4px 0; padding-left: 18px; font: 12px/1.5 ui-monospace, monospace }',
     '.rvPast { color: #555 } .rvPast summary { cursor: pointer } .rvPast div { white-space: pre-wrap; max-height: 40vh; overflow-y: auto; padding: 4px 0 4px 14px }',
     // The notices, which stay until the person closes them: see tell.
-    '#roundNotices { position: fixed; right: 8px; bottom: 48px; width: min(380px, 92vw); z-index: 77; display: flex; flex-direction: column; gap: 6px; font: 13px/1.45 system-ui, sans-serif }',
-    '#roundNotices .rnOne { box-sizing: border-box; padding: 8px 10px; background: #fff; border: 1px solid #ccc; border-left: 5px solid #1a73e8; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18) }',
+    '#roundNotices .rnOne { padding: 6px 8px; border-bottom: 1px solid #eee; border-left: 4px solid #1a73e8; overflow-wrap: anywhere }',
     '#roundNotices .rnOne.failed { border-left-color: #c5221f } #roundNotices .rnOne.live { border-left-color: #188038 }',
     '#roundNotices .rnOne.back { border-left-color: #f9ab00 } #roundNotices .rnOne.commit { border-left-color: #188038 } #roundNotices .rnOne.needed { border-left-color: #c5221f }',
     '#roundNotices .rnWords { font-weight: 600 } #roundNotices .rnMore { white-space: pre-wrap; max-height: 9em; overflow-y: auto; color: #444 }',
@@ -230,12 +229,13 @@ const rounds = (function () {
       return
     }
     if (!box) {
-      box = document.body.appendChild(element('div'))
+      box = element('div')
       box.id = 'roundNotices'
       box.setAttribute('role', 'status')
     }
+    window.showAgentNotices(box, notices[notices.length - 1])
     box.textContent = ''
-    notices.forEach(function (notice) {
+    notices.slice().reverse().forEach(function (notice) {
       const one = box.appendChild(element('div', undefined, 'rnOne ' + notice.kind))
       one.appendChild(element('div', notice.words, 'rnWords'))
       if (notice.more) one.appendChild(element('div', notice.more, 'rnMore'))
