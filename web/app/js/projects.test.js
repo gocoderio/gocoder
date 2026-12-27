@@ -166,6 +166,15 @@ test('successive edits see the preceding replacement', async function (t) {
   t.equal((await gocoder.projects.read(name, 'a.txt')).text, "1\tgreen")
 })
 
+test('line range edits preserve surrounding lines', async function (t) {
+  const name = 'jstest-edit-3-' + Date.now().toString(36)
+  t.ok((await gocoder.projects.create(name, { 'a.txt': "a\nb\nc\nd" })).ok)
+  t.after(function () { return gocoder.projects.remove(name) })
+  const result = await gocoder.projects.edit(name, [{"file":"a.txt","lines":[2,3],"new":"middle"}])
+  t.equal(result.ok, true)
+  t.equal((await gocoder.projects.read(name, 'a.txt')).text, "1\ta\n2\tmiddle\n3\td")
+})
+
 test('a failed second edit leaves both files unchanged', async function (t) {
   const name = 'jstest-atomic-' + Date.now().toString(36)
   t.ok((await gocoder.projects.create(name, { 'a.txt': 'one', 'b.txt': 'two' })).ok)
