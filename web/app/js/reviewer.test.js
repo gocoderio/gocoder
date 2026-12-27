@@ -104,14 +104,34 @@ test('browser-only review_wait receives a live resubmission without host messagi
   t.ok((await window.review.sendBack('Please correct this line.')).ok)
   const idle = await window.review.wait({ timeout: 300 })
   t.ok(idle.ok && idle.timedOut && !idle.ready)
-  const waiting = window.review.wait({ timeout: 5000 })
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const waiting = wait.execute({ timeout: 5000, acknowledge: true })
   await t.wait(150)
   const again = await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
   t.ok(again.reviewer.posted && !again.reviewer.wakeRequested)
   const got = await waiting
   t.ok(got.ready && got.round.id === again.id && got.round.shownAt > first.round.shownAt)
-  t.ok((await window.review.ack(got.round.id, got.round.shownAt)).ok)
+  t.ok(got.round.acknowledgedAt >= got.round.shownAt)
+  t.equal((await gocoder.rounds.status()).round.acknowledgedAt, got.round.acknowledgedAt)
+  t.ok((await window.review.status()).ready)
   t.equal(o.commits.length, 0)
+})
+
+test('review_wait records receipt only for an explicit request and rejects stale delivery', async function (t) {
+  let result = { ok: true, timedOut: true }, calls = 0
+  const client = { wait: async () => result, ack: async (id, shownAt) => {
+    calls++
+    t.equal(id, 'example')
+    t.equal(shownAt, 42)
+    return { ok: false, error: { kind: 'changed' } }
+  } }
+  const wait = reviewerTools(() => client).find(tool => tool.name === 'review_wait')
+  t.ok((await wait.execute({ acknowledge: true })).timedOut)
+  result = { ok: true, ready: true, round: { id: 'example', shownAt: 42 } }
+  t.ok((await wait.execute()).ready)
+  t.equal(calls, 0)
+  t.equal((await wait.execute({ acknowledge: true })).error.kind, 'changed')
+  t.equal(calls, 1)
 })
 
 test('review_ready reaches the client and requests an independent host wake', async function (t) {
