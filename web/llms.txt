@@ -269,7 +269,9 @@ Supported changes are root Go files, web/app/index.html, web/app/js/*.js and web
 
 ## Rounds: working with the person
 
-An agent that changes a project for a person works in rounds, which the person sees and steers in the page:
+Before sizing a round, record the agreed goal, limits and what counts as done. Keep related work together. Never split it to avoid approval. Pause if scope or risk changes.
+For UI changes, load the latest visible preview, inspect the layout, try the changed interaction safely and report what happened before review. Repeat after edits.
+Keep all required approvals, passing checks and independent review. Deployment needs separate authorization.
 
     await gocoder.rounds.start("Make the tests pass")                      // the page says that the agent works on it
     await gocoder.rounds.plan({ files: ["calc.go"], changes: "Fix Add for negative numbers.", wake: "Check my GoCoder round" }) // the person approves it first
