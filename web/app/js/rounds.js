@@ -1631,6 +1631,7 @@ const rounds = (function () {
           const not = noWake('plan', options)
           if (not) return not
           update(round.id, { wake: wakeOf(options), plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
+          document.querySelectorAll('#output [data-round-tests], #testActivity[data-round-tests]').forEach(line => line.remove())
           pending = null
           showStrip()
           after.chime()

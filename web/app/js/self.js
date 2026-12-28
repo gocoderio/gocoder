@@ -660,9 +660,14 @@ function fixedTestWait(diff) {
 
 function pageTestGroups(names, parallel) {
   // Agent view uses the webpage fixtures.
-  const web = [], other = []
-  for (const file of names) (parallel && /\/(webpage|agentview)\.test\.js$/.test(file) ? web : other).push(file)
-  return [web, other].filter(group => group.length)
+  // Keep the compiler fixtures together after protocol exploration so the third preview stays useful.
+  const web = [], model = [], other = []
+  for (const file of names) {
+    if (parallel && /\/(reviewproto|tscode|tstest|wails)\.test\.js$/.test(file)) model.push(file)
+    else if (parallel && /\/(webpage|agentview)\.test\.js$/.test(file)) web.push(file)
+    else other.push(file)
+  }
+  return [web, model, other].filter(group => group.length)
 }
 
 async function finishPageTest(undo, start, clock) {

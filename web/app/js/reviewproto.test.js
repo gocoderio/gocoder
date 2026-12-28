@@ -19,8 +19,8 @@ async function explore(first, steps, wrong, done) {
   let nextYield = performance.now() + 16
   for (let n = 0; n < list.length; n++) {
     if (performance.now() >= nextYield) {
-      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield()
-      else await new Promise(resolve => setTimeout(resolve, 0))
+      // A boosted scheduler.yield continuation can starve iframe load events.
+      await new Promise(resolve => setTimeout(resolve, 0))
       nextYield = performance.now() + 16
     }
     const state = list[n]

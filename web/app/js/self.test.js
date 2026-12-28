@@ -85,6 +85,9 @@ test('Go tests use local edits and additions without requesting GitHub', async f
 
 test('parallel files register once even when a registration throws', async function (t) {
   const files = ['js/webpage.test.js','js/other.test.js']
+  const model = ['js/reviewproto.test.js', 'js/tscode.test.js', 'js/tstest.test.js', 'js/wails.test.js']
+  t.deepEqual(pageTestGroups([...files, ...model], true), [[files[0]], model, [files[1]]])
+  t.deepEqual(pageTestGroups([...files, ...model], false), [[...files, ...model]])
   const failed = [], completed = []
   await Promise.all(pageTestGroups(files, true).map(async group => {
     for (const file of group) {
