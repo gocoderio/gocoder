@@ -430,7 +430,7 @@ test('every round is kept, and only the newest 30 keep their changes', async fun
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
   const old = []
-  for (let i = 0; i < 40; i++) old.push({ id: 'round-old' + i, goal: 'Old round ' + i, started: i, state: 'committed', commit: 'c' + i, url: 'https://github.com/x/y/commit/c' + i, diff: '--- a/a\n+++ b/a\n', files: [{ file: 'a', added: 1, removed: 0 }] })
+  for (let i = 0; i < 40; i++) old.push({ id: 'round-old' + i, goal: 'Old round ' + i, started: Date.now(), state: 'committed', commit: 'c' + i, url: 'https://github.com/x/y/commit/c' + i, diff: '--- a/a\n+++ b/a\n', files: [{ file: 'a', added: 1, removed: 0 }] })
   localStorage.setItem('gocoder.rounds', JSON.stringify(old))
   await gocoder.rounds.start('A round of a test, after 40 others')
   t.after(function () { return gocoder.rounds.end() })

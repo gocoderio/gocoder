@@ -536,8 +536,7 @@ const projectBar = (function () {
       }
       const head = await newest(repo, branch, fresh, mine)
       const parts = []
-      parts.push(chip(repo + ' · ' + branch, 'pbRepo', project.self ? 'GoCoder itself: its source, from the branch ' + branch : 'Opened from GitHub: ' + repo + ', branch ' + branch))
-      parts.push(chip(changed === 0 ? 'no changes' : changed + (changed === 1 ? ' file changed' : ' files changed'), '', 'Changed here, not yet committed'))
+
       const tests = lastTests.get(project.dir)
       const run = lastRuns.get(project.dir) || fileStore.lastRun('/' + project.dir)
       if (tests && tests.error) {
@@ -554,12 +553,12 @@ const projectBar = (function () {
         parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
       }
       if (changed > 0) {
-        parts.push(button('Changes', 'Show what is changed here, in the place of the editor', function () {
+        parts.push(button(changed === 1 ? '1 file changed' : changed + ' files changed', 'Show what is changed here, in the place of the editor', function () {
           if (project.self) diffSelf({ show: true, max: 2000000 })
           else repoApi().diff(project.name, { show: true, max: 2000000 })
         }))
       }
-      parts.push(rulesButton(project))
+
       // Secrets from Supabase (js/supasecrets.js): for a project with Supabase functions.
       if (projectFiles(project.dir).some(function (name) { return name.startsWith('supabase/functions/') })) {
         const on = !!supaSecretsSetting(project.dir)
@@ -615,6 +614,10 @@ const projectBar = (function () {
 
   return {
     selectPath, active: () => active,
+    rulesForSelection() {
+      const project = which()
+      return project && project.name === active ? rulesButton(project) : null
+    },
     refresh: function () { setTimeout(refresh, 0) },
     // ran notes how a run with the Run or Test button ended in dir, for the bar.
     ran: function (dir, button, stdout, stderr) {

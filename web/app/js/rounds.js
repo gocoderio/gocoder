@@ -649,6 +649,12 @@ const rounds = (function () {
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
+    const actions = drawer.querySelector('#roundActions')
+    if (actions) {
+      const rules = projectBar.rulesForSelection()
+      actions.replaceChildren(...(rules ? [rules] : []))
+      actions.hidden = !rules
+    }
     body.insertAdjacentHTML('beforeend', '<a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">AI instructions</a>')
     // rules: start
     if (typeof phonePairing === 'function' && window.top === window) {

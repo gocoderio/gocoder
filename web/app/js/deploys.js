@@ -422,7 +422,7 @@ const deploys = (function () {
     groups = next
     let button = document.querySelector('#deployButton')
     if (!button) {
-      const links = document.querySelector('#roundActions')
+      const links = document.querySelector('#roundButtons')
       if (!links) return
       button = make('button', '', links, { id: 'deployButton', type: 'button', title: 'Put this project live, or see how a deploy goes', onclick: show })
     }

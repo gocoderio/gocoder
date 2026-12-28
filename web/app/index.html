@@ -524,6 +524,16 @@ ul {
 #roundButtons[hidden], body.noProject #agentActivity, body.noProject #roundsDrawer { display:none; }
 #roundButtons { display: flex; flex: none; align-items: center; }
 #roundButtons #stepsButton { order: -1; }
+#roundButtons #deployButton { order: 1; }
+#filebar { container-type: inline-size; }
+#fileTools { min-width: 0; }
+#saveState.failed { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 580px) {
+    #roundButtons button { margin-left: 3px; padding-inline: 4px; white-space: nowrap; }
+    #filebar #projectBar { margin-inline: 2px; max-width: 18%; }
+    #fileTools:has(.failed) { flex: none; max-width: 23%; }
+    #filebar:has(.failed) #projectBar { display: none; }
+}
 #filesToggle { flex: none; margin: 0 4px; padding: 3px 4px; border: 0; border-radius: 4px; color: inherit; background: transparent; cursor: pointer; }
 #filesToggle:hover, #filesToggle[aria-expanded=true] { background: #0001; }
 #saveState.failed { color: #c0392b; font-weight: bold; }

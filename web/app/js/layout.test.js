@@ -34,7 +34,22 @@ test('the strip of a round is above the links of the head, not over them, and ha
   const row = document.querySelector('#filebar').getBoundingClientRect()
   t.ok(links.top >= row.top && links.bottom <= row.bottom && row.right - links.right <= 16, 'actions at right of path')
   t.ok(document.querySelector('#roundButtons #roundsButton'))
-  t.ok(links.left > 300, 'the links are at the right: ' + links.left)
+  t.ok(!document.querySelector('#filebar .pbRepo'))
+  const bar = document.querySelector('#filebar')
+  const name = bar.querySelector('#fileName'), save = bar.querySelector('#saveState')
+  const saved = [bar.style.width, name.textContent, save.className, save.textContent]
+  t.after(() => { [bar.style.width, name.textContent, save.className, save.textContent] = saved })
+  bar.style.width = '355px'
+  name.textContent = 'long-path-'.repeat(20) + 'main.go'
+  save.className = 'failed'
+  save.textContent = 'Save failed'
+  const bounds = bar.getBoundingClientRect()
+  t.ok(save.getBoundingClientRect().width > 0)
+  for (const button of bar.querySelectorAll('#roundButtons button, #filesToggle')) {
+    const r = button.getBoundingClientRect()
+    t.ok(r.width > 0 && r.left >= bounds.left && r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom, button.id)
+    t.ok(button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), button.id + ' reachable')
+  }
   t.ok(strip.bottom <= links.top, 'it ends above them: ' + strip.bottom + ' and ' + links.top)
   t.ok(strip.right <= window.innerWidth, 'in the window: ' + strip.right)
   t.ok(strip.width > Math.min(400, window.innerWidth - 240), 'with room for its words: ' + strip.width)
