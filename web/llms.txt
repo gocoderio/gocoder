@@ -330,10 +330,11 @@ The developer checks gocoder.rounds.status() and matches the
 round ID in gocoder.rounds.list() before acting on a delayed message. If already committed,
 record the existing commit and stop. If still in review, follow the wake rules below
 without resubmitting. A message alone never authorizes a commit or deployment.
-Give the paired tab to a separate reviewer agent. It can call review_status or
-review_wait. While active, repeat review_wait({timeout: 3000}) after timedOut.
-Use up to 25000 ms only on concurrent hosts. Zero requests one status check.
-For JavaScript use await review.wait({timeout: 3000}). When ready, call
+On concurrent hosts, have the independent reviewer listen during final checks without
+holding up submission. Keep the direct review_ready wake as fallback. Fetch tools once
+per turn unless stale. Start with review_wait({acknowledge: true, timeout: 25000})
+when supported. Use 3000 ms on shared hosts, 0 for one check. Renew after timedOut.
+For JavaScript use await review.wait({timeout: 3000}). When ready without acknowledgedAt, call
 review_ack({round: round.id, shownAt: round.shownAt}) or await review.ack(round.id, round.shownAt).
 Repeated receipts return the same acknowledgedAt. Receipt never approves or removes work.
 On interruption, resume with review_wait. The editor stores pending reviews with their
