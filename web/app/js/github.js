@@ -816,6 +816,12 @@ async function diffSelf(options) {
   return Object.assign({ ok: true, error: null, project: SELF }, made, { rules: reviewer.ruleFiles(names, base, files), version: await selfVersion(base, files) })
 }
 
+// A disjoint commit can land on top of new remote tests. Only sync sees the entire tree.
+async function keepCommittedBase(now, commit) {
+  await keepSelfBase(now)
+  try { localStorage.setItem('gocoder.selfCommit', commit) } catch (err) {}
+}
+
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
 // one commit. test.gocoder.io has it when a person runs scripts/deploy-test.sh.
 async function commitSelf(options) {
@@ -841,8 +847,7 @@ async function commitSelf(options) {
   // What is committed is now what changes are counted from.
   const now = Object.assign({}, base, put)
   deletes.forEach(function (file) { delete now[file] })
-  await keepSelfBase(now)
-  try { localStorage.setItem('gocoder.selfCommit', made.commit) } catch (err) {}
+  await keepCommittedBase(now, made.commit)
   return Object.assign({ ok: true, error: null }, made, {
     hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
 }
@@ -855,8 +860,11 @@ async function newSelfFiles(commit, names) {
   const response = await fetch('https://api.github.com/repos/gocoderio/gocoder/git/trees/' + commit + '?recursive=1')
   if (!response.ok) throw new Error('GitHub answered ' + response.status)
   const wanted = selfFileMatcher(config)
-  return (await response.json()).tree.filter(function (entry) { return entry.type === 'blob' && !names.includes(entry.path) && wanted(entry.path) })
-    .map(function (entry) { return entry.path })
+  const listing = await response.json()
+  if (listing.truncated || !Array.isArray(listing.tree)) throw new Error('Incomplete GitHub tree')
+  const tests = listing.tree.filter(entry => entry.type === 'blob' && /^[^/]+_test\.go$/.test(entry.path))
+  const added = listing.tree.filter(entry => entry.type === 'blob' && !names.includes(entry.path) && wanted(entry.path)).map(entry => entry.path)
+  return { added, tests }
 }
 
 // selfFileMatcher tells whether a path of the repository is one of GoCoder's source, by the patterns of
@@ -887,18 +895,25 @@ async function syncSelf() {
   const updated = []
   const conflicts = []
   // Files that are new on test. Without them the others may not work, so an error here is one of sync.
-  let added = []
+  let added, tests
   try {
-    added = await newSelfFiles(got.commit, names)
+    ;({ added, tests } = await newSelfFiles(got.commit, names))
   } catch (err) {
     throw new ApiError('github', 'could not see which files are new on test: ' + err.message, 'Nothing was taken in. Try again later.')
   }
   if (added.length) {
     const more = await github('read', { repo: 'gocoderio/gocoder', ref: got.commit, only: added }, 120000)
     for (const [name, content] of Object.entries(more.files)) {
-      if (name.endsWith('.go') && !isBrowserGo(content.text || '')) continue // for other systems: not in the source here
+      if (name.endsWith('.go') && !name.endsWith('_test.go') && !isBrowserGo(content.text || '')) continue // for other systems: not in the source here
       got.files[name] = content
     }
+  }
+  for (const { path, sha } of tests) {
+    const text = got.files[path]?.text
+    if (typeof text === 'string' ? await blobSha(new TextEncoder().encode(text)) !== sha : have[path] !== sha || got.shas[path] !== sha) {
+      throw new ApiError('github', 'Incomplete Go test download: ' + path, 'Sync again.')
+    }
+    if (typeof text === 'string' && !isBrowserGo(text)) delete got.files[path]
   }
   const fromGitHub = performance.now() - began
   for (const [name, content] of Object.entries(got.files)) {
@@ -915,7 +930,7 @@ async function syncSelf() {
     delete base[name]
   }
   putSelf(write, remove)
-  await keepSelfBase(base)
+  await keepSelfBase(base, got.commit)
   try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
   const result = { ok: true, error: null, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(),
     timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }

@@ -49,9 +49,9 @@ async function selfBase() {
 }
 
 // keepSelfBase keeps source as what changes are counted from, with which site this was on.
-async function keepSelfBase(source) {
+async function keepSelfBase(source, revision) {
   const site = await hashOf(JSON.stringify(await siteSource()))
-  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(source), { headers: { 'Content-Type': 'application/json', 'X-Site': site } }))
+  await (await caches.open('gocoder-self')).put('/self/source.json', new Response(JSON.stringify(source), { headers: { 'Content-Type': 'application/json', 'X-Site': site, 'X-Revision': revision || '' } }))
 }
 
 // isSelf tells whether the folder is the project with GoCoder's source, or in it.
@@ -958,11 +958,25 @@ if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
   document.addEventListener('DOMContentLoaded', function () { buildNotice(differences) })
 }
 
+// The last synced source is local. Never combine a working copy with a moving branch.
+async function localGoTests(files) {
+  const kept = await (await caches.open('gocoder-self')).match('/self/source.json')
+  const revision = localStorage.getItem('gocoder.selfCommit')
+  if (!revision || !kept || kept.headers.get('X-Revision') !== revision) {
+    throw new ApiError('missing', 'Go test manifest does not match the checkout revision', 'Sync GoCoder before running its Go tests.')
+  }
+  const base = await kept.json()
+  const rootTest = name => /^[^/]+_test\.go$/.test(name)
+  const expected = Object.keys(base).filter(rootTest)
+  const missing = expected.filter(name => typeof files[name] !== 'string')
+  if (!expected.length || missing.length) throw new ApiError('missing', 'Incomplete local Go tests' + (missing.length ? ': ' + missing.join(', ') : ''), 'Sync GoCoder before running its Go tests.')
+  return Object.fromEntries(Object.entries(files).filter(([name]) => rootTest(name)))
+}
+
 // goTestSelf runs GoCoder's own Go tests here in the browser, as go test -v does: it compiles GoCoder
 // with its _test.go files and a main of its own for them, and runs that in a worker, apart from the
 // page. A browser cannot start a web server, so tests that use httptest are left out and listed in
-// skipped; requests to this computer or a local network fail, as in the page. The tests come from the
-// project "gocoder", or else from the branch test on GitHub.
+// skipped; requests to this computer or a local network fail, as in the page. The tests come from the local project.
 async function goTestSelf(options) {
   options = options || {}
   notInPreview()
@@ -971,19 +985,9 @@ async function goTestSelf(options) {
   const timing = {}
   const files = selfFiles()
   testsNow = { what: 'Go' }
-  let tests = Object.fromEntries(Object.entries(files).filter(function ([name]) { return /^[^/]+_test\.go$/.test(name) }))
-  let testsFrom = 'project'
-  // The project has only the tests that were changed or added here, as they are not for the browser: the
-  // others come from GitHub, and need each other to compile.
-  {
-    const mine = tests
-    const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test' }, 120000)
-    tests = {}
-    for (const [name, file] of Object.entries(got.files)) if (/^[^/]+_test\.go$/.test(name) && file.text !== undefined) tests[name] = file.text
-    Object.assign(tests, mine)
-    testsFrom = 'github ' + got.commit.slice(0, 7)
-    timing.github = Math.round(performance.now() - began)
-  }
+  const tests = await localGoTests(files)
+  const testsFrom = 'project'
+  timing.local = Math.round(performance.now() - began)
   // The files of GoCoder for the browser: not those for other systems, such as gocoder_native.go.
   const goFiles = {}
   const left = {}

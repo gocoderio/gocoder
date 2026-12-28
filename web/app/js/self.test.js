@@ -30,6 +30,59 @@ test('test_round keeps every cached timing out of ordinary results', async funct
   t.equal(runs, 1)
 })
 
+test('sync rejects a truncated tree or missing test before publishing a local test revision', async function (t) {
+  const previous = localStorage.getItem('gocoder.selfCommit')
+  t.after(() => previous === null ? localStorage.removeItem('gocoder.selfCommit') : localStorage.setItem('gocoder.selfCommit', previous))
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfBase', async () => ({}))
+  let files = {}, stored = null, truncated = true, omit = true
+  t.stub(window, 'selfFiles', () => files)
+  t.stub(window, 'putSelf', write => { files = write })
+  t.stub(window, 'siteSource', async () => ({}))
+  t.stub(caches, 'open', async () => ({ put: async (key, value) => { stored = value }, match: async () => stored && stored.clone() }))
+  const text = 'package main\nfunc TestLocal() {}\n'
+  const sha = await blobSha(new TextEncoder().encode(text))
+  const tree = ['a_test.go','b_test.go'].map(path => ({ path, type: 'blob', sha }))
+  t.stub(window, 'fetch', async url => new Response(JSON.stringify(url.includes('build.json') ? { files: [], libraries: '^vendor/' } : { tree, truncated })))
+  t.stub(window, 'github', async (action, args) => ({ commit: 'new', files: args.only.length ? { 'a_test.go': { text }, ...(omit ? {} : { 'b_test.go': { text } }) } : {}, shas: {}, skipped: [] }))
+  for (const pattern of [/Incomplete GitHub tree/, /b_test.go/]) {
+    let failure
+    try { await syncSelf() } catch (err) { failure = err }
+    t.match(failure.message, pattern)
+    t.equal(stored, null)
+    truncated = false
+  }
+  omit = false
+  await syncSelf()
+  t.deepEqual(Object.keys(await localGoTests(files)).sort(), ['a_test.go','b_test.go'])
+  // A concurrent remote addition is absent from the local base of a disjoint commit.
+  tree.push({ path: 'remote_test.go', type: 'blob', sha })
+  await keepCommittedBase({ ...files, 'README.md': 'local' }, 'after-remote')
+  let stale
+  try { await localGoTests(files) } catch (err) { stale = err }
+  t.match(stale.message, /revision/)
+})
+
+test('Go tests use local edits and additions without requesting GitHub', async function (t) {
+  let reads = 0
+  t.stub(window, 'github', () => { reads++; throw new Error('unexpected GitHub read') })
+  const previous = localStorage.getItem('gocoder.selfCommit')
+  t.after(() => previous === null ? localStorage.removeItem('gocoder.selfCommit') : localStorage.setItem('gocoder.selfCommit', previous))
+  localStorage.setItem('gocoder.selfCommit', 'current')
+  let revision = 'current'
+  t.stub(caches, 'open', async () => ({ match: async () => new Response(JSON.stringify({ 'a_test.go': 'base' }), { headers: { 'X-Revision': revision } }) }))
+  t.deepEqual(await localGoTests({ 'a_test.go': 'edited', 'b_test.go': 'new', 'sub/c_test.go': 'other' }), { 'a_test.go': 'edited', 'b_test.go': 'new' })
+  let error
+  try { await localGoTests({}) } catch (err) { error = err }
+  t.match(error.message, /a_test.go/)
+  revision = 'older'
+  error = null
+  try { await localGoTests({ 'a_test.go': 'base' }) } catch (err) { error = err }
+  t.match(error.message, /revision/)
+  t.equal(reads, 0)
+})
+
 test('parallel files register once even when a registration throws', async function (t) {
   const files = ['js/webpage.test.js','js/other.test.js']
   const failed = [], completed = []
