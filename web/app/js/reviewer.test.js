@@ -462,6 +462,7 @@ test('protected review returns objections directly to the developer', async func
   await window.review.diff()
   const answer = gocoder.rounds.answer({ wait: 3000 })
   await window.review.sendBack('The change is too complex.')
+  t.equal(o.ran, 0, 'a rejection never starts approval tests')
   t.equal((await answer).answer, 'changes')
   t.match((await gocoder.rounds.status()).round.feedback, /too complex/)
   t.ok(!document.querySelector('.rvBar .rvMain'))

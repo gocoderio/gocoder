@@ -302,8 +302,8 @@ const reviewer = (function () {
     const go = plan.go ? passed.go || await gocoder.self.goTest() : { ok: true, tests: [{ result: 'pass' }] }
     if (go.running) return { ok: false, retry: true, problems: ['Go tests still running'] }
     const count = function (what) { return (go.tests || []).filter(function (t) { return t.result === what }) }
-    if (plan.go && go.ok && !go.running && count('pass').length && !count('fail').length) passed.go = go
-    if (!go.ok || go.running || count('fail').length || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
+    if (plan.go && go.ok && count('pass').length && !count('fail').length) passed.go = go
+    if (!go.ok || count('fail').length || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
     return { ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems }
   }
 
@@ -400,9 +400,6 @@ const reviewer = (function () {
     testing = mine
     return mine.promise
   }
-  // forgetFailed lets tests that failed run again on the same changes, once the second chat has their result: a
-  // slow computer can make them fail (2026-12-23). A result that is good stays, for as long as the changes do.
-  const forgetFailed = function (result) { if (result && !result.ok && tested && tested.result === result) tested = null }
   const within = function (promise, ms) { return Promise.race([promise, new Promise(function (resolve) { setTimeout(function () { resolve(null) }, ms) })]) }
 
   // A reload or new pairing requires a fresh independent review.
@@ -455,7 +452,7 @@ const reviewer = (function () {
     if (!state) return
     const round = rounds.currentRound()
     const project = round && round.project || ''
-    self.version(project).then(function (now) { return testsOf(now, null, project) }).then(forgetFailed).catch(function () {})
+    self.version(project).then(function (now) { return testsOf(now, null, project) }).catch(function () {})
   }
   // words says what the second chat does with the round, or when it comes, and how long the review is open.
   function words(round) {
@@ -584,7 +581,6 @@ const reviewer = (function () {
       const pick = !project && (args.run || args.go) ? { run: args.run || [], go: !!args.go } : null
       step(round, 'It has read the changes, and waits for the tests.')
       const result = await within(testsOf(now, pick, project), 20000)
-      forgetFailed(result)
       if (result && result.retry) return { ok: true, version: now, running: true, hint: result.problems.join('; ') + '. Retry review.test with the same options.' }
       if (result) step(rounds.currentRound(), 'It has the results of the tests, and decides.')
       return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
@@ -618,9 +614,9 @@ const reviewer = (function () {
     answering = round.id
     const work = (async function () {
       try {
-        const tests = await testsOf(now, null, project)
-        forgetFailed(tests)
-        if (!tests.ok) return Object.assign(fail('tests', 'nothing was committed, as not all tests pass: ' + tests.problems.join('; ')), { tests: tests })
+        const rejecting = args.answer === 'send_back'
+        const tests = rejecting ? null : await testsOf(now, null, project)
+        if (!rejecting && !tests.ok) return Object.assign(fail('tests', 'nothing was committed, as not all tests pass: ' + tests.problems.join('; ')), { tests: tests })
         // While the tests ran, the person may have answered, or turned this off, and the files may have changed.
         const still = rounds.currentRound()
         if (!state) return fail('off', 'the person turned the review off')
@@ -632,9 +628,9 @@ const reviewer = (function () {
         if (await self.version(project) !== now) return fail('changed', 'the changes changed while the tests ran, so nothing was committed')
         if (protectedChange) {
           if (!state || state.code !== pairing || latest.version !== now || diff.version !== now) return fail('changed', 'Read the current changes again.')
-          if (tests.all === false || !(tests.page || (project && tests.go))) return fail('tests', 'Passing checks required before sign-off.')
           if (signed(still, now)) return fail('person', 'A recommendation is already waiting for the person.')
-          if (args.answer === 'send_back') return await rounds.answerFor(round.id, 'send_back', note)
+          if (rejecting) return await rounds.answerFor(round.id, 'send_back', note)
+          if (tests.all === false || !(tests.page || (project && tests.go))) return fail('tests', 'Passing checks required before sign-off.')
           const verdict = Object.freeze({ note, at: Date.now() })
           signoff = { id: round.id, at: round.shownAt, version: now, code: pairing, verdict }
           return await rounds.answerFor(round.id, 'reviewed', note, now)
@@ -760,9 +756,7 @@ const reviewer = (function () {
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.
     tests: async function (project) {
-      const result = await testsOf(await self.version(project), null, project)
-      forgetFailed(result)
-      return result
+      return testsOf(await self.version(project), null, project)
     },
     // info is what gocoder.rounds.status says: never the code.
     info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, app: !!link,

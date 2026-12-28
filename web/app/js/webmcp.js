@@ -5,8 +5,7 @@
 // only with its flag, chrome://flags/#enable-webmcp-testing, or on a site with a token of Google's
 // origin trial. Elsewhere this file does nothing.
 
-(function () {
-  if (!('modelContext' in document)) return
+function registerGoCoderTools(context) {
 
   const text = function (description) { return { type: 'string', description: description } }
   const id = text('The id in the result of the program. The last program when not given.')
@@ -204,9 +203,20 @@
     },
     {
       name: 'start_round', title: 'Start a round of work',
-      description: 'Starts a round: the person sees in the page that the agent works on goal, and can take over. Each round ends in review_round.',
+      description: 'Starts a round: the person sees in the page that the agent works on goal, and can take over. Next submit plan_round and wait for approval with round_answer before editing. Finish with review_round.',
       inputSchema: { type: 'object', properties: { goal: text('What this round is to do, in a few words.') }, required: ['goal'] },
       execute: function (input) { return gocoder.rounds.start(input.goal) },
+    },
+    {
+      name: 'plan_round', title: 'Submit a round plan for approval',
+      description: 'After start_round, submit the files and proposed changes. Omit project for GoCoder. Wait for plan_approved with round_answer before editing. This tool cannot approve a plan.',
+      inputSchema: { type: 'object', properties: {
+        project: project,
+        files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Paths to change, relative to the repository root.' },
+        changes: text('What will change in these files and why.'),
+        wake: text('Name of the scheduled check, or none if unavailable.'),
+      }, required: ['files', 'changes'] },
+      execute: function ({ files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ files, changes, project, wake }) },
     },
     {
       name: 'review_round', title: 'Ask the person to review a round',
@@ -380,7 +390,7 @@
   const registered = new AbortController()
   Promise.all(tools.map(function (tool) {
     const execute = tool.execute
-    return document.modelContext.registerTool(Object.assign({}, tool, {
+    return context.registerTool(Object.assign({}, tool, {
       // An agent is not told why a tool threw, so a mistake in its input is a result too.
       execute: async function (input, call) {
         try {
@@ -394,4 +404,6 @@
     registered.abort()
     console.warn('GoCoder: could not offer its WebMCP tools:', err)
   })
-})()
+}
+
+if (document.modelContext) registerGoCoderTools(document.modelContext)

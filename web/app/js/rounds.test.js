@@ -112,7 +112,18 @@ test('a plan waits for the person: Approve plan answers the agent, and Send back
   await gocoder.rounds.start('A round of a test')
   t.after(function () { return gocoder.rounds.end() })
   t.equal((await gocoder.rounds.plan({ files: [], changes: 'x' })).error.kind, 'input')
-  t.ok((await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to b.' })).ok, 'plan')
+  let tool
+  registerGoCoderTools({ registerTool: function (entry) { if (entry.name === 'plan_round') tool = entry } })
+  t.ok(tool, 'plan_round registered')
+  t.deepEqual(tool.inputSchema.required, ['files', 'changes'])
+  const plan = gocoder.rounds.plan
+  let forwarded
+  t.stub(gocoder.rounds, 'plan', function (input) { forwarded = input; return plan(input) })
+  const input = { files: ['a.js'], changes: 'Change a to b.', project: 'gocoder', wake: 'Check this test round' }
+  const submitted = await tool.execute(input)
+  t.deepEqual(forwarded, input)
+  t.equal(submitted.state, 'plan')
+  t.equal((await gocoder.rounds.status()).round.plan.state, 'waiting')
   let panel = document.querySelector('#planPanel')
   t.ok(panel, 'shown')
   t.match(panel.textContent, /a\.js/)
