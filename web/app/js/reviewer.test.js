@@ -114,15 +114,20 @@ test('browser-only review_wait receives a live resubmission without host messagi
   const o = await openRound(t, 'a.js')
   const first = await window.review.status()
   t.ok((await window.review.sendBack('Please correct this line.')).ok)
-  const idle = await window.review.wait({ timeout: 300 })
+  const idle = await window.review.wait({ timeout: 0 })
   t.ok(idle.ok && idle.timedOut && !idle.ready)
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
-  const waiting = wait.execute({ timeout: 5000, acknowledge: true })
-  await t.wait(150)
+  const checked = reviewer.info().checkedAt
+  const waiting = wait.execute({ timeout: 5000, acknowledge: true, includeDiff: true })
+  await t.until(() => reviewer.info().checkedAt > checked, 3000, 'listener checks the empty queue')
+  o.version = 'v2'
+  o.line = 'corrected'
   const again = await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
   t.ok(again.reviewer.posted && !again.reviewer.wakeRequested)
   const got = await waiting
   t.ok(got.ready && got.round.id === again.id && got.round.shownAt > first.round.shownAt)
+  t.equal(got.changes.version, o.version)
+  t.match(got.changes.diff, /\+corrected/)
   t.ok(got.round.acknowledgedAt >= got.round.shownAt)
   t.equal((await gocoder.rounds.status()).round.acknowledgedAt, got.round.acknowledgedAt)
   t.ok((await window.review.status()).ready)
