@@ -909,6 +909,65 @@ test('the second chat asks the code what a change touches, and picks the tests',
   t.match(o.commits[0], /Tests: 2 of the page, those that this can touch, passed here\.$/)
 })
 
+test('review recovery retries only missing checks on the same revision', async function (t) {
+  const passed = {}
+  let pages = 0, go = 0
+  t.stub(gocoder.self, 'jsTest', async function () { return { ok: true, passed: ++pages } })
+  t.stub(gocoder.self, 'goTest', async function () {
+    if (++go === 1) throw new Error('interrupted')
+    return { ok: true, tests: [{ result: 'pass' }] }
+  })
+  const plan = { only: { files: [], names: ['first'] }, go: true }
+  try { await reviewer.runTests(plan, passed) } catch (err) { t.equal(err.message, 'interrupted') }
+  t.ok((await reviewer.runTests(plan, passed)).ok)
+  t.deepEqual([pages, go], [1, 2])
+  t.ok((await reviewer.runTests({ only: null, go: true }, passed)).ok)
+  t.deepEqual([pages, go], [2, 2], 'broader coverage still runs')
+  t.ok((await reviewer.runTests(plan, {})).ok)
+  t.deepEqual([pages, go], [3, 3], 'a fresh revision has no passes')
+})
+
+test('review recovery drops passing checks after a source edit', async function (t) {
+  const run = reviewer.runTests
+  const o = await openRound(t, 'web/app/index.html')
+  t.after(clearNotices)
+  reviewer.runTests = run
+  let pages = 0, go = 0
+  t.stub(gocoder.self, 'jsTest', async function () { return { ok: true, passed: ++pages } })
+  t.stub(gocoder.self, 'goTest', async function () { go++; return { ok: true, tests: [{ result: 'pass' }] } })
+  await window.review.diff()
+  t.ok((await window.review.test()).tests.ok)
+  t.ok((await window.review.test({ go: true })).tests.ok)
+  t.deepEqual([pages, go], [1, 1])
+  o.version = 'v2'
+  o.line = 'edited'
+  await window.review.diff()
+  t.ok((await window.review.test({ go: true })).tests.ok)
+  t.deepEqual([pages, go], [2, 2])
+})
+
+test('protected review recovers an interrupted check without returning the submission', async function (t) {
+  const file = 'web/app/js/rounds.js'
+  const run = reviewer.runTests
+  const o = await openRound(t, file, { rules: [file] })
+  t.after(clearNotices)
+  reviewer.runTests = run
+  let pages = 0, go = 0
+  t.stub(gocoder.self, 'jsTest', async function () { return { ok: true, passed: ++pages } })
+  t.stub(gocoder.self, 'goTest', async function () {
+    if (++go === 1) throw new Error('interrupted')
+    if (go === 2) return { running: true, ok: false }
+    return { ok: true, tests: [{ result: 'pass' }] }
+  })
+  await window.review.status()
+  await window.review.diff()
+  const at = rounds.currentRound().shownAt
+  t.ok((await window.review.test({ go: true })).running)
+  t.ok((await window.review.test()).running)
+  t.ok((await window.review.test()).tests.ok)
+  t.deepEqual([rounds.currentRound().shownAt, rounds.currentRound().state, pages, go, o.commits.length], [at, 'review', 1, 3, 0])
+})
+
 test('a change to more than scripts of the page runs all tests, and Go tests run for Go code', async function (t) {
   let files = []
   t.stub(gocoder.self, 'diff', async function () { return { ok: true, files: files.map(function (f) { return { file: f } }), diff: '', truncated: false, rules: [] } })

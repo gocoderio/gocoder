@@ -278,21 +278,32 @@ const reviewer = (function () {
   }
 
   // runTests runs the tests of a plan of planTests, or all of GoCoder's tests that a browser can run.
-  async function runTests(plan) {
+  async function runTests(plan, passed = {}) {
     plan = plan || { only: null, go: true }
     if (plan.project) return projectTests(plan.project)
     const problems = []
     let only = plan.only
-    let js = await gocoder.self.jsTest(only ? { only: only } : {})
+    const selection = JSON.stringify(only)
+    let js = passed.page && (passed.selection === selection || passed.selection === 'null') ? passed.page : null
+    if (js && passed.selection === 'null') only = null
+    if (!js) js = await gocoder.self.jsTest(only ? { only: only } : {})
     if (only && js.ok && js.passed === 0 && only.files.length > 0) { // no test knows what changed
       only = null
       js = await gocoder.self.jsTest()
     }
+    if (js.running) return { ok: false, retry: true, problems: ['page tests still running'] }
     if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
     if (!js.ok) problems.push('page tests: ' + ((js.failed || []).map(function (f) { return f.name + ': ' + f.message }).join('; ') || js.error && js.error.message || 'they did not run'))
-    const go = plan.go ? await gocoder.self.goTest() : { ok: true, tests: [{ result: 'pass' }] }
+    if (!problems.length && js.passed > 0) {
+      passed.page = { ok: true, passed: js.passed }
+      passed.selection = JSON.stringify(only)
+    }
+    if (problems.length) return { ok: false, page: js.passed || 0, go: 0, skipped: 0, problems }
+    const go = plan.go ? passed.go || await gocoder.self.goTest() : { ok: true, tests: [{ result: 'pass' }] }
+    if (go.running) return { ok: false, retry: true, problems: ['Go tests still running'] }
     const count = function (what) { return (go.tests || []).filter(function (t) { return t.result === what }) }
-    if (!go.ok || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
+    if (plan.go && go.ok && !go.running && count('pass').length && !count('fail').length) passed.go = go
+    if (!go.ok || go.running || count('fail').length || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
     return { ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems }
   }
 
@@ -350,21 +361,32 @@ const reviewer = (function () {
   }
   // testsOf gives the result of the tests for the changes now, and starts them when there is none yet, or when the
   // second chat picks others. Those wait until the ones that run are done.
+  let checks
   function testsOf(now, pick, project) {
     project = project || ''
+    const submitted = rounds.currentRound()
+    const id = submitted && submitted.id
+    if (!checks || checks.id !== id || checks.project !== project || checks.version !== now) {
+      checks = { id, project, version: now }
+      tested = testing = null
+    }
+    const owner = checks
+    if (!pick && owner.retryPick) pick = owner.retryPick
+    const passed = { ...owner }
     if (tested && tested.version === now && tested.project === project && covers(tested, pick)) return Promise.resolve(tested.result)
     if (testing && testing.version === now && testing.project === project) {
       const one = testing
       return one.planned.then(function () { return covers(one, pick) ? one.promise : one.promise.then(function () { return testsOf(now, pick, project) }) })
     }
-    const submitted = rounds.currentRound()
     const mine = { version: now, project: project, key: pick ? JSON.stringify(pick) : '', plan: null }
     const plan = planTests(now, pick, project).then(function (plan) { mine.plan = plan })
     mine.planned = plan.catch(function () {})
-    mine.promise = plan.then(function () { return self.runTests(mine.plan) }).catch(function (err) { return { ok: false, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
-      if (testing === mine) testing = null
-      if (await self.version(project) !== now) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
-      if (!result.ok && submitted && (submitted.project || '') === project && submitted.state === 'review') {
+    mine.promise = plan.then(function () { return self.runTests(mine.plan, passed) }).catch(function (err) { return { ok: false, retry: true, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
+      let current
+      try { current = await self.version(project) } finally { if (testing === mine) testing = null }
+      if (current !== now || checks !== owner) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
+      Object.assign(owner, passed, { retryPick: result.retry ? pick : null })
+      if (!result.ok && !result.retry && submitted && (submitted.project || '') === project && submitted.state === 'review') {
         const diff = await changesOf(project)
         const live = rounds.currentRound()
         if (live && live.id === submitted.id && live.shownAt === submitted.shownAt && live.state === 'review' &&
@@ -372,7 +394,7 @@ const reviewer = (function () {
           await rounds.answerFor(live.id, 'send_back', 'Required checks failed: ' + result.problems.join('; ').slice(0, 500))
         }
       }
-      tested = { version: now, project: project, key: mine.key, plan: result.all && mine.plan ? { only: null, go: mine.plan.go } : mine.plan, result: result }
+      if (checks === owner && result.ok) tested = { version: now, project: project, key: mine.key, plan: result.all && mine.plan ? { only: null, go: mine.plan.go } : mine.plan, result: result }
       return result
     })
     testing = mine
@@ -563,6 +585,7 @@ const reviewer = (function () {
       step(round, 'It has read the changes, and waits for the tests.')
       const result = await within(testsOf(now, pick, project), 20000)
       forgetFailed(result)
+      if (result && result.retry) return { ok: true, version: now, running: true, hint: result.problems.join('; ') + '. Retry review.test with the same options.' }
       if (result) step(rounds.currentRound(), 'It has the results of the tests, and decides.')
       return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
     }
