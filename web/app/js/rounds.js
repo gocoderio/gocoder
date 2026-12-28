@@ -684,6 +684,46 @@ const rounds = (function () {
     return { list, since, counted }
   }
   let backlog
+  function draftIssue({title = '', body = ''} = {}) {
+    const selected = projectBar.active()
+    const source = selected && checkoutIdentity(selected)
+    if (source?.host !== 'github.com' || !/^[\w.-]+\/[\w.-]+$/.test(source.repo) || document.querySelector('#issueDraft')) return {ok:false, error:'Select a GitHub repository and close any existing draft.'}
+    const repo = source.repo
+    const dialog = element('dialog')
+    dialog.id = 'issueDraft'
+    dialog.style.cssText = 'width:min(420px,85vw);border:1px solid #ccc;border-radius:10px;padding:20px;font:14px system-ui'
+    const note = element('p', 'GitHub will post under your signed-in GitHub username. Public issues are visible to everyone. Private issues are visible to people with repository access. Check the account and visibility on GitHub before posting.')
+    const cancel = element('button', 'Cancel')
+    const open = element('button', 'Continue to GitHub')
+    open.style.marginLeft = '8px'
+    cancel.onclick = () => dialog.close()
+    dialog.onclose = () => dialog.remove()
+    open.onclick = () => {
+      const current = checkoutIdentity(selected)
+      if (projectBar.active() !== selected || current.host !== 'github.com' || current.repo !== repo) { note.textContent = 'Repository changed. Cancel and try again.'; return }
+      const url = new URL('https://github.com/' + repo + '/issues/new')
+      if (subject.value) url.searchParams.set('title', subject.value)
+      if (description.value) url.searchParams.set('body', description.value)
+      window.open(url.href, '_blank', 'noopener,noreferrer')
+      dialog.close()
+    }
+    dialog.append(element('strong', 'Add issue · ' + repo), note)
+    const subject = element('input')
+    const description = element('textarea')
+    description.rows = 6
+    for (const [field, label, value] of [[subject,'Title',title],[description,'Description',body]]) {
+      field.placeholder = label
+      field.setAttribute('aria-label', label)
+      field.style.cssText = 'display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:8px;font:inherit'
+      field.value = value
+      dialog.append(field)
+    }
+    dialog.append(element('p', 'The draft goes in the GitHub URL and may appear in browser history. Remove sensitive text before continuing.'))
+    dialog.append(cancel, open)
+    document.body.append(dialog)
+    dialog.showModal()
+    return {ok:true, repo, posted:false, message:'Waiting for the user to continue and submit on GitHub.'}
+  }
   function issueBacklog(selected) {
     if (!selected) return null
     let source
@@ -691,7 +731,13 @@ const rounds = (function () {
     if (source.host !== 'github.com') return null
     const repo = source.repo
     const box = element('details', undefined, 'rdBacklog')
-    box.append(element('summary', 'Backlog'))
+    const heading = element('summary', 'Backlog')
+    const add = element('button', '+ Add issue')
+    add.type = 'button'
+    add.style.float = 'right'
+    add.onclick = event => { event.preventDefault(); if (projectBar.active() === selected && checkoutIdentity(selected).repo === repo) draftIssue() }
+    heading.append(add)
+    box.append(heading)
     const rows = element('div')
     box.append(rows)
     let loading = false
@@ -1662,6 +1708,7 @@ const rounds = (function () {
     answerFor: answerFor,
     // rules: end
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
+    draftIssue,
     currentRound: function () { return current() },
     // turn says which round a question of the second chat is about, and whether this tab answers it: see js/reviewproto.js.
     turn: async function (id) {
