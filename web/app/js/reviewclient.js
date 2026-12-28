@@ -148,10 +148,24 @@ function reviewerTools(client) {
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
-  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. Use timeout 20000 on concurrent hosts, short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
+  // Only waits already in flight can share a receipt. Later retries revalidate.
+  const pickups = new WeakMap()
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. On concurrent hosts start two bundled waits together (5000 and 13000 ms), immediately renew each empty lane at 13000 ms, stop renewing both on ready and process each revision once. Use short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
+    if (i.acknowledge !== true) return r.wait(i)
+    const bundle = i.includeDiff === true
+    if (!pickups.has(r)) pickups.set(r, new Map())
+    const lanes = pickups.get(r)
+    if (!lanes.has(bundle)) lanes.set(bundle, new Map())
+    const receipts = lanes.get(bundle)
     const result = await r.wait(i)
-    if (i.acknowledge !== true || !result.ok || !result.ready) return result
-    const receipt = await r.ack(result.round.id, result.round.shownAt, i.includeDiff === true)
+    if (!result.ok || !result.ready) return result
+    if (client() !== r) throw new Error('Reviewer connection changed. Check again.')
+    if (lanes.get(bundle) === receipts) lanes.delete(bundle)
+    const { id, shownAt } = result.round
+    const key = JSON.stringify([id, shownAt])
+    if (!receipts.has(key)) receipts.set(key, r.ack(id, shownAt, bundle))
+    const receipt = await receipts.get(key)
+    if (client() !== r) throw new Error('Reviewer connection changed. Check again.')
     if (!receipt.ok) return receipt
     return { ...result, ...(receipt.changes ? { changes: receipt.changes, tests: receipt.tests } : {}), round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
   })

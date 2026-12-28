@@ -118,6 +118,46 @@ async function checkLateNotices(t, o, r, receivedAt) {
   t.equal(window.review.delivery(r.id, r.shownAt - 1), null)
 }
 
+test('overlapping waits share only matching receipts and retries recheck', async function (t) {
+  const pending = []
+  let count = 0
+  const connect = () => ({ wait: () => new Promise(resolve => pending.push(resolve)),
+    ack: async () => ({ ok: true, acknowledgedAt: ++count }) })
+  let current = connect()
+  const tool = reviewerTools(() => current).find(t => t.name === 'review_wait')
+  const pick = (includeDiff = true) => tool.execute({ acknowledge: true, includeDiff })
+  function finish(p, shownAt = 1) {
+    pending.shift()({ ok: true, ready: true, round: { id: 'r', shownAt } })
+    return p.then(a => a.round?.acknowledgedAt)
+  }
+  const a = pick(), b = pick()
+  t.equal(await finish(a), 1)
+  const retry = pick(), revised = pick(), plain = pick(false)
+  t.equal(await finish(b), 1)
+  t.equal(await finish(retry), 2)
+  t.equal(await finish(revised, 2), 3)
+  t.equal(await finish(plain), 4)
+  const stale = pick()
+  current = connect()
+  await finish(stale)
+  t.equal((await stale).ok, false)
+  t.equal(count, 4)
+  let release
+  const started = new Promise(resolve => {
+    current.ack = () => new Promise(done => { release = done; resolve() })
+  })
+  const first = pick(), second = pick()
+  const both = Promise.all([finish(first), finish(second)])
+  await started
+  current = connect()
+  release({ ok: true, acknowledgedAt: 5, changes: ['old'] })
+  await both
+  for (const result of await Promise.all([first, second])) {
+    t.equal(result.ok, false)
+    t.equal(result.changes, undefined)
+  }
+})
+
 test('idle reviewer checks delivery without acknowledging or deciding', async function (t) {
   const o = await openRound(t, 'a.js')
   const r = (await gocoder.rounds.status()).round
