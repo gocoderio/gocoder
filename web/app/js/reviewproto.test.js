@@ -15,9 +15,14 @@ async function explore(first, steps, wrong, done) {
   const edges = [] // from, to, from, to ...
   const pathTo = function (n) { const path = []; for (; from[n] >= 0; n = from[n]) path.unshift(names[n]); return path }
   const good = []
-  let slept = Date.now()
+  // Let the parallel page tests handle storage and load events between batches.
+  let nextYield = performance.now() + 16
   for (let n = 0; n < list.length; n++) {
-    if (Date.now() - slept > 200) { await new Promise(function (resolve) { setTimeout(resolve, 0) }); slept = Date.now() }
+    if (performance.now() >= nextYield) {
+      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield()
+      else await new Promise(resolve => setTimeout(resolve, 0))
+      nextYield = performance.now() + 16
+    }
     const state = list[n]
     let is = wrong(state)
     const next = is ? [] : steps(state)

@@ -356,6 +356,7 @@ test('a page keeps its localStorage and sessionStorage when it is built again, u
 })
 
 test('what a page keeps outlasts a reload of GoCoder, in the session storage of the tab, until the page is closed', async function (t) {
+  immediatePageSignals(t)
   const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = localStorage.getItem("n") || "none"\n'))
   const dir = PROJECTS + '/' + project
   const stored = function () { return (JSON.parse(sessionStorage.getItem('gocoder.pageStorage') || '{}'))[dir] }
