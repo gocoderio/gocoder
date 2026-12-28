@@ -186,9 +186,9 @@ function reviewerTools(client) {
   add('probe_reply', 'Reply once to a diagnostic challenge in a separate AI action. Never reviews or commits.', { challenge: str }, ['challenge'], (r, i) => r.probeReply(i.challenge))
   // Only waits already in flight can share a receipt. Later retries revalidate.
   const pickups = new WeakMap()
-  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. On concurrent hosts start two bundled waits together (5000 and 13000 ms), immediately renew each empty lane at 13000 ms, stop renewing both on ready and process each revision once. Use short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves. For a requested latency test only, set diagnostic to true and return the challenge to the AI for a separate review_probe_reply.', { diagnostic: { type: 'boolean' }, timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. On concurrent hosts start two bundled waits together (5000 and 13000 ms), immediately renew each empty lane at 13000 ms, stop renewing both on ready and process each revision once. Use short waits on shared hosts. Set acknowledge to true to receive the diff and matching passing checks by default. Read the full diff and reuse sufficient checks. Set includeDiff to false for receipt only. Receipt never approves. For a requested latency test only, set diagnostic to true and return the challenge to the AI for a separate review_probe_reply.', { diagnostic: { type: 'boolean' }, timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
     if (i.acknowledge !== true) return r.wait(i)
-    const bundle = i.includeDiff === true
+    const bundle = i.includeDiff !== false
     if (!pickups.has(r)) pickups.set(r, new Map())
     const lanes = pickups.get(r)
     if (!lanes.has(bundle)) lanes.set(bundle, new Map())
@@ -206,12 +206,12 @@ function reviewerTools(client) {
     return { ...result, ...(receipt.changes ? { changes: receipt.changes, tests: receipt.tests } : {}), round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
   })
   add('ack', 'Record receipt only. Use round.id and round.shownAt from a ready result. This does not approve or remove the review.', { round: str, shownAt: num }, ['round', 'shownAt'], (r, i) => r.ack(i.round, i.shownAt))
-  add('diff', 'List changes. Read each full diff, passing its next offset as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
+  add('diff', 'Fetch missing changes only. Continue a partial pickup diff using next as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
   add('read', 'Read numbered source lines for the pending review.', { file: str, first: num, last: num }, ['file'], (r, i) => r.read(i.file, { lines: [i.first || 1, i.last || (i.first || 1) + 199] }))
   add('grep', 'Search the project under review by regular expression.', { pattern: str }, ['pattern'], (r, i) => r.grep(i.pattern))
   add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
-  add('test', 'Run reviewer tests. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
+  add('test', 'Reuse sufficient passing checks from review_wait. Request missing checks here. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
   add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
   add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, note: str }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, i.note))
   add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {

@@ -298,7 +298,7 @@ test('bundled pickup requires every chunk of a long diff before approval', async
 test('review pickup includes only current evidence and never decides', async function (t) {
   const o = await openRound(t, 'a.js')
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
-  const pick = () => wait.execute({ acknowledge: true, includeDiff: true })
+  const pick = () => wait.execute({ acknowledge: true })
   const first = await pick()
   t.ok(first.ready && first.round.acknowledgedAt && !first.tests)
   t.match(first.changes.diff, /\+b/)
@@ -312,7 +312,7 @@ test('review pickup includes only current evidence and never decides', async fun
   const edited = await pick()
   t.ok(!edited.tests)
   t.match(edited.changes.diff, /\+changed/)
-  t.ok(!(await wait.execute({ acknowledge: true })).changes)
+  t.ok(!(await wait.execute({ acknowledge: true, includeDiff: false })).changes)
   t.ok((await window.review.sendBack('Please correct the changed line.')).ok)
   t.equal(o.commits.length, 0)
 })
