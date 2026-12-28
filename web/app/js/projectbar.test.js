@@ -1,5 +1,14 @@
 // Tests of web/app/js/projectbar.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('a simulated selection stays in this test', function (t) {
+  projectBar.selectPath(PROJECTS + '/fixture-only')
+  t.equal(projectBar.active(), 'fixture-only')
+})
+
+test('the next test starts without a simulated project', function (t) {
+  t.equal(projectBar.active(), '')
+})
+
 test('repository picker displays the resolved branch before importing', async function(t) {
   let calls = 0
   const pending = chooseCheckout('',repositoryAddress('github.com/team/demo'),async url=>{
@@ -77,8 +86,7 @@ test('project search accepts only supported hosts and pins GitLab downloads', as
 
 test('project selection scopes activity and hides controls outside projects', async function (t) {
   const controls = document.querySelector('#roundButtons')
-  const before = currentPath
-  t.after(() => projectBar.selectPath(before))
+  t.after(() => projectBar.selectPath(PROJECTS))
   projectBar.selectPath(PROJECTS)
   t.ok(controls.hidden)
   projectBar.selectPath(PROJECTS + '/alpha/dir')

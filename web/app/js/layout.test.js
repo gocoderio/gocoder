@@ -27,8 +27,7 @@ test('the strip of a round is above the links of the head, not over them, and ha
   t.after(function () { return gocoder.rounds.end() })
   await t.wait(30)
   const strip = document.querySelector('#roundStrip').getBoundingClientRect()
-  const before = currentPath
-  t.after(() => projectBar.selectPath(before))
+  t.after(() => projectBar.selectPath(PROJECTS))
   projectBar.selectPath(PROJECTS + '/gocoder')
   const links = document.querySelector('#filebar #roundButtons').getBoundingClientRect()
   const row = document.querySelector('#filebar').getBoundingClientRect()

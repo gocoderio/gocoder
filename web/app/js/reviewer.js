@@ -410,7 +410,12 @@ const reviewer = (function () {
   // testsOf gives the result of the tests for the changes now, and starts them when there is none yet, or when the
   // second chat picks others. Those wait until the ones that run are done.
   let checks, pendingTest
+  function requireTestCheckout(project, session = checkout) {
+    if (!session.locked) throw new Error('Select a project before running round tests.')
+    session.requireProject(project || 'gocoder')
+  }
   function testsOf(now, pick, project) {
+    if (window === top) requireTestCheckout(project)
     project = project || ''
     const submitted = rounds.currentRound()
     const id = submitted && submitted.id
@@ -429,9 +434,13 @@ const reviewer = (function () {
     const mine = { version: now, project: project, key: pick ? JSON.stringify(pick) : '', plan: null }
     const plan = planTests(now, pick, project).then(function (plan) { mine.plan = plan })
     mine.planned = plan.catch(function () {})
-    mine.promise = plan.then(function () { return self.runTests(mine.plan, passed) }).catch(function (err) { return { ok: false, retry: true, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
+    mine.promise = plan.then(function () {
+      if (window === top) requireTestCheckout(project)
+      return self.runTests(mine.plan, passed)
+    }).catch(function (err) { return { ok: false, retry: true, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
       let current
       try { current = await self.version(project) } finally { if (testing === mine) testing = null }
+      if (window === top) requireTestCheckout(project)
       if (current !== now || checks !== owner) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
       Object.assign(owner, passed, { retryPick: result.retry ? pick : null })
       if (!result.ok && !result.retry && submitted && (submitted.project || '') === project && submitted.state === 'review') {
@@ -869,6 +878,7 @@ const reviewer = (function () {
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.
     tests: async function (project, wait) {
+      if (window === top) requireTestCheckout(project)
       const round = rounds.currentRound()
       const version = await self.version(project)
       if (wait === undefined) return testsOf(version, null, project)
@@ -880,6 +890,7 @@ const reviewer = (function () {
       pendingTest = job
       try {
         const result = await within(job.promise, wait)
+        if (window === top) requireTestCheckout(project)
         if (result && pendingTest === job) pendingTest = null
         return result
       } catch (err) {
@@ -892,7 +903,7 @@ const reviewer = (function () {
       said: (state.said || []).slice(-SAID.told).map(function (m) { return { at: m.at, text: m.text, needed: m.needed, goal: m.goal } }) } : { on: false, status: 'Disconnected', checkedAt: null } },
     // may says whether the reviewer can answer the round of the review that shows.
     may: function (round, diff) { return !!state && !signed(round, diff.version) && whyNot(round, diff, true) === '' },
-    ruleFiles: ruleFiles,
+    requireTestCheckout, ruleFiles: ruleFiles,
     // rules gives the files of a change that change who may approve and commit. found is what ruleFiles said of it,
     // in the diff of GoCoder itself. Without that, all files count that have some of the rules.
     rules: function (files, found) {

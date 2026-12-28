@@ -1248,6 +1248,20 @@ test('a change to more than scripts of the page runs all tests, and Go tests run
   t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
+test('round tests require the editor checkout even when the project name stays the same', function (t) {
+  let ref = 'test'
+  const session = projectSession(new MapStore(), name => ({ name, host: 'github.com', repo: 'gocoderio/gocoder', ref }))
+  function allowed(name) {
+    try { reviewer.requireTestCheckout(name, session); return true } catch (_) { return false }
+  }
+  t.ok(!allowed('gocoder'))
+  session.bind('gocoder')
+  t.ok(allowed(''))
+  t.ok(!allowed('other'))
+  ref = 'main'
+  t.ok(!allowed('gocoder'))
+})
+
 test('Rounds shows a replaced link as disconnected before first contact', function (t) {
   t.stub(window, 'reviewLink', function (code, name, side, change) {
     change('replaced')

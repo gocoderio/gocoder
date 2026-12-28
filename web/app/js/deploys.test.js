@@ -87,7 +87,7 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   document.querySelector('#deployButton').click()
   t.ok(disconnected, 'stop observing a closed panel')
   projectBar.selectPath(PROJECTS + '/' + name)
-  t.after(() => projectBar.selectPath(currentPath))
+  t.after(() => projectBar.selectPath(PROJECTS))
   await deploys.refresh()
   document.querySelector('#deployButton').click()
   const original = document.querySelector('#deployPanel .dpGo')

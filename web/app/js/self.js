@@ -803,7 +803,12 @@ async function jsTestSelf(options) {
     const chosen = tests.filter(function (test) { return (!run || run.test(test.name)) && (!only || only.files.includes(test.file) || only.names.includes(test.name)) })
     if (only) missing = only.names.filter(function (name) { return !tests.some(function (test) { return test.name === name }) })
     progress.total += chosen.length
+    // Simulated picker changes belong to one test, never to the next test or the editor.
+    const picker = win.eval('projectBar')
+    const clearFixture = () => { if (picker.active()) picker.selectPath('') }
+    clearFixture()
     for (const test of chosen) {
+      undo.push(clearFixture)
       const result = { name: test.name, file: test.file, ok: true }
       const start = performance.now()
       try {

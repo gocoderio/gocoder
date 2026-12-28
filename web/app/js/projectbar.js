@@ -473,7 +473,7 @@ const projectBar = (function () {
       else { field.setCustomValidity('No matches. Try the repository URL.'); field.reportValidity() }
     }
     if (typeof engineFirstReady !== 'undefined') engineFirstReady.then(populate)
-    selectPath(currentPath)
+    if (window === top) selectPath(currentPath)
   })
 
   // newest resolves to the commit that GitHub has on the branch, or null when it cannot tell.
