@@ -370,8 +370,8 @@ const rounds = (function () {
     bar.classList.add('rvTheirs')
     const heading = () => {
       const latest = current()
+      if (latest && reviewer.busy(latest)) return 'Review in progress. No decision recorded yet.'
       if (!latest || !latest.acknowledgedAt) return 'Waiting for the reviewer to acknowledge this round.'
-      if (reviewer.busy(latest)) return 'Review in progress. No decision recorded yet.'
       return 'Picked up. No recent review activity or decision recorded. Check the reviewer chat.'
     }
     const head = box.appendChild(element('div', heading(), 'rvHead'))
@@ -405,7 +405,7 @@ const rounds = (function () {
         now.textContent = words
         showStrip()
       }
-      if (!told && reviewer.unreceived(latest)) {
+      if (!told && !reviewer.busy(latest) && reviewer.unreceived(latest)) {
         told = true
         tell('needed', 'No reviewer receipt after 60 seconds for ' + latest.goal, words)
       } else if (!told && reviewer.late(latest)) {
@@ -1474,6 +1474,7 @@ const rounds = (function () {
     reviewStarted: function () {
       setNotices(notices.filter(lasting))
       window.gocoder.say('Reviewer picked up the review')
+      showStrip()
     },
     saved: saved,
     soundButton: soundButton,

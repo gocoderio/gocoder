@@ -87,6 +87,26 @@ test('diagnostic waits require a separate, single-use reply and yield to reviews
   t.equal(o.commits.length, 0)
 })
 
+test('late reviewer pickup clears the receipt warning in the banner and Steps', async function (t) {
+  const refresh = reviewerTicks(t)
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const now = rounds.currentRound().shownAt + 61000
+  t.stub(Date, 'now', () => now)
+  const banner = () => document.querySelector('#roundStrip').textContent
+  refresh()
+  t.match(banner(), /No receipt/)
+  await window.review.status()
+  t.match(banner(), /Starting review/)
+  const live = document.querySelector('#agentActivity .aaReviewer')
+  t.ok(!live.hidden && !/No receipt/.test(live.textContent))
+  await window.review.diff('a.js')
+  refresh()
+  t.match(live.textContent, /Reading changes/)
+  t.match(document.querySelector('.rvSecond .rvHead').textContent, /Review in progress/)
+  t.ok(!rounds.currentRound().acknowledgedAt, 'activity does not fabricate a receipt')
+})
+
 test('browser-only review_wait recovers missed delivery and persists an idempotent receipt', async function (t) {
   const refresh = reviewerTicks(t)
   const o = await openRound(t, 'a.js')

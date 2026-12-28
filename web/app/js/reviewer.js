@@ -472,7 +472,7 @@ const reviewer = (function () {
 
   // rules: end
   // What the second chat does, for the person to see. It comes from what that chat asks for.
-  const keyOf = function (round) { return round.id + ':' + (round.reviews || []).length } // each try of a round is a review
+  const keyOf = round => round.id + ':' + round.shownAt // activity belongs to this submission only
   const begun = function (round) { return !!state && !!state.activity && state.activity.key === keyOf(round) }
   function step(round, words) {
     if (!state || !round || round.state !== 'review') return
@@ -488,7 +488,7 @@ const reviewer = (function () {
   // Pairing and ordinary signed messages do not mean the chat is polling.
   function presence(round) {
     if (!state || !state.heard || (link && link.state === 'replaced')) return 'Disconnected'
-    if (round && round.state === 'review' && busy(round) && !unreceived(round)) return 'Reviewing'
+    if (round && round.state === 'review' && busy(round)) return 'Reviewing'
     if (state.checkedAt && Date.now() - state.checkedAt < MINUTE && !(state.next > Date.now())) return 'Watching'
     return 'Idle'
   }
@@ -520,7 +520,7 @@ const reviewer = (function () {
       ? 'checking browser and Go results' : testing && testsSay()
     const far = progress ? ': ' + progress : ''
     if (answering) return 'It approved the changes. They are committed once the tests have passed' + far + '.' + time
-    if (unreceived(round)) return 'No receipt after 60 seconds. Ask the reviewer chat to check the queue. The review is still pending.' + time
+    if (!busy(round) && unreceived(round)) return 'No receipt after 60 seconds. Ask the reviewer chat to check the queue. The review is still pending.' + time
     if (!state.heard) return 'It has not come yet: its text is in Rounds, to paste in another chat.'
     const ago = Date.now() - state.heard
     if (begun(round) && ago < 5 * MINUTE) return (testing ? state.activity.words + ' The tests run' + far + '.' : state.activity.words) + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '') + time
