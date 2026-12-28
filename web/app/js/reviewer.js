@@ -803,6 +803,7 @@ const reviewer = (function () {
       status.textContent = 'No reviewer connected'
       target = row
       const setup = add('details', '')
+      setup.name = more.name = 'reviewer-' + crypto.randomUUID()
       row.insertBefore(setup, more)
       target = setup
       add('summary', 'Connect reviewer')
