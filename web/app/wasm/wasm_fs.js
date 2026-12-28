@@ -80,7 +80,7 @@ function hasReadme(folder) {
 }
 
 // openWithoutReadme opens a file in the editor with the list of files beside it, as when the page loads:
-// a README opens only on Run, or when its folder is clicked. folder is the one to list, when it is not that
+// a README opens on request or when its folder is clicked. folder is the one to list, when it is not that
 // of the file. file can be '': then only the folder opens.
 function openWithoutReadme(file, folder) {
     file = trimSlashes(file)
@@ -92,12 +92,24 @@ function openWithoutReadme(file, folder) {
     fileStore.changed()
 }
 
-// showReadmeOfRun shows the README of the folder that runs, unless it shows already: it keeps its place then.
-function showReadmeOfRun() {
+function runReadmeFolder() {
     const folder = trimSlashes(currentPath)
-    const name = document.querySelector('#readmeFolder')
-    const shows = document.querySelector('#readme').style.display === 'block' && name !== null && name.title === '/' + folder
-    if (!shows && hasReadme(folder)) runReadme(folder + '/README.md')
+    const root = selectedRoot(folder) || (folder.startsWith(PROJECTS + '/') ? folder.split('/').slice(0, 4).join('/') : '')
+    return [folder, root].find(dir => dir && easyfs.exists('/' + dir + '/README.md'))
+}
+function updateRunReadme(prepare = false) {
+    const folder = trimSlashes(currentPath)
+    document.getElementById('openRunReadme').hidden = !runReadmeFolder()
+    // Lessons need their menu for completion and Next even when navigation is closed.
+    if (prepare && !document.querySelector('#lessonMenu') && folder.startsWith('home/src/github.com/') && hasReadme(folder)) {
+        runReadme(folder + '/README.md', 'prepare')
+    }
+}
+function openRunReadme() {
+    const folder = runReadmeFolder()
+    if (!folder) return updateRunReadme()
+    if (document.querySelector('#readmeFolder')?.title === '/' + folder && document.querySelector('#readme').style.display === 'block') return showNavigation()
+    runReadme(folder + '/README.md', 'open')
 }
 
 function pathOpen(filepath,focusName,openRightSide){
@@ -257,7 +269,7 @@ function folderTitle(path) {
 //import markdownItHtml from 'markdown-it-html';
 //process the markdown file and display it in the readme window
 //must include README.md in the filepath
-function runReadme(filepath){
+function runReadme(filepath, mode){
     debugLog("md.options.html=",md.options.html)
     strData=goRead(filepath)
     
@@ -269,9 +281,11 @@ function runReadme(filepath){
     //    return '<div id="chart" class="mermaid">' + innerContent + '</div>';
     //});
     result=readmeLinks(result, justPath)
-    document.querySelector("#files").style.display = 'none';
-    document.querySelector("#readme").style.display = 'block';
-    showNavigation()
+    if (mode !== 'prepare') {
+        document.querySelector('#files').style.display = 'none'
+        document.querySelector('#readme').style.display = 'block'
+        showNavigation()
+    }
     
     document.querySelector("#settings-btn").style.display = 'block';
     document.querySelector("#readmeContent").innerHTML = readmeHead + result
@@ -288,7 +302,7 @@ function runReadme(filepath){
     renderChart(element) //render the mermaid markdown chart if there is one in the readme. ID must be 'chart'
     });
    
-    document.querySelector("#output").innerHTML=""
+    if (!mode) document.querySelector('#output').innerHTML = ''
 
     arr = filepath.split("/")
     if (arr.length>3){
@@ -323,7 +337,7 @@ function runReadme(filepath){
    
     var xx=findLastCheckmark() // need to process the checkmarks after the menu is rendered
     debugLog("lastCheck after pathOpen rendered the menu",xx)
-   hideNextLink() //don't show the next link until the user runs the program with the correct answer
+   if (!mode) hideNextLink() // wait for a correct answer
     
    const e = document.getElementById(justPath)
    debugLog("eeeeeeee=",justPath)
@@ -486,6 +500,7 @@ function makeFileNavigation(path,focusName){
         
     }
     currentPath=thisPath
+    updateRunReadme()
     projectBar.selectPath(thisPath)
     optionsFolder(currentPath)
     if (htmlStr==""){

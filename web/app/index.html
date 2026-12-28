@@ -682,7 +682,9 @@ function lessonBeside(path, step) {
 function nextOpen(){
   const next = lessonBeside(currentPath, 1)
   if (next === null) return // the last lesson
+  const closed = document.getElementById('first').inert
   pathOpen(next.id)
+  if (closed) closeNavigation()
   if (next.hasAttribute('lastLesson')) confetti()
 }
 function prevOpen(){
@@ -874,6 +876,7 @@ function lessonOpen(obj){
           <span name="button" role="button" tabindex="0" class="nextLink" value="next lesson" style="font-size:12px;width:80px;border: none;background:none;cursor:pointer;display:none;" onclick="captureScrollPosition();nextOpen();restoreScrollPosition()">
             next lesson
           </span>
+          <button type="button" id="openRunReadme" hidden style="font-size:12px;border:none;background:none;color:inherit;text-decoration:underline;cursor:pointer" onclick="openRunReadme()">Open README</button>
           </div>  
         </div>
         <div class="item2" style="padding-top:0px;">
@@ -2309,7 +2312,7 @@ function runner(buttonName) {
   debugLog("innerHTML=",document.querySelector('#output').innerHTML)
   start = Math.round(performance.now());
   outputTurn++ // what still checks types, or runs tests in TypeScript, no longer writes in the output box
-  if (buttonName !== 'test') showReadmeOfRun()
+  if (buttonName !== 'test') updateRunReadme(true)
   if (buttonName !== 'test' && isSelf(currentPath)) { // GoCoder's own source
     runSelf()
     return

@@ -21,7 +21,7 @@ test('opening a folder of a web page shows its start in the editor, not a main.g
   t.equal(editor.getValue(), 'console.log(1)\n')
 })
 
-test('a README stays hidden when a file opens as on load, and shows on Run and when its folder opens', async function (t) {
+test('a README stays hidden when a file opens as on load, and opens on request without disrupting Run', async function (t) {
   const name = 'jstest-readme-' + Date.now().toString(36)
   const folder = PROJECTS + '/' + name
   const shows = function () { return document.querySelector('#readme').style.display === 'block' }
@@ -36,12 +36,22 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
   t.equal(document.querySelector('#fileName').title, folder + '/main.go')
   t.equal(trimSlashes(currentPath), folder)
 
-  showReadmeOfRun()
-  t.ok(shows(), 'shown on Run')
+  const link = document.getElementById('openRunReadme')
+  const panel = document.getElementById('first')
+  updateRunReadme(true)
+  t.ok(!panel.inert && !shows(), 'open files stay open')
+  closeNavigation()
+  updateRunReadme(true)
+  t.ok(panel.inert && !link.hidden, 'Run stays closed and offers README')
+  const output = document.getElementById('output')
+  output.textContent = 'program result'
+  link.click()
+  t.equal(output.textContent, 'program result')
+  t.ok(shows() && !panel.inert, 'shown on request')
   t.match(document.querySelector('#readmeContent').textContent, /Read me first/)
   t.equal(document.querySelector('#fileName').title, folder + '/main.go', 'the same file in the editor')
   const heading = document.querySelector('#readmeContent h1')
-  showReadmeOfRun()
+  link.click()
   t.ok(document.querySelector('#readmeContent h1') === heading, 'not made again when it shows already')
 
   openWithoutReadme(folder + '/main.go')
@@ -55,8 +65,18 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
   t.equal(document.querySelector('#fileName').title, folder + '/README.md')
 
   openWithoutReadme(folder + '/plain/main.go')
-  showReadmeOfRun()
-  t.ok(!shows(), 'a folder without a README shows none on Run')
+  updateRunReadme(true)
+  t.ok(!shows() && !link.hidden, 'nested file offers project README')
+  closeNavigation()
+  const next = document.createElement('a')
+  next.id = folder
+  t.stub(window, 'lessonBeside', () => next)
+  nextOpen()
+  t.ok(panel.inert, 'Next lesson keeps navigation closed')
+  t.equal(trimSlashes(currentPath), folder)
+  await gocoder.projects.remove(name, ['README.md'])
+  updateRunReadme()
+  t.ok(link.hidden, 'no README link when absent')
 })
 
 test('only the confirmed project and its descendants have a project-relative path', function (t) {
