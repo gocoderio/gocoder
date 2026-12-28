@@ -360,6 +360,8 @@ The person can let another chat review the rounds, of GoCoder itself and of proj
   After reconnecting, use the round and shownAt saved from result.reviewer to find the same submission without resubmitting it:
     const r = (await gocoder.rounds.list()).rounds.find(x => x.id === round && x.shownAt === shownAt)
     const pickupMs = r?.acknowledgedAt == null ? null : r.acknowledgedAt - r.shownAt
+    const commitMs = r?.state === 'committed' && r.commit && r.ended != null ? r.ended - r.shownAt : null
+  Report pickup and submission-to-commit separately. A null commitMs means no confirmed commit time.
   If r is missing, check the tab and submission time. If r exists but pickupMs is null, no receipt is recorded. A receipt is not approval.
   If a host wake is needed and authorized by the user, optionally use your host messaging tool to wake the designated
   independent reviewer once per submission. Send only review_ready and result.reviewer.round.
