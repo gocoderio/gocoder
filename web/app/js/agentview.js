@@ -19,6 +19,8 @@ function roundTestOutput(suites) {
     output.before(line)
   } else followOutput(el => {
     el.querySelectorAll('[data-round-tests]').forEach(old => old.remove())
+    el.querySelectorAll(':scope > pre:empty').forEach(blank => blank.remove())
+    line.style.cssText = 'flex:0 0 100%;min-width:0;overflow-wrap:anywhere'
     if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
     el.append(line)
   })
