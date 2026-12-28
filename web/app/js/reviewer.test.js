@@ -129,6 +129,26 @@ test('browser-only review_wait receives a live resubmission without host messagi
   t.equal(o.commits.length, 0)
 })
 
+test('bundled pickup requires every chunk of a long diff before approval', async function (t) {
+  const o = await openRound(t, 'a.js', { line: 'x'.repeat(21000) })
+  t.after(clearNotices)
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const pickup = await wait.execute({ acknowledge: true, includeDiff: true })
+  t.ok(pickup.ready && pickup.round.acknowledgedAt)
+  t.equal(pickup.changes.files[0].file, 'a.js')
+  t.equal(pickup.changes.diff, undefined)
+  const approve = () => window.review.approve('Checked the complete change.')
+  t.equal((await approve()).error.kind, 'unread')
+  const first = await window.review.diff('a.js')
+  t.ok(first.next > 0 && first.next < first.length)
+  t.equal((await approve()).error.kind, 'unread')
+  t.equal(o.commits.length, 0)
+  const last = await window.review.diff('a.js', first.next)
+  t.equal(first.diff.length + last.diff.length, first.length)
+  t.ok((await approve()).ok)
+  t.equal(o.commits.length, 1)
+})
+
 test('review pickup includes only current evidence and never decides', async function (t) {
   const o = await openRound(t, 'a.js')
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
