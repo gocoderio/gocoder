@@ -18,6 +18,8 @@ function reviewClient(code, name, onReady) {
   const sleepers = new Set()
   const seen = new Map()
   let generation = 0
+  const deliveries = new Map()
+  const receiptKey = (id, shownAt) => JSON.stringify([id, shownAt])
   channel.onmessage = async function (event) {
     const m = event.data
     if (!m || m.to !== 'reviewer' || await sign('reviewer ' + m.body) !== m.mac) return
@@ -29,7 +31,19 @@ function reviewClient(code, name, onReady) {
       for (const [id, at] of seen) if (now - at >= 120000) seen.delete(id)
       if (seen.get(body.round) >= body.at) return
       seen.set(body.round, body.at)
+      if (window.review !== client) return
       generation++
+      for (const [k, d] of deliveries) if (now - d.receivedAt >= 120000) deliveries.delete(k)
+      if (Number.isSafeInteger(body.shownAt)) {
+        const k = receiptKey(body.round, body.shownAt)
+        if (!deliveries.has(k)) {
+          const d = { receivedAt: now, verified: false }
+          deliveries.set(k, d)
+          if (!sleepers.size) ask('status', { delivery: body.round, shownAt: body.shownAt }, 3000).then(s => {
+            if (s.ok && s.ready && window.review === client) d.verified = true
+          }).catch(() => {})
+        }
+      }
       for (const resume of sleepers) resume()
       if (onReady) onReady(body.round)
       return
@@ -52,7 +66,7 @@ function reviewClient(code, name, onReady) {
     clearTimeout(deadline)
     clearInterval(timer)
     waiting.delete(id)
-    if (op === 'status' && result.ok) {
+    if (op === 'status' && !args?.delivery && result.ok) {
       const now = result.round ? { id: result.round.id, shownAt: result.round.shownAt } : null
       if (!round || !now || round.id !== now.id || round.shownAt !== now.shownAt) version = '' // another review: nothing of it is read
       round = now
@@ -60,7 +74,11 @@ function reviewClient(code, name, onReady) {
     if (result.version) version = result.version
     return result
   }
-  window.review = {
+  const client = window.review = {
+    delivery(id, shownAt) {
+      const d = deliveries.get(receiptKey(id, shownAt))
+      return d?.verified ? d.receivedAt : null
+    },
     status: function () { return ask('status') },
     ack: function (round, shownAt, includeDiff) { return ask('ack', { round, shownAt, includeDiff: includeDiff === true }) },
     // Keep numeric calls short for hosts that serialize browser access.
@@ -73,6 +91,13 @@ function reviewClient(code, name, onReady) {
         const before = generation
         const s = await ask('status', {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()))
         const left = end - Date.now()
+        if (s.ready) {
+          const d = deliveries.get(receiptKey(s.round.id, s.round.shownAt))
+          if (d) {
+            d.verified = true
+            s.receivedAt = d.receivedAt
+          }
+        }
         if (!s.ok || s.ready || s.running) return s
         if (left <= 0) return Object.assign(s, { timedOut: true })
         if (before !== generation) continue

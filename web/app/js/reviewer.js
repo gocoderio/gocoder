@@ -99,7 +99,8 @@ const reviewer = (function () {
   async function notifyReady(id) {
     const mine = channel
     if (!state || !mine) return false
-    const body = JSON.stringify({ event: 'review_ready', round: id, at: Date.now() })
+    const current = rounds.currentRound()
+    const body = JSON.stringify({ event: 'review_ready', round: id, shownAt: current?.id === id ? current.shownAt : undefined, at: Date.now() })
     try {
       const mac = await sign('reviewer ' + body)
       if (mine !== channel) return false
@@ -158,6 +159,11 @@ const reviewer = (function () {
     const turn = await rounds.turn(body.op !== 'status' && typeof args.round === 'string' ? args.round : '')
     if (!turn.speaks || !state) return null
     if (state.session && state.session !== body.session) return fail('taken', 'another chat uses this code already', 'The person can turn the review off and on again in Rounds, for a new text.')
+    // An idle page can confirm delivery without claiming the reviewer is working.
+    if (body.op === 'status' && args.delivery) {
+      const r = rounds.currentRound()
+      return { ok: true, ready: !!r && r.state === 'review' && r.id === args.delivery && r.shownAt === args.shownAt }
+    }
     const first = !state.heard
     const now = Date.now()
     const contact = { session: body.session, heard: now, next: 0 }

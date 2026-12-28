@@ -110,6 +110,27 @@ test('browser-only review_wait recovers missed delivery and persists an idempote
   t.equal(o.commits.length, 0)
 })
 
+async function checkLateNotices(t, o, r, receivedAt) {
+  await reviewer.notifyReady(r.id)
+  await reviewer.notifyReady('other-round')
+  await t.until(() => o.notifications.includes('other-round'), 1000)
+  t.equal(window.review.delivery(r.id, r.shownAt), receivedAt)
+  t.equal(window.review.delivery(r.id, r.shownAt - 1), null)
+}
+
+test('idle reviewer checks delivery without acknowledging or deciding', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const r = (await gocoder.rounds.status()).round
+  await t.until(() => window.review.delivery(r.id, r.shownAt), 3000, 'signed idle delivery')
+  const receipt = window.review.delivery(r.id, r.shownAt)
+  t.ok(receipt >= r.shownAt)
+  await checkLateNotices(t, o, r, receipt)
+  t.ok(!(await gocoder.rounds.status()).round.acknowledgedAt)
+  const got = await window.review.wait({ timeout: 0 })
+  t.equal(got.receivedAt, receipt)
+  t.ok(!got.round.acknowledgedAt && !o.commits.length)
+})
+
 test('browser-only review_wait receives a live resubmission without host messaging', async function (t) {
   const o = await openRound(t, 'a.js')
   const first = await window.review.status()
@@ -126,6 +147,8 @@ test('browser-only review_wait receives a live resubmission without host messagi
   t.ok(again.reviewer.posted && !again.reviewer.wakeRequested)
   const got = await waiting
   t.ok(got.ready && got.round.id === again.id && got.round.shownAt > first.round.shownAt)
+  t.ok(got.receivedAt >= got.round.shownAt)
+  await checkLateNotices(t, o, got.round, got.receivedAt)
   t.equal(got.changes.version, o.version)
   t.match(got.changes.diff, /\+corrected/)
   t.ok(got.round.acknowledgedAt >= got.round.shownAt)
@@ -1225,10 +1248,12 @@ test('the same question twice is answered twice, and done once', async function 
   t.stub(BroadcastChannel.prototype, 'postMessage', function (m) { if (m && m.to === 'gocoder' && /"op":"answer"/.test(m.body)) message = m; return sent.call(this, m) })
   t.ok((await window.review.sendBack('The b should be a c.')).ok)
   await gocoder.rounds.review({ message: 'Again' })
-  const before = answers.length
+  const id = JSON.parse(message.body).id
+  const replies = () => answers.filter(a => a.id === id)
   sent.call(channel, message)
-  await t.until(function () { return answers.length > before }, 2000)
-  const last = answers[answers.length - 1]
+  await t.until(() => replies().length >= 2, 2000)
+  const last = replies()[1]
+  t.deepEqual(last, replies()[0], 'both replies match')
   t.deepEqual([last.id, last.result.ok], [JSON.parse(message.body).id, true], 'the same answer')
   const round = (await gocoder.rounds.status()).round
   t.deepEqual([round.state, round.reviews.length], ['review', 1], 'the review that opened since is not sent back')
