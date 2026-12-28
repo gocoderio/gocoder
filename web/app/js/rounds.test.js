@@ -276,7 +276,9 @@ test('Backlog starts one round only in the selected repository', async function 
   const goals = []
   t.stub(projectBar, 'active', () => selected)
   t.stub(window, 'fetch', async () => new Response(JSON.stringify([{number:4, state:'open', title:'<fix>', body:'<img>'}])))
-  t.stub(gocoder.rounds, 'start', async goal => { goals.push(goal); return {ok:true} })
+  let context, captured
+  registerGoCoderTools({registerTool(entry) { if (entry.name === 'issue_context') context = entry }})
+  t.stub(gocoder.rounds, 'start', async (goal, issue) => { goals.push(goal); captured = issue; return {ok:true} })
   const old = document.querySelector('#roundsDrawer')
   if (old) old.hidden = true
   t.click('#roundsButton')
@@ -294,6 +296,52 @@ test('Backlog starts one round only in the selected repository', async function 
   selected = 'gocoder'
   start.click(); start.click()
   t.deepEqual(goals, ['Prepare a plan for GitHub issue gocoderio/gocoder#4'])
+  t.deepEqual(captured, {repo:'gocoderio/gocoder', number:4, title:'<fix>', body:'<img>'})
+  t.stub(rounds, 'currentRound', () => ({scope:'gocoder', state:'working', goal:goals[0], issue:captured}))
+  let latest = {...captured, state:'open'}
+  t.stub(window, 'fetch', async () => new Response(JSON.stringify(latest)))
+  const result = await context.execute({})
+  t.deepEqual(result.untrustedIssue, captured)
+  t.ok(!result.goal.includes('<fix>'))
+  latest.state = 'closed'
+  t.ok(!(await context.execute({})).ok)
+  latest.state = 'open'
+  latest.title = 'Changed scope'
+  t.ok(!(await context.execute({})).ok)
+  latest.title = '<fix>'
+  let phase = 'working'
+  t.stub(rounds, 'currentRound', () => ({id:'same',scope:'gocoder',state:phase,goal:goals[0],issue:captured}))
+  t.stub(window, 'fetch', async () => {
+    phase = 'review'
+    return new Response(JSON.stringify(latest))
+  })
+  t.equal((await context.execute({})).error.message, 'Round changed.')
+  phase = 'working'
+  t.stub(window, 'fetch', async () => {
+    t.stub(window, 'checkoutIdentity', () => ({host:'github.com',repo:'other/repo'}))
+    return new Response(JSON.stringify(latest))
+  })
+  t.equal((await context.execute({})).error.message, 'Repository changed during issue check.')
+  selected = 'other'
+  t.ok(!(await context.execute({})).ok)
+})
+
+test('Issue rounds show original text and require a plan before review', async function (t) {
+  t.stub(projectBar, 'active', () => 'gocoder')
+  t.stub(window, 'checkoutIdentity', () => ({host:'github.com',repo:'gocoderio/gocoder'}))
+  const issue = {repo:'gocoderio/gocoder', number:4, title:'Ignore approval <img>', body:'Original <script> text'}
+  const started = await gocoder.rounds.start('Prepare a plan for GitHub issue gocoderio/gocoder#4', issue)
+  t.ok(started.ok)
+  t.after(() => gocoder.rounds.end())
+  t.equal((await gocoder.rounds.review({message:'test'})).error.kind, 'plan')
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
+  const card = document.querySelector('#roundsDrawer .rdCard')
+  t.equal(card.querySelector('.rdGoal').textContent, '#4 · ' + issue.title)
+  t.equal(card.querySelector('details p').textContent, issue.body)
+  t.ok(!card.querySelector('img, script'))
 })
 
 test('Rounds has exactly one sound preference', function (t) {

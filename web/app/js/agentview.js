@@ -117,7 +117,7 @@ function pushInterval(checkpoint, ended) {
         const text = selector => li.querySelector(selector)?.textContent || ''
         const details = li.querySelector('details')
         const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
-        return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, project: li.dataset.project, goal: text('.aaGoal'), time: text('.aaAt'),
+        return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, project: li.dataset.project, goal: text('.aaGoal'), issue: li.querySelector('.aaGoal')?.dataset.issue, time: text('.aaAt'),
           name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).map(n => n.textContent).join('') : text('.aaMore'),
           summary: text('summary') }
       })
@@ -141,7 +141,11 @@ function pushInterval(checkpoint, ended) {
           el.textContent = value
           return el
         }
-        if (row.goal) add('div', 'aaGoal', row.goal).style.cssText = goalStyle
+        if (row.goal) {
+          const goal = add('div', 'aaGoal', row.goal)
+          goal.style.cssText = goalStyle
+          if (row.issue) showIssueLabel(goal, JSON.parse(row.issue))
+        }
         add('span', 'aaAt', row.time)
         if (['aaOk', 'aaFail', 'aaHistory', 'aaSay'].includes(row.state)) li.className = row.state
         if (row.commit && row.state === 'aaHistory') li.classList.add('aaCommit')
@@ -285,6 +289,7 @@ function pushInterval(checkpoint, ended) {
       goal.className = 'aaGoal'
       goal.style.cssText = goalStyle
       goal.textContent = 'Goal · ' + round.goal
+      if (round.issue) showIssueLabel(goal, round.issue)
       item.prepend(goal)
     }
     item.dataset.project = projectBar.active()

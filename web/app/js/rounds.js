@@ -4,6 +4,34 @@
 // agent and Discard. The person decides there; the agent waits for the answer with gocoder.rounds.answer.
 // While a round runs, a strip says that the agent is working, and Take over stops its calls until the
 // person gives the controls back. Every round is kept in this browser; the newest 30 keep their changes.
+async function checkRoundIssue(issue, scope) {
+  const {repo, number, title, body} = issue
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isSafeInteger(number)) return 'Invalid issue reference.'
+  try {
+    const response = await fetch('https://api.github.com/repos/' + repo + '/issues/' + number, {credentials:'omit', cache:'no-store', redirect:'error'})
+    if (response.ok) {
+      const latest = await response.json()
+      const source = checkoutIdentity(scope)
+      if (projectBar.active() !== scope || source?.host !== 'github.com' || source.repo !== repo) return 'Repository changed during issue check.'
+      if (latest.number !== number || latest.pull_request || latest.state !== 'open') return 'Issue is closed or no longer available. Reassess before continuing.'
+      if (latest.title !== title || (latest.body || '') !== body) return 'Issue changed. Recheck the original request with the developer.'
+      return ''
+    }
+  } catch {}
+  return 'Cannot verify the GitHub issue. Retry before proceeding.'
+}
+
+function showIssueLabel(node, issue) {
+  if (!issue || !/^[\w.-]+\/[\w.-]+$/.test(issue.repo) || !Number.isSafeInteger(issue.number)) return
+  const link = document.createElement('a')
+  link.href = 'https://github.com/' + issue.repo + '/issues/' + issue.number
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.textContent = '#' + issue.number
+  node.replaceChildren(link, ' · ' + issue.title)
+  node.dataset.issue = JSON.stringify({repo:issue.repo, number:issue.number, title:issue.title})
+}
+
 const rounds = (function () {
   const KEY = 'gocoder.rounds'
   // Every round is kept, so that the count goes up with each one: its goal, summary and commit are
@@ -685,13 +713,21 @@ const rounds = (function () {
           info.append(element('summary', issue.title), element('p', issue.body || 'No description.'))
           const start = element('button', 'Start round')
           start.type = 'button'
-          start.disabled = !!current()
+          function updateStart() {
+            start.disabled = !!current()
+            start.title = start.disabled ? 'Please finish the current round before starting this issue.' : ''
+          }
+          updateStart()
           start.onclick = async function () {
             if (!box.isConnected || start.disabled || current() || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
             start.disabled = true
-            const result = await gocoder.rounds.start('Prepare a plan for GitHub issue ' + repo + '#' + issue.number)
-            if (result.ok) drawer.hidden = true
-            else { start.disabled = !!current(); rows.prepend(element('div', result.error.message, 'rdMeta')) }
+            const result = await gocoder.rounds.start('Prepare a plan for GitHub issue ' + repo + '#' + issue.number,
+              {repo, number:issue.number, title:issue.title, body:issue.body || ''})
+            if (result.ok) {
+              drawer.hidden = true
+              gocoder.say('Ask your developer chat to read the selected issue with issue_context and propose a plan.')
+            }
+            else { updateStart(); rows.prepend(element('div', result.error.message, 'rdMeta')) }
           }
           row.append(link, info, start)
           rows.append(row)
@@ -758,7 +794,17 @@ const rounds = (function () {
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
-      card.appendChild(element('div', round.goal, 'rdGoal'))
+      const heading = element('div', round.goal, 'rdGoal')
+      card.appendChild(heading)
+      if (round.issue) {
+        showIssueLabel(heading, round.issue)
+        const description = element('details')
+        const text = element('p', round.issue.body || 'No description.')
+        text.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere'
+        description.append(element('summary', 'Issue description'), text)
+        card.append(description)
+        if (round.state === 'working' && !round.plan) card.append(element('div', 'Ask your developer chat to use issue_context and propose a plan.', 'rdMeta'))
+      }
       const files = round.files || []
       const added = files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
       const removed = files.reduce(function (n, f) { return n + (f.removed || 0) }, 0)
@@ -1249,8 +1295,8 @@ const rounds = (function () {
   // rules: end
 
   let finishing = null // { promise, result } of the last gocoder.rounds.finish
+  const fail = function (kind, message, hint, more) { return Object.assign({ ok: false, error: { kind: kind, message: message, hint: hint } }, more) }
   async function finishRound(options) {
-    const fail = function (kind, message, hint, more) { return Object.assign({ ok: false, error: { kind: kind, message: message, hint: hint } }, more) }
     const round = current()
     if (!round || round.state !== 'working' || !round.plan || round.plan.state !== 'approved') {
       return fail('plan', 'gocoder.rounds.finish: ' + (round && round.state === 'review' ? 'the review is open already' : 'this round has no approved plan') + ', so nothing was changed', 'gocoder.rounds.status() says how the round is.')
@@ -1641,7 +1687,7 @@ const rounds = (function () {
     projectMap: () => new Map(load().map(r => [r.id, r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'])),
     api: function () {
       return {
-        start: async function (goal) {
+        start: async function (goal, issue) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
           await settled
           const open = current()
@@ -1652,6 +1698,11 @@ const rounds = (function () {
           heard()
           const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
           round.scope = projectBar.active() || 'gocoder'
+          if (issue) {
+            const source = checkoutIdentity(round.scope)
+            if (source.host !== 'github.com' || source.repo !== issue.repo) return fail('changed', 'Repository changed')
+            round.issue = issue
+          }
           if (contributionMode.consume()) {
             round.contribution = true
             document.querySelector('#contributeButton').textContent = 'Contribute'
@@ -1743,8 +1794,15 @@ const rounds = (function () {
             const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })
             if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
           }
+          if (round.issue) {
+            if (!round.plan) return fail('plan', 'Approve the issue plan before review.')
+            const problem = await checkRoundIssue(round.issue, round.scope)
+            const active = current()
+            if (problem) return fail('issue', problem)
+            if (active?.id !== round.id || active.rev !== round.rev || active.state !== 'working') return fail('changed', 'Round changed during issue check.')
+          }
           const submitted = update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: typeof options.summary === 'string' ? options.summary.slice(0, 500) : '', shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
             forPerson: round.contribution ? 'Public pull requests require the contributor to submit.' : round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })
