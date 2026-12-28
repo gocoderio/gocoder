@@ -391,26 +391,29 @@ function getBackPath(path){
     return backPath
 }
 
-var panelDragged = false // whether the user has set the width of the left panel
-
-//showNavigation opens the left panel: narrow for the file list, wider for a lesson.
-//It leaves a width that the user has set, unless the panel is closed.
-function showNavigation(){
-    debugLog("FUNC showNavigation()")
-    const first = document.getElementById("first")
-    if (panelDragged && first.offsetWidth>=100){
+function toggleFiles(folder) {
+    const open = document.getElementById('first').offsetWidth > 0
+    const files = document.getElementById('files').style.display !== 'none'
+    if (open && files && (!folder || trimSlashes(folder) === trimSlashes(currentPath))) {
+        closeNavigation()
+        document.getElementById('filesToggle').focus()
         return
     }
-    panelDragged = false
-    const lesson = document.querySelector("#readme").style.display == 'block'
-    first.style.width = lesson ? "max(32%, 230px)" : "200px"
+    showFiles()
+    if (folder) pathOpen(folder, '', true)
 }
 
-//closeNavigation closes the left panel, with its slider all the way to the left, as the page does when it has loaded.
+function showNavigation(){
+    const lesson = document.querySelector('#readme').style.display === 'block'
+    document.getElementById('first').inert = false
+    document.getElementById('first').style.width = lesson ? 'max(32%, 230px)' : '240px'
+    document.getElementById('filesToggle').setAttribute('aria-expanded', String(!lesson))
+}
+
 function closeNavigation(){
-    panelDragged = false
-    document.getElementById("first").style.width = '0px'
-    document.getElementById("second").style.width = '' //the rest of the window
+    document.getElementById('first').inert = true
+    document.getElementById('first').style.width = '0px'
+    document.getElementById('filesToggle').setAttribute('aria-expanded', 'false')
 }
 
 function getPath(fileName){
@@ -468,13 +471,13 @@ function makeFileNavigation(path,focusName){
         trimmed = pathArr[i].replace(/_\d+_/g, "")
 
         //build the top horizontal file path
-        htmlStr+="/<b class='topRow afile' role='button' tabindex='0' aria-label='open folder "+trimmed+"' title="+pathArr[i]+" onclick=showFiles();pathOpen('"+thisPath+"','',true)>"+trimmed+"</b>"
+        htmlStr+="/<b class='topRow afile' role='button' tabindex='0' aria-label='open folder "+trimmed+"' title="+pathArr[i]+" onclick=toggleFiles('"+thisPath+"')>"+trimmed+"</b>"
         
     }
     currentPath=thisPath
     optionsFolder(currentPath)
     if (htmlStr==""){
-        htmlStr="<b class='topRow' role='button' tabindex='0' aria-label='open folder /' title='/' onclick=showNavigation();pathOpen('/','',true)>/</b>"
+        htmlStr="<b class='topRow' role='button' tabindex='0' aria-label='open folder /' title='/' onclick=toggleFiles('/')>/</b>"
         
     }
     $('#fileNavigation').html(htmlStr) //put the new fileNavigation in the html

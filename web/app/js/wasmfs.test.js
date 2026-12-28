@@ -62,14 +62,25 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
 test('the panel of the files closes all the way to the left, and opens again', function (t) {
   const first = document.getElementById('first')
   t.after(showFiles)
-  panelDragged = true
+  const button = document.querySelector('#filesToggle')
+  t.ok(!document.querySelector('#separator'))
   first.style.width = '300px'
   closeNavigation()
   t.ok(first.offsetWidth <= 5, 'closed, not ' + first.offsetWidth + ' wide')
   restoreLayout()
   t.ok(first.offsetWidth <= 5, 'still closed after restoreLayout')
-  showFiles()
-  t.equal(first.offsetWidth, 200, 'open')
+  button.click()
+  t.equal(first.style.width, '240px')
+  t.equal(button.getAttribute('aria-expanded'), 'true')
+  t.ok(!first.inert)
+  toggleFiles(currentPath)
+  t.equal(first.offsetWidth, 0)
+  t.equal(button.getAttribute('aria-expanded'), 'false')
+  t.ok(first.inert)
+  button.click()
+  t.equal(first.style.width, '240px')
+  button.click()
+  t.equal(first.offsetWidth, 0)
 })
 
 test('the trash can of a row asks first, says how many files go, and deletes only on yes', async function (t) {

@@ -26,7 +26,7 @@
   <script type="text/javascript" src="js/pako_inflate.js"></script>
   <!-- When the page loads again, it opens what was open and puts the sliders back, which takes a
   moment: until then the panels are not shown, so that they do not jump. See wasm/filestore.js. -->
-  <style>html.restoring #first, html.restoring #second, html.restoring #separator { visibility: hidden }</style>
+  <style>html.restoring #first, html.restoring #second { visibility: hidden }</style>
   <script>
     try {
       const view = JSON.parse(localStorage.getItem('gocoder.view'))
@@ -182,32 +182,15 @@
       background-size: 30px;
     }
     
-    #separator:hover {
-      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='30'><path d='M2 0 v30 M4 0 v30' fill='none' stroke='blue'/></svg>");
-    }
-    #separator {
-      cursor: col-resize;
-      background-color: #ccc;
-      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='30'><path d='M2 0 v30 M4 0 v30' fill='none' stroke='dimgray'/></svg>");
-      background-repeat: no-repeat;
-      background-position: center;
-      flex: none;
-      width: 8px;
-      /*height: 80vh;*/
-      height: 100%;
-      /* Prevent the browser's built-in drag from interfering */
-      -moz-user-select: none;
-      -ms-user-select: none;
-      user-select: none;
-      left: 0px;
-    }
     #first {
       background-color: #eee;
       flex: none;
       width: 0%;
-      max-width: calc(100% - 8px); /* leave the divider in reach */
+      max-width: 90vw;
       height: 100%;
-      min-width: 5px;
+      min-width: 0;
+      overflow: hidden;
+      box-shadow: inset -1px 0 #ccc;
     }
     #second {
       background-color: #eee;
@@ -215,7 +198,6 @@
       width: 100%;
       height: 100%;
      min-width: 1px; /*was 100px, at least 1px is needed to prevent a render bug with the right side window content*/
-      resize:horizontal;
     }
     /* The links at the right of the page header */
     #head { position: relative; }
@@ -240,7 +222,7 @@
     .panelHead button:hover, .panelHead button[aria-expanded=true] { background-color: #ddd; }
     .panelHead button:disabled { visibility: hidden; }
     .panelHead button[hidden] { display: none; }
-    .panelHead svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .panelHead svg, #filesToggle svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
     .panelHead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
     .panelHead button:focus-visible, .leftColumn:focus-visible { outline: 2px solid #2a6fc9; outline-offset: -2px; }
     /* Adding a file or a package, above the list */
@@ -533,7 +515,10 @@ ul {
 #fileName:not(:empty)::before { content: "/"; font-weight: normal; color: #555; }
 #fileTools { display: flex; align-items: center; flex: none; white-space: nowrap; }
 #status { font-size: small; font-weight: bold; color: brown; }
-#saveState { color: #666; }
+#saveState:not(.failed) { display: none; }
+#fileTools { margin-left: auto; }
+#filesToggle { flex: none; margin: 0 4px; padding: 3px 4px; border: 0; border-radius: 4px; color: inherit; background: transparent; cursor: pointer; }
+#filesToggle:hover, #filesToggle[aria-expanded=true] { background: #0001; }
 #saveState.failed { color: #c0392b; font-weight: bold; }
 
 #resetQuestion {
@@ -807,17 +792,18 @@ function lessonOpen(obj){
   <div id="filebar">
     <span id="filePath">
       <span id="fileNavigation" style="cursor: pointer;">
-        <b class='topRow afile' role="button" tabindex="0" aria-label='open folder /home' title='/home' onclick="showFiles();pathOpen('home')">/</b>
+        <b class='topRow afile' role="button" tabindex="0" aria-label='open folder /home' title='/home' onclick="toggleFiles('home')">/</b>
       </span><b id="fileName" role="button" tabindex="0" aria-label="save main.go" onclick="saveFile()" title="">main.go</b>
       <b style="display:none;" id="openFile">home/src/github.com/gocoderio/tour/main.go</b>
     </span>
+    <button id="filesToggle" type="button" aria-label="Toggle files" title="Toggle files" aria-controls="first" aria-expanded="false" onclick="toggleFiles()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h8q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V4q0-2 2-2ZM6 2v12"/></svg></button>
     <span id="fileTools">
       <span id="saveState" role="status"></span>
     </span>
   </div>
 	  
 	<div style="margin:auto;position: relative;" class="splitter">
-	  <div id="first" style="padding-right:0;padding-bottom:0;margin-bottom:0;float:left;max-height:100%;border:thick;visibility:show">
+	  <div id="first" inert style="padding-right:0;padding-bottom:0;margin-bottom:0;float:left;max-height:100%;border:thick;visibility:show">
       <div id="leftBox" style="position:relative;z-index:10;padding-left: 5px;">
         <div id="files">
           <div id="filesHead" class="panelHead">
@@ -854,7 +840,6 @@ function lessonOpen(obj){
       </div>
 
     </div>
-	  <div id="separator" ></div>	    
 	  <div id="second" style="float: left;display:block">
 	    <textarea class="codemirror-textarea" itemprop="description" id="code" name="code" autocorrect="off" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <hr id="rightSlider" class="slider">
@@ -1077,51 +1062,6 @@ function toggleModal() {
   modalButton.style.visibility = "visible";
 }
 
-// A function is used for dragging and moving
-function dragElement(element, direction){
-  debugLog("dragElement(",element,",",direction,")")
-    var   md; // remember mouse down info
-    const first  = document.getElementById("first");
-    const second = document.getElementById("second");
-
-    element.onmousedown = onMouseDown;
-
-    function onMouseDown(e)
-    {
-        md = {e,
-              offsetLeft:  element.offsetLeft,
-              offsetTop:   element.offsetTop,
-              firstWidth:  first.offsetWidth,
-              secondWidth: second.offsetWidth
-             };
-
-        document.onpointermove = onMouseMove;
-        document.onpointerup = () => {
-            document.onpointermove = document.onpointerup = null;
-            saveLayout()
-        }
-    }
-
-    function onMouseMove(e)
-    {
-        var delta = {x: e.clientX - md.e.clientX,
-                     y: e.clientY - md.e.clientY};
-
-        if (direction === "H" ) // Horizontal
-        {
-            // Prevent negative-sized elements
-            delta.x = Math.min(Math.max(delta.x, -md.firstWidth),
-                       md.secondWidth);
-
-            panelDragged = true
-            first.style.width = (md.firstWidth + delta.x) + "px";
-            second.style.width = (md.secondWidth - delta.x) + "px";
-        }
-        //if(element.getBoundingClientRect().left+window.scrollX<270){
-
-    }
-}
-dragElement( document.getElementById("separator"), "H" );
 
 // saveLayout keeps where the slider between the editor and the output is, for when the page loads again:
 // restoreLayout puts it there, in proportion to the window. The one between the files and the editor is
