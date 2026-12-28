@@ -565,7 +565,7 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   await t.wait(250)
   t.equal(said(), '', 'an agent waited')
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
-  t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person/)
+  t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /Keep your turn active/)
   t.stub(rounds.after, 'grace', -58500) // it is late soon after its last look, and not 2 minutes after its next one
   press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
@@ -586,21 +586,22 @@ test('a plan or a review that waits is not shown until the agent says how it com
   await gocoder.rounds.start('A round of a test')
   t.after(function () { return gocoder.rounds.end() })
   const plan = { files: ['a.js'], changes: 'Change a to b.' }
-  for (const wake of [undefined, '', '  ', 5]) {
+  for (const wake of ['', '  ', 5]) {
     const not = await gocoder.rounds.plan(Object.assign({}, plan, { wake: wake }))
     t.equal(not.error.kind, 'wake')
-    t.match(not.hint, /schedule a check of this round for yourself in 1 minute/)
+    t.match(not.hint, /Omit wake/)
   }
   t.equal(document.querySelector('#planPanel'), null, 'nothing is shown')
   t.ok((await gocoder.rounds.plan(Object.assign({ wake: 'Check my round' }, plan))).ok)
   t.ok(document.querySelector('#planPanel .agLate').hidden, 'nothing to say of it')
-  t.ok((await gocoder.rounds.plan(Object.assign({ wake: 'none' }, plan))).ok)
-  t.match(document.querySelector('#planPanel .agLate').textContent, /^This agent cannot come back by itself/)
+  t.ok((await gocoder.rounds.plan(plan)).ok)
+  t.equal(rounds.currentRound().wake, 'none')
+  t.ok(document.querySelector('#planPanel .agLate').hidden)
   press(document.querySelector('#planPanel .rvMain'))
-  t.equal((await gocoder.rounds.finish({ message: 'The message' })).error.kind, 'wake', 'before it writes or tests')
-  t.equal((await gocoder.rounds.review({ message: 'The message' })).error.kind, 'wake')
+  t.equal((await gocoder.rounds.finish({ message: 'The message', wake: '' })).error.kind, 'wake', 'before it writes or tests')
+  t.equal((await gocoder.rounds.review({ message: 'The message', wake: '' })).error.kind, 'wake')
   t.equal(document.querySelector('.rvBar'), null)
-  t.ok((await gocoder.rounds.review({ message: 'The message', wake: 'Check my round' })).ok)
+  t.ok((await gocoder.rounds.review({ message: 'The message' })).ok)
   t.ok(document.querySelector('.rvBar .agLate').hidden)
 })
 

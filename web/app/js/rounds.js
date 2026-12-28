@@ -309,17 +309,14 @@ const rounds = (function () {
     return { lookAgain: seconds, hint: 'Look again in ' + (seconds < 120 ? seconds + ' seconds' : seconds / 60 + ' minutes') + '.' }
   }
   // What an agent has to know before it stops waiting.
-  const NO_WAKE = ' A page cannot wake a chat, so do not end your turn to wait, and do not ask the person to tell you that they clicked: keep looking until there is an answer. Wait 20 to 30 seconds outside the browser, such as with a sleep in your own shell, as a call that waits keeps other chats out of the browser. Then look again with gocoder.rounds.answer({ wait: 200 }). If you have to stop, first schedule a check of it for yourself in 1 minute, and again each minute until there is an answer, and tell the person when you look again. When you are more than 2 minutes late, the person sees it.'
-  // An agent stopped waiting though its rules said not to, and the person's answer lay there for minutes (Doug 2026-12-25). So
-  // GoCoder asks for more than words: wakeOf refuses a plan or a review that would wait, until the agent says how it comes
-  // back, with wake. It gives null when all is well. The page cannot know whether that is true, so it also shows when the
-  // agent is late: due is when it has to look at the latest, and lateness how many milliseconds ago that was.
+  const NO_WAKE = ' Keep your turn active: do not end your turn to wait, and do not ask the person to tell you that they clicked. Wait outside the browser for the suggested interval, then check gocoder.rounds.answer({ wait: 200 }). Do not schedule developer chat reminders.'
+  // Older clients may still supply a wake name.
   const NONE = 'none'
-  const wakeOf = function (options) { return typeof options.wake === 'string' ? options.wake.trim().slice(0, 200) : '' }
+  const wakeOf = function (options) { return options.wake === undefined ? NONE : typeof options.wake === 'string' ? options.wake.trim().slice(0, 200) : '' }
   function noWake(name, options) {
     if (!after.strict || wakeOf(options)) return null
-    return { ok: false, error: { kind: 'wake', message: 'gocoder.rounds.' + name + ': give wake, how you come back if you stop. Nothing was shown or changed' },
-      hint: 'First schedule a check of this round for yourself in 1 minute, with what your app has for that, and give its name: wake: "Check my GoCoder round". Then call ' + name + ' again. If your app cannot schedule, give wake: "none": the person then reads that you cannot come back by yourself.' }
+    return { ok: false, error: { kind: 'wake', message: 'gocoder.rounds.' + name + ': invalid wake value' },
+      hint: 'Omit wake or supply a nonempty string.' }
   }
   const waits = function (round) { return !!round && (round.state === 'review' || round.state === 'working' && !!round.plan && round.plan.state === 'waiting') }
   function due(round) {
@@ -336,8 +333,7 @@ const rounds = (function () {
       const round = load().find(function (r) { return r.id === id })
       if (!round) return
       const late = waits(round) && lateness(round) > after.grace
-      const words = (late ? 'The agent is ' + minutes(lateness(round)) + ' late to look for your answer. Your answer is kept, but write something in its chat to wake it. ' : '') +
-        (round.wake === NONE ? 'This agent cannot come back by itself: if it stops, write in its chat.' : '')
+      const words = late ? 'The agent is ' + minutes(lateness(round)) + ' late to look for your answer. Your answer is kept. Write in its chat to resume.' : ''
       if (line.textContent !== words) line.textContent = words
       line.hidden = !words
     }

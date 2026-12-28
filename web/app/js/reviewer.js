@@ -505,7 +505,7 @@ const reviewer = (function () {
           result.ready = true
           result.event = 'review_ready'
           result.hint = project ? 'GoCoder has started all the tests of this project that it can run: review.test() gives their result.' : 'GoCoder has started the tests that touched() finds: review.test() gives their result. Pick more with run only when they leave out one that could notice a mistake.'
-          if (!begun(round)) step(round, 'It has the review, and starts to read.')
+          if (!begun(round)) step(round, 'Starting review.')
         }
       } else result.why = round ? 'the other chat is still working on it' : turn && turn.gone ? 'the tab of GoCoder with this round was closed: it goes on once GoCoder is opened again' : 'no round waits for a review'
       if (!result.ready && !result.running) Object.assign(result, rounds.lookAgain(last ? Math.max(last.started, last.ended || 0, last.sentBackAt || 0) : 0))
@@ -543,11 +543,11 @@ const reviewer = (function () {
       rounds.redraw()
       return { ok: true }
     }
-    if (op === 'read' || op === 'grep') step(round, op === 'read' ? 'It looks at ' + String(args.file).slice(0, 200) + '.' : 'It searches the code for "' + String(args.pattern).slice(0, 100) + '".')
+    if (op === 'read' || op === 'grep') step(round, op === 'read' ? 'Reading ' + String(args.file).slice(0, 200) + '.' : 'Searching for "' + String(args.pattern).slice(0, 100) + '".')
     if (op === 'read') return gocoder.projects.read(project || 'gocoder', String(args.file), args.options || {})
     if (op === 'grep') return gocoder.projects.grep(project || 'gocoder', String(args.pattern), args.options || {})
     if (op === 'uses') {
-      step(round, 'It asks the code what uses ' + String(args.name).slice(0, 100) + '.')
+      step(round, 'Finding uses of ' + String(args.name).slice(0, 100) + '.')
       return gocoder.code.uses(project || 'gocoder', String(args.name), args.options || {})
     }
     if (!round || round.state !== 'review') return fail('missing', 'no round waits for a review')
@@ -568,21 +568,21 @@ const reviewer = (function () {
         if (at !== true && from <= at) got.files.set(name, to >= diff.diff.length && !diff.truncated ? true : Math.max(at, to))
       })
       const whole = Array.from(got.files.values()).filter(function (at) { return at === true }).length
-      step(round, 'It reads the changes' + (args.file ? ' of ' + String(args.file).slice(0, 200) : '') + ': ' + whole + ' of ' + round.files.length + (round.files.length === 1 ? ' file' : ' files') + ' so far.')
+      step(round, 'Reading changes' + (args.file ? ' in ' + String(args.file).slice(0, 200) : '') + ' · ' + whole + (whole === 1 ? ' file read.' : ' files read.'))
       return result
     }
     if (op === 'touched') {
       if (project) return fail('input', 'touched is for GoCoder itself', 'review.uses("name") finds what uses a function that changed. review.test() runs all the tests.')
-      step(round, 'It asks the code what the change touches, and which tests reach that.')
+      step(round, 'Checking affected code and test coverage.')
       return await within(touched(now), 20000) || { ok: true, running: true, hint: 'Call review.touched() again.' }
     }
     if (op === 'test') {
       if (args.run !== undefined && !(Array.isArray(args.run) && args.run.every(function (name) { return typeof name === 'string' }))) return fail('input', 'run is a list of the names of tests')
       const pick = !project && (args.run || args.go) ? { run: args.run || [], go: !!args.go } : null
-      step(round, 'It has read the changes, and waits for the tests.')
+      step(round, 'Waiting for test results.')
       const result = await within(testsOf(now, pick, project), 20000)
       if (result && result.retry) return { ok: true, version: now, running: true, hint: result.problems.join('; ') + '. Retry review.test with the same options.' }
-      if (result) step(rounds.currentRound(), 'It has the results of the tests, and decides.')
+      if (result) step(rounds.currentRound(), 'Evaluating test results.')
       return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
     }
     if (op !== 'answer') return fail('input', 'there is no "' + op + '"')

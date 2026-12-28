@@ -214,7 +214,7 @@ function registerGoCoderTools(context) {
         project: project,
         files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Paths to change, relative to the repository root.' },
         changes: text('What will change in these files and why.'),
-        wake: text('Name of the scheduled check, or none if unavailable.'),
+          wake: text('Optional. Defaults to none. Existing wake names are accepted.'),
       }, required: ['files', 'changes'] },
       execute: function ({ files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ files, changes, project, wake }) },
     },
@@ -227,7 +227,7 @@ function registerGoCoderTools(context) {
     {
       name: 'review_round', title: 'Ask the person to review a round',
       description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
-      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('How you come back if you stop: the name of a check of this round that you have scheduled for yourself in 1 minute, or none when you cannot schedule.') }, required: ['wake'] },
+      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('Optional. Defaults to none. Existing wake names are accepted.') } },
       execute: function (input) { return gocoder.rounds.review(input) },
     },
     {
@@ -375,9 +375,9 @@ function registerGoCoderTools(context) {
           project: project,
           message: text('The commit message: a short first line, then why, if that helps.'),
           branch: text('The branch, such as gocoder/fix-tests, or another that the person named. It is made when it is not there.'),
-          wake: text('How you come back if you stop: the name of a check of this round that you have scheduled for yourself in 1 minute, or none when you cannot schedule.'),
+          wake: text('Optional. Defaults to none. Existing wake names are accepted.'),
         },
-        required: ['project', 'message', 'branch', 'wake'],
+        required: ['project', 'message', 'branch'],
       },
       execute: async function (input) {
         if (!(await gocoder.rounds.status()).round) await gocoder.rounds.start(input.message)

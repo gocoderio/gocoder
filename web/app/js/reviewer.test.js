@@ -228,14 +228,14 @@ test('the person sees how far the tests are', async function (t) {
   await t.until(function () { return go }, 3000, 'the tests start')
   const round = rounds.currentRound()
   testsNow = null
-  t.match(reviewer.words(round), /^It has read the changes, and waits for the tests\. The tests run\. \d+ s so far\.$/)
+  t.match(reviewer.words(round), /^Waiting for test results\. The tests run\. \d+ s so far\.$/)
   testsNow = { what: 'page', done: 120, total: 213 }
   t.match(reviewer.words(round), /The tests run: 120 of 213 page tests are done\./)
   testsNow = { what: 'Go' }
   t.match(reviewer.words(round), /now the Go tests run/)
   go()
   await run
-  t.match(reviewer.words(round), /^It has the results of the tests, and decides\. \d+ s so far\.$/)
+  t.match(reviewer.words(round), /^Evaluating test results\. \d+ s so far\.$/)
 })
 
 test('a second chat sends a round back with what is wrong, and after 3 times the person decides', async function (t) {
@@ -365,12 +365,13 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.ok(!document.querySelector('#roundNotices .start'))
   t.match(document.querySelector('#agentActivity ol').textContent, /Reviewer picked up the review/)
   await window.review.diff('a.js')
+  await window.review.diff('a.js') // A repeat read still counts once.
   await t.wait(1200)
-  t.match(box(), /It reads the changes of a\.js: 1 of 1 file/)
-  t.match(document.querySelector('#roundStrip').textContent, /^The reviewer is working: It reads the changes/)
+  t.match(box(), /Reading changes in a\.js · 1 file read/)
+  t.match(document.querySelector('#roundStrip').textContent, /^The reviewer is working: Reading changes/)
   const live = document.querySelector('#agentActivity .aaReviewer')
   t.ok(!live.hidden)
-  t.match(live.textContent, /Reviewer: It reads the changes of a\.js: 1 of 1 file/)
+  t.match(live.textContent, /Reviewer: Reading changes in a\.js · 1 file read/)
   t.equal(document.querySelectorAll('#agentActivity .aaReviewer').length, 1)
   t.ok(document.querySelector('#roundStrip button').hidden, 'there is nothing to take over')
   t.ok((await window.review.sendBack('The b should be a c.\nLook at line 1.')).ok)
