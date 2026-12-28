@@ -135,6 +135,20 @@ test('a call that is still running shows as running, not as failed', async funct
   t.equal(item.className, 'aaOk', 'only once')
 })
 
+test('Steps lists each edited path once per batch in first-seen order', async function (t) {
+  const name = 'jstest-steps-' + crypto.randomUUID()
+  await gocoder.projects.write(name, { 'z.txt': 'red', 'a.txt': 'one' })
+  t.after(function () { return gocoder.projects.remove(name) })
+  const result = await gocoder.projects.edit(name, [
+    { file: 'z.txt', old: 'red', new: 'blue' },
+    { file: 'a.txt', old: 'one', new: 'two' },
+    { file: 'z.txt', old: 'blue', new: 'green' },
+  ])
+  t.equal(result.edited.length, 3)
+  const row = document.querySelector('#agentActivity li').textContent
+  t.deepEqual(row.match(/[az]\.txt/g), ['z.txt', 'a.txt'])
+})
+
 test('the person sees the steps in plain words, and opens and closes them with a button', async function (t) {
   t.after(function () { return gocoder.rounds.end() })
   await gocoder.projects.write('jstest-none', { 'a.go': '', 'b/c.go': '' }).catch(function () {})

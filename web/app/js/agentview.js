@@ -257,7 +257,7 @@
     }
     if (Array.isArray(result.skipped) && result.skipped.length) parts.push('skipped ' + result.skipped.map(function (s) { return s.file || s.test }).join(', '))
     if (typeof result.fetched === 'number') parts.push(result.files + ' files, ' + result.fetched + ' fetched')
-    if (Array.isArray(result.edited)) parts.push('edited ' + result.edited.map(function (e) { return e.file }).filter(Boolean).join(', '))
+    if (Array.isArray(result.edited)) parts.push('edited ' + [...new Set(result.edited.map(function (e) { return e.file }).filter(Boolean))].join(', '))
     if (Array.isArray(result.files) && result.diff !== undefined) {
       parts.push(result.files.map(function (f) { return f.file + (f.added !== undefined ? ' +' + f.added + ' −' + f.removed : '') }).join(', ') || 'no changes')
     }
