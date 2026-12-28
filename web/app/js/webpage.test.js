@@ -371,8 +371,9 @@ test('what a page keeps outlasts a reload of GoCoder, in the session storage of 
 })
 
 test('the page that was open opens again after GoCoder reloads for a commit of its own', async function (t) {
+  immediatePageSignals(t)
   // A commit to GoCoder reloads the tab into the new build, which closed the page: Doug had to press Run (2026-12-16).
-  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\n'))
+  const project = await webProject(t, { 'index.html': '<p id="p">here</p>' })
   const dir = PROJECTS + '/' + project
   t.equal(webPage.reopen.open(), '', 'nothing to open when nothing was kept')
   await gocoder.web.show({ project: project })

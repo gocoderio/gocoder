@@ -1075,7 +1075,8 @@ const rounds = (function () {
       if (review) keepReview(round.id, review)
       const decision = bar.verdict ? { recommendation: bar.verdict } : {}
       if (made.checkpoint) {
-        result = { id: round.id, answer: 'checkpoint', checkpoint: made.checkpoint, committed: false, message: text }
+        result = { id: round.id, answer: 'checkpoint', checkpoint: made.checkpoint, committed: false, message: text,
+          hint: 'Start the next requested round now. GitHub is pushing in the background. Verify the remote commit separately.' }
         update(round.id, { state: 'checkpoint', checkpoint: made.checkpoint, ...decision })
       } else {
         result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
