@@ -276,6 +276,19 @@ func TestProgramGetsProxy(t *testing.T) {
 	}
 }
 
+type onStart struct {
+	text   string
+	action func()
+}
+
+func (s *onStart) Write(p []byte) (int, error) {
+	s.text += string(p)
+	if s.text == "start\n" {
+		s.action()
+	}
+	return len(p), nil
+}
+
 func TestStopRun(t *testing.T) {
 	sources := map[string]string{
 		"computes": "package main\n\nfunc main() {\n\tprintln(\"start\")\n\tfor {\n\t}\n}\n",
@@ -291,9 +304,8 @@ func TestStopRun(t *testing.T) {
 			if err := dfs.WriteFile(dir+"/main.go", []byte(source), 0o666); err != nil {
 				t.Fatal(err)
 			}
-			time.AfterFunc(700*time.Millisecond, func() { stopRun() })
 			began := time.Now()
-			_, errs := gorun(dir, "run", nil, time.Minute)
+			_, errs := gorunObserved(dir, "run", nil, 5*time.Second, "", "", &onStart{action: func() { go stopRun() }})
 			if want := "start\nProgram runtime error=[stopped]"; errs != want {
 				t.Errorf("errs=%q, want %q", errs, want)
 			}
@@ -340,7 +352,15 @@ func TestTourAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, errs := gorun(dir, "run", nil, runTimeout)
+			timeout := runTimeout
+			if lesson == "_03_flowcontrol/_04_forever" {
+				// The lesson intentionally never returns. Exercise cancellation without waiting for the interactive limit.
+				timeout = 100 * time.Millisecond
+			}
+			out, errs := gorun(dir, "run", nil, timeout)
+			if timeout != runTimeout && !strings.Contains(errs, "stopped after 100ms") {
+				t.Fatalf("expected the endless lesson to time out, got %q", errs)
+			}
 			if !regexp.MustCompile(string(pattern)).MatchString(out) {
 				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", answer, out, errs, pattern)
 			}

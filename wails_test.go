@@ -124,23 +124,48 @@ func TestLiftTimeLimit(t *testing.T) {
 		t.Error("no program runs")
 	}
 	t.Cleanup(func() { os.RemoveAll("home/src/fetchtest") })
-	writeFiles(t, map[string]string{"fetchtest/main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc main() {\n\ttime.Sleep(1500 * time.Millisecond)\n\tfmt.Println(\"done\")\n}\n"})
-	stop := make(chan struct{})
-	go func() {
-		for !liftTimeLimit() {
-			select {
-			case <-stop:
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
+	writeFiles(t, map[string]string{"fetchtest/main.go": `package main
+import ("fmt"; "os"; "runtime")
+func main() {
+	println("start")
+	for {
+		if _, err := os.Stat("ready"); err == nil {
+			fmt.Println("done")
+			return
 		}
-	}()
-	out, errOut := gorun("home/src/fetchtest", "main", nil, 700*time.Millisecond)
-	close(stop)
-	if out != "done\n" || errOut != "" {
+		runtime.Gosched()
+	}
+}
+`})
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := cwd + "/home/src/fetchtest/ready"
+	guard := time.AfterFunc(5*time.Second, func() { stopRun() })
+	out, errOut := gorunObserved("home/src/fetchtest", "main", nil, time.Second, "", "", &onStart{action: func() {
+		if !liftTimeLimit() {
+			t.Error("could not lift deadline")
+			return
+		}
+		stopMu.Lock()
+		active := currentLimit != nil && currentLimit.timer.Stop()
+		stopMu.Unlock()
+		if active {
+			t.Error("deadline still active after lift")
+		}
+		if err := os.WriteFile(ready, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+	}})
+	guard.Stop()
+	if out != "done\n" || errOut != "start\n" {
 		t.Errorf("got %q %q", out, errOut)
 	}
-	if _, errOut := gorun("home/src/fetchtest", "main", nil, 300*time.Millisecond); !strings.Contains(errOut, "stopped after 300ms") {
+	if err := os.Remove(ready); err != nil {
+		t.Fatal(err)
+	}
+	if _, errOut := gorun("home/src/fetchtest", "main", nil, 50*time.Millisecond); !strings.Contains(errOut, "stopped after 50ms") {
 		t.Errorf("without it: %q", errOut)
 	}
 }

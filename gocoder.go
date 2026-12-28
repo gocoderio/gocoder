@@ -213,6 +213,10 @@ func (t *runTiming) report() {
 // that a script runs, not the user: the folder that limitWrites is called with. The modules that
 // the user has changed are then left as they are too. With "" the program can write anywhere.
 func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Duration, input, own string) (myStdout, myStderr string) {
+	return gorunObserved(pathName, buttonName, userArgs, timeout, input, own, nil)
+}
+
+func gorunObserved(pathName, buttonName string, userArgs []string, timeout time.Duration, input, own string, observe io.Writer) (myStdout, myStderr string) {
 	printCaller()
 	runMu.Lock()
 	defer runMu.Unlock()
@@ -402,13 +406,17 @@ func gorunInput(pathName, buttonName string, userArgs []string, timeout time.Dur
 	showPreparing(packages)
 	defer showPreparing(0)
 	vm.OwnModule = ownModule(dir)
+	var programStderr io.Writer = stderr
+	if observe != nil {
+		programStderr = io.MultiWriter(stderr, observe)
+	}
 	program, err := vm.LoadContext(loadCtx, vm.Options{
 		// Loading from the top of GOPATH, not from the program's folder, makes yaegi find every
 		// package under home/src by its import path, whether or not a folder has a go.mod.
 		Dir:       goPath + "/src",
 		GoPath:    goPath,
 		Stdout:    programStdout,
-		Stderr:    stderr,
+		Stderr:    programStderr,
 		UseUnsafe: true,
 		Modes:     packageModes,
 		Exec:      vm.ExecMock, // packages that import os/exec load; nothing is run
