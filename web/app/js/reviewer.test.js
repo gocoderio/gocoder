@@ -368,10 +368,15 @@ test('the person sees what the second chat does, and gets a notice when it start
   await t.wait(1200)
   t.match(box(), /It reads the changes of a\.js: 1 of 1 file/)
   t.match(document.querySelector('#roundStrip').textContent, /^The reviewer is working: It reads the changes/)
+  const live = document.querySelector('#agentActivity .aaReviewer')
+  t.ok(!live.hidden)
+  t.match(live.textContent, /Reviewer: It reads the changes of a\.js: 1 of 1 file/)
+  t.equal(document.querySelectorAll('#agentActivity .aaReviewer').length, 1)
   t.ok(document.querySelector('#roundStrip button').hidden, 'there is nothing to take over')
   t.ok((await window.review.sendBack('The b should be a c.\nLook at line 1.')).ok)
   const notice = document.querySelector('#roundNotices').textContent
   t.match(notice, /sent this back.*Look at line 1/s)
+  t.ok(live.hidden && !live.querySelector('span').textContent)
   t.ok(!/has started/.test(notice), 'the newer notice takes the place of the start')
   t.match(document.title, /Sent back/)
   // Redrawing a saved notice restores its timeline row.

@@ -578,6 +578,15 @@ const rounds = (function () {
     showPlan()
     const round = current()
     const reviewing = !!round && round.state === 'review' && theirs === round.id // a second chat has it
+    const busy = reviewing && reviewer.busy(round)
+    const progress = reviewing ? reviewer.words(round) : ''
+    const live = document.querySelector('#agentActivity .aaReviewer')
+    if (live) {
+      live.hidden = !busy
+      const detail = live.querySelector('span')
+      const text = busy ? progress : ''
+      if (detail.textContent !== text) detail.textContent = text
+    }
     if (!round || round.state !== 'working' && !reviewing) {
       showMore('')
       if (strip) strip.remove()
@@ -613,7 +622,7 @@ const rounds = (function () {
     // Take over is there only once the person opened the whole story: it was in the way (Doug 2026-12-24).
     strip.querySelector('button').hidden = reviewing || !paused && !document.querySelector('#roundStripMore')
     strip.querySelector('span').textContent = reviewing
-      ? (reviewer.busy(round) ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + reviewer.words(round)
+      ? (busy ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + progress
       : paused
       ? 'You have the controls: the agent waits until you give them back.'
       : round.plan && round.plan.state === 'waiting' ? 'Your yes is needed: ' + round.goal

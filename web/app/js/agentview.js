@@ -28,6 +28,7 @@
     '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
     '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
     '#agentActivity .aaHead { display: flex; justify-content: space-between; padding: 4px 8px; font-weight: 600; border-bottom: 1px solid #eee }',
+    '#agentActivity .aaReviewer { padding: 5px 8px; border-bottom: 1px solid #eee; color: #54258a; background: #f6f1ff }',
     '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
     '#agentActivity li.aaCommit { border-left: 4px solid #188038 }',
     '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
@@ -111,7 +112,7 @@
       box.id = 'agentActivity'
       box.setAttribute('role', 'log')
       box.setAttribute('aria-label', 'What a script or AI agent is doing in GoCoder')
-      box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><ol></ol>'
+      box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><div class="aaReviewer" hidden><strong>Reviewer:</strong> <span></span></div><ol></ol>'
       box.querySelector('button').onclick = function () { closed = true; box.hidden = true }
       document.body.appendChild(box)
       const controls = document.querySelector('#controls')
