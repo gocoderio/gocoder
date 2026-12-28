@@ -31,6 +31,7 @@ async function openRound(t, file, more) {
   await gocoder.rounds.start('A round of a test')
   await gocoder.rounds.plan({ files: o.files, changes: 'Change a.' })
   press(document.querySelector('#planPanel .rvMain'))
+  if (o.beforeReview) await o.beforeReview()
   const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.', forPerson: o.forPerson })
   t.ok(shown.ok, JSON.stringify(shown.error))
   o.shown = shown
@@ -998,23 +999,31 @@ test('review recovery retries only missing checks on the same revision', async f
   t.deepEqual([pages, go], [3, 3], 'a fresh revision has no passes')
 })
 
-test('review recovery drops passing checks after a source edit', async function (t) {
+test('review reuses developer checks, runs only missing suites and invalidates edits', async function (t) {
   const run = reviewer.runTests
-  const o = await openRound(t, 'web/app/index.html')
   t.after(clearNotices)
-  reviewer.runTests = run
   let pages = 0, go = 0
-  t.stub(gocoder.self, 'jsTest', async function () { return { ok: true, passed: ++pages } })
+  t.stub(gocoder.self, 'jsTest', async function () { pages++; return { ok: true, passed: 1 } })
   t.stub(gocoder.self, 'goTest', async function () { go++; return { ok: true, tests: [{ result: 'pass' }] } })
+  const o = await openRound(t, 'web/app/index.html', { beforeReview: async function () {
+    reviewer.runTests = run
+    let tool
+    registerGoCoderTools({ registerTool(entry) { if (entry.name === 'test_round') tool = entry } })
+    t.ok((await tool.execute({})).ok)
+    t.deepEqual([pages, go], [1, 0], 'developer ran browser checks only')
+  } })
   await window.review.diff()
   t.ok((await window.review.test()).tests.ok)
+  t.deepEqual([pages, go], [1, 0], 'submission preserves developer checks')
   t.ok((await window.review.test({ go: true })).tests.ok)
-  t.deepEqual([pages, go], [1, 1])
+  t.deepEqual([pages, go], [1, 1], 'only Go was missing')
+  t.ok((await window.review.test({ go: true })).tests.ok)
+  t.deepEqual([pages, go], [1, 1], 'repeat review runs neither suite')
   o.version = 'v2'
   o.line = 'edited'
   await window.review.diff()
   t.ok((await window.review.test({ go: true })).tests.ok)
-  t.deepEqual([pages, go], [2, 2])
+  t.deepEqual([pages, go], [2, 2], 'edited source needs both suites again')
 })
 
 test('protected review recovers an interrupted check without returning the submission', async function (t) {
