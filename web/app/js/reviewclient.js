@@ -123,7 +123,7 @@ function reviewerTools(client) {
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
-  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). Retry after timedOut. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. Use timeout 20000 on concurrent hosts, short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
     const result = await r.wait(i)
     if (i.acknowledge !== true || !result.ok || !result.ready) return result
     const receipt = await r.ack(result.round.id, result.round.shownAt, i.includeDiff === true)

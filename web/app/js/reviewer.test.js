@@ -185,7 +185,10 @@ test('review_wait records receipt only for an explicit request and rejects stale
     return { ok: false, error: { kind: 'changed' } }
   } }
   const wait = reviewerTools(() => client).find(tool => tool.name === 'review_wait')
-  t.ok((await wait.execute({ acknowledge: true })).timedOut)
+  const options = { acknowledge: true, includeDiff: true }
+  t.ok((await wait.execute(options)).timedOut)
+  t.ok((await wait.execute(options)).timedOut)
+  t.equal(calls, 0, 'renewing an empty wait never acknowledges a review')
   result = { ok: true, ready: true, round: { id: 'example', shownAt: 42 } }
   t.ok((await wait.execute()).ready)
   t.equal(calls, 0)
@@ -200,7 +203,8 @@ test('review_ready reaches the client and requests an independent host wake', as
   t.equal(request.event, 'review_ready')
   t.equal(request.round, o.shown.id)
   t.ok(!JSON.stringify(request).includes(o.code))
-  for (let i = 0; !o.notifications.length && i < 50; i++) await t.wait(10)
+  await t.until(() => o.notifications.length, 1000, 'ready notification arrives')
+  t.ok(!(await window.review.status()).round.acknowledgedAt, 'a background notification is not pickup')
   t.deepEqual(o.notifications, [o.shown.id])
   t.equal(o.commits.length, 0)
   t.equal((await window.review.status()).round.id, o.shown.id)
@@ -1304,7 +1308,8 @@ test('after a commit the second chat goes on listening for 10 minutes', async fu
   t.ok((await window.review.approve('It does what the plan says.')).ok)
   const early = await window.review.next(30)
   t.equal(early.error.kind, 'early')
-  t.match(early.hint, /review\.wait\(\) every 20 to 60 seconds until then, and wait outside the browser/)
+  t.match(early.hint, /review_wait with acknowledge: true and includeDiff: true immediately after each timeout/)
+  t.match(reviewer.text(), /immediately repeat step 2 after each decision and empty timeout/)
   t.equal(reviewer.info().next, null, 'it has not gone')
   const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
   list[list.length - 1].ended -= 10 * 60000
