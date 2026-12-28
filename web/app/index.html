@@ -201,10 +201,10 @@
     }
     /* The links at the right of the page header */
     #head { position: relative; }
-@media (max-width: 950px) { #scriptLink { display: none } }
+
 #headLinks { position: absolute; right: 12px; top: 24px; font-size: 13px; line-height: 22px; white-space: nowrap; }
-    #scriptLink:hover { text-decoration: underline; }
-    #scriptLink { color: brown; text-decoration: none; }
+
+
     /* The file list: the folder and what can be done in it, then a row for each folder and file */
     #files { padding-right: 5px; position: relative; }
     #trashButton { position: absolute; width: 22px; height: 22px; padding: 3px; border: none; border-radius: 4px; background-color: #e2e2e2; color: #555; cursor: pointer; }
@@ -230,7 +230,7 @@
     #newFileForm input[type=text], #packageForm input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0; font-family: monospace; font-size: 12px; }
     #importStatus { color: #666; overflow-wrap: anywhere; }
     @media screen and (max-width: 700px) {
-      #scriptLink { display: none; } /* no room beside the logo */
+
     }
     .leftColumn { display: block; width: 100%; padding: 4px 6px 4px 20px; border: none; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 13px; line-height: 18px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
     .leftColumn[data-folder] { padding-left: 6px; }
@@ -519,7 +519,8 @@ ul {
 #fileTools { margin-left: auto; }
 #projectPicker { position:absolute; right:12px; bottom:4px; display:flex; align-items:center; gap:8px; max-width: max(145px, 100% - 315px); font:13px system-ui; }
 #repositoryLink { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#35634a; }
-#activeProject { max-width:min(180px,40vw); padding:2px 6px; border:1px solid #bbb; border-radius:6px; background:white; font:inherit; }
+#repoSearch, #activeProject { min-width:0; max-width:230px; padding:2px 6px; border:1px solid #bbb; border-radius:6px; background:white; font:inherit; }
+#repoSearch { width:225px }
 #roundButtons[hidden], body.noProject #agentActivity, body.noProject #roundsDrawer { display:none; }
 #roundButtons { display: flex; flex: none; align-items: center; }
 #roundButtons #stepsButton { order: -1; }
@@ -771,10 +772,8 @@ function lessonOpen(obj){
 <body style="overflow: clip;">
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
-      <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
-      <div id="headLinks">
-        <a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">Use from a script or AI</a>
-      </div>
+      <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><input type="search" id="repoSearch" aria-label="Search GitHub and GitLab or enter a repository URL" placeholder="GitHub or GitLab URL or search" list="repoMatches"><datalist id="repoMatches"></datalist><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
+      <div id="headLinks"></div>
       <div hidden><div id="roundActions"></div><div id="contributionHome">
         <button type="button" id="contributeButton" title="Prepare GoCoder for a public GitHub pull request">Contribute</button>
       </div></div>
@@ -1250,7 +1249,7 @@ async function downloadWASM(url) {
   })
   engineReady.then((lastOpen) => {
     engineStarted()
-    if (typeof webPage !== 'undefined' && !linkedRepo(location.hash)) webPage.reopen.open() // the page that was open before GoCoder's own reload
+
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
     document.querySelector('#testButton').disabled = false
@@ -1261,7 +1260,17 @@ async function downloadWASM(url) {
     downloadURL = location.hash.slice(1);
     // A refresh keeps the place in a module that the address names, or where the user went from there.
     const reloaded = performance.getEntriesByType('navigation').some(function (entry) { return entry.type === 'reload' })
-    if (linkData() !== '') {
+    const remote = repositoryAddress(location.hash.slice(1))
+    if (checkout.locked) {
+      if (location.hash) history.replaceState(history.state,'',location.pathname + location.search)
+      if (checkout.allows(checkout.name)) {
+        showCheckout(checkout.name, lastOpen?.path)
+        webPage.reopen.restore(checkout, location.hash)
+      }
+      else document.querySelector('#projectPicker').textContent = 'Checkout unavailable. Start a new chat.'
+    } else if (remote) {
+      chooseCheckout('',remote)
+    } else if (linkData() !== '') {
       openLink(linkData()).then(closeNavigation)
     } else if (downloadURL != '' && !(reloaded && lastOpen && lastOpen.address === location.hash)){
       const repo = linkedRepo(location.hash)
@@ -1282,7 +1291,7 @@ async function downloadWASM(url) {
       }
       if (repo) openLinkedRepo(repo, openGo)
       else openGo()
-    }else if (lastOpen) {
+    }else if (lastOpen && !trimSlashes(lastOpen.path || "").startsWith(PROJECTS + "/")) {
       openWithoutReadme(lastOpen.path, lastOpen.folder)
     }else{
       openWithoutReadme("home/src/github.com/gocoderio/tour/main.go") // the first visit

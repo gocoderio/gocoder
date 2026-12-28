@@ -400,6 +400,7 @@ function registerGoCoderTools(context) {
       // An agent is not told why a tool threw, so a mistake in its input is a result too.
       execute: async function (input, call) {
         try {
+          if (typeof checkout !== 'undefined' && checkout.locked && input?.project) checkout.requireProject(input.project)
           return await execute(input || {}, call && call.signal)
         } catch (err) {
           return { ok: false, error: { kind: 'input', message: err.message } }

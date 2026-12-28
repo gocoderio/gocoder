@@ -1,5 +1,53 @@
 // Tests of web/app/js/projectbar.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('repository picker displays the resolved branch before importing', async function(t) {
+  let calls = 0
+  const pending = chooseCheckout('',repositoryAddress('github.com/team/demo'),async url=>{
+    calls++
+    t.equal(url,'https://api.github.com/repos/team/demo')
+    return {ok:true,json:async()=>({default_branch:'next'})}
+  })
+  await t.until(()=>document.querySelector('dialog[open] strong')?.textContent === 'github.com/team/demo · next',3000,'branch is visible')
+  document.querySelector('dialog[open] button').click()
+  await pending
+  t.equal(calls,1)
+  t.ok(!checkout.locked)
+})
+
+test('confirmed project survives reload and rejects a different checkout or branch', function(t) {
+  const store = new MapStore()
+  let ref = 'test'
+  const identify = name => ({name, host:'github.com', repo:'example/demo', ref})
+  projectSession(store,identify).bind('demo')
+  const restored = projectSession(store,identify)
+  t.ok(restored.contains(PROJECTS + '/demo/main.go'))
+  t.ok(!restored.contains(PROJECTS + '/demo-other'))
+  t.ok(!restored.contains(PROJECTS + '/demo/../other'))
+  restored.destination('example/demo','test')
+  for (const action of [()=>restored.bind('other'),()=>restored.destination('example/demo','main'),()=>restored.destination('example/other','test')]) {
+    let blocked = false
+    try { action() } catch (_) { blocked = true }
+    t.ok(blocked)
+  }
+  ref = 'main'
+  t.ok(!restored.allows('demo'))
+  t.ok(!projectSession(new MapStore(),identify).locked)
+})
+test('project search accepts only supported hosts and pins GitLab downloads', async function(t) {
+  t.equal(repositoryAddress('https://gitlab.com/org/group/demo.git').repo,'org/group/demo')
+  for (const url of ['github.com/../x','https://user@github.com/x/y','gitlab.com.evil/x/y','github.com/a/b?token=x']) t.ok(!repositoryAddress(url))
+  const matches = await searchRepositories('demo',async url=>({ok:true,json:async()=>url.includes('gitlab.com') ? [{path_with_namespace:'org/demo'}] : {items:[{full_name:'team/demo'}]}}))
+  t.equal(matches.length,2)
+  const files = await gitlabFiles('org/demo','fixture', async (url,options)=>{
+    t.ok(url.startsWith('https://gitlab.com/api/v4/projects/org%2Fdemo') && !url.includes('fixture'))
+    t.equal(options.redirect,'error')
+    t.equal(options.headers.Authorization,'Bearer fixture')
+    if (url.includes('/tree?')) t.ok(url.includes('ref=abc'))
+    return {ok:true,json:async()=>url.includes('/tree?') ? [] : url.includes('/branches/') ? {commit:{id:'abc'}} : {path_with_namespace:'org/demo',default_branch:'main'}}
+  })
+  t.ok(!JSON.stringify(files).includes('fixture'))
+})
+
 test('project selection scopes activity and hides controls outside projects', async function (t) {
   const controls = document.querySelector('#roundButtons')
   const before = currentPath

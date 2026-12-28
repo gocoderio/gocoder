@@ -54,6 +54,7 @@ const deploys = (function () {
   }
 
   async function groupsNow() {
+    if (typeof checkout !== 'undefined' && checkout.locked && !checkout.allows(projectBar.active())) return []
     const list = []
     const el = document.querySelector('#fileName')
     const m = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(trimSlashes(el?.title || currentPath))

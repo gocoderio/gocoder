@@ -145,6 +145,186 @@ function showTests(dir, stdout) {
   return counts
 }
 
+function projectSession(store, identify) {
+  const key = 'gocoder.project.v1'
+  let saved
+  try { saved = JSON.parse(store.getItem(key) || 'null') } catch (_) { saved = {} }
+  function allows(name) {
+    if (!saved) return true
+    try { return !!name && name === saved.name && JSON.stringify(identify(name)) === JSON.stringify(saved) } catch (_) { return false }
+  }
+  function requireProject(name) {
+    if (!allows(name)) throw new Error('Start a new chat to use another checkout.')
+  }
+  function bind(name) {
+    requireProject(name)
+    const value = identify(name)
+    store.setItem(key, JSON.stringify(value))
+    saved = value
+  }
+  function contains(path) {
+    if (!saved) return true
+    const p = trimSlashes(path || '')
+    const root = PROJECTS + '/' + saved.name
+    return (p === root || p.startsWith(root + '/')) && !p.split('/').includes('..') && allows(saved.name)
+  }
+  function destination(repo, branch) {
+    if (!saved) return
+    requireProject(saved.name)
+    if (saved.host !== 'github.com' || saved.repo !== repo || saved.ref !== branch) throw new Error('Destination differs from the locked checkout.')
+  }
+  return { bind, allows, contains, requireProject, destination, get locked() { return !!saved }, get name() { return saved?.name } }
+}
+function checkoutIdentity(name) {
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) throw new Error('Invalid project name')
+  const dir = PROJECTS + '/' + name
+  if (!goIsdir(dir)) throw new Error('Missing checkout')
+  if (dir === SELF && isSelf(dir)) return {name, host:'github.com', repo:'gocoderio/gocoder', ref:'test'}
+  for (const [host, file] of [['github.com', REPO_META], ['gitlab.com', '.gocoder/gitlab.json']]) {
+    const path = '/' + dir + '/' + file
+    if (!easyfs.exists(path)) continue
+    const {repo, ref} = JSON.parse(easyfs.readTextFile(path))
+    if (!repositoryAddress(host + '/' + repo) || !ref) throw new Error('Invalid checkout metadata')
+    return {name, host, repo, ref}
+  }
+  return {name}
+}
+const checkout = projectSession(window === top ? {getItem:k=>sessionStorage.getItem(k), setItem:(k,v)=>sessionStorage.setItem(k,v)} : new MapStore(), checkoutIdentity)
+function MapStore() { this.getItem = k => this[k]; this.setItem = (k,v) => { this[k] = v } }
+function repositoryAddress(text) {
+  const m = /^(?:https:\/\/)?(github\.com|gitlab\.com)\/([\w.-]+(?:\/[\w.-]+)+)\/?$/i.exec(text.trim())
+  if (!m) return null
+  const host = m[1].toLowerCase(), repo = m[2].replace(/\.git$/i,'')
+  if (repo.split('/').some(s => !s || /^\.+$/.test(s)) || (host === 'github.com' && repo.split('/').length !== 2) || /\.zip$/i.test(repo)) return null
+  return {host,repo}
+}
+async function gitlabFiles(repo, token, request = fetch, confirmedRef) {
+  const api = 'https://gitlab.com/api/v4/projects/' + encodeURIComponent(repo)
+  const options = { credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', headers: token ? {Authorization:'Bearer ' + token} : {} }
+  async function get(path) {
+    const r = await request(api + path, options)
+    if (!r.ok) throw new Error('GitLab access failed (' + r.status + ')')
+    return r
+  }
+  const info = await (await get('')).json()
+  if (info.path_with_namespace !== repo || !info.default_branch) throw new Error('Check the GitLab project and branch.')
+  const ref = confirmedRef || info.default_branch
+  const rev = (await (await get('/repository/branches/' + encodeURIComponent(ref))).json()).commit.id
+  const list = [], files = Object.create(null)
+  for (let page=1; ;page++) {
+    const rows = await (await get('/repository/tree?recursive=true&per_page=100&page=' + page + '&ref=' + encodeURIComponent(rev))).json()
+    list.push(...rows.filter(f=>f.type === 'blob' && /^100(644|755)$/.test(f.mode)))
+    if (list.length > 150 || page > 10) throw new Error('Project too large')
+    if (rows.length < 100) break
+  }
+  let size = 0
+  async function download() {
+    while (list.length) {
+      const f = list.pop()
+      if (!isFilePath(f.path) || f.path.startsWith('.gocoder/') || !/^[a-f0-9]{40,64}$/.test(f.id)) throw new Error('Unsupported GitLab file')
+      const data = new Uint8Array(await (await get('/repository/blobs/' + f.id + '/raw')).arrayBuffer())
+      if ((size += data.length) > 10000000) throw new Error('Project exceeds 10 MB')
+      files[f.path] = data
+    }
+  }
+  await Promise.all(Array.from({length:6},download))
+  files['.gocoder/gitlab.json'] = JSON.stringify({repo,ref})
+  return files
+}
+async function searchRepositories(query, request = fetch) {
+  const q = encodeURIComponent(query)
+  const results = await Promise.allSettled(['https://api.github.com/search/repositories?per_page=6&q=' + q, 'https://gitlab.com/api/v4/projects?per_page=6&search=' + q].map(async url=>{
+    const r = await request(url,{credentials:'omit', redirect:'error', referrerPolicy:'no-referrer'})
+    if (!r.ok) throw new Error('Search failed')
+    const data = await r.json()
+    return Array.isArray(data) ? data.map(p=>'gitlab.com/' + p.path_with_namespace) : data.items.map(p=>'github.com/' + p.full_name)
+  }))
+  return results.flatMap(r=>r.value || []).filter(repositoryAddress)
+}
+function showCheckout(name, file) {
+  const state = checkoutIdentity(name)
+  const link = document.querySelector('#repositoryLink')
+  document.querySelector('#activeProject').hidden = document.querySelector('#repoSearch').hidden = true
+  const dir = PROJECTS + '/' + name
+  addressFolder = dir
+  pathOpen(file && checkout.contains(file) && easyfs.exists('/' + trimSlashes(file)) ? file : dir)
+  showFiles()
+  projectBar.selectPath(dir)
+  link.textContent = state.repo ? state.host + '/' + state.repo + ' · ' + state.ref : name
+  if (state.repo) link.href = 'https://' + state.host + '/' + state.repo
+  link.title = 'Start a new chat to change projects.'
+}
+let selectingProject = false
+async function resolveCheckout(remote, request = fetch) {
+  const {host,repo} = remote
+  const url = host === 'github.com' ? 'https://api.github.com/repos/' + repo : 'https://gitlab.com/api/v4/projects/' + encodeURIComponent(repo)
+  const response = await request(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})
+  const ref = response.ok && (await response.json()).default_branch
+  return {host,repo,ref:ref || ''}
+}
+async function chooseCheckout(name, remote, request = fetch) {
+  if (checkout.locked || selectingProject) return
+  selectingProject = true
+  const pick = document.querySelector('#activeProject'), field = document.querySelector('#repoSearch')
+  const hash = location.hash
+  try {
+    const state = remote ? await resolveCheckout(remote,request) : checkoutIdentity(name)
+    if (location.hash !== hash) return
+    const label = state.repo ? state.host + '/' + state.repo + (state.ref ? ' · ' + state.ref : '') : name
+    const dialog = document.createElement('dialog')
+    dialog.innerHTML = '<form method="dialog"><h2>Do you trust this project?</h2><strong></strong><p>Use this project for this session. Start a new chat to switch projects.</p><button autofocus>Cancel</button> <button value="open">Trust and open</button></form>'
+    dialog.querySelector('strong').textContent = label
+    if (remote) {
+      field.value = state.host + '/' + state.repo
+      if (!state.ref) dialog.querySelector('button').insertAdjacentHTML('beforebegin','<label>Branch <input name="branch" placeholder="Enter the exact branch" required></label><br>')
+      dialog.querySelector('button').formNoValidate = true
+      dialog.querySelector('p').append(' Web projects run in a sandbox and may contact other sites.')
+      if (state.host === 'gitlab.com') dialog.querySelector('button').insertAdjacentHTML('beforebegin','<label>Private GitLab project <input type="password" autocomplete="off" placeholder="Optional read token"></label><br>')
+    }
+    document.body.append(dialog)
+    await new Promise(resolve=>{dialog.onclose=resolve; dialog.showModal()})
+    dialog.remove()
+    if (dialog.returnValue !== 'open' || location.hash !== hash) return
+    if (remote) {
+      state.ref ||= dialog.querySelector('[name=branch]').value.trim()
+      if (!state.ref) return
+      name = 'repo-' + state.repo.split('/').pop().toLowerCase().replace(/[^a-z0-9_-]/g,'-').slice(0,36) + '-' + crypto.randomUUID().slice(0,8)
+      if (state.host === 'github.com') {
+        const result = await gocoder.repo.open(state.repo,{project:name,ref:state.ref})
+        if (!result.ok) throw new Error(result.error?.message || 'GitHub access failed')
+      } else {
+        const files = await gitlabFiles(state.repo, dialog.querySelector('input[type=password]').value, request, state.ref)
+        if (location.hash !== hash || easyfs.exists('/'+projectFolder(name))) return
+        writeProject(makeProject(name), files)
+        fileStore.changed()
+      }
+      if (location.hash !== hash) return
+      const actual = checkoutIdentity(name)
+      if (actual.ref !== state.ref || actual.host !== state.host || actual.repo.toLowerCase() !== state.repo.toLowerCase()) throw new Error('Repository changed')
+    } else if (JSON.stringify(checkoutIdentity(name)) !== JSON.stringify(state)) throw new Error('Checkout changed')
+    checkout.bind(name)
+    const dir = PROJECTS + '/' + name
+    const has = f => easyfs.exists('/' + dir + '/' + f)
+    const web = remote && !has('go.mod') && !has('main.go')
+    const script = web && ['index.js','main.js','app.js','index.mjs','main.mjs'].find(has)
+    if (script && !has('index.html')) writeProject(dir, {'index.html':'<!doctype html><body><script type="module" src="./' + script + '"></script>'})
+    showCheckout(name, web && has('index.html') ? dir + '/index.html' : '')
+    if (web && has('index.html')) await webPage.run(dir)
+  } catch (err) { field.setCustomValidity(err.message); field.reportValidity() }
+  finally {
+    if (remote && hash && location.hash === hash) history.replaceState(history.state,'',location.pathname + location.search)
+    if (!checkout.locked) pick.value = ''
+    selectingProject = false
+  }
+}
+window.addEventListener('hashchange', event=>{
+  const remote = repositoryAddress(location.hash.slice(1))
+  if (!checkout.locked && !remote) return
+  event.stopImmediatePropagation()
+  if (checkout.locked) history.replaceState(history.state,'',location.pathname + location.search)
+  else engineFirstReady.then(()=>chooseCheckout('',remote))
+}, true)
+
 const projectBar = (function () {
   let bar = null
   let shown = '' // the project that the bar is about, and what it showed
@@ -191,6 +371,7 @@ const projectBar = (function () {
 
   let active = ''
   function selectPath(path) {
+    if (!checkout.contains(path) || (checkout.locked && active === checkout.name)) return
     const name = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(trimSlashes(path || ''))?.[1] || ''
     const pick = document.querySelector('#activeProject')
     if (!pick) return
@@ -223,12 +404,22 @@ const projectBar = (function () {
     }
     pick.addEventListener('focus', populate)
     pick.addEventListener('pointerdown', function () { if (document.activeElement === pick) populate() })
-    pick.onchange = function () {
-      const dir = pick.value ? PROJECTS + '/' + pick.value : PROJECTS
-      if (!easyfs.exists('/' + dir)) { populate(); return }
-      pathOpen(dir)
-      showFiles()
+    pick.onchange = () => { if (pick.value) chooseCheckout(pick.value) }
+    const field = document.querySelector('#repoSearch')
+    field.oninput = () => field.setCustomValidity('')
+    field.onkeydown = async event => {
+      if (event.key !== 'Enter' || checkout.locked) return
+      event.preventDefault()
+      const query = field.value.trim(), remote = repositoryAddress(query)
+      if (remote) return chooseCheckout('',remote)
+      if (!query || /[:/@?#]/.test(query)) { field.setCustomValidity('Enter a GitHub or GitLab URL or a project name.'); field.reportValidity(); return }
+      const matches = await searchRepositories(query)
+      if (field.value.trim() !== query || checkout.locked) return
+      document.querySelector('#repoMatches').replaceChildren(...matches.map(m=>new Option(m,m)))
+      if (matches.length) field.showPicker?.()
+      else { field.setCustomValidity('No matches. Try the repository URL.'); field.reportValidity() }
     }
+    if (typeof engineFirstReady !== 'undefined') engineFirstReady.then(populate)
     selectPath(currentPath)
   })
 

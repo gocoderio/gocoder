@@ -649,6 +649,7 @@ const rounds = (function () {
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
+    body.insertAdjacentHTML('beforeend', '<a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">AI instructions</a>')
     // rules: start
     if (typeof phonePairing === 'function' && window.top === window) {
       phonePanel ||= phonePairing(() => phoneView(true))
@@ -1542,6 +1543,7 @@ const rounds = (function () {
         // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
         // Reuse the person's approval only within this round and its approved scope.
         plan: async function (options) {
+          if (typeof checkout !== 'undefined') checkout.requireProject(options?.project || 'gocoder')
           options = options || {}
           const round = current()
           if (!round || round.state !== 'working') return { ok: false, error: { kind: 'missing', message: 'there is no round at work', hint: 'gocoder.rounds.start(goal) starts one.' } }
@@ -1586,6 +1588,7 @@ const rounds = (function () {
         // review shows the round's changes to the person with their three answers. For a project
         // from GitHub, give project and branch; without project it is GoCoder itself, on test.
         review: async function (options) {
+          if (typeof checkout !== 'undefined') checkout.requireProject(options?.project || 'gocoder')
           options = options || {}
           heard()
           const round = current()

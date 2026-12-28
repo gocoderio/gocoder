@@ -424,6 +424,7 @@ function rulesFilesOf(names) {
 }
 
 function projectFolder(name) {
+  if (typeof checkout !== 'undefined') checkout.requireProject(name)
   if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
     throw new ApiError('input', JSON.stringify(name) + ' is not a name for a project',
       'Use 1 to 64 of the characters a-z, 0-9, - and _, starting with a letter or a digit, such as "word-count".')

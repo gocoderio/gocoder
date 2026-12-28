@@ -1512,10 +1512,14 @@ const webPage = (function () {
     remember: function () {
       try { if (panel) sessionStorage.setItem(REOPEN, panel.dataset.dir); else sessionStorage.removeItem(REOPEN) } catch (err) {}
     },
-    open: function () {
+    restore: function (session, hash) {
+      if (!session.locked || hash) return ''
+      return this.open(session)
+    },
+    open: function (session = checkout) {
       let dir = null
       try { dir = sessionStorage.getItem(REOPEN); sessionStorage.removeItem(REOPEN) } catch (err) {}
-      if (!dir || wailsAppOf(dir) || !easyfs.exists('/' + dir + '/index.html')) return '' // the program of a Wails app has ended
+      if (!dir || !session.contains(dir) || wailsAppOf(dir) || !easyfs.exists('/' + dir + '/index.html')) return '' // the program of a Wails app has ended
       runPage(dir)
       return dir
     },

@@ -515,6 +515,7 @@ function repoApi() {
       }
       const name = options.project || repo.split('/')[1].toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 64) || 'repo'
       const dir = projectFolder(name)
+      if (typeof checkout !== 'undefined' && checkout.locked) checkout.destination(repo, options.ref)
       const there = easyfs.exists('/' + dir)
       if (there) {
         ownProject(name)
@@ -714,6 +715,7 @@ function repoApi() {
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted)) // as the files are now, before the commit
       const began = performance.now()
+      if (typeof checkout !== 'undefined') checkout.destination(c.meta.repo, branch)
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit }, COMMIT_WAIT)
       // The project now has what is on GitHub: later changes are counted from here.
       const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base), local: Object.assign({}, c.meta.local) })
@@ -834,6 +836,7 @@ async function commitSelf(options) {
     else put[file] = files[file]
     shas[file] = base[file] === undefined ? null : await blobSha(new TextEncoder().encode(base[file]))
   }
+  if (typeof checkout !== 'undefined') checkout.destination('gocoderio/gocoder', 'test')
   const made = await github('commit', { repo: 'gocoderio/gocoder', branch: 'test', message: options.message, files: put, deletes: deletes, base: shas }, COMMIT_WAIT)
   // What is committed is now what changes are counted from.
   const now = Object.assign({}, base, put)

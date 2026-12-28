@@ -101,6 +101,7 @@ function showReadmeOfRun() {
 }
 
 function pathOpen(filepath,focusName,openRightSide){
+    if (typeof checkout !== 'undefined' && !checkout.contains(filepath)) return
     debugLog("FUNC pathOpen(",filepath,",",focusName,",",openRightSide,")")
     fileStore.saveEditor() //or what the user typed would be lost
     fileStore.changed()
@@ -349,6 +350,7 @@ function toggleEditor(file){
 }
 //should be a file, not just the path
 function openInEditor(filepath){
+    if (typeof checkout !== 'undefined' && !checkout.contains(filepath)) return
     fileStore.saveEditor()
     filepath=trimSlashes(filepath) //always remove leading and trailing slashes
     if (goIsdir(filepath)){
@@ -423,6 +425,7 @@ function getPath(fileName){
 //focusName is the name of the file or folder we last visited, path is where we want to go in the horizontal navigation/filelist
 //at the end we set the currentPath to match the path at the top navigation
 function makeFileNavigation(path,focusName){
+    if (typeof checkout !== 'undefined' && !checkout.contains(path)) return
     fileName=document.querySelector('#fileName').getAttribute('title')
     
     var fileNamePath=fileName //first assume the path is a directory, so we don't need to strip the filename off
