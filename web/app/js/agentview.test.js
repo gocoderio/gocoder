@@ -147,6 +147,14 @@ test('Steps lists each edited path once per batch in first-seen order', async fu
   t.equal(result.edited.length, 3)
   const row = document.querySelector('#agentActivity li').textContent
   t.deepEqual(row.match(/[az]\.txt/g), ['z.txt', 'a.txt'])
+  const next = await gocoder.projects.edit(name, [
+    { file: 'z.txt', old: 'green', new: 'gold' },
+    { file: 'z.txt', old: 'gold', new: 'red' },
+  ])
+  t.equal(next.edited.length, 2)
+  const [latest, previous] = document.querySelectorAll('#agentActivity li')
+  t.deepEqual(latest.textContent.match(/[az][.]txt/g), ['z.txt'])
+  t.deepEqual(previous.textContent.match(/[az][.]txt/g), ['z.txt', 'a.txt'])
 })
 
 test('the person sees the steps in plain words, and opens and closes them with a button', async function (t) {
