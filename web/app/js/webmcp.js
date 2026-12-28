@@ -219,6 +219,12 @@ function registerGoCoderTools(context) {
       execute: function ({ files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ files, changes, project, wake }) },
     },
     {
+      name: 'test_round', title: 'Run the approved round’s tests',
+      description: 'Run the reviewer-selected tests for the approved working plan. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
+      inputSchema: { type: 'object', properties: { wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
+      execute: function (input) { return gocoder.rounds.test(input) },
+    },
+    {
       name: 'review_round', title: 'Ask the person to review a round',
       description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
       inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('How you come back if you stop: the name of a check of this round that you have scheduled for yourself in 1 minute, or none when you cannot schedule.') }, required: ['wake'] },

@@ -361,7 +361,7 @@ const reviewer = (function () {
   }
   // testsOf gives the result of the tests for the changes now, and starts them when there is none yet, or when the
   // second chat picks others. Those wait until the ones that run are done.
-  let checks
+  let checks, pendingTest
   function testsOf(now, pick, project) {
     project = project || ''
     const submitted = rounds.currentRound()
@@ -755,8 +755,24 @@ const reviewer = (function () {
     notifyReady: notifyReady, panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, signed: signed, verdict: (round, version) => signed(round, version) ? signoff.verdict : null, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.
-    tests: async function (project) {
-      return testsOf(await self.version(project), null, project)
+    tests: async function (project, wait) {
+      const round = rounds.currentRound()
+      const version = await self.version(project)
+      if (wait === undefined) return testsOf(version, null, project)
+      if (rounds.currentRound()?.id !== round?.id) return { ok: false, problems: ['The round changed.'] }
+      // A failed check can finish between polls. Deliver it once before starting a retry.
+      const old = pendingTest
+      const job = old && old.owner === checks && old.id === round.id && old.version === version && old.project === project
+        ? old : { id: round.id, version, project, promise: testsOf(version, null, project), owner: checks }
+      pendingTest = job
+      try {
+        const result = await within(job.promise, wait)
+        if (result && pendingTest === job) pendingTest = null
+        return result
+      } catch (err) {
+        if (pendingTest === job) pendingTest = null
+        throw err
+      }
     },
     // info is what gocoder.rounds.status says: never the code.
     info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, app: !!link,

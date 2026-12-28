@@ -1616,6 +1616,19 @@ const rounds = (function () {
           }
           return result
         },
+        test: async function ({ wait = 5000 } = {}) {
+          const blocked = rounds.gate('test_round')
+          if (blocked) return blocked
+          if (!Number.isInteger(wait) || wait < 0 || wait > 20000) return { ok: false, error: { kind: 'input', message: 'wait must be 0 to 20000 milliseconds' } }
+          const round = current()
+          const approved = r => r?.state === 'working' && r.plan?.state === 'approved' && !r.plan.small && !r.plan.ahead
+          if (!approved(round)) return { ok: false, error: { kind: 'plan', message: 'An approved working plan is required.' } }
+          const tests = await reviewer.tests(round.plan.project || '', wait)
+          const still = current()
+          if (paused || !approved(still) || still.id !== round.id || still.plan.at !== round.plan.at || still.plan.project !== round.plan.project) return { ok: false, error: { kind: 'changed', message: 'The active plan changed.' } }
+          if (!tests || tests.retry) return { ok: false, running: true, hint: 'Call test_round again for the result.' }
+          return { ok: tests.ok, running: false, tests: tests }
+        },
         // finish does the last steps of a round in one call: it writes the changes, runs the tests and the type check,
         // and opens the review when all pass (Doug 2026-12-24). It approves nothing: the plan has its yes before, and the
         // review waits for its answer as always. It goes on after options.wait: finish({ wait }) then gives its result.

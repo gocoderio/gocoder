@@ -107,6 +107,50 @@ test('an expired GitHub sign-in leaves one link and keeps the review open', asyn
   t.equal((await gocoder.rounds.status()).round.state, 'review')
 })
 
+test('test_round shares checks, invalidates edits and delivers a pending failure once', async function (t) {
+  let tool
+  registerGoCoderTools({ registerTool: function (entry) { if (entry.name === 'test_round') tool = entry } })
+  t.ok(tool)
+  t.stub(rounds.after, 'chime', function () {})
+  await gocoder.rounds.start('Check test_round')
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.rounds.plan({ files: ['web/app/index.html'], changes: 'Test the tool.', wake: 'none' })
+  t.equal((await tool.execute({})).error.kind, 'plan')
+  press(document.querySelector('#planPanel .rvMain'))
+  const saved = localStorage.getItem('gocoder.rounds')
+  try {
+    for (const flag of ['small', 'ahead']) {
+      const list = JSON.parse(saved)
+      list.find(r => r.id === rounds.currentRound().id).plan[flag] = true
+      localStorage.setItem('gocoder.rounds', JSON.stringify(list))
+      t.equal((await tool.execute({})).error.kind, 'plan')
+    }
+  } finally { localStorage.setItem('gocoder.rounds', saved) }
+  let version = 'first', runs = 0, finish
+  t.stub(reviewer, 'version', async function () { return version })
+  t.stub(gocoder.self, 'diff', async function () { return { ok: true, files: [{ file: 'web/app/index.html' }], version, rules: [] } })
+  t.stub(reviewer, 'runTests', async function () {
+    runs++
+    if (runs === 2) return new Promise(function (resolve) { finish = resolve })
+    if (runs === 3) throw new Error('interrupted')
+    return { ok: true, page: 3, go: 0, problems: [] }
+  })
+  t.ok((await tool.execute({})).ok)
+  t.ok((await tool.execute({})).ok)
+  t.equal(runs, 1)
+  version = 'second'
+  t.ok((await tool.execute({ wait: 0 })).running)
+  t.ok((await tool.execute({ wait: 0 })).running)
+  finish({ ok: false, problems: ['failed'] })
+  await new Promise(function (resolve) { setTimeout(resolve, 0) })
+  t.deepEqual((await tool.execute({})).tests.problems, ['failed'])
+  t.equal(runs, 2)
+  t.ok((await tool.execute({})).running)
+  t.ok((await tool.execute({})).ok)
+  t.equal(runs, 4)
+  t.equal(rounds.currentRound().state, 'working')
+})
+
 test('a plan waits for the person: Approve plan answers the agent, and Send back says what to change', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   await gocoder.rounds.start('A round of a test')
