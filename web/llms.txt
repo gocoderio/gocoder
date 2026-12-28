@@ -337,6 +337,8 @@ when supported. Use 3000 ms on shared hosts, 0 for one check. Renew after timedO
 For JavaScript use await review.wait({timeout: 3000}). When ready without acknowledgedAt, call
 review_ack({round: round.id, shownAt: round.shownAt}) or await review.ack(round.id, round.shownAt).
 Repeated receipts return the same acknowledgedAt. Receipt never approves or removes work.
+Verify authority before waiting. On pickup, fetch the full diff and matching checks
+together when safe. Review independently and recheck the revision before deciding.
 On interruption, resume with review_wait. The editor stores pending reviews with their
 receipts in browser storage. Keep the owning editor available. Resubmission clears the
 receipt and changes shownAt. Check the current revision again on errors.
