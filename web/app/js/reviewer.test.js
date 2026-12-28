@@ -129,6 +129,28 @@ test('browser-only review_wait receives a live resubmission without host messagi
   t.equal(o.commits.length, 0)
 })
 
+test('review pickup includes only current evidence and never decides', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const pick = () => wait.execute({ acknowledge: true, includeDiff: true })
+  const first = await pick()
+  t.ok(first.ready && first.round.acknowledgedAt && !first.tests)
+  t.match(first.changes.diff, /\+b/)
+  t.equal(first.changes.version, o.version)
+  t.ok((await window.review.test()).tests.ok)
+  const next = await pick()
+  t.ok(next.tests.ok)
+  t.equal(o.ran, 1)
+  o.version = 'v2'
+  o.line = 'changed'
+  const edited = await pick()
+  t.ok(!edited.tests)
+  t.match(edited.changes.diff, /\+changed/)
+  t.ok(!(await wait.execute({ acknowledge: true })).changes)
+  t.ok((await window.review.sendBack('Please correct the changed line.')).ok)
+  t.equal(o.commits.length, 0)
+})
+
 test('review_wait records receipt only for an explicit request and rejects stale delivery', async function (t) {
   let result = { ok: true, timedOut: true }, calls = 0
   const client = { wait: async () => result, ack: async (id, shownAt) => {
@@ -142,7 +164,7 @@ test('review_wait records receipt only for an explicit request and rejects stale
   result = { ok: true, ready: true, round: { id: 'example', shownAt: 42 } }
   t.ok((await wait.execute()).ready)
   t.equal(calls, 0)
-  t.equal((await wait.execute({ acknowledge: true })).error.kind, 'changed')
+  t.equal((await wait.execute({ acknowledge: true, includeDiff: true })).error.kind, 'changed')
   t.equal(calls, 1)
 })
 

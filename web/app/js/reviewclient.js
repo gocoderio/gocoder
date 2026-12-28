@@ -62,7 +62,7 @@ function reviewClient(code, name, onReady) {
   }
   window.review = {
     status: function () { return ask('status') },
-    ack: function (round, shownAt) { return ask('ack', { round, shownAt }) },
+    ack: function (round, shownAt, includeDiff) { return ask('ack', { round, shownAt, includeDiff: includeDiff === true }) },
     // Keep numeric calls short for hosts that serialize browser access.
     wait: async function (options = {}) {
       const legacy = typeof options === 'number'
@@ -123,12 +123,12 @@ function reviewerTools(client) {
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
-  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). Retry after timedOut. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' } }, [], async (r, i) => {
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). Retry after timedOut. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
     const result = await r.wait(i)
     if (i.acknowledge !== true || !result.ok || !result.ready) return result
-    const receipt = await r.ack(result.round.id, result.round.shownAt)
+    const receipt = await r.ack(result.round.id, result.round.shownAt, i.includeDiff === true)
     if (!receipt.ok) return receipt
-    return { ...result, round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
+    return { ...result, ...(receipt.changes ? { changes: receipt.changes, tests: receipt.tests } : {}), round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
   })
   add('ack', 'Record receipt only. Use round.id and round.shownAt from a ready result. This does not approve or remove the review.', { round: str, shownAt: num }, ['round', 'shownAt'], (r, i) => r.ack(i.round, i.shownAt))
   add('diff', 'List changes. Read each full diff, passing its next offset as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
