@@ -1152,14 +1152,36 @@ for (const first of ['page', 'Go']) {
     await window.review.diff()
     const pending = window.review.test({ go: true })
     await t.until(() => release.page && release.Go, 3000, 'both suites start')
+    t.match(document.querySelector('#output').textContent, /Browser \+ Go tests running/)
     release[first]()
     await Promise.resolve()
     const text = reviewer.words(rounds.currentRound())
     release[first === 'page' ? 'Go' : 'page']()
     t.ok((await pending).tests.ok)
     t.match(text, /checking browser and Go results/)
+    t.match(document.querySelector('#output').textContent, /Tests passed · 1 browser, 1 Go/)
   })
 }
+
+test('round console distinguishes empty, failed, and busy runs', async function (t) {
+  const output = document.querySelector('#output')
+  const busy = output.getAttribute('aria-busy')
+  t.after(() => output.setAttribute('aria-busy', busy))
+  output.setAttribute('aria-busy', 'false')
+  let page = { ok: true, passed: 0 }
+  t.stub(gocoder.self, 'jsTest', async () => page)
+  const run = () => reviewer.runTests({ only: null, go: false })
+  await run()
+  t.match(output.textContent, /No tests ran/)
+  page = { ok: false, passed: 2, failed: [{ name: 'fixture', message: 'expected' }] }
+  await run()
+  t.match(output.textContent, /Tests failed · 2 browser, 1 failed, 0 skipped/)
+  output.setAttribute('aria-busy', 'true')
+  const before = output.textContent
+  page = { ok: true, passed: 1 }
+  await run()
+  t.equal(output.textContent, before)
+})
 
 test('review starts both suites together and keeps only passing checks', async function (t) {
   let pages = 0, go = 0, overlap = false

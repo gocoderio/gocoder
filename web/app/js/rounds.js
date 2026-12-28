@@ -144,7 +144,10 @@ const rounds = (function () {
     '#roundsDrawer { position: fixed; top: 100px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
-    '#roundActions { padding: 8px 2px; border-bottom: 1px solid #ddd }',
+    '#roundActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid #ddd }',
+    '#roundActions #scriptLink, #roundActions button { color:#245898; font:inherit; background:none; border:0; padding:0; text-decoration:none; cursor:pointer }',
+    '#roundActions :is(a,button):hover { text-decoration:underline } #roundActions [role=status]:empty { display:none }',
+    '#roundActions iframe, #roundActions [role=status] { flex:0 0 100%; border:0 } #roundActions iframe { height:340px; width:100% }',
     '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
     '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
     '#roundsDrawer .rdCard.working { border-left-color: #1a73e8 } #roundsDrawer .rdCard.review { border-left-color: #f9ab00 }',
@@ -652,18 +655,16 @@ const rounds = (function () {
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
     const actions = drawer.querySelector('#roundActions')
-    if (actions) {
-      const rules = projectBar.rulesForSelection()
-      actions.replaceChildren(...(rules ? [rules] : []))
-      actions.hidden = !rules
+    if (actions && !actions.firstChild) {
+      actions.hidden = false
+      actions.insertAdjacentHTML('beforeend', '<a id="scriptLink" href="../llms.txt" target="_blank" rel="noopener">AI instructions</a>')
+      // rules: start
+      if (typeof phonePairing === 'function' && window.top === window) {
+        phonePanel ||= phonePairing(() => phoneView(true))
+        phonePanel(actions)
+      }
+      // rules: end
     }
-    body.insertAdjacentHTML('beforeend', '<a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">AI instructions</a>')
-    // rules: start
-    if (typeof phonePairing === 'function' && window.top === window) {
-      phonePanel ||= phonePairing(() => phoneView(true))
-      phonePanel(body, showDrawer)
-    }
-    // rules: end
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
     else body.appendChild(soundButton())
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
@@ -676,11 +677,7 @@ const rounds = (function () {
     pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
     names.forEach(function (name) { pick.appendChild(Object.assign(element('option', name), { value: name })) })
     pick.value = only
-    // The way out of a build that turns out bad: see buildNotice in self.js.
-    if (IN_PREVIEW && globalThis.gocoderUsesRealFiles) {
-      const back = body.appendChild(element('p', 'This tab runs a GoCoder with changes that may not be live yet. ', 'rdMeta'))
-      back.appendChild(Object.assign(element('a', 'Go to the live version'), { href: '/app/' }))
-    }
+
     list.slice().reverse().filter(function (round) { return only === '' || repositoryOf(round) === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''

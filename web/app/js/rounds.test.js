@@ -14,6 +14,26 @@ function press(button) {
   ;(clicksOf.get(button) || []).forEach(function (fn) { fn.call(button, { isTrusted: true }) })
 }
 
+test('phone pairing stays inline and fails closed without a trusted response', function (t) {
+  const row = document.createElement('div')
+  let expire, sessions = 0
+  t.stub(window, 'setTimeout', fn => { expire = fn; return 0 })
+  const mount = phonePairing(() => { sessions++; throw new Error('unexpected session') })
+  mount(row)
+  const button = row.querySelector('button')
+  button.click()
+  t.ok(!row.querySelector('iframe'))
+  press(button)
+  const frame = row.querySelector('iframe')
+  t.ok(frame.hidden)
+  t.equal(frame.src, 'https://commit.gocoder.io/phone#laptop')
+  window.dispatchEvent(new MessageEvent('message', { source: window, origin: 'https://commit.gocoder.io', data: 'phone-ready' }))
+  expire()
+  t.equal(sessions, 0)
+  t.ok(!row.querySelector('iframe'))
+  t.match(row.textContent, /unavailable/)
+})
+
 test('phone plan is single use, expires and belongs to one connection', async function (t) {
   await gocoder.rounds.start('Phone plan')
   t.after(() => gocoder.rounds.end())

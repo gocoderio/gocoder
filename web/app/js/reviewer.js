@@ -320,8 +320,38 @@ const reviewer = (function () {
 
   // runTests runs the tests of a plan of planTests, or all of GoCoder's tests that a browser can run.
   async function runTests(plan, passed = {}) {
+    const output = document.querySelector('#output')
+    if (!output || output.getAttribute('aria-busy') === 'true') return runSuites(plan, passed)
+    const line = document.createElement('span')
+    const start = performance.now()
+    const suites = plan?.project ? 'Project' : [!passed.page && 'Browser', (!plan || plan.go) && !passed.go && 'Go'].filter(Boolean).join(' + ') || 'Round'
+    line.textContent = suites + ' tests running…'
+    followOutput(el => {
+      el.querySelector('[data-round-tests]')?.remove()
+      line.dataset.roundTests = 'true'
+      if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
+      el.append(line)
+    })
+    const prefix = line.textContent.startsWith('\n') ? '\n' : ''
+    function finish(text) {
+      if (line.parentNode === output) followOutput(() => { line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms' })
+    }
+    try {
+      const stats = { failed: 0 }
+      const result = await runSuites(plan, passed, stats)
+      const counts = [result.page && result.page + ' browser', result.go && result.go + ' Go', stats.failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
+      const label = result.retry ? 'Tests pending' : !result.ok ? (stats.failed ? 'Tests failed' : 'Test error') : result.page || result.go ? 'Tests passed' : 'No tests ran'
+      finish([label, counts, (result.problems || []).join('\n').slice(0, 1200)].filter(Boolean).join(' · '))
+      return result
+    } catch (err) {
+      finish('Test error · ' + err.message)
+      throw err
+    }
+  }
+
+  async function runSuites(plan, passed, stats = { failed: 0 }) {
     plan = plan || { only: null, go: true }
-    if (plan.project) return projectTests(plan.project)
+    if (plan.project) return projectTests(plan.project, stats)
     const problems = []
     let only = plan.only
     const selection = JSON.stringify(only)
@@ -351,6 +381,7 @@ const reviewer = (function () {
     if (goResult.status === 'rejected') throw goResult.reason
     if (js.running || go.running) return { ok: false, retry: true, problems: [js.running ? 'page tests still running' : 'Go tests still running'] }
     if (plan.go && (!go.ok || count('fail').length || !count('pass').length)) problems.push('Go tests: ' + (count('fail').map(t => t.name).join(', ') || go.error && go.error.message || 'they did not run'))
+    stats.failed = (js.failed || []).length + count('fail').length
     const result = { ok: !problems.length, all: !only, page: js.passed || 0, go: count('pass').length, skipped: (go.skipped || []).length, problems }
     return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing } })
   }
@@ -369,7 +400,7 @@ const reviewer = (function () {
 
   // projectTests runs the tests of another project: those of Go, folder by folder, and those of Vitest. notes has what
   // GoCoder cannot run, for the second chat to judge, and words is what the commit says of it all.
-  async function projectTests(project) {
+  async function projectTests(project, stats = { failed: 0 }) {
     const dir = ownProject(project)
     const files = projectFiles(dir).filter(function (f) { return !/(^|\/)(node_modules|vendor|testdata|dist|[._][^/]*)\//.test(f) })
     const problems = []
@@ -385,6 +416,7 @@ const reviewer = (function () {
     const folders = Array.from(new Set(files.filter(function (f) { return /_test\.go$/.test(f) }).map(function (f) { return f.slice(0, Math.max(0, f.lastIndexOf('/'))) }))).sort()
     for (const folder of folders) {
       const result = await goTests(Object.assign({ project: project, timeout: GO_TIME }, folder ? { folder: folder } : {}))
+      stats.failed += (result.tests || []).filter(one => one.result === 'fail' && !one.name.includes('/')).length
       go += result.tests ? result.tests.filter(function (one) { return one.result === 'pass' && !one.name.includes('/') }).length : ((result.stdout || '').match(/^--- PASS: /gm) || []).length
       if (!result.ok) note('Go tests' + (folder ? ' in ' + folder : ''), result)
     }
@@ -393,6 +425,7 @@ const reviewer = (function () {
     if (scripts.length > 0 && (files.includes('package.json') && /"vitest"/.test(text('package.json')) || scripts.some(function (f) { return /['"]vitest['"]/.test(text(f)) }))) {
       const result = await gocoder.web.test({ project: project })
       page = result.passed || 0
+      stats.failed += Array.isArray(result.failed) ? result.failed.length : Number(result.failed) || 0
       skipped = result.skipped || 0
       if (!result.ok) note('Vitest', result)
     } else if (scripts.length > 0) notes.push(scripts.length + (scripts.length === 1 ? ' test file is' : ' test files are') + ' not for Vitest')
