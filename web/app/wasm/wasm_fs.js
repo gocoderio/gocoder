@@ -382,6 +382,12 @@ function openInEditor(filepath){
         document.getElementById("fileName").setAttribute("aria-label", "save " + newFileName)
     }
 }
+function selectedRoot(path, session = checkout) {
+    if (!session.locked || !session.name) return ''
+    const root = PROJECTS + '/' + session.name
+    path = trimSlashes(path)
+    return path === root || path.startsWith(root + '/') ? root : ''
+}
 function getBackPath(path){
     debugLog("FUNC getBackPath(",path,")")
     path=trimSlashes(path)
@@ -464,6 +470,7 @@ function makeFileNavigation(path,focusName){
     //make top bar
     var htmlStr=""
     var thisPath="/"
+    const selected = selectedRoot(pathArr.join('/'))
     for (i = 0; i < pathArr.length; i++) {
         thisPath+=pathArr[i]+"/"
         trimmed=pathArr[i]
@@ -474,6 +481,7 @@ function makeFileNavigation(path,focusName){
         trimmed = pathArr[i].replace(/_\d+_/g, "")
 
         //build the top horizontal file path
+        if (selected && thisPath.length <= selected.length + 1) continue
         htmlStr+="/<b class='topRow afile' role='button' tabindex='0' aria-label='open folder "+trimmed+"' title="+pathArr[i]+" onclick=toggleFiles('"+thisPath+"')>"+trimmed+"</b>"
         
     }
@@ -516,7 +524,9 @@ function listFiles(path, focusName) {
     here.textContent = folderTitle(path)
     here.title = '/' + path
     if (path.split('/').some(function (name, i, all) { return isApiFolder(all.slice(0, i + 1).join('/')) })) here.append(apiBadge())
-    document.getElementById('backButton').disabled = path === '' || path === 'home'
+    const back = document.getElementById('backButton')
+    back.hidden = !!path && selectedRoot(path) === path
+    back.disabled = back.hidden || path === '' || path === 'home'
     const entries = Object.keys(goLs(path)).filter(function (name) { return name !== '/' }).map(function (name) {
         return { name: name, key: name.toLowerCase(), folder: goIsdir(path + '/' + name) }
     }).sort(function (a, b) {

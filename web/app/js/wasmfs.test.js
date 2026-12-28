@@ -59,6 +59,14 @@ test('a README stays hidden when a file opens as on load, and shows on Run and w
   t.ok(!shows(), 'a folder without a README shows none on Run')
 })
 
+test('only the confirmed project and its descendants have a project-relative path', function (t) {
+  const session = {locked:true, name:'demo'}, root = PROJECTS + '/demo'
+  t.equal(selectedRoot('/' + root + '/', session), root)
+  t.equal(selectedRoot(root + '/sub', session), root)
+  t.equal(selectedRoot(root + '-other', session), '')
+  t.equal(selectedRoot(root, {locked:false}), '')
+})
+
 test('the panel of the files closes all the way to the left, and opens again', function (t) {
   const first = document.getElementById('first')
   t.after(showFiles)
