@@ -270,12 +270,26 @@ test('a page may show frames from https addresses, such as a payment form', asyn
 })
 
 test('Run shows the errors of the last build only, after a package had to come bundled', async function (t) {
-  immediatePageSignals(t)
-  const project = await webProject(t, Object.assign(pageWith('import rehypeMathjax from "rehype-mathjax"\ndocument.querySelector("#p")!.textContent = typeof rehypeMathjax\n'),
-    { 'package.json': '{ "dependencies": { "rehype-mathjax": "^7.1.0", "react": "^18.3.1" } }' }))
+  // Keep Run, the real preview and retry. Supply the two package builds locally.
+  const project = await webProject(t, { 'index.html': '<script type="module" src="/main.js"></script>', 'main.js': 'import "fixture104"' })
+  const build = buildPage
+  const attempts = []
+  t.stub(window, 'buildPage', async function (files, env, bundled, ...rest) {
+    const retry = bundled.has('fixture104')
+    attempts.push(retry)
+    const main = retry ? 'console.log("final build ready")' : 'throw new Error("require is not defined")'
+    const made = await build({ ...files, 'main.js': main }, env, bundled, ...rest)
+    made.packages = [PACKAGE_SITE + 'fixture104@1' + (retry ? '?bundle' : '')]
+    return made
+  })
+  // Only the package probe's import is simulated. The adjacent test loads the real package.
+  const probe = JSON.stringify('throw new Error("require is not defined")')
+  const source = String(inPage).replace('(event.data.check)()', '(event.data.check.replace("await import(a)", ' + probe + '))()')
+  t.stub(inPage, 'toString', () => source)
   await webPage.run(PROJECTS + '/' + project)
   const output = document.querySelector('#output').textContent
-  // esm.sh gives that package with require only now and then: either way Run must not show it.
+  t.deepEqual(attempts, [false, true])
+  t.match(output, /final build ready/)
   t.ok(!/require is not defined/.test(output), output.slice(0, 300))
 })
 
@@ -303,8 +317,9 @@ test('timers in the page of a test run at their own speed', async function (t) {
 })
 
 test('a link to another address does not take the page there: it stays, and says where the link goes', async function (t) {
-  const project = await webProject(t, Object.assign(pageWith('document.querySelector("#p")!.textContent = "here"\n'), { 'index.html': '<p id="p">hi</p><a id="out" href="https://example.com/auth/authorize?token=secret#x"><b>out</b></a><a id="in" href="#low">in</a><div style="height: 3000px"></div><i id="low">low</i><script type="module" src="/main.ts"></script>' }))
-  const got = await gocoder.web.show({ project: project, check: 'document.querySelector("#in").click()\ndocument.querySelector("#out b").click()\nawait new Promise(r => setTimeout(r, 300))\nreturn document.querySelector("#p").textContent + (scrollY > 1000 ? " and scrolled" : "")' })
+  immediatePageSignals(t)
+  const project = await webProject(t, { 'index.html': '<p id="p">here</p><a id="out" href="https://example.com/auth/authorize?token=secret#x"><b>out</b></a><a id="in" href="#low">in</a><div style="height: 3000px"></div><i id="low">low</i>' })
+  const got = await gocoder.web.show({ project: project, check: 'document.querySelector("#in").click()\ndocument.querySelector("#out b").click()\nif (scrollY <= 1000) await new Promise(r => addEventListener("scroll", r, { once: true }))\nreturn document.querySelector("#p").textContent + (scrollY > 1000 ? " and scrolled" : "")' })
   t.deepEqual(got.check, { ok: true, value: 'here and scrolled' }, 'a link to a place in the page scrolls there')
   t.equal(got.errors.length, 1, JSON.stringify(got.errors))
   t.match(got.errors[0], /^the page tried to go to https:\/\/example\.com\/auth\/authorize: /)
@@ -312,9 +327,10 @@ test('a link to another address does not take the page there: it stays, and says
 })
 
 test('a page that goes to another address, as for a sign-in, is not left blank: GoCoder says why, and can show it again', async function (t) {
-  const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = "here"\nsetTimeout(() => location.assign("https://example.com/auth/authorize?token=secret"), 300)\n'))
+  immediatePageSignals(t)
+  const project = await webProject(t, { 'index.html': '<p id="p">here</p>' })
   const began = Date.now()
-  const got = await gocoder.web.show({ project: project, check: 'await new Promise(r => setTimeout(r, 3000))\nreturn 1' })
+  const got = await gocoder.web.show({ project: project, check: 'location.assign("https://example.com/auth/authorize?token=secret")\nawait new Promise(() => {})', timeout: 3000 })
   t.ok(Date.now() - began < 2500, 'the check does not wait for a page that is gone')
   t.equal(got.error && got.error.kind, 'page')
   t.match(got.errors[0], /^the page went to another address, /)
