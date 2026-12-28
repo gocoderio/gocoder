@@ -185,6 +185,31 @@ test('idle reviewer checks delivery without acknowledging or deciding', async fu
   t.equal(o.commits.length, 0)
 })
 
+test('automatic correction waits leave presence and receipt to the reviewer', async function (t) {
+  const o = await openRound(t, 'a.js')
+  await window.review.diff()
+  t.ok((await window.review.sendBack('Please correct the line.')).ok)
+  const presence = () => {
+    const { heard, checkedAt, next } = reviewer.info()
+    return [heard, checkedAt, next]
+  }
+  const before = presence()
+  const poll = () => window.review.wait({ timeout: 0 }, () => true)
+  t.ok((await poll()).timedOut)
+  t.deepEqual(presence(), before)
+  o.version = 'v2'
+  o.line = 'corrected'
+  await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
+  const r = (await gocoder.rounds.status()).round
+  await t.until(() => window.review.delivery(r.id, r.shownAt), 3000, 'passive correction delivery')
+  t.ok((await poll()).ready)
+  t.deepEqual(presence(), before)
+  t.ok(!(await gocoder.rounds.status()).round.acknowledgedAt)
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const got = await wait.execute({ timeout: 0, acknowledge: true })
+  t.ok(got.round.acknowledgedAt >= r.shownAt)
+})
+
 test('browser-only review_wait receives a live resubmission without host messaging', async function (t) {
   const o = await openRound(t, 'a.js')
   const first = await window.review.status()
@@ -194,13 +219,16 @@ test('browser-only review_wait receives a live resubmission without host messagi
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
   const checked = reviewer.info().checkedAt
   const waiting = wait.execute({ timeout: 5000, acknowledge: true, includeDiff: true })
+  const overlap = wait.execute({ timeout: 13000, acknowledge: true, includeDiff: true })
   await t.until(() => reviewer.info().checkedAt > checked, 3000, 'listener checks the empty queue')
   o.version = 'v2'
   o.line = 'corrected'
   const again = await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
   t.ok(again.reviewer.posted && !again.reviewer.wakeRequested)
-  const got = await waiting
+  const [got, other] = await Promise.all([waiting, overlap])
   t.ok(got.ready && got.round.id === again.id && got.round.shownAt > first.round.shownAt)
+  t.equal(other.round.shownAt, got.round.shownAt)
+  t.equal(other.round.acknowledgedAt, got.round.acknowledgedAt)
   t.ok(got.receivedAt >= got.round.shownAt)
   await checkLateNotices(t, o, got.round, got.receivedAt)
   t.equal(got.changes.version, o.version)
@@ -1378,6 +1406,27 @@ test('a message of the second chat has a limit, never the secret code, and count
   reviewer.panel(body, function () {})
   t.equal(body.querySelectorAll('.rdSaid > div').length, 30, 'the last 30 are kept')
   t.equal(reviewer.info().said.length, 5)
+})
+
+test('a send-back keeps the reviewer listening for corrections for ten minutes', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await window.review.diff()
+  const waits = []
+  t.stub(window.review, 'wait', async ({ timeout }) => {
+    waits.push(timeout)
+    return waits.length <= 2 ? { timedOut: true } : { ready: true }
+  })
+  t.ok((await window.review.sendBack('Correct the line.')).ok)
+  t.deepEqual(waits, [5000, 13000, 13000, 13000])
+  const early = await window.review.next(5)
+  t.equal(early.error.kind, 'early')
+  t.match(early.error.message, /send-back/)
+  t.match(reviewer.text(), /same browser operation before reporting/)
+  const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  list[list.length - 1].sentBackAt -= 10 * 60000
+  localStorage.setItem('gocoder.rounds', JSON.stringify(list))
+  t.ok((await window.review.next(5)).ok)
 })
 
 test('after a commit the second chat goes on listening for 10 minutes', async function (t) {

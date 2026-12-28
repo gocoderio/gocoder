@@ -50,7 +50,7 @@ function reviewClient(code, name, onReady) {
     }
     if (waiting.has(body.id)) waiting.get(body.id)(body.result)
   }
-  const ask = async function (op, args, ms) {
+  const ask = async function (op, args, ms, passive = false) {
     const id = crypto.randomUUID()
     const about = round && op !== 'ack' && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
     const body = JSON.stringify({ id: id, at: Date.now(), session: session, op: op, args: Object.assign({}, args, about) })
@@ -66,13 +66,31 @@ function reviewClient(code, name, onReady) {
     clearTimeout(deadline)
     clearInterval(timer)
     waiting.delete(id)
-    if (op === 'status' && !args?.delivery && result.ok) {
+    if (!passive && op === 'status' && !args?.delivery && result.ok) {
       const now = result.round ? { id: result.round.id, shownAt: result.round.shownAt } : null
       if (!round || !now || round.id !== now.id || round.shownAt !== now.shownAt) version = '' // another review: nothing of it is read
       round = now
     }
-    if (result.version) version = result.version
+    if (!passive && result.version) version = result.version
     return result
+  }
+  // Monitor delivery only. A reviewer must still explicitly request receipt.
+  let monitor
+  function listenForCorrections() {
+    const until = Date.now() + 600000
+    const active = () => monitor === active && window.review === client && Date.now() < until
+    monitor = active
+    async function listen(timeout) {
+      while (active()) {
+        const result = await client.wait({ timeout: Math.min(timeout, until - Date.now()) }, active)
+        if (!result.timedOut) {
+          if (result.ready && active()) monitor = null
+          return
+        }
+        timeout = 13000
+      }
+    }
+    for (const timeout of [5000, 13000]) listen(timeout).catch(() => {})
   }
   const client = window.review = {
     delivery(id, shownAt) {
@@ -82,14 +100,18 @@ function reviewClient(code, name, onReady) {
     status: function () { return ask('status') },
     ack: function (round, shownAt, includeDiff) { return ask('ack', { round, shownAt, includeDiff: includeDiff === true }) },
     // Keep numeric calls short for hosts that serialize browser access.
-    wait: async function (options = {}) {
+    wait: async function (options = {}, active) {
       const legacy = typeof options === 'number'
       const timeout = legacy ? options : options?.timeout ?? 3000
       if (!Number.isInteger(timeout) || timeout < 0) return { ok: false, error: { kind: 'input', message: 'Expected a nonnegative timeout in milliseconds.' } }
+      // An explicit long poll takes over from the temporary background waits.
+      if (!active && timeout > 0) monitor = null
       const end = Date.now() + Math.min(timeout, legacy ? 3000 : 25000)
       for (;;) {
         const before = generation
-        const s = await ask('status', {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()))
+        if (active && !active()) return { ok: true, timedOut: true }
+        const s = await ask('status', active ? { monitor: true } : {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()), !!active)
+        if (active && !active()) return { ok: true, timedOut: true }
         const left = end - Date.now()
         if (s.ready) {
           const d = deliveries.get(receiptKey(s.round.id, s.round.shownAt))
@@ -127,7 +149,11 @@ function reviewClient(code, name, onReady) {
       return ask('answer', { answer: 'sign_off', note, version })
     },
     approve: function (note) { return ask('answer', { answer: 'approve', note: note, version: version }) },
-    sendBack: function (note) { return ask('answer', { answer: 'send_back', note: note, version: version }) },
+    async sendBack(note) {
+      const result = await ask('answer', { answer: 'send_back', note, version })
+      if (result.ok && !result.running && window.review === client) listenForCorrections()
+      return result
+    },
   }
   return 'ready: await review.status()'
 }
@@ -176,7 +202,7 @@ function reviewerTools(client) {
   add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
   add('test', 'Run reviewer tests. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
-  add('send_back', 'Return the round to the developer with specific objections, including when only the person can commit.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
+  add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
   add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, note: str }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, i.note))
   add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
     const s = await r.status()
