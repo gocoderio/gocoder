@@ -410,6 +410,22 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.deepEqual(built, [PROJECTS + '/' + name])
 })
 
+test('the test deployment resets only the displayed count and keeps newer rounds', async function (t) {
+  const key = 'gocoder.rounds.testDeployedAt'
+  const saved = localStorage.getItem(key)
+  t.after(function () { if (saved === null) localStorage.removeItem(key); else localStorage.setItem(key, saved) })
+  const history = localStorage.getItem('gocoder.rounds')
+  const at = Date.now()
+  rounds.testDeployed(at)
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (0)')
+  t.equal(localStorage.getItem('gocoder.rounds'), history)
+  await t.wait(10)
+  await gocoder.rounds.start('After the deployment began')
+  t.after(function () { return gocoder.rounds.end() })
+  rounds.testDeployed(at - 1000)
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (1)')
+})
+
 test('every round is kept, and only the newest 30 keep their changes', async function (t) {
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })

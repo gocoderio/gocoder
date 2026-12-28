@@ -144,6 +144,7 @@ const rounds = (function () {
     '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
+    '#roundActions { padding: 8px 2px; border-bottom: 1px solid #ddd }',
     '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
     '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
     '#roundsDrawer .rdCard.working { border-left-color: #1a73e8 } #roundsDrawer .rdCard.review { border-left-color: #f9ab00 }',
@@ -636,10 +637,16 @@ const rounds = (function () {
 
   // The drawer: all the rounds, the last first.
   let phonePanel
+  const countSince = KEY + '.testDeployedAt'
+  function sinceTest() {
+    try { return Number(localStorage.getItem(countSince)) || 0 } catch (_) { return 0 }
+  }
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
     const list = load()
-    if (button) button.textContent = 'Rounds' + (list.length ? ' (' + list.length + ')' : '')
+    const since = sinceTest()
+    const count = since ? list.filter(r => r.started > since).length : list.length
+    if (button) button.textContent = 'Rounds' + (since || count ? ' (' + count + ')' : '')
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
@@ -724,6 +731,7 @@ const rounds = (function () {
         only = this.value
         showDrawer()
       }
+      drawer.querySelector('.rdHead').after(document.querySelector('#roundActions'))
       document.body.appendChild(drawer)
     } else {
       drawer.hidden = !drawer.hidden
@@ -1310,6 +1318,7 @@ const rounds = (function () {
     if (gave === key) heard()
   }
   window.addEventListener('storage', function (event) {
+    if (event.key === countSince) return showDrawer()
     if (event.key !== KEY) return
     putBack()
     fromElsewhere()
@@ -1447,6 +1456,11 @@ const rounds = (function () {
     // rules: end
     after: after,
     whereTo: whereTo,
+    testDeployed: function (at) {
+      if (!Number.isFinite(at) || at <= sinceTest()) return
+      try { localStorage.setItem(countSince, String(at)) } catch (_) { return }
+      showDrawer()
+    },
     note: note,
     restore: restore,
     tell: tell,

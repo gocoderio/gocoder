@@ -85,7 +85,16 @@ const deploys = (function () {
   async function runsOf(deploy) {
     try {
       const response = await fetch('https://api.github.com/repos/' + deploy.repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(deploy.to), { cache: 'no-store' })
-      if (response.ok) return { runs: await response.json() }
+      if (response.ok) {
+        const runs = await response.json()
+        if (deploy.repo === 'gocoderio/gocoder' && deploy.to === 'deploy/test') {
+          const since = Math.floor(deploy.at / 1000) * 1000
+          runs.workflow_runs = runs.workflow_runs.filter(run => run.path === '.github/workflows/deploy.yml' &&
+            run.event === 'push' && run.head_branch === deploy.to && Date.parse(run.created_at) >= since &&
+            (!deploy.runURL || run.html_url === deploy.runURL))
+        }
+        return { runs }
+      }
       return { hidden: response.status === 404 || response.status === 401 }
     } catch (err) { return {} }
   }
@@ -233,14 +242,14 @@ const deploys = (function () {
       if (Date.now() - start > 180000) return stop()
       if (busy) return
       busy = true
-      const answer = await runsOf(deploy)
+      const answer = await runsOf({ ...deploy, at: start })
       busy = false
       if (pendingTab !== stop) return
       const run = together(answer.runs, deploy.commit, Math.floor(start / 1000) * 1000)
       if (!run || !Number.isFinite(run.at)) return
       stop()
       if (panel && asking && asking.go === deploy.go) show()
-      watch({ repo: deploy.repo, to: deploy.to, site: deploy.site, commit: deploy.commit, at: start })
+      watch({ repo: deploy.repo, to: deploy.to, site: deploy.site, commit: deploy.commit, at: start, runURL: run.url })
     }
     const interval = setInterval(check, 15000)
     pendingTab = stop
@@ -289,6 +298,7 @@ const deploys = (function () {
     if (panel) {
       if (visibility) visibility.disconnect()
       visibility = null
+      document.querySelector('#contributionHome').appendChild(document.querySelector('#contributeButton'))
       panel.remove()
       panel = null
       return
@@ -307,6 +317,9 @@ const deploys = (function () {
     const head = make('div', '', panel, { className: 'dpHead' })
     make('span', 'Deploy', head)
     make('button', '×', head, { type: 'button', onclick: show }).setAttribute('aria-label', 'close')
+    const contribution = make('div', '', panel, { className: 'dpRepo' })
+    contribution.appendChild(document.querySelector('#contributeButton'))
+    contribution.append(' to GoCoder on GitHub')
     groups.forEach(function (group) {
       make('div', group.repo, panel, { className: 'dpRepo' })
       group.targets.forEach(function (target) {
@@ -395,12 +408,8 @@ const deploys = (function () {
   async function refresh() {
     try { groups = await groupsNow() } catch (err) { groups = [] }
     let button = document.querySelector('#deployButton')
-    if (groups.length === 0 && !watched) {
-      if (button) button.remove()
-      return
-    }
     if (!button) {
-      const links = document.querySelector('#headLinks')
+      const links = document.querySelector('#roundActions')
       if (!links) return
       button = make('button', '', links, { id: 'deployButton', type: 'button', title: 'Put this project live, or see how a deploy goes', onclick: show })
     }
@@ -431,6 +440,7 @@ const deploys = (function () {
     const page = 'https://github.com/' + deploy.repo + '/actions'
     const found = together(answer.runs, deploy.commit, deploy.at - 120000)
     if (found && !found.running) {
+      if (found.ok && deploy.repo === 'gocoderio/gocoder' && deploy.to === 'deploy/test') rounds.testDeployed(deploy.at)
       if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''))
       else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url)
       return watch(null)
@@ -470,7 +480,7 @@ const deploys = (function () {
     let kept = null
     if (ownTab) try { kept = JSON.parse(sessionStorage.getItem(WATCH)) } catch (err) {}
     if (kept) watch(kept)
-    else setTimeout(refresh, 3000) // after what the page needs first
+    else refresh() // after what the page needs first
     seeCommit()
     if (ownTab) setInterval(seeCommit, 3000)
   })

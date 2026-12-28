@@ -23,11 +23,20 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   const name = 'jstest-deploys-' + crypto.randomUUID()
   const title = document.querySelector('#fileName').title
   t.after(function () { document.querySelector('#fileName').title = title })
-  t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "o/r", "ref": "main", "commit": "c1" }' })).ok)
+  t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "gocoderio/gocoder", "ref": "main", "commit": "c1" }' })).ok)
   t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
   document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
   await deploys.refresh()
-  t.equal(document.querySelector('#deployButton'), null, 'not without a workflow')
+  t.ok(!document.querySelector('#examplesButton, #examplesMenu, #headLinks #contributeButton, #headLinks #deployButton'))
+  document.querySelector('#roundsButton').click()
+  const deploy = document.querySelector('#roundsDrawer #deployButton')
+  const contribute = document.querySelector('#contributeButton')
+  deploy.click()
+  t.equal(document.querySelector('#deployPanel #contributeButton'), contribute)
+  t.ok(!document.querySelector('#deployPanel .dpGo'), 'no deployment without a workflow')
+  deploy.click()
+  t.equal(document.querySelector('#contributionHome #contributeButton'), contribute)
+  document.querySelector('#roundsButton').click()
   easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
   easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
   easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('# deploy/test https://t.example.com\non: { push: { branches: [deploy/test] } }\n'))
@@ -37,16 +46,16 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   })
   await deploys.refresh()
   await t.until(function () { return document.querySelector('#deployButton').textContent === 'Deploy · 2' }, 2000)
-  t.match(document.querySelector('#deployButton').title, /2 commits of o\/r not yet on test/)
+  t.match(document.querySelector('#deployButton').title, /2 commits of gocoderio\/gocoder not yet on test/)
   document.querySelector('#deployButton').click()
   await t.wait(100)
   const panel = document.querySelector('#deployPanel')
-  t.match(panel.textContent, /o\/r.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
+  t.match(panel.textContent, /gocoderio\/gocoder.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
   report(true)
   panel.querySelector('.dpGo').click()
   t.equal(opened.length, 0, 'verified visibility keeps confirmation embedded')
   const frame = panel.querySelector('iframe')
-  t.equal(frame.src, 'https://commit.gocoder.io/deploy?repo=o%2Fr&from=main&to=deploy%2Ftest')
+  t.equal(frame.src, 'https://commit.gocoder.io/deploy?repo=gocoderio%2Fgocoder&from=main&to=deploy%2Ftest')
   t.equal(panel.querySelector('.dpOther').rel, 'noopener')
   const says = function (data, source) { window.dispatchEvent(new MessageEvent('message', { data: data, origin: 'https://commit.gocoder.io', source: source })) }
   says({ gocoderDeployHeight: 9999 }, frame.contentWindow)
@@ -86,10 +95,39 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   window.dispatchEvent(new Event('focus'))
   await t.wait(50)
   t.ok(!document.querySelector('#deployButton').textContent.includes('Deploying'), 'no matching run yet')
-  t.stub(window, 'fetch', async function () { return { ok: true, json: async function () { return { workflow_runs: [{ head_sha: 'aaaaaaa1', created_at: new Date().toISOString(), status: 'in_progress' }] } } } })
+  t.stub(window, 'fetch', async function () { return { ok: true, json: async function () { return { workflow_runs: [{ head_sha: 'aaaaaaa1', path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test', html_url: 'https://github.com/gocoderio/gocoder/actions/runs/123', created_at: new Date().toISOString(), status: 'in_progress' }] } } } })
   window.dispatchEvent(new Event('focus'))
   await t.until(function () { return document.querySelector('#deployButton').textContent.includes('Deploying test') }, 2000)
   t.equal(document.querySelector('#deployPanel'), null)
+})
+
+test('only a successful GoCoder test deployment resets the count', async function (t) {
+  const reset = []
+  t.stub(rounds, 'testDeployed', at => reset.push(at))
+  t.stub(rounds, 'tell', function () {})
+  t.after(() => deploys.watch(null))
+  const at = Date.now()
+  const run = { head_sha: 'abcdef01', created_at: new Date(at).toISOString(), status: 'completed', conclusion: 'failure',
+    path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test' }
+  let visible = [{ ...run, path: '.github/workflows/check.yml', conclusion: 'success' },
+    { ...run, created_at: new Date(at - 60000).toISOString(), conclusion: 'success' }]
+  t.stub(window, 'fetch', async () => ({ ok: true, json: async () => ({ workflow_runs: visible }) }))
+  const check = async (repo, to) => {
+    // The panel opened before another successful push of this same SHA.
+    await deploys.watch({ repo, to, started: at - 120000, at, commit: run.head_sha })
+    await deploys.look()
+  }
+  await check('gocoderio/gocoder', 'deploy/test')
+  t.equal(reset.length, 0, 'a check and an earlier deployment are not this deployment')
+  visible = [run]
+  await deploys.look()
+  t.equal(reset.length, 0, 'the deployment failed after a successful check')
+  run.conclusion = 'success'
+  await check('o/r', 'deploy/test')
+  await check('gocoderio/gocoder', 'deploy/production')
+  t.equal(reset.length, 0)
+  await check('gocoderio/gocoder', 'deploy/test')
+  t.deepEqual(reset, [at])
 })
 
 test('the words for a deploy that runs, that failed, that is the newest, or that GitHub does not tell', function (t) {
