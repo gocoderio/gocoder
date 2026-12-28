@@ -475,6 +475,7 @@ function makeFileNavigation(path,focusName){
         
     }
     currentPath=thisPath
+    projectBar.selectPath(thisPath)
     optionsFolder(currentPath)
     if (htmlStr==""){
         htmlStr="<b class='topRow' role='button' tabindex='0' aria-label='open folder /' title='/' onclick=toggleFiles('/')>/</b>"

@@ -56,13 +56,14 @@ const deploys = (function () {
   async function groupsNow() {
     const list = []
     const el = document.querySelector('#fileName')
-    const m = new RegExp('^' + PROJECTS + '/([^/]+)/').exec(el ? trimSlashes(el.title) : '')
+    const m = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(trimSlashes(el?.title || currentPath))
+    if (projectBar.active() && m?.[1] !== projectBar.active()) return []
     const meta = m && '/' + PROJECTS + '/' + m[1] + '/' + REPO_META
     if (meta && easyfs.exists(meta)) {
       const is = JSON.parse(easyfs.readTextFile(meta))
       list.push({ repo: is.repo, targets: targetsOf(workflowsOf(PROJECTS + '/' + m[1]), is.ref) })
     }
-    if (ownTab && isSelf(SELF) && !list.some(function (g) { return g.repo === 'gocoderio/gocoder' })) {
+    if (ownTab && m && PROJECTS + '/' + m[1] === SELF && isSelf(SELF) && !list.some(function (g) { return g.repo === 'gocoderio/gocoder' })) {
       const file = '.github/workflows/deploy.yml'
       if (!selfTexts) {
         selfTexts = github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: [file] }, 60000)
@@ -249,7 +250,7 @@ const deploys = (function () {
       if (!run || !Number.isFinite(run.at)) return
       stop()
       if (panel && asking && asking.go === deploy.go) show()
-      watch({ repo: deploy.repo, to: deploy.to, site: deploy.site, commit: deploy.commit, at: start, runURL: run.url })
+      watch({ project: deploy.project, repo: deploy.repo, to: deploy.to, site: deploy.site, commit: deploy.commit, at: start, runURL: run.url })
     }
     const interval = setInterval(check, 15000)
     pendingTab = stop
@@ -258,6 +259,7 @@ const deploys = (function () {
 
   // Prefer the trusted frame. A separate tab can stay open or go behind the editor,
   // so use it for Deploy only when the browser cannot verify the menu button.
+  const confirmations = new WeakMap()
   function ask(go, question, src, deploy) {
     const open = asking && asking.go === go
     done()
@@ -278,11 +280,12 @@ const deploys = (function () {
       // Use the original click. Waiting for the iframe's timeout can lose user activation.
       make('div', 'Review in a secure tab. If it did not open, use this link.', asking)
       make('a', 'Open secure confirmation', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener noreferrer' })
-      followTab(deploy)
+      followTab({ ...deploy, project: projectBar.active() })
       window.open(src, '_blank', 'noopener,noreferrer')
       return
     }
-    make('iframe', '', asking, { src: src, title: question })
+    const frame = make('iframe', '', asking, { src: src, title: question })
+    if (deploy) confirmations.set(frame.contentWindow, { project: projectBar.active(), repo: deploy.repo, to: deploy.to, commit: deploy.commit, site: deploy.site })
     make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener' })
   }
   function done() {
@@ -405,8 +408,17 @@ const deploys = (function () {
     return is ? count(true).catch(function () {}) : Promise.resolve()
   }
 
+  let generation = 0
+  window.addEventListener('projectselected', function () {
+    if (panel) show()
+    groups = []
+    refresh()
+  })
   async function refresh() {
-    try { groups = await groupsNow() } catch (err) { groups = [] }
+    const id = ++generation
+    const next = await groupsNow().catch(() => [])
+    if (id !== generation) return
+    groups = next
     let button = document.querySelector('#deployButton')
     if (!button) {
       const links = document.querySelector('#roundActions')
@@ -441,12 +453,12 @@ const deploys = (function () {
     const found = together(answer.runs, deploy.commit, deploy.at - 120000)
     if (found && !found.running) {
       if (found.ok && deploy.repo === 'gocoderio/gocoder' && deploy.to === 'deploy/test') rounds.testDeployed(deploy.at)
-      if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''))
-      else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url)
+      if (found.ok) rounds.tell('live', deploy.repo + ' is live on ' + name + '.', 'Commit ' + deploy.commit.slice(0, 7) + (deploy.site ? ': ' + deploy.site : ''), undefined, deploy.project)
+      else rounds.tell('failed', 'The deploy of ' + deploy.repo + ' to ' + name + ' failed. What was live before is live still.', 'The log says why: ' + found.url, undefined, deploy.project)
       return watch(null)
     }
     if (answer.hidden || misses >= MISSES || Date.now() - deploy.at > LONGEST) {
-      rounds.tell('needed', 'The deploy of ' + deploy.repo + ' to ' + name + ' was started, and GoCoder cannot see how it goes.', 'GitHub shows it: ' + page)
+      rounds.tell('needed', 'The deploy of ' + deploy.repo + ' to ' + name + ' was started, and GoCoder cannot see how it goes.', 'GitHub shows it: ' + page, undefined, deploy.project)
       return watch(null)
     }
     timer = setTimeout(look, EVERY)
@@ -457,7 +469,7 @@ const deploys = (function () {
     const frame = asking && asking.querySelector('iframe')
     if (frame && event.source === frame.contentWindow) {
       if (Number.isFinite(event.data.gocoderDeployHeight)) frame.style.height = Math.min(420, Math.max(120, event.data.gocoderDeployHeight)) + 'px'
-      if (event.data.gocoderDeployNot) return done()
+      if (event.data.gocoderDeployNot) { confirmations.delete(event.source); return done() }
     }
     const merge = event.data.gocoderMerge
     if (merge && frame && event.source === frame.contentWindow && typeof merge.repo === 'string' && typeof merge.from === 'string' && typeof merge.to === 'string') {
@@ -470,9 +482,11 @@ const deploys = (function () {
     }
     const told = event.data.gocoderDeploy
     if (!told || typeof told.repo !== 'string' || !/^deploy\/[\w-]+$/.test(told.to) || !/^[0-9a-f]{7,64}$/.test(told.commit)) return
-    const target = groups.filter(function (g) { return g.repo === told.repo }).flatMap(function (g) { return g.targets }).find(function (t) { return t.to === told.to })
-    if (panel) show()
-    watch({ repo: told.repo, to: told.to, commit: told.commit, at: Date.now(), site: target ? target.site : '' })
+    const request = confirmations.get(event.source)
+    if (!request || request.repo !== told.repo || request.to !== told.to || request.commit !== told.commit) return
+    confirmations.delete(event.source)
+    if (panel && frame && event.source === frame.contentWindow) show()
+    watch({ project: request.project, repo: told.repo, to: told.to, commit: told.commit, at: Date.now(), site: request.site })
   })
   document.addEventListener('DOMContentLoaded', function () {
     const name = document.querySelector('#fileName')

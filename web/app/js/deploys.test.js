@@ -85,6 +85,33 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.ok(panel.querySelector('iframe'), 'embedded confirmation recovers')
   document.querySelector('#deployButton').click()
   t.ok(disconnected, 'stop observing a closed panel')
+  projectBar.selectPath(PROJECTS + '/' + name)
+  t.after(() => projectBar.selectPath(currentPath))
+  await deploys.refresh()
+  document.querySelector('#deployButton').click()
+  const original = document.querySelector('#deployPanel .dpGo')
+  await t.until(() => !original.disabled, 2000)
+  report(true)
+  original.click()
+  const source = document.querySelector('#deployPanel iframe').contentWindow
+  projectBar.selectPath(PROJECTS + '/different-project')
+  document.querySelector('#deployButton').click()
+  const other = document.querySelector('#deployPanel')
+  t.ok(other)
+  const messages = []
+  const tell = rounds.tell
+  t.stub(rounds, 'tell', (...args) => messages.push(args))
+  const fetchBefore = window.fetch
+  t.stub(window, 'fetch', async () => ({ ok: true, json: async () => ({ workflow_runs: [{ head_sha: 'aaaaaaa1', path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test', created_at: new Date().toISOString(), status: 'completed', conclusion: 'failure' }] }) }))
+  says({ gocoderDeploy: { repo: 'gocoderio/gocoder', to: 'deploy/test', commit: 'aaaaaaa1' } }, source)
+  await deploys.look()
+  await t.until(() => messages.length > 0, 2000)
+  t.equal(messages[0][4], name, 'delayed confirmation belongs to the original project')
+  t.ok(other.isConnected, 'the other panel stays open')
+  rounds.tell = tell
+  window.fetch = fetchBefore
+  projectBar.selectPath(PROJECTS + '/' + name)
+  await deploys.refresh()
   unsupported = true
   document.querySelector('#deployButton').click()
   const next = document.querySelector('#deployPanel .dpGo')
@@ -95,10 +122,20 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   window.dispatchEvent(new Event('focus'))
   await t.wait(50)
   t.ok(!document.querySelector('#deployButton').textContent.includes('Deploying'), 'no matching run yet')
+  projectBar.selectPath(PROJECTS + '/different-project')
   t.stub(window, 'fetch', async function () { return { ok: true, json: async function () { return { workflow_runs: [{ head_sha: 'aaaaaaa1', path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test', html_url: 'https://github.com/gocoderio/gocoder/actions/runs/123', created_at: new Date().toISOString(), status: 'in_progress' }] } } } })
   window.dispatchEvent(new Event('focus'))
   await t.until(function () { return document.querySelector('#deployButton').textContent.includes('Deploying test') }, 2000)
   t.equal(document.querySelector('#deployPanel'), null)
+  t.stub(rounds, 'testDeployed', function () {})
+  t.stub(window, 'fetch', async () => ({ ok: true, json: async () => ({ workflow_runs: [{ head_sha: 'aaaaaaa1', path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test', html_url: 'https://github.com/gocoderio/gocoder/actions/runs/123', created_at: new Date().toISOString(), status: 'completed', conclusion: 'success' }] }) }))
+  await deploys.look()
+  await t.wait(20)
+  const notice = document.querySelector('#roundNotices')
+  t.equal(notice.dataset.project, name)
+  t.ok(notice.hidden, 'another project does not show the result')
+  projectBar.selectPath(PROJECTS + '/' + name)
+  t.ok(!notice.hidden, 'the original project shows the result')
 })
 
 test('only a successful GoCoder test deployment resets the count', async function (t) {

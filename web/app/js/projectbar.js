@@ -176,8 +176,8 @@ const projectBar = (function () {
   // which is the project of the open file: { name, dir, self, meta }, or null.
   function which() {
     const el = document.querySelector('#fileName')
-    const path = el ? trimSlashes(el.title) : ''
-    const m = new RegExp('^' + PROJECTS + '/([^/]+)/').exec(path)
+    const path = trimSlashes(el?.title || currentPath)
+    const m = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(path)
     if (!m) return null
     const dir = PROJECTS + '/' + m[1]
     try {
@@ -188,6 +188,49 @@ const projectBar = (function () {
       return null
     }
   }
+
+  let active = ''
+  function selectPath(path) {
+    const name = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(trimSlashes(path || ''))?.[1] || ''
+    const pick = document.querySelector('#activeProject')
+    if (!pick) return
+    if (name && !Array.from(pick.options).some(o => o.value === name)) pick.add(new Option(name, name))
+    pick.value = name
+    document.body.classList.toggle('noProject', !name)
+    document.querySelector('#roundButtons').hidden = !name
+    const link = document.querySelector('#repositoryLink')
+    const dir = PROJECTS + '/' + name
+    let repo = ''
+    try {
+      if (dir === SELF && isSelf(dir)) repo = 'gocoderio/gocoder'
+      else if (name && easyfs.exists('/' + dir + '/' + REPO_META)) repo = JSON.parse(easyfs.readTextFile('/' + dir + '/' + REPO_META)).repo
+    } catch (_) {}
+    link.textContent = /^[\w.-]+\/[\w.-]+$/.test(repo) ? 'github.com/' + repo : ''
+    if (link.textContent) link.href = 'https://' + link.textContent
+    else link.removeAttribute('href')
+    if (name === active) return
+    active = name
+    if (bar) bar.replaceChildren()
+    window.dispatchEvent(new Event('projectselected'))
+    rounds.redraw()
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    const pick = document.querySelector('#activeProject')
+    function populate() {
+      const names = easyfs.exists('/' + PROJECTS) ? easyfs.readdir('/' + PROJECTS).map(e => e.name || e).filter(n => goIsdir(PROJECTS + '/' + n)).sort() : []
+      pick.replaceChildren(new Option('Select project', ''), ...names.map(name => new Option(name, name)))
+      pick.value = active
+    }
+    pick.addEventListener('focus', populate)
+    pick.addEventListener('pointerdown', function () { if (document.activeElement === pick) populate() })
+    pick.onchange = function () {
+      const dir = pick.value ? PROJECTS + '/' + pick.value : PROJECTS
+      if (!easyfs.exists('/' + dir)) { populate(); return }
+      pathOpen(dir)
+      showFiles()
+    }
+    selectPath(currentPath)
+  })
 
   // newest resolves to the commit that GitHub has on the branch, or null when it cannot tell.
   // A commit from here changes mine: then GitHub is asked again, not what it said before the commit.
@@ -334,6 +377,7 @@ const projectBar = (function () {
             : 'Give the Supabase functions run here the secrets of the project\'s Supabase, in place of supabase/functions/.env. Click to set it up: it stays in this browser.',
           function () { openSupaSecrets(project.dir) }))
       }
+      if (which()?.dir !== project.dir) return
       bar.replaceChildren.apply(bar, parts)
       shown = project.dir
     } catch (err) {
@@ -379,6 +423,7 @@ const projectBar = (function () {
   }, 1500)
 
   return {
+    selectPath, active: () => active,
     refresh: function () { setTimeout(refresh, 0) },
     // ran notes how a run with the Run or Test button ended in dir, for the bar.
     ran: function (dir, button, stdout, stderr) {

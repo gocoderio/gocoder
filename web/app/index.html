@@ -517,6 +517,10 @@ ul {
 #status { font-size: small; font-weight: bold; color: brown; }
 #saveState:not(.failed) { display: none; }
 #fileTools { margin-left: auto; }
+#projectPicker { position:absolute; right:12px; bottom:4px; display:flex; align-items:center; gap:8px; max-width: max(145px, 100% - 315px); font:13px system-ui; }
+#repositoryLink { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#35634a; }
+#activeProject { max-width:min(180px,40vw); padding:2px 6px; border:1px solid #bbb; border-radius:6px; background:white; font:inherit; }
+#roundButtons[hidden], body.noProject #agentActivity, body.noProject #roundsDrawer { display:none; }
 #roundButtons { display: flex; flex: none; align-items: center; }
 #roundButtons #stepsButton { order: -1; }
 #filesToggle { flex: none; margin: 0 4px; padding: 3px 4px; border: 0; border-radius: 4px; color: inherit; background: transparent; cursor: pointer; }
@@ -767,6 +771,7 @@ function lessonOpen(obj){
 <body style="overflow: clip;">
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
+      <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
       <div id="headLinks">
         <a id="scriptLink" href="../llms.txt" target="_blank" title="How a script or an AI assistant can run Go in this page">Use from a script or AI</a>
       </div>

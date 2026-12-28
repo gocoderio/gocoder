@@ -61,7 +61,7 @@
         const text = selector => li.querySelector(selector)?.textContent || ''
         const details = li.querySelector('details')
         const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
-        return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, goal: text('.aaGoal'), time: text('.aaAt'),
+        return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, project: li.dataset.project, goal: text('.aaGoal'), time: text('.aaAt'),
           name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).map(n => n.textContent).join('') : text('.aaMore'),
           summary: text('summary') }
       })
@@ -77,6 +77,7 @@
       const ol = list()
       for (const row of saved.rows.slice(0, MAX)) {
         const li = document.createElement('li')
+        if (row.project) li.dataset.project = row.project
         if (row.round) li.dataset.round = row.round
         const add = function (tag, cls, value) {
           const el = li.appendChild(document.createElement(tag))
@@ -106,6 +107,15 @@
     } catch (err) {}
   }
 
+  function filterSteps() {
+    if (!box) return
+    const name = projectBar.active()
+    const byRound = rounds.projectMap()
+    box.querySelectorAll('ol > li').forEach(row => {
+      row.hidden = !!name && (byRound.get(row.dataset.round) || row.dataset.project || 'gocoder') !== name
+    })
+  }
+  window.addEventListener('projectselected', filterSteps)
   function list() {
     if (!box) {
       box = document.createElement('div')
@@ -115,6 +125,7 @@
       box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><div class="aaReviewer" hidden><strong>Reviewer:</strong> <span></span></div><ol></ol>'
       box.querySelector('button').onclick = function () { closed = true; box.hidden = true }
       document.body.appendChild(box)
+      new MutationObserver(filterSteps).observe(box.querySelector('ol'), { childList: true })
       const controls = document.querySelector('#controls')
       const fit = function () {
         const edge = document.querySelector('#controls')?.getBoundingClientRect().top
@@ -145,6 +156,8 @@
     if (fresh && noticePosition?.isConnected) {
       const row = document.createElement('li')
       row.className = 'aaHistory'
+      if (latestNotice.round) row.dataset.round = latestNotice.round
+      if (latestNotice.project) row.dataset.project = latestNotice.project
       row.classList.toggle('aaCommit', latestNotice.kind === 'commit')
       const time = row.appendChild(document.createElement('span'))
       time.className = 'aaAt'
@@ -163,6 +176,8 @@
     if (fresh && notice.kind !== 'start') closed = false
     section.classList.toggle('aaCommit', notice.kind === 'commit')
     latestNotice = notice
+    section.dataset.round = notice.round || ''
+    section.dataset.project = notice.project || ''
     const ol = list()
     if (fresh) {
       noticePosition = section
@@ -216,6 +231,7 @@
       goal.textContent = 'Goal · ' + round.goal
       item.prepend(goal)
     }
+    item.dataset.project = projectBar.active()
     ol.prepend(item)
     while (ol.children.length > MAX) {
       if (ol.lastChild === noticePosition) noticePosition = null

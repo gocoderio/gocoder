@@ -1,5 +1,28 @@
 // Tests of web/app/js/projectbar.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('project selection scopes activity and hides controls outside projects', async function (t) {
+  const controls = document.querySelector('#roundButtons')
+  const before = currentPath
+  t.after(() => projectBar.selectPath(before))
+  projectBar.selectPath(PROJECTS)
+  t.ok(controls.hidden)
+  projectBar.selectPath(PROJECTS + '/alpha/dir')
+  t.equal(projectBar.active(), 'alpha')
+  t.ok(!controls.hidden)
+  await gocoder.rounds.start('Keep this round with alpha')
+  t.after(() => gocoder.rounds.end())
+  gocoder.say('Activity from alpha')
+  await t.wait(10)
+  const row = document.querySelector('#agentActivity ol li')
+  t.ok(!row.hidden)
+  projectBar.selectPath(PROJECTS + '/beta')
+  t.ok(row.hidden)
+  t.match(document.querySelector('#roundStrip span').textContent, /^alpha · /)
+  t.equal(rounds.currentRound().scope, 'alpha')
+  projectBar.selectPath(PROJECTS + '/alpha')
+  t.ok(!row.hidden)
+})
+
 test('parseTests reads go test -v, where the logs come first', function (t) {
   const got = parseTests('=== RUN   TestA\n    a_test.go:6: got 1, want 2\n--- FAIL: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\n=== RUN   TestC\n    c_test.go:9: not here\n--- SKIP: TestC (0.00s)\nFAIL\n')
   t.deepEqual(got.failed, [{ name: 'TestA', notes: ['a_test.go:6: got 1, want 2'] }])

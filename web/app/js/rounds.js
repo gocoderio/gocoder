@@ -214,8 +214,8 @@ const rounds = (function () {
   // What only said that a review waits, or runs, is over once it is answered.
   const lasting = function (n) { return n.kind !== 'start' && n.kind !== 'needed' }
   // tell shows a notice: kind is start, back, commit, needed, live or failed, more is the note, if any, and title is for the tab.
-  function tell(kind, words, more, title) {
-    setNotices(notices.filter(lasting).concat([{ kind: kind, words: words, more: more || '', at: Date.now() }]))
+  function tell(kind, words, more, title, project) {
+    setNotices(notices.filter(lasting).concat([{ kind: kind, words: words, more: more || '', at: Date.now(), project, round: project ? undefined : latest()?.id }]))
     titled(title || TITLES[kind])
     if (kind === 'needed' || kind === 'failed') after.chime(kind)
   }
@@ -579,7 +579,7 @@ const rounds = (function () {
     const progress = reviewing ? reviewer.words(round) : ''
     const live = document.querySelector('#agentActivity .aaReviewer')
     if (live) {
-      live.hidden = !busy
+      live.hidden = !busy || !!projectBar.active() && (round?.project || round?.plan?.project || 'gocoder') !== projectBar.active()
       const detail = live.querySelector('span')
       const text = busy ? progress : ''
       if (detail.textContent !== text) detail.textContent = text
@@ -624,6 +624,8 @@ const rounds = (function () {
       ? 'You have the controls: the agent waits until you give them back.'
       : round.plan && round.plan.state === 'waiting' ? 'Your yes is needed: ' + round.goal
       : (round.sentBack ? 'Fixing: ' : 'Working on: ') + round.goal
+    const owner = round.project || round.plan?.project || (round.plan ? 'gocoder' : round.scope) || 'gocoder'
+    if (projectBar.active() && owner !== projectBar.active()) strip.querySelector('span').prepend(owner + ' · ')
     if (document.querySelector('#roundStripMore')) showMore(wholeStory())
     strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
     // Its height ends above the links of the head, so it has the width of the window: it ended where they
@@ -639,8 +641,9 @@ const rounds = (function () {
   }
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
-    const list = load()
-    const since = sinceTest()
+    const selected = projectBar.active()
+    const list = load().filter(r => !selected || (r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder') === selected)
+    const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
     const count = since ? list.filter(r => r.started > since).length : list.length
     if (button) button.textContent = 'Rounds' + (since || count ? ' (' + count + ')' : '')
     if (!drawer || drawer.hidden) return
@@ -658,8 +661,8 @@ const rounds = (function () {
     // With rounds of more than one repository, the person can choose to see those of one.
     const names = new Set(list.map(repositoryOf))
     const pick = drawer.querySelector('select')
-    if (!names.has(only)) only = ''
-    pick.hidden = names.size < 2
+    if (selected || !names.has(only)) only = ''
+    pick.hidden = !!selected || names.size < 2
     pick.textContent = ''
     pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
     names.forEach(function (name) { pick.appendChild(Object.assign(element('option', name), { value: name })) })
@@ -715,6 +718,7 @@ const rounds = (function () {
     })
   }
 
+  window.addEventListener('projectselected', function () { if (drawer) drawer.hidden = true; showStrip() })
   function toggleDrawer() {
     if (!drawer) {
       drawer = element('div')
@@ -1508,6 +1512,7 @@ const rounds = (function () {
     SHARED: SHARED,
     lookAgain: lookAgain,
     redraw: showDrawer,
+    projectMap: () => new Map(load().map(r => [r.id, r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'])),
     api: function () {
       return {
         start: async function (goal) {
@@ -1520,6 +1525,7 @@ const rounds = (function () {
           }
           heard()
           const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+          round.scope = projectBar.active() || 'gocoder'
           if (contributionMode.consume()) {
             round.contribution = true
             document.querySelector('#contributeButton').textContent = 'Contribute'
