@@ -90,7 +90,7 @@ let compiledPackages = null // the packages that the compiler has compiled alrea
 async function compiledStd() {
   if (!compiledPackages) {
     const config = await (await fetch('/self/build.json', { cache: 'no-cache' })).json()
-    compiledPackages = { all: new Set(), goVersion: config.goVersion, lang: config.lang }
+    compiledPackages = { config: config, all: new Set(), goVersion: config.goVersion, lang: config.lang }
     config.parts.forEach(function (part) { Object.keys(part.packages).forEach(function (path) { compiledPackages.all.add(path) }) })
   }
   return compiledPackages
@@ -106,7 +106,7 @@ function compileGo(packages) {
       else resolve(event.data)
     }
     worker.onerror = function (event) { reject(new Error(event.message || 'the worker wasm/gobuild.js did not start')) }
-    worker.postMessage({ packages: packages })
+    worker.postMessage({ packages: packages, config: compiledPackages && compiledPackages.config })
   }).finally(function () { worker.terminate() })
 }
 

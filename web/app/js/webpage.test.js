@@ -245,7 +245,16 @@ test('a package with a version for browsers gets that one, as with Vite', async 
   t.ok(got.packages.includes('https://esm.sh/fakebrowserpkg@%5E1.0.0/other'), 'a path in the package stays as it is')
 })
 
+function immediatePageSignals(t) {
+  // These fixtures need the page's load and answer events without the UI grace periods.
+  const source = String(inPage)
+    .replace('setTimeout(function () { tell({ loaded: true }) }, 100)', 'queueMicrotask(function () { tell({ loaded: true }) })')
+    .replace('setTimeout(function () { tell({ answer: answer }) }, 50)', 'queueMicrotask(function () { tell({ answer: answer }) })')
+  t.stub(inPage, 'toString', () => source)
+}
+
 test('a package that needs require is got bundled, and the page loads', async function (t) {
+  immediatePageSignals(t)
   const project = await webProject(t, Object.assign(pageWith('import rehypeMathjax from "rehype-mathjax"\ndocument.querySelector("#p")!.textContent = typeof rehypeMathjax\n'),
     { 'package.json': '{ "dependencies": { "rehype-mathjax": "^7.1.0", "react": "^18.3.1" } }' }))
   const got = await gocoder.web.show({ project: project, timeout: 20000 })
@@ -261,6 +270,7 @@ test('a page may show frames from https addresses, such as a payment form', asyn
 })
 
 test('Run shows the errors of the last build only, after a package had to come bundled', async function (t) {
+  immediatePageSignals(t)
   const project = await webProject(t, Object.assign(pageWith('import rehypeMathjax from "rehype-mathjax"\ndocument.querySelector("#p")!.textContent = typeof rehypeMathjax\n'),
     { 'package.json': '{ "dependencies": { "rehype-mathjax": "^7.1.0", "react": "^18.3.1" } }' }))
   await webPage.run(PROJECTS + '/' + project)
@@ -278,8 +288,8 @@ test('an old-style package gives its names to import * and named imports, as wit
 })
 
 test('a page may start a worker, also from a blob: address', async function (t) {
-  const project = await webProject(t, pageWith('const url = URL.createObjectURL(new Blob(["postMessage(42)"], { type: "text/javascript" }))\nconst w = new Worker(url)\nw.onmessage = (e) => { document.querySelector("#p")!.textContent = String(e.data) }\n'))
-  const got = await gocoder.web.show({ project: project, check: async function () { await new Promise(function (r) { setTimeout(r, 500) }); return document.querySelector('#p').textContent } })
+  const project = await webProject(t, pageWith('const url = URL.createObjectURL(new Blob(["postMessage(42)"], { type: "text/javascript" }))\nconst w = new Worker(url)\nwindow.workerDone = new Promise(resolve => { w.onmessage = (e) => { document.querySelector("#p")!.textContent = String(e.data); resolve() } })\n'))
+  const got = await gocoder.web.show({ project: project, check: async function () { await window.workerDone; return document.querySelector('#p').textContent } })
   t.equal(got.error, null, JSON.stringify(got.error))
   t.deepEqual(got.check, { ok: true, value: '42' })
 })
@@ -316,6 +326,7 @@ test('a page that goes to another address, as for a sign-in, is not left blank: 
 })
 
 test('a page keeps its localStorage and sessionStorage when it is built again, until it is closed', async function (t) {
+  immediatePageSignals(t)
   const project = await webProject(t, pageWith('document.querySelector("#p")!.textContent = (localStorage.getItem("n") || "none") + " " + (sessionStorage.getItem("s") || "none") + " " + localStorage.length\n'))
   const first = await gocoder.web.show({ project: project, check: 'localStorage.setItem("n", "1")\nsessionStorage.setItem("s", "2")\nlocalStorage.setItem("gone", "x")\nlocalStorage.removeItem("gone")\nreturn 1' })
   t.equal(first.text.trim(), 'none none 0')
@@ -447,12 +458,15 @@ test('the middleware of a site runs before its functions, the outermost first', 
 
 test('a Supabase function that could not load is loaded again for the next request', async function (t) {
   const real = window.buildEdge
-  const until = Date.now() + 4000 // its script fails until then, as while a package cannot be had
-  t.stub(window, 'buildEdge', async function (files, name) { const code = await real(files, name); return 'if (Date.now() < ' + until + ') throw new Error("no package")\n' + code })
+  // Each retry gets a new backend frame. Fail only in the first one.
+  let frames = 0
+  const backend = String(inBackend)
+  t.stub(inBackend, 'toString', () => ++frames === 1 ? 'function(config) { globalThis.failLoad = true; (' + backend + ')(config) }' : backend)
+  t.stub(window, 'buildEdge', async (files, name) => 'if (globalThis.failLoad) throw new Error("no package")\n' + await real(files, name))
   const base = 'https://jstest-relay.example.workers.dev'
   const project = await webProject(t, pageWith('(window as any).ask = async () => { const r = await fetch("' + base + '/functions/v1/hi"); return r.status + " " + await r.text() }\n', {
     '.env': 'VITE_SUPABASE_URL=' + base + '\n', 'supabase/functions/.env': 'GOCODER_FUNCTIONS=*\nSUPABASE_URL=' + base + '\n', 'supabase/functions/hi/index.ts': 'Deno.serve(() => new Response("hi"))\n' }))
-  const got = await gocoder.web.show({ project: project, timeout: 15000, check: 'const first = await window.ask()\nawait new Promise(r => setTimeout(r, Math.max(0, ' + until + ' - Date.now()) + 50))\nreturn [first, await window.ask()]' })
+  const got = await gocoder.web.show({ project: project, timeout: 15000, check: 'const first = await window.ask()\nreturn [first, await window.ask()]' })
   t.ok(got.check && got.check.ok, JSON.stringify(got.error) + JSON.stringify(got.check))
   t.match(got.check.value[0], /^500 .*no package/)
   t.equal(got.check.value[1], '200 hi')
@@ -753,9 +767,9 @@ test('a Supabase function that streams its answer reaches the page as it comes, 
   // CaseReader's search says how far it is, in events: GoCoder held them all until the end, so the page
   // said "Searching the matter…" for a minute while the search ran (Doug 2026-12-16).
   const project = await webProject(t, pageWith(
-    'const r = await fetch(import.meta.env.VITE_SUPABASE_URL + "/functions/v1/feed")\nconst reader = r.body!.getReader()\nconst dec = new TextDecoder()\nlet text = "", first = 0\nfor (;;) {\n  const { value, done } = await reader.read()\n  if (done) break\n  if (!first) first = Date.now()\n  text += dec.decode(value)\n}\nconst gap = Date.now() - first\ndocument.querySelector("#p")!.textContent = (gap > 1500 ? "as it came " : "all at once ") + JSON.stringify(text)\n', {
+    'const r = await fetch(import.meta.env.VITE_SUPABASE_URL + "/functions/v1/feed")\nconst reader = r.body!.getReader()\nconst dec = new TextDecoder()\nlet text = "", first = false\nfor (;;) {\n  const { value, done } = await reader.read()\n  if (done) break\n  if (!first) { first = true; await fetch(import.meta.env.VITE_SUPABASE_URL + "/functions/v1/feed?ack=1") }\n  text += dec.decode(value)\n}\ndocument.querySelector("#p")!.textContent = (first ? "as it came " : "all at once ") + JSON.stringify(text)\n', {
       '.env': 'VITE_SUPABASE_URL=https://x.supabase.co\nVITE_SUPABASE_ANON_KEY=public\n',
-      'supabase/functions/feed/index.ts': 'Deno.serve(() => {\n  const enc = new TextEncoder()\n  const body = new ReadableStream({ async start(c) {\n    c.enqueue(enc.encode("data: one\\n\\n"))\n    await new Promise((r) => setTimeout(r, 2500))\n    c.enqueue(enc.encode("data: two\\n\\n"))\n    c.close()\n  } })\n  return new Response(body, { headers: { "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*" } })\n})\n',
+      'supabase/functions/feed/index.ts': 'let release: () => void\nDeno.serve((req) => {\n  if (new URL(req.url).searchParams.has("ack")) { release(); return new Response("ok", {headers:{"Access-Control-Allow-Origin":"*"}}) }\n  const enc = new TextEncoder()\n  const body = new ReadableStream({ async start(c) {\n    c.enqueue(enc.encode("data: one\\n\\n"))\n    await new Promise<void>(r => { release = r })\n    c.enqueue(enc.encode("data: two\\n\\n"))\n    c.close()\n  } })\n  return new Response(body, { headers: { "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*" } })\n})\n',
       'supabase/functions/.env': 'GOCODER_FUNCTIONS=feed\n',
     }))
   const got = await gocoder.web.show({ project: project, timeout: 20000, check: 'for (let i = 0; i < 150 && document.querySelector("#p").textContent === "hi"; i++) await new Promise(r => setTimeout(r, 100))\nreturn document.querySelector("#p").textContent' })

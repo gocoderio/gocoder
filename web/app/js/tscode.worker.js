@@ -12,7 +12,7 @@ self.onmessage = async function (event) {
   try {
     if (event.data.wasm) {
       typescript = await import(URL.createObjectURL(new Blob([event.data.client], { type: 'text/javascript' })))
-      program = await WebAssembly.compile(event.data.wasm)
+      program = event.data.wasm instanceof WebAssembly.Module ? event.data.wasm : await WebAssembly.compile(event.data.wasm)
       return postMessage({ ok: true })
     }
     if (event.data.change) await load(event.data.change, event.data.paths)

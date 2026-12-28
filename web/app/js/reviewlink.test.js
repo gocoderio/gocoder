@@ -66,13 +66,19 @@ test('another code, a changed message and one that is sent back do nothing', asy
 
 test('a lost connection is made again, and one that another page took is not', async function (t) {
   const relay = testRelay(t)
+  const schedule = window.setTimeout
+  let retries = 0
+  t.stub(window, 'setTimeout', (fn, ms, ...args) => {
+    if (fn.name === 'connect') { retries++; ms = 0 }
+    return schedule.call(window, fn, ms, ...args)
+  })
   const editor = linkSide(t, linkCode('c'), 'editor')
   await t.until(function () { return editor.states.includes('on') }, 2000)
   relay.sockets[0].close(1006)
   await t.until(function () { return relay.sockets.length === 2 && editor.states.filter(function (s) { return s === 'on' }).length === 2 }, 4000)
   relay.sockets[1].close(4000)
   await t.until(function () { return editor.states.includes('replaced') }, 2000)
-  await t.wait(1600)
+  t.equal(retries, 1, 'replacement must not schedule another reconnect')
   t.equal(relay.sockets.length, 2, 'two pages do not take it from each other again and again')
 })
 

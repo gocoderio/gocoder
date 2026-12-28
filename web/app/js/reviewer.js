@@ -292,19 +292,23 @@ const reviewer = (function () {
       js = await gocoder.self.jsTest()
     }
     if (js.running) return { ok: false, retry: true, problems: ['page tests still running'] }
+    function withTiming(result) {
+      // Keep diagnostics out of serialized review decisions.
+      return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing } })
+    }
     if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
     if (!js.ok) problems.push('page tests: ' + ((js.failed || []).map(function (f) { return f.name + ': ' + f.message }).join('; ') || js.error && js.error.message || 'they did not run'))
     if (!problems.length && js.passed > 0) {
-      passed.page = { ok: true, passed: js.passed }
+      passed.page = { ok: true, passed: js.passed, durations: js.durations, timing: js.timing }
       passed.selection = JSON.stringify(only)
     }
-    if (problems.length) return { ok: false, page: js.passed || 0, go: 0, skipped: 0, problems }
+    if (problems.length) return withTiming({ ok: false, page: js.passed || 0, go: 0, skipped: 0, problems })
     const go = plan.go ? passed.go || await gocoder.self.goTest() : { ok: true, tests: [{ result: 'pass' }] }
     if (go.running) return { ok: false, retry: true, problems: ['Go tests still running'] }
     const count = function (what) { return (go.tests || []).filter(function (t) { return t.result === what }) }
     if (plan.go && go.ok && count('pass').length && !count('fail').length) passed.go = go
     if (!go.ok || count('fail').length || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
-    return { ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems }
+    return withTiming({ ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems })
   }
 
   // goTests runs the Go tests of one folder as go test does, compiled. yaegi, which is many times slower, runs those

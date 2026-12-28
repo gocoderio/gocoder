@@ -61,7 +61,17 @@ test('reviewer heartbeat distinguishes queue checks from contact and never appro
   t.equal(o.commits.length, 0)
 })
 
+function reviewerTicks(t) {
+  const ticks = [], interval = window.setInterval
+  t.stub(window, 'setInterval', function (fn, ms, ...args) {
+    if (ms === 1000) ticks.push(fn)
+    return interval.call(window, fn, ms, ...args)
+  })
+  return () => ticks.slice().forEach(tick => tick())
+}
+
 test('browser-only review_wait recovers missed delivery and persists an idempotent receipt', async function (t) {
+  const refresh = reviewerTicks(t)
   const o = await openRound(t, 'a.js')
   await t.until(() => o.notifications.length === 1)
   // This client joined after the broadcast. Only the stored queue can deliver it.
@@ -79,13 +89,13 @@ test('browser-only review_wait recovers missed delivery and persists an idempote
   await window.review.diff('a.js')
   let now = reviewer.info().heard + 5 * 60000 - 1
   t.stub(Date, 'now', () => now)
-  await t.wait(1200)
+  refresh()
   t.match(heading(), /Review in progress/)
   now++
-  await t.wait(1200)
+  refresh()
   t.match(heading(), /Picked up.*No recent review activity.*Check the reviewer chat/)
   await window.review.diff('a.js')
-  await t.wait(1200)
+  refresh()
   t.match(heading(), /Review in progress/)
   t.equal((await gocoder.rounds.status()).round.acknowledgedAt, ack.acknowledgedAt)
   reviewer.client(o.code, o.name)
@@ -211,9 +221,17 @@ test('while a second chat reviews, no wait of either chat holds the browser', as
   t.match(cut.hint, /cut short, as a second chat reviews.*outside the browser/)
   t.ok(!/cut short/.test((await gocoder.rounds.answer({ wait: 10 })).hint), 'a short look is not')
   await window.review.sendBack('The b should be a c.')
-  from = Date.now()
-  t.ok(!(await window.review.wait(25000)).ready)
-  t.ok(Date.now() - from < 8000, 'nor does the second chat wait long')
+  const schedule = window.setTimeout
+  let elapsed = 0
+  t.stub(Date, 'now', () => from + elapsed)
+  t.stub(window, 'setTimeout', function (fn, ms, ...args) {
+    if (fn.name !== 'resume') return schedule.call(window, fn, ms, ...args)
+    elapsed += ms
+    queueMicrotask(fn)
+  })
+  const idle = await window.review.wait(25000)
+  t.ok(idle.timedOut && !idle.ready)
+  t.equal(elapsed, 3000, 'legacy polling is capped in simulated time')
   t.match(reviewer.text(), /review_ack/)
   t.ok(!/Claude|Codex/.test(reviewer.text()))
 })
@@ -353,6 +371,7 @@ test('Rounds offers the reviewer, and a click of a script does not turn it on', 
 })
 
 test('the person sees what the second chat does, and gets a notice when it starts and sends back', async function (t) {
+  const refresh = reviewerTicks(t)
   const o = await openRound(t, 'a.js')
   t.after(clearNotices)
   const box = function () { return document.querySelector('.rvSecond').textContent }
@@ -366,7 +385,7 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.match(document.querySelector('#agentActivity ol').textContent, /Reviewer picked up the review/)
   await window.review.diff('a.js')
   await window.review.diff('a.js') // A repeat read still counts once.
-  await t.wait(1200)
+  refresh()
   t.match(box(), /Reading changes in a\.js · 1 file read/)
   t.match(document.querySelector('#roundStrip').textContent, /^The reviewer is working: Reading changes/)
   const live = document.querySelector('#agentActivity .aaReviewer')
@@ -1043,6 +1062,7 @@ test('tests that failed can run again on the same changes, and still nothing is 
 })
 
 test('a review that waits for the person offers a second chat, which has it once it is there', async function (t) {
+  const refresh = reviewerTicks(t)
   const o = await openRound(t, 'a.js')
   t.ok(!document.querySelector('.rvOffer'), 'not while a second chat reviews')
   reviewer.turnOff()
@@ -1052,11 +1072,12 @@ test('a review that waits for the person offers a second chat, which has it once
   t.equal(reviewer.info().on, false, 'a click of a script does not turn it on')
   document.querySelector('.rvBar textarea').value = 'What the person wrote'
   reviewer.turnOn(o.name + '-2')
-  await t.wait(1200)
+  refresh()
   t.ok(document.querySelector('.rvOffer'), 'the second chat is not there yet')
   reviewer.client(/#([0-9a-f]{32})\n/.exec(reviewer.text())[1], o.name + '-2')
   await window.review.status()
-  await t.until(function () { return document.querySelector('.rvSecond') }, 3000)
+  refresh()
+  t.ok(document.querySelector('.rvSecond'))
   t.ok(!document.querySelector('.rvOffer'))
   t.equal(document.querySelector('.rvBar textarea').value, 'What the person wrote')
 })

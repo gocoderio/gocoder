@@ -1,5 +1,64 @@
 // Tests of web/app/js/self.js and github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('new test sleeps are rejected and event checks are allowed', function (t) {
+  const diff = '--- a/x.test.js\n+++ b/x.test.js\n@@ -1 +1 @@\n+'.replaceAll('\\n', '\n')
+  t.equal(fixedTestWait(diff + 'await t.' + 'wait(1200)'), 'x.test.js')
+  t.equal(fixedTestWait(diff + 'await t.until(done, 3000)'), '')
+})
+
+test('test_round keeps every cached timing out of ordinary results', async function (t) {
+  let tool, runs = 0
+  registerGoCoderTools({ registerTool(entry) { if (entry.name === 'test_round') tool = entry } })
+  t.stub(rounds.after, 'chime', () => {})
+  await gocoder.rounds.start('Timing report')
+  t.after(() => gocoder.rounds.end())
+  await gocoder.rounds.plan({ files: ['web/app/index.html'], changes: 'Test timings.' })
+  press(document.querySelector('#planPanel .rvMain'))
+  t.stub(reviewer, 'version', async () => 'timing')
+  t.stub(gocoder.self, 'diff', async () => ({ ok: true, files: [{ file: 'web/app/index.html' }], version: 'timing', rules: [] }))
+  const rows = [2, 5, 4, 1, 3, 6].map(ms => ({ ms, name: String(ms), file: 'x.test.js' }))
+  t.stub(gocoder.self, 'jsTest', async () => {
+    runs++
+    return { ok: true, passed: rows.length, durations: slowestTests(rows, rows.length) }
+  })
+  t.stub(window, 'showTestTimings', () => {})
+  for (let i = 0; i < 2; i++) {
+    const result = await tool.execute({ timings: true })
+    t.deepEqual(result.durations.map(r => r.ms), [6,5,4,3,2,1])
+  }
+  t.ok(!JSON.stringify(await tool.execute({})).includes('durations'))
+  t.equal(runs, 1)
+})
+
+test('parallel files register once even when a registration throws', async function (t) {
+  const files = ['js/webpage.test.js','js/other.test.js']
+  const failed = [], completed = []
+  await Promise.all(pageTestGroups(files, true).map(async group => {
+    for (const file of group) {
+      try {
+        if (file === files[0]) throw new Error('registration')
+        await Promise.resolve()
+        completed.push(file)
+      } catch (err) { failed.push(file) }
+    }
+  }))
+  t.deepEqual(failed, [files[0]])
+  t.deepEqual(completed, [files[1]])
+})
+
+test('page timing includes asynchronous cleanup', async function (t) {
+  let now = 100
+  const undo = [async () => { await Promise.resolve(); now += 950 }]
+  t.equal(await finishPageTest(undo, 0, { now: () => now }), 1050)
+})
+
+test('timings warn only above one second and preserve the measured value', function (t) {
+  showTestTimings([1000,1001].map(ms => ({ ms, file: 'time.test.js', name: 'timing' })))
+  const dialog = document.querySelector('dialog[aria-label="Browser test runtimes"]')
+  t.after(() => dialog.remove())
+  t.deepEqual(Array.from(dialog.querySelectorAll('tbody tr'), row => row.cells[0].textContent), ['1001 · Slow','1000'])
+})
+
 test('self.try requireOk preserves failed values and requires explicit success', function (t) {
   const failed = { ok: false, reason: 'sentinel' }
   for (const value of [failed, {}, null, undefined, true, { ok: 1 }, { ok: 'true' }, []]) {

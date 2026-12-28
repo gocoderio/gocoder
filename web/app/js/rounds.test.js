@@ -558,7 +558,7 @@ test('the last answer of the person is kept with the round, for an agent that as
 
 test('the person gets words for the chat when no agent waits for the answer, until the agent comes', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
-  t.stub(rounds.after, 'patience', 100)
+  t.stub(rounds.after, 'patience', 5)
   const said = function () { const one = document.querySelector('#roundNotices .rnOne.alone'); return one ? one.textContent : '' }
   await gocoder.rounds.start('A round of a test')
   t.after(function () { return gocoder.rounds.end() })
@@ -566,11 +566,11 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   const first = gocoder.rounds.answer({ wait: 2000 })
   press(document.querySelector('#planPanel .rvMain'))
   t.equal((await first).answer, 'plan_approved')
-  await t.wait(250)
+  await t.wait()
   t.equal(said(), '', 'an agent waited')
   await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
   t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /Keep your turn active/)
-  t.stub(rounds.after, 'grace', -58500) // it is late soon after its last look, and not 2 minutes after its next one
+  t.stub(rounds.after, 'grace', -59800) // it is late soon after its last look, and not 2 minutes after its next one
   press(document.querySelector('#planPanel .rvMain'))
   await t.until(said, 2000)
   t.match(said(), /Your answer is saved\. You do not need to do anything\.The agent looks again by \d/)

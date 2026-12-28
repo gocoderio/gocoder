@@ -9,7 +9,7 @@
 const MOST = 60000
 async function explore(first, steps, wrong, done) {
   const at = new Map([[JSON.stringify(first), 0]])
-  const list = [JSON.stringify(first)]
+  const list = [first]
   const from = [-1]
   const names = ['']
   const edges = [] // from, to, from, to ...
@@ -18,7 +18,7 @@ async function explore(first, steps, wrong, done) {
   let slept = Date.now()
   for (let n = 0; n < list.length; n++) {
     if (Date.now() - slept > 200) { await new Promise(function (resolve) { setTimeout(resolve, 0) }); slept = Date.now() }
-    const state = JSON.parse(list[n])
+    const state = list[n]
     let is = wrong(state)
     const next = is ? [] : steps(state)
     if (typeof next === 'string') is = next
@@ -30,7 +30,7 @@ async function explore(first, steps, wrong, done) {
       if (to === undefined) {
         to = list.length
         at.set(key, to)
-        list.push(key)
+        list.push(step[1])
         from.push(n)
         names.push(step[0])
       }
@@ -51,7 +51,8 @@ async function explore(first, steps, wrong, done) {
 // times that a review opens, a tab closes and the files change.
 function protocol(p, options) {
   const o = Object.assign({ opens: 1, closes: 0, versions: 1 }, options)
-  const copy = function (s) { return JSON.parse(JSON.stringify(s)) }
+  // Events replace messages and answer records. Only tabs and round fields mutate.
+  const copy = s => ({ ...s, tabs: s.tabs.slice(), rounds: s.rounds.map(r => ({ ...r })) })
   const tabs = function (s) { return new Set(s.tabs) }
   const first = { tabs: ['a', 'b'], closed: 0, clock: 0, rounds: [], ask: null, reply: null, waits: null, read: null, n: 0 }
   function steps(s) {

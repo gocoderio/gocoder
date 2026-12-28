@@ -159,13 +159,17 @@ async function runTool(name, module, args) {
 
 // prepare gets the compiler, the linker and the compiled packages, and puts the packages in the files:
 // { config, modules, zip, packages }, where packages are the lines of an importcfg for them.
-async function prepare() {
-  const config = await (await fetch('/self/build.json', { cache: 'no-cache' })).json()
+async function prepare(config, needZip = true) {
+  if (!config) config = await (await fetch('/self/build.json', { cache: 'no-cache' })).json()
   const all = [config.tools.compile, config.tools.link, config.zip].concat(config.parts)
   const bytes = all.reduce(function (sum, file) { return sum + file.bytes }, 0)
   postMessage({ progress: 'getting the compiler and the packages (' + Math.round(bytes / 1e6) + ' MB, the first time)' })
-  const [compile, link, zip, ...parts] = await Promise.all(all.map(get))
-  const modules = { compile: WebAssembly.compile(compile), link: WebAssembly.compile(link) }
+  const compile = get(config.tools.compile).then(bytes => WebAssembly.compile(bytes))
+  const link = get(config.tools.link).then(bytes => WebAssembly.compile(bytes))
+  const [modules, zip, ...parts] = await Promise.all([
+    Promise.all([compile, link]).then(([compile, link]) => ({ compile, link })),
+    needZip ? get(config.zip) : null, ...config.parts.map(get)
+  ])
   const packages = []
   config.parts.forEach(function (part, i) {
     for (const [path, [offset, length]] of Object.entries(part.packages)) {
@@ -205,9 +209,9 @@ async function build(goFiles) {
 // those before it and the compiled packages of GoCoder, which are most of the standard library. The
 // last is package main, which the linker makes a program of. This is what go test does for a package
 // and its tests. It answers like build, and with package, the one that did not compile.
-async function buildPackages(list) {
+async function buildPackages(list, manifest) {
   const began = performance.now()
-  const { config, modules, packages } = await prepare()
+  const { config, modules, packages } = await prepare(manifest, false)
   const steps = [{ name: 'get', ms: Math.round(performance.now() - began) }]
   const made = []
   for (let i = 0; i < list.length; i++) {
@@ -239,7 +243,7 @@ async function buildPackages(list) {
 
 onmessage = async function (event) {
   try {
-    const result = event.data.packages ? await buildPackages(event.data.packages) : await build(event.data.goFiles)
+    const result = event.data.packages ? await buildPackages(event.data.packages, event.data.config) : await build(event.data.goFiles)
     postMessage(result, result.wasm ? [result.wasm.buffer] : [])
   } catch (err) {
     postMessage({ failed: String(err && err.message || err) + (printed ? '\n' + printed : '') })

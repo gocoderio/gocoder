@@ -16,10 +16,17 @@ test('githubActivity shows how far a download is, with a bar, and goes when it i
 })
 
 test('a short download shows nothing', async function (t) {
+  const pending = new Map(), schedule = window.setTimeout, cancel = window.clearTimeout
+  t.stub(window, 'setTimeout', (fn, ms, ...args) => {
+    const id = schedule.call(window, fn, ms, ...args)
+    pending.set(id, fn)
+    return id
+  })
+  t.stub(window, 'clearTimeout', id => { pending.delete(id); cancel.call(window, id) })
   const activity = githubActivity('o/r', 1000)
-  await t.wait(30)
+  t.ok(pending.size > 0)
   activity.done()
-  await t.wait(1000)
+  t.equal(pending.size, 0)
   t.ok(!document.querySelector('#githubActivity'))
 })
 

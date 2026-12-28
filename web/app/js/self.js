@@ -645,6 +645,32 @@ function testsSay() {
 // Each file calls test(name, function (t) { ... }), which may be async, with t.equal, t.deepEqual, t.ok,
 // t.match and t.throws. options.run, a regular expression, picks the tests by name. options.build
 // false uses the last build, as self.try does after its own.
+function fixedTestWait(diff) {
+  let file = '', hunk = false
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('--- ')) hunk = false
+    if (!hunk && line.startsWith('+++ ')) file = line.slice(4).replace(/^b\//, '')
+    if (line.startsWith('@@ ')) hunk = true
+    if (!hunk || !file.endsWith('.test.js') || !line.startsWith('+')) continue
+    if (/\bt\s*\.\s*wait\s*\(\s*(?!0\s*\))[^\s)]|\b(?:sleep|delay)\s*\(\s*[1-9]|\bsetTimeout\s*\(\s*\w+\s*,\s*[1-9]/.test(line)) return file
+  }
+  return ''
+}
+
+function pageTestGroups(names, parallel) {
+  // Agent view uses the webpage fixtures.
+  const web = [], other = []
+  for (const file of names) (parallel && /\/(webpage|agentview)\.test\.js$/.test(file) ? web : other).push(file)
+  return [web, other].filter(group => group.length)
+}
+
+async function finishPageTest(undo, start, clock) {
+  for (const fn of undo.splice(0).reverse()) {
+    try { await fn() } catch (err) {}
+  }
+  return Math.round(clock.now() - start)
+}
+
 async function jsTestSelf(options) {
   options = options || {}
   notInPreview()
@@ -652,6 +678,9 @@ async function jsTestSelf(options) {
   const began = performance.now()
   const timing = {}
   const files = selfFiles()
+  const patch = await diffSelf({ max: 2000000 })
+  const sleepFile = fixedTestWait(patch.diff || '')
+  if (sleepFile) throw new ApiError('test', sleepFile + ' adds a fixed wait. Use a controlled clock or wait for an event.')
   testsNow = { what: 'page', done: 0, total: 0 }
   const names = Object.keys(files).filter(function (f) { return /^web\/app\/js\/[^/]+\.test\.js$/.test(f) }).sort()
   if (names.length === 0) throw new ApiError('missing', 'there are no JavaScript tests', 'They are files web/app/js/name.test.js in the project "gocoder": see jsTestSelf in web/app/js/self.js.')
@@ -662,10 +691,9 @@ async function jsTestSelf(options) {
     timing.build = Math.round(performance.now() - began)
   }
   let lap = performance.now()
-  const frame = await openPreview(60000)
-  timing.preview = Math.round(performance.now() - lap)
-  lap = performance.now()
   const results = []
+  const parallel = options.parallel !== false && !run && !options.only && names.some(f => f.endsWith('/webpage.test.js'))
+  const progress = testsNow
   let missing = [] // names of tests that there are not
   // where finds the line of file in a stack, as the frame names a test file by its sourceURL.
   const where = function (err, file) {
@@ -674,6 +702,13 @@ async function jsTestSelf(options) {
   }
   const failure = function (err, file) {
     return { message: String(err && err.message || err), file: file, line: where(err, file) }
+  }
+  // Each page has its own DOM, test stubs, undo stack and storage. Keep each file together.
+  async function lane(group) {
+  const frame = await openPreview(60000)
+  if (timing.preview === undefined) {
+    timing.preview = Math.round(performance.now() - lap)
+    lap = performance.now()
   }
   try {
     const win = frame.contentWindow
@@ -703,10 +738,12 @@ async function jsTestSelf(options) {
     const tests = []
     let file = ''
     win.test = function (name, fn) { tests.push({ name: String(name), fn: fn, file: file }) }
-    for (file of names) {
+    for (file of group) {
       try {
         win.eval(files[file] + '\n//# sourceURL=' + file)
       } catch (err) {
+        progress.total++
+        progress.done++
         results.push({ name: file, file: file, ok: false, ms: 0, error: failure(err, file) })
       }
     }
@@ -765,28 +802,33 @@ async function jsTestSelf(options) {
     const only = options.only || null // { files, names }: the tests of these files, and these
     const chosen = tests.filter(function (test) { return (!run || run.test(test.name)) && (!only || only.files.includes(test.file) || only.names.includes(test.name)) })
     if (only) missing = only.names.filter(function (name) { return !tests.some(function (test) { return test.name === name }) })
+    progress.total += chosen.length
     for (const test of chosen) {
-      testsNow = { what: 'page', done: results.length, total: chosen.length }
+      const result = { name: test.name, file: test.file, ok: true }
       const start = performance.now()
       try {
         await Promise.race([Promise.resolve().then(function () { return test.fn(t) }),
           new Promise(function (resolve, reject) { setTimeout(function () { reject(new Error('it took more than 10 seconds')) }, 10000) })])
-        results.push({ name: test.name, file: test.file, ok: true, ms: Math.round(performance.now() - start) })
       } catch (err) {
-        results.push({ name: test.name, file: test.file, ok: false, ms: Math.round(performance.now() - start), error: failure(err, test.file) })
+        result.ok = false
+        result.error = failure(err, test.file)
       }
-      for (const fn of undo.splice(0).reverse()) {
-        try { await fn() } catch (err) {}
-      }
+      result.ms = await finishPageTest(undo, start, performance)
+      results.push(result)
+      progress.done++
     }
   } finally {
     frame.remove()
   }
+  }
+  const lanes = await Promise.allSettled(pageTestGroups(names, parallel).map(lane))
+  for (const result of lanes) if (result.status === 'rejected') throw result.reason
   timing.run = Math.round(performance.now() - lap)
   timing.total = Math.round(performance.now() - began)
+  const durations = slowestTests(results, results.length)
   const failed = results.filter(function (r) { return !r.ok })
   const result = { ok: failed.length === 0, error: null, passed: results.length - failed.length,
-    failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), slowest: slowestTests(results, 5), files: names, timing: timing }
+    failed: failed.map(function (r) { return { name: r.name, file: r.error.file, line: r.error.line, message: r.error.message } }), slowest: durations.slice(0, 5), durations, files: names, timing: timing }
   if (failed.length) result.error = { kind: 'test', message: failed.length + ' of ' + results.length + ' JavaScript tests failed: ' + failed.map(function (r) { return r.name }).join(', ') }
   if (results.length === 0) result.hint = 'No test has a name that matches run.'
   if (missing.length > 0) result.missing = missing

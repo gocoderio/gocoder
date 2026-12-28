@@ -5,6 +5,44 @@
 // only with its flag, chrome://flags/#enable-webmcp-testing, or on a site with a token of Google's
 // origin trial. Elsewhere this file does nothing.
 
+function showTestTimings(rows) {
+  const dialog = document.createElement('dialog')
+  dialog.setAttribute('aria-label', 'Browser test runtimes')
+  dialog.style.cssText = 'max-width:min(95vw,960px);max-height:80vh;overflow:auto;border:1px solid #aaa;border-radius:8px'
+  const close = document.createElement('button')
+  close.textContent = 'Close'
+  close.onclick = () => dialog.close()
+  dialog.onclose = () => dialog.remove()
+  const table = document.createElement('table')
+  table.style.cssText = 'text-align:left;border-spacing:12px 6px;font:14px system-ui'
+  table.createCaption().textContent = rows.length + ' browser tests · ' + rows.filter(r => r.ms > 1000).length + ' over 1 s · target ≤100 ms · select a column to sort'
+  const head = table.createTHead().insertRow(), body = table.createTBody()
+  let last, direction
+  function sort(key) {
+    direction = key === last ? -direction : key === 'ms' ? -1 : 1
+    last = key
+    body.replaceChildren()
+    for (const item of rows.slice().sort((a,b) => direction * (key === 'ms' ? a.ms - b.ms : a[key].localeCompare(b[key])))) {
+      const row = body.insertRow()
+      for (const field of ['ms', 'file', 'name']) row.insertCell().textContent = item[field]
+      if (item.ms > 1000) {
+        row.cells[0].style.cssText = 'background:#ffedbd;color:#704200;font-weight:600'
+        row.cells[0].append(' · Slow')
+      }
+    }
+  }
+  for (const [key, label] of [['ms','Runtime (ms)'], ['file','File'], ['name','Test']]) {
+    const button = document.createElement('button')
+    button.textContent = label
+    button.onclick = () => sort(key)
+    head.appendChild(document.createElement('th')).append(button)
+  }
+  sort('ms')
+  dialog.append(close, table)
+  document.body.append(dialog)
+  dialog.showModal()
+}
+
 function registerGoCoderTools(context) {
 
   const text = function (description) { return { type: 'string', description: description } }
@@ -221,8 +259,16 @@ function registerGoCoderTools(context) {
     {
       name: 'test_round', title: 'Run the approved round’s tests',
       description: 'Run the reviewer-selected tests for the approved working plan. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
-      inputSchema: { type: 'object', properties: { wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
-      execute: function (input) { return gocoder.rounds.test(input) },
+      inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return every browser test duration and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
+      execute: async function (input) {
+        const result = await gocoder.rounds.test(input)
+        const report = result.tests && result.tests.report
+        if (input && input.timings && report && report.durations) {
+          showTestTimings(report.durations)
+          return { ...result, ...report }
+        }
+        return result
+      },
     },
     {
       name: 'review_round', title: 'Ask the person to review a round',

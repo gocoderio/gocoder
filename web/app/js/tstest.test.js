@@ -75,11 +75,11 @@ test('Buffer in tests knows base64url, as in Node', async function (t) {
 
 test('a file that does not end is stopped, and one that cannot load fails by itself', async function (t) {
   const project = await tsProject(t, { 'loop.test.ts': 'test("x", () => { for (;;); })\n', 'bad.test.ts': 'import "./nothere"\ntest("x", () => {})\n', 'good.test.ts': 'test("x", () => {})\n' })
-  const got = await gocoder.web.test({ project: project, timeout: 1500 })
+  const got = await gocoder.web.test({ project: project, timeout: 500 })
   t.equal(got.passed, 1)
   t.deepEqual(got.failures.map(function (f) { return f.file }), ['bad.test.ts', 'loop.test.ts'])
   t.match(got.failures[0].message, /there is no file "\.\/nothere"/)
-  t.match(got.failures[1].message, /stopped after 1\.5 s/)
+  t.match(got.failures[1].message, /stopped after 0\.5 s/)
 })
 
 test('vi.stubEnv sets import.meta.env, for the test and the code it imports, and unstubAllEnvs puts it back', async function (t) {

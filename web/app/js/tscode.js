@@ -23,13 +23,16 @@ const tsCode = (function () {
   const unzip = async function (data) { return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) }
 
   // typescript gets TypeScript: { client, wasm }, the text of the module that talks to it, and the program.
+  // Keep only the immutable compiler and client across worker restarts, never project data.
+  let compiler = null
   async function typescript() {
-    const [client, program] = await Promise.all([
+    if (compiler) return compiler
+    const [client, program, tool] = await Promise.all([
       npmFile('typescript', TS_CODE.version, TS_CODE.client).then(unzip).then(function (tar) { return untar(tar, function (name) { return /\.js$/.test(name) }) }),
-      npmFile('@typescript/typescript-wasip1-wasm', TS_CODE.version, TS_CODE.wasm).then(unzip).then(function (tar) { return untar(tar, function (name) { return name === 'lib/tsc.wasm' }) }),
+      npmFile('@typescript/typescript-wasip1-wasm', TS_CODE.version, TS_CODE.wasm).then(unzip).then(function (tar) { return untar(tar, function (name) { return name === 'lib/tsc.wasm' }) }).then(tar => WebAssembly.compile(tar.get('lib/tsc.wasm'))),
+      loadEsbuild(),
     ])
     const decoder = new TextDecoder()
-    const tool = await loadEsbuild()
     const made = await tool.build({
       stdin: { contents: 'export { API } from "/dist/api/async/api.js"\nexport { instantiateWasm, WasmTransport } from "/dist/wasm/index.js"\nexport { SyntaxKind } from "/dist/ast/index.js"\n', loader: 'js' },
       bundle: true, write: false, format: 'esm', target: 'es2022', logLevel: 'silent',
@@ -44,7 +47,8 @@ const tsCode = (function () {
         })
       } }],
     })
-    return { client: made.outputFiles[0].text, wasm: program.get('lib/tsc.wasm') }
+    compiler = { client: made.outputFiles[0].text, wasm: program }
+    return compiler
   }
 
   function send(message, transfer) {
@@ -74,7 +78,7 @@ const tsCode = (function () {
       if (mine !== turn) throw new Error('it was stopped')
       const script = Array.from(document.scripts).find(function (s) { return /\/js\/tscode\.js/.test(s.src) })
       worker = new Worker(new URL('js/tscode.worker.js' + (script ? new URL(script.src).search : ''), location.href)) // of the same build
-      await send(got, [got.wasm.buffer])
+      await send(got)
     })()
     return ready
   }

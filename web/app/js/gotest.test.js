@@ -44,6 +44,8 @@ test('when yaegi cannot load the tests of the Test button, Go compiles them', as
   t.match(output, /--- PASS: TestTwo/)
   t.match(output, /Go compiled them/)
   t.match(document.querySelector('.testSummary').textContent, /1 passed/)
+  // Replay the real completed result to exercise the late-output race without recompiling.
+  t.stub(window, 'compiledTest', async () => result)
   const late = compiledAfterYaegi(dir, stderr)
   outputLines(dir)('of a newer run')
   t.ok((await late).ok)
