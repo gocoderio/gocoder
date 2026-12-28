@@ -145,13 +145,28 @@ function showTests(dir, stdout) {
   return counts
 }
 
-function projectSession(store, identify, historyStore, resume) {
+function repoPath(state) {
+  return state?.repo ? state.host + '/' + state.repo : ''
+}
+function projectSession(store, identify, historyStore, resume, remote) {
   const key = 'gocoder.project.v1'
   let saved
   let reopened = false, conflict = false
   try {
     saved = JSON.parse(store.getItem(key) || 'null')
-    if (resume) {
+    if (remote && !resume) {
+      const path = repoPath(remote)
+      if (saved) conflict = repoPath(saved) !== path
+      else {
+        const record = historyStore.getItem(key + '.' + path)
+        if (record) {
+          const value = JSON.parse(record)
+          reopened = true
+          saved = repoPath(value) === path && value.ref && value.name ? value : {}
+          if (saved.name) store.setItem(key, record)
+        }
+      }
+    } else if (resume) {
       const record = /^[a-f0-9-]{36}$/.test(resume) && historyStore.getItem(key + '.' + resume)
       if (saved) conflict = record !== JSON.stringify(saved)
       else {
@@ -161,9 +176,13 @@ function projectSession(store, identify, historyStore, resume) {
       }
     }
   } catch (_) { saved = {} }
-  function remember(id) {
+  function remember() {
     if (!saved || !allows(saved.name)) return
-    historyStore.setItem(key + '.' + id, JSON.stringify(saved))
+    const path = repoPath(saved)
+    if (!path) return
+    const slot = key + '.' + path, value = JSON.stringify(saved)
+    const previous = historyStore.getItem(slot)
+    historyStore.setItem(slot, previous && previous !== value ? 'null' : value)
   }
   function allows(name) {
     if (conflict) return false
@@ -209,7 +228,7 @@ function checkoutIdentity(name) {
 const checkout = window === top ? projectSession(
   {getItem:k=>sessionStorage.getItem(k), setItem:(k,v)=>sessionStorage.setItem(k,v)}, checkoutIdentity,
   {getItem:k=>localStorage.getItem(k), setItem:(k,v)=>localStorage.setItem(k,v)},
-  new URLSearchParams(location.search).get('resume')) : projectSession(new MapStore(), checkoutIdentity)
+  new URLSearchParams(location.search).get('resume'), repositoryAddress(location.hash.slice(1))) : projectSession(new MapStore(), checkoutIdentity)
 function MapStore() { this.getItem = k => this[k]; this.setItem = (k,v) => { this[k] = v } }
 function repositoryAddress(text) {
   const m = /^(?:https:\/\/)?(github\.com|gitlab\.com)\/([\w.-]+(?:\/[\w.-]+)+)\/?$/i.exec(text.trim())
@@ -261,18 +280,17 @@ async function searchRepositories(query, request = fetch) {
   }))
   return results.flatMap(r=>r.value || []).filter(repositoryAddress)
 }
+function checkoutURL(state, url = new URL(location.href)) {
+  if (!repoPath(state)) { url.hash = ''; return url }
+  url.searchParams.delete('resume')
+  url.hash = repoPath(state)
+  return url
+}
 function showCheckout(name, file) {
   const state = checkoutIdentity(name)
   if (window === top && checkout.locked && checkout.allows(name)) {
-    const url = new URL(location.href)
-    if (!url.searchParams.get('resume')) {
-      try {
-        const id = crypto.randomUUID()
-        checkout.remember(id)
-        url.searchParams.set('resume', id)
-        history.replaceState(history.state, '', url)
-      } catch (_) { /* Tab lock still applies when persistent storage is unavailable. */ }
-    }
+    try { checkout.remember() } catch (_) { /* Session lock still applies. */ }
+    history.replaceState(history.state, '', checkoutURL(state))
   }
   const link = document.querySelector('#repositoryLink')
   document.querySelector('#activeProject').hidden = document.querySelector('#repoSearch').hidden = true
@@ -343,7 +361,7 @@ async function chooseCheckout(name, remote, request = fetch) {
     if (web && has('index.html')) await webPage.run(dir)
   } catch (err) { field.setCustomValidity(err.message); field.reportValidity() }
   finally {
-    if (remote && hash && location.hash === hash) history.replaceState(history.state,'',location.pathname + location.search)
+    if (!checkout.locked && remote && hash && location.hash === hash) history.replaceState(history.state,'',location.pathname + location.search)
     if (!checkout.locked) pick.value = ''
     selectingProject = false
   }
@@ -352,7 +370,9 @@ window.addEventListener('hashchange', event=>{
   const remote = repositoryAddress(location.hash.slice(1))
   if (!checkout.locked && !remote) return
   event.stopImmediatePropagation()
-  if (checkout.locked) history.replaceState(history.state,'',location.pathname + location.search)
+  if (checkout.locked) {
+    if (checkout.allows(checkout.name)) history.replaceState(history.state, '', checkoutURL(checkoutIdentity(checkout.name)))
+  }
   else engineFirstReady.then(()=>chooseCheckout('',remote))
 }, true)
 
