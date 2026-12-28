@@ -414,16 +414,20 @@ test('the test deployment resets only the displayed count and keeps newer rounds
   const key = 'gocoder.rounds.testDeployedAt'
   const saved = localStorage.getItem(key)
   t.after(function () { if (saved === null) localStorage.removeItem(key); else localStorage.setItem(key, saved) })
-  const history = localStorage.getItem('gocoder.rounds')
+  const original = localStorage.getItem('gocoder.rounds')
+  t.after(() => original === null ? localStorage.removeItem('gocoder.rounds') : localStorage.setItem('gocoder.rounds', original))
   const at = Date.now()
+  const history = JSON.stringify([{id:'prior', started:at-100, ended:at, state:'committed'}])
+  localStorage.setItem('gocoder.rounds', history)
   rounds.testDeployed(at)
   t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (0)')
   t.equal(localStorage.getItem('gocoder.rounds'), history)
   await t.wait(10)
+  localStorage.setItem('gocoder.rounds', JSON.stringify([{id:'crossing', started:at-100, ended:at+1, state:'committed'}]))
   await gocoder.rounds.start('After the deployment began')
   t.after(function () { return gocoder.rounds.end() })
   rounds.testDeployed(at - 1000)
-  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (1)')
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (2)')
 })
 
 test('every round is kept, and only the newest 30 keep their changes', async function (t) {

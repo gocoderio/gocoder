@@ -644,7 +644,7 @@ const rounds = (function () {
     const selected = projectBar.active()
     const list = load().filter(r => !selected || (r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder') === selected)
     const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
-    const count = since ? list.filter(r => r.started > since).length : list.length
+    const count = since ? list.filter(r => (r.state === 'committed' && r.ended || r.started) > since).length : list.length
     if (button) button.textContent = 'Rounds' + (since || count ? ' (' + count + ')' : '')
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')

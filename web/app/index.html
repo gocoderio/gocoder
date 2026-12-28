@@ -1275,9 +1275,11 @@ async function downloadWASM(url) {
       if (location.hash) history.replaceState(history.state,'',location.pathname + location.search)
       if (checkout.allows(checkout.name)) {
         showCheckout(checkout.name, lastOpen?.path)
-        webPage.reopen.restore(checkout, location.hash)
+        if (!checkout.reopened) webPage.reopen.restore(checkout, location.hash)
       }
-      else document.querySelector('#projectPicker').textContent = 'Checkout unavailable. Start a new chat.'
+      else document.querySelector('#projectPicker').textContent = checkout.conflict
+        ? 'This link does not match the project locked in this tab. Open the link in a new tab.'
+        : 'Checkout unavailable. Start a new chat.'
     } else if (remote) {
       chooseCheckout('',remote)
     } else if (linkData() !== '') {

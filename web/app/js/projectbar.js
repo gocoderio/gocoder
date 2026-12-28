@@ -145,11 +145,28 @@ function showTests(dir, stdout) {
   return counts
 }
 
-function projectSession(store, identify) {
+function projectSession(store, identify, historyStore, resume) {
   const key = 'gocoder.project.v1'
   let saved
-  try { saved = JSON.parse(store.getItem(key) || 'null') } catch (_) { saved = {} }
+  let reopened = false, conflict = false
+  try {
+    saved = JSON.parse(store.getItem(key) || 'null')
+    if (resume) {
+      const record = /^[a-f0-9-]{36}$/.test(resume) && historyStore.getItem(key + '.' + resume)
+      if (saved) conflict = record !== JSON.stringify(saved)
+      else {
+        reopened = true
+        saved = record && JSON.parse(record) || {}
+        if (saved.name) store.setItem(key, JSON.stringify(saved))
+      }
+    }
+  } catch (_) { saved = {} }
+  function remember(id) {
+    if (!saved || !allows(saved.name)) return
+    historyStore.setItem(key + '.' + id, JSON.stringify(saved))
+  }
   function allows(name) {
+    if (conflict) return false
     if (!saved) return true
     try { return !!name && name === saved.name && JSON.stringify(identify(name)) === JSON.stringify(saved) } catch (_) { return false }
   }
@@ -173,7 +190,7 @@ function projectSession(store, identify) {
     requireProject(saved.name)
     if (saved.host !== 'github.com' || saved.repo !== repo || saved.ref !== branch) throw new Error('Destination differs from the locked checkout.')
   }
-  return { bind, allows, contains, requireProject, destination, get locked() { return !!saved }, get name() { return saved?.name } }
+  return { bind, allows, contains, requireProject, destination, remember, reopened, conflict, get locked() { return !!saved }, get name() { return saved?.name } }
 }
 function checkoutIdentity(name) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) throw new Error('Invalid project name')
@@ -189,7 +206,10 @@ function checkoutIdentity(name) {
   }
   return {name}
 }
-const checkout = projectSession(window === top ? {getItem:k=>sessionStorage.getItem(k), setItem:(k,v)=>sessionStorage.setItem(k,v)} : new MapStore(), checkoutIdentity)
+const checkout = window === top ? projectSession(
+  {getItem:k=>sessionStorage.getItem(k), setItem:(k,v)=>sessionStorage.setItem(k,v)}, checkoutIdentity,
+  {getItem:k=>localStorage.getItem(k), setItem:(k,v)=>localStorage.setItem(k,v)},
+  new URLSearchParams(location.search).get('resume')) : projectSession(new MapStore(), checkoutIdentity)
 function MapStore() { this.getItem = k => this[k]; this.setItem = (k,v) => { this[k] = v } }
 function repositoryAddress(text) {
   const m = /^(?:https:\/\/)?(github\.com|gitlab\.com)\/([\w.-]+(?:\/[\w.-]+)+)\/?$/i.exec(text.trim())
@@ -243,6 +263,17 @@ async function searchRepositories(query, request = fetch) {
 }
 function showCheckout(name, file) {
   const state = checkoutIdentity(name)
+  if (window === top && checkout.locked && checkout.allows(name)) {
+    const url = new URL(location.href)
+    if (!url.searchParams.get('resume')) {
+      try {
+        const id = crypto.randomUUID()
+        checkout.remember(id)
+        url.searchParams.set('resume', id)
+        history.replaceState(history.state, '', url)
+      } catch (_) { /* Tab lock still applies when persistent storage is unavailable. */ }
+    }
+  }
   const link = document.querySelector('#repositoryLink')
   document.querySelector('#activeProject').hidden = document.querySelector('#repoSearch').hidden = true
   const dir = PROJECTS + '/' + name
@@ -371,6 +402,8 @@ const projectBar = (function () {
 
   let active = ''
   function selectPath(path) {
+    // File restoration can run after the picker initializes. Only confirmation selects a checkout.
+    if (window === top && !checkout.locked) path = ''
     if (!checkout.contains(path) || (checkout.locked && active === checkout.name)) return
     const name = new RegExp('^' + PROJECTS + '/([^/]+)(?:/|$)').exec(trimSlashes(path || ''))?.[1] || ''
     const pick = document.querySelector('#activeProject')
