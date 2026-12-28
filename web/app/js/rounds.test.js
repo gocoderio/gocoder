@@ -270,6 +270,32 @@ test('whereTo names the repository and the branch that a round commits to', func
   t.equal(rounds.whereTo({}), 'GoCoder')
 })
 
+test('Backlog starts one round only in the selected repository', async function (t) {
+  let selected = 'gocoder'
+  t.stub(window, 'checkoutIdentity', name => ({name, host:'github.com', repo:'gocoderio/gocoder', ref:'test'}))
+  const goals = []
+  t.stub(projectBar, 'active', () => selected)
+  t.stub(window, 'fetch', async () => new Response(JSON.stringify([{number:4, state:'open', title:'<fix>', body:'<img>'}])))
+  t.stub(gocoder.rounds, 'start', async goal => { goals.push(goal); return {ok:true} })
+  const old = document.querySelector('#roundsDrawer')
+  if (old) old.hidden = true
+  t.click('#roundsButton')
+  const drawer = document.querySelector('#roundsDrawer')
+  t.after(() => { drawer.hidden = true })
+  t.click('.rdBacklog > summary')
+  await t.until(() => drawer.querySelector('.rdIssue button'), 1500, 'issue row')
+  const row = drawer.querySelector('.rdIssue')
+  t.equal(row.querySelector('p').textContent, '<img>')
+  t.ok(!row.querySelector('img'))
+  const start = row.querySelector('button')
+  selected = 'other'
+  start.click()
+  t.equal(goals.length, 0)
+  selected = 'gocoder'
+  start.click(); start.click()
+  t.deepEqual(goals, ['Prepare a plan for GitHub issue gocoderio/gocoder#4'])
+})
+
 test('Rounds has exactly one sound preference', function (t) {
   const drawer = document.querySelector('#roundsDrawer')
   if (drawer) drawer.hidden = true

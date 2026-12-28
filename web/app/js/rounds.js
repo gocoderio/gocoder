@@ -149,7 +149,9 @@ const rounds = (function () {
     '#roundActions :is(a,button):hover { text-decoration:underline } #roundActions [role=status]:empty { display:none }',
     '#roundActions iframe, #roundActions [role=status] { flex:0 0 100%; border:0 } #roundActions iframe { height:340px; width:100% }',
     '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
-    '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
+    '#roundsDrawer .rdBacklog { margin: 10px; font: 14px system-ui; overflow-wrap: anywhere } #roundsDrawer .rdBacklog summary { cursor:pointer } #roundsDrawer .rdBacklog > summary { font-weight:600 }',
+      '#roundsDrawer .rdIssue { display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:8px; border-top:1px solid #ddd; padding:10px 0 } #roundsDrawer .rdIssue p { white-space:pre-wrap; font-size:13px } #roundsDrawer .rdIssue button { white-space:nowrap }',
+      '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
     '#roundsDrawer .rdCard.working { border-left-color: #1a73e8 } #roundsDrawer .rdCard.review { border-left-color: #f9ab00 }',
     '#roundsDrawer .rdCard.committed { border-left-color: #188038 } #roundsDrawer .rdCard.discarded, #roundsDrawer .rdCard.failed { border-left-color: #c5221f }',
     '#roundsDrawer .rdGoal { font-weight: 600 } #roundsDrawer .rdMeta { color: #555; font-size: 12px }',
@@ -653,6 +655,63 @@ const rounds = (function () {
     const counted = since ? list.filter(r => (r.state === 'committed' && r.ended || r.started) > since) : list
     return { list, since, counted }
   }
+  let backlog
+  function issueBacklog(selected) {
+    if (!selected) return null
+    let source
+    try { source = checkoutIdentity(selected) } catch { return null }
+    if (source.host !== 'github.com') return null
+    const repo = source.repo
+    const box = element('details', undefined, 'rdBacklog')
+    box.append(element('summary', 'Backlog'))
+    const rows = element('div')
+    box.append(rows)
+    let loading = false
+    async function loadPage(page) {
+      if (loading) return
+      loading = true
+      const status = element('div', 'Loading issues…', 'rdMeta')
+      rows.append(status)
+      try {
+        const { issues, more } = await githubBacklog(repo, page)
+        if (!box.isConnected || projectBar.active() !== selected) return
+        for (const issue of issues) {
+          const row = element('div', undefined, 'rdIssue')
+          const link = element('a', '#' + issue.number)
+          link.href = 'https://github.com/' + repo + '/issues/' + issue.number
+          link.target = '_blank'
+          link.rel = 'noopener noreferrer'
+          const info = element('details')
+          info.append(element('summary', issue.title), element('p', issue.body || 'No description.'))
+          const start = element('button', 'Start round')
+          start.type = 'button'
+          start.disabled = !!current()
+          start.onclick = async function () {
+            if (!box.isConnected || start.disabled || current() || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
+            start.disabled = true
+            const result = await gocoder.rounds.start('Prepare a plan for GitHub issue ' + repo + '#' + issue.number)
+            if (result.ok) drawer.hidden = true
+            else { start.disabled = !!current(); rows.prepend(element('div', result.error.message, 'rdMeta')) }
+          }
+          row.append(link, info, start)
+          rows.append(row)
+        }
+        status.remove()
+        if (more) next('Load more', page + 1)
+        else if (!rows.children.length) rows.append(element('div', 'No open issues.', 'rdMeta'))
+      } catch {
+        status.textContent = 'Issues unavailable. Check GitHub access.'
+        next('Retry', page, status)
+      } finally { loading = false }
+    }
+    function next(label, page, status) {
+      const button = element('button', label)
+      button.onclick = () => { button.remove(); status?.remove(); loadPage(page) }
+      rows.append(button)
+    }
+    box.ontoggle = () => { if (box.open && !rows.children.length) loadPage(1) }
+    return box
+  }
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
     const selected = projectBar.active()
@@ -675,6 +734,14 @@ const rounds = (function () {
     }
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
     else body.appendChild(soundButton())
+    if (!backlog || backlog.dataset.project !== selected) {
+      backlog = issueBacklog(selected)
+      if (backlog) backlog.dataset.project = selected
+    }
+    if (backlog) {
+      backlog.querySelectorAll('.rdIssue button').forEach(b => { b.disabled = !!current() })
+      body.append(backlog)
+    }
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
     const names = new Set(list.map(repositoryOf))
@@ -751,6 +818,7 @@ const rounds = (function () {
       document.body.appendChild(drawer)
     } else {
       drawer.hidden = !drawer.hidden
+      if (!drawer.hidden) backlog = null
     }
     const activity = document.querySelector('#agentActivity')
     if (activity && !drawer.hidden) activity.hidden = true

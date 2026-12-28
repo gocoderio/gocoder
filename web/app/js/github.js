@@ -30,6 +30,13 @@ function asShown(shown, now) {
 }
 
 // repoVersion is the version of the changes that repoChanges gave: another one when any file changes.
+async function githubBacklog(repo, page = 1, request = fetch) {
+  const response = await request('https://api.github.com/repos/' + repo + '/issues?state=open&per_page=30&page=' + page, { credentials: 'omit' })
+  if (!response.ok) throw new Error('GitHub returned ' + response.status)
+  const rows = await response.json()
+  return { issues: rows.filter(i => !i.pull_request && i.state === 'open' && Number.isSafeInteger(i.number)), more: /rel="next"/.test(response.headers.get('Link') || '') }
+}
+
 function repoVersion(c) {
   const files = c.changed.concat(c.added, c.deleted).sort()
   return versionOf(files.map(function (file) { return [file, c.meta.base[file] || null, c.now[file] || null] }))

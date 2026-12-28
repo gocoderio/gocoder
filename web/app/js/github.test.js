@@ -1,5 +1,16 @@
 // Tests of web/app/js/github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('GitHub backlog filters pull requests and closed issues', async function (t) {
+  const data = await githubBacklog('team/demo', 2, async (url, options) => {
+    t.equal(url, 'https://api.github.com/repos/team/demo/issues?state=open&per_page=30&page=2')
+    t.equal(options.credentials, 'omit')
+    return { ok: true, headers: new Headers({Link: '<next>; rel="next"'}), json: async () => [
+      {number: 1, state:'open'}, {number: 2, state:'open', pull_request:{}}, {number: 3, state:'closed'}] }
+  })
+  t.deepEqual(data.issues.map(i => i.number), [1])
+  t.ok(data.more)
+})
+
 test('sync after a lost reply reconciles deletion and preserves later edits', async function (t) {
   let diverged = false
   let base = { old: 'deleted', a: 'initial', reverted: 'initial' }
