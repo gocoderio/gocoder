@@ -1,6 +1,20 @@
 // Tests of web/app/js/agentview.js, the list of what an agent does: gocoder.self.jsTest() runs them in a
 // preview of GoCoder.
 
+test('fresh round output removes prior test rows and preserves program text', function (t) {
+  const out = document.querySelector('#output')
+  const old = out.innerHTML, busy = out.getAttribute('aria-busy')
+  t.after(() => { out.innerHTML = old; if (busy === null) out.removeAttribute('aria-busy'); else out.setAttribute('aria-busy', busy) })
+  out.removeAttribute('aria-busy')
+  out.textContent = 'Program log'
+  const late = roundTestOutput('Browser')
+  roundTestOutput('Go')
+  late({ ok: true, page: 8 }, 0)
+  t.equal(out.textContent, 'Program log\nGo tests running…')
+  t.equal(pushInterval(100, 435), 'GitHub confirmed in 335 ms')
+  t.equal(pushInterval(100, undefined), '')
+})
+
 test('Steps bounds mixed messages and steps to the latest thirty', function (t) {
   t.stub(rounds.after, 'chime', function () {})
   for (let i = 0; i < 31; i++) gocoder.say('Step ' + i)

@@ -216,7 +216,7 @@ test('Approve spins, and nothing moves while it commits', async function (t) {
   const before = t.box(button)
   const note = t.box('.rvBar .rvNote')
   press(button)
-  await t.wait(30)
+  await t.until(() => typeof finish === 'function', 2000, 'commit started')
   const spin = button.querySelector('.rvSpin')
   t.ok(spin, 'a spinner')
   t.deepEqual([spin.offsetWidth, spin.offsetHeight], [12, 12], 'a round spinner') // its box on screen turns with it
@@ -640,7 +640,7 @@ test('the person gets words for the chat when no agent waits for the answer, unt
   t.equal((await first).answer, 'plan_approved')
   await t.wait()
   t.equal(said(), '', 'an agent waited')
-  await gocoder.rounds.plan({ files: ['a.js'], changes: 'Change a to c.' })
+  await gocoder.rounds.plan({ files: ['web/app/js/reviewer.js'], changes: 'Change approval authority.' })
   t.match((await gocoder.rounds.answer({ wait: 10 })).hint, /Keep your turn active/)
   t.stub(rounds.after, 'grace', -59800) // it is late soon after its last look, and not 2 minutes after its next one
   press(document.querySelector('#planPanel .rvMain'))

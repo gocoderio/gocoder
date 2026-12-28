@@ -2,6 +2,35 @@
 // person can follow it: each call with how it ended and how long it took. And a diff in the place of
 // the editor, for the person to review: gocoder.repo.diff and gocoder.self.diff with { show: true }.
 
+// Display only. The checker owns the verdict and never delegates it to the console.
+function roundTestOutput(suites) {
+  const output = document.querySelector('#output')
+  if (!output || output.getAttribute('aria-busy') === 'true') return () => {}
+  const line = document.createElement('span')
+  const start = performance.now()
+  line.dataset.roundTests = 'true'
+  line.textContent = suites + ' tests running…'
+  followOutput(el => {
+    el.querySelectorAll('[data-round-tests]').forEach(old => old.remove())
+    if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
+    el.append(line)
+  })
+  const prefix = line.textContent.startsWith('\n') ? '\n' : ''
+  return (result, failed, error) => {
+    if (line.parentNode !== output) return
+    let text = 'Test error · ' + error
+    if (result) {
+      const counts = [result.page && result.page + ' browser', result.go && result.go + ' Go', failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
+      const label = result.retry ? 'Tests pending' : !result.ok ? (failed ? 'Tests failed' : 'Test error') : result.page || result.go ? 'Tests passed' : 'No tests ran'
+      text = [label, counts, (result.problems || []).join('\n').slice(0, 1200)].filter(Boolean).join(' · ')
+    }
+    followOutput(() => { line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms' })
+  }
+}
+function pushInterval(checkpoint, ended) {
+  return checkpoint && ended >= checkpoint ? 'GitHub confirmed in ' + (ended - checkpoint) + ' ms' : ''
+}
+
 (function () {
   // The calls that are shown. Reading calls, such as status and projects.files, are not: they would
   // fill the list without telling the person anything.

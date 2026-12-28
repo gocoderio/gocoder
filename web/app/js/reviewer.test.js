@@ -747,7 +747,7 @@ test('a change to the rules is one between the marks, to them, or to a line that
   t.ok(reviewer.ruleFiles(['commit/page.html'], {}, {}).length === 1)
   t.ok(reviewer.ruleFiles(['web/app/index.html'], { 'web/app/index.html': '<script src="js/rounds.js"></script>' }, { 'web/app/index.html': '' }).length === 1, 'not loaded any more')
   // In GoCoder itself the marks are there, in pairs, and the code that matters is between them.
-  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'const byPerson', "byPerson(approve", 'byPerson(b,', 'byPerson(mine', 'function answerPlan', 'approving = {}', 'async function answerFor', 'plan.changes === changes'],
+  const need = { 'web/app/js/reviewer.js': ['function whyNot', 'function turnOn', 'async function runTests', 'event.isTrusted', 'function ruleFiles'], 'web/app/js/rounds.js': ['let approving', 'const byPerson', "byPerson(approve", 'byPerson(b,', 'byPerson(mine', 'function answerPlan', 'approving = {}', 'async function answerFor', 'added.every(file => reviewer.routineFile'],
     'web/app/js/github.js': ['function personCommits', 'function asShown', 'function diffSelf', 'function commitSelf'], 'web/app/js/projects.js': ['function planGate'], 'web/app/js/self.js': ['async function selfBase', 'function changedFrom'],
     'web/app/js/reviewproto.js': ['function next', 'function turn', 'function counts'], 'web/app/js/reviewclient.js': ['function reviewClient', 'window.review = {'] }
   for (const file of Object.keys(need)) {
@@ -774,14 +774,30 @@ test('approval follows the round goal and scope regardless of size', async funct
   t.equal((await plan(['a.js'])).state, 'plan')
   press(document.querySelector('#planPanel .rvMain'))
   t.equal((await plan(['a.js'])).state, 'approved')
+  for (const file of ['.github/workflows/build.yml', 'AGENTS.md', 'auth.js', 'a/../b.js', 'web/app/js/rounds.js', 'commit/index.js']) t.ok(!reviewer.routineFile(file, ['a.js', 'web/app/js/agentview.js', 'commit/a.js']), file)
   const files = 'abcdefgh'.split('').map(f => f + '.js')
-  t.equal((await plan(files)).state, 'plan')
-  press(document.querySelector('#planPanel .rvMain'))
-  t.equal((await plan(['b.js'])).state, 'approved')
   t.equal((await plan(files)).state, 'approved')
-  t.equal((await plan(files, 'Different work')).state, 'plan')
+  t.equal((await plan(['b.js'], 'Change  a.')).state, 'approved')
+  t.deepEqual(rounds.currentRound().plan.originalFiles, ['a.js'])
+  t.equal(rounds.currentRound().plan.changes, 'Change  a.')
+  t.equal(rounds.currentRound().plan.originalChanges, 'Change a.')
+  t.equal(document.querySelector('#planPanel'), null)
+  t.equal((await plan(['web/app/js/reviewer.js'], 'Change who approves')).state, 'plan')
+  press(document.querySelector('#planPanel .rvMain'))
+  const sensitive = 'web/app/js/reviewer.js'
+  t.equal((await plan([sensitive], 'Change who approves')).state, 'approved')
+  t.equal((await plan([sensitive], 'Change commit permissions')).state, 'plan')
+  press(document.querySelector('#planPanel .rvMain'))
+  t.equal((await plan([sensitive, 'web/app/js/agentview.js'], 'Expand commit permissions')).state, 'plan')
   press(document.querySelector('#planPanel .rvMain'))
   await gocoder.rounds.end()
+  for (const paths of [['src/app.js'], ['src/app.js', 'src/ui.js']]) {
+    await gocoder.rounds.start('Edit wording')
+    await plan(['src/app.js'], 'Edit wording')
+    press(document.querySelector('#planPanel .rvMain'))
+    t.equal((await plan(paths, 'Grant administrator access to all users')).state, 'plan')
+    await gocoder.rounds.end()
+  }
   await gocoder.rounds.start('Another goal')
   t.equal((await plan(files, 'Different work')).state, 'plan')
 })
@@ -884,8 +900,8 @@ test('a plan for another project needs approval before a second chat reviews and
   t.ok(gate('gocoder').includes('for ' + name + ' only'))
   const early = await gocoder.rounds.review({ project: name, branch: 'test', message: 'Other' })
   t.deepEqual([early.error && early.error.kind, (await gocoder.rounds.status()).round.state], ['plan', 'working'], 'a.js is not in the plan')
-  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'And a.' })).state, 'plan')
-  press(document.querySelector('#planPanel .rvMain'))
+  t.equal((await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })).state, 'approved')
+  t.equal(document.querySelector('#planPanel'), null)
   const main = await gocoder.rounds.review({ project: name, branch: 'main', message: 'Other' })
   t.ok(main.reviewer)
   t.ok((await window.review.status()).round.requiresHumanCommit)
@@ -1237,7 +1253,8 @@ test('review reuses developer checks, runs only missing suites and invalidates e
     t.deepEqual([pages, go], [1, 0], 'developer ran browser checks only')
   } })
   await window.review.diff()
-  t.ok((await window.review.test()).tests.ok)
+  const receipt = await window.review.test()
+  t.ok(receipt.tests.ok && receipt.reused)
   t.deepEqual([pages, go], [1, 0], 'submission preserves developer checks')
   t.ok((await window.review.test({ go: true })).tests.ok)
   t.deepEqual([pages, go], [1, 1], 'only Go was missing')

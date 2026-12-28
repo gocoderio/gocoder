@@ -320,32 +320,19 @@ const reviewer = (function () {
 
   // runTests runs the tests of a plan of planTests, or all of GoCoder's tests that a browser can run.
   async function runTests(plan, passed = {}) {
-    const output = document.querySelector('#output')
-    if (!output || output.getAttribute('aria-busy') === 'true') return runSuites(plan, passed)
-    const line = document.createElement('span')
-    const start = performance.now()
     const suites = plan?.project ? 'Project' : [!passed.page && 'Browser', (!plan || plan.go) && !passed.go && 'Go'].filter(Boolean).join(' + ') || 'Round'
-    line.textContent = suites + ' tests running…'
-    followOutput(el => {
-      el.querySelector('[data-round-tests]')?.remove()
-      line.dataset.roundTests = 'true'
-      if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
-      el.append(line)
-    })
-    const prefix = line.textContent.startsWith('\n') ? '\n' : ''
-    function finish(text) {
-      if (line.parentNode === output) followOutput(() => { line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms' })
-    }
+    let finish
+    try { finish = roundTestOutput(suites) } catch {}
+    const stats = { failed: 0 }
+    let result, error
     try {
-      const stats = { failed: 0 }
-      const result = await runSuites(plan, passed, stats)
-      const counts = [result.page && result.page + ' browser', result.go && result.go + ' Go', stats.failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
-      const label = result.retry ? 'Tests pending' : !result.ok ? (stats.failed ? 'Tests failed' : 'Test error') : result.page || result.go ? 'Tests passed' : 'No tests ran'
-      finish([label, counts, (result.problems || []).join('\n').slice(0, 1200)].filter(Boolean).join(' · '))
+      result = await runSuites(plan, passed, stats)
       return result
     } catch (err) {
-      finish('Test error · ' + err.message)
+      error = err.message
       throw err
+    } finally {
+      try { finish?.(result && { ...result, problems: result.problems?.slice() }, stats.failed, error) } catch {}
     }
   }
 
@@ -438,7 +425,10 @@ const reviewer = (function () {
   const covers = function (one, pick) {
     if (!pick || one.key === JSON.stringify(pick)) return true
     if (!one.plan || pick.go && !one.plan.go) return false
-    return one.plan.only === null || pick.run.every(function (name) { return one.plan.only.names.includes(name) })
+    const rows = one.result?.report?.durations
+    const complete = Array.isArray(rows) && rows.length === one.result.page && !one.result.skipped
+    return one.plan.only === null || pick.run.every(name => one.plan.only.names.includes(name) ||
+      (complete && rows.some(test => test.name === name)))
   }
   // testsOf gives the result of the tests for the changes now, and starts them when there is none yet, or when the
   // second chat picks others. Those wait until the ones that run are done.
@@ -690,11 +680,14 @@ const reviewer = (function () {
     if (op === 'test') {
       if (args.run !== undefined && !(Array.isArray(args.run) && args.run.every(function (name) { return typeof name === 'string' }))) return fail('input', 'run is a list of the names of tests')
       const pick = !project && (args.run || args.go) ? { run: args.run || [], go: !!args.go } : null
-      step(round, 'Waiting for test results.')
-      const result = await within(testsOf(now, pick, project), 20000)
+      const prior = tested?.result
+      const request = testsOf(now, pick, project)
+      if (!prior || tested?.result !== prior || !covers(tested, pick)) step(round, 'Waiting for test results.')
+      const result = await within(request, 20000)
+      const reused = !!result && result === prior
       if (result && result.retry) return { ok: true, version: now, running: true, hint: result.problems.join('; ') + '. Retry review.test with the same options.' }
-      if (result) step(rounds.currentRound(), 'Evaluating test results.')
-      return result ? { ok: true, version: now, tests: result } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
+      if (result) step(rounds.currentRound(), reused ? 'Reusing passing checks for unchanged code.' : 'Evaluating test results.')
+      return result ? { ok: true, version: now, tests: result, reused } : { ok: true, version: now, running: true, hint: 'Call review.test() again.' }
     }
     if (op !== 'answer') return fail('input', 'there is no "' + op + '"')
     const note = typeof args.note === 'string' ? args.note.trim() : ''
@@ -939,6 +932,14 @@ const reviewer = (function () {
     requireTestCheckout, ruleFiles: ruleFiles,
     // rules gives the files of a change that change who may approve and commit. found is what ruleFiles said of it,
     // in the diff of GoCoder itself. Without that, all files count that have some of the rules.
+    // New sibling source and tests can follow an approved goal. Never infer permission for a new sensitive path.
+    routineFile(file, approved) {
+      if (FILES.test(file) || HELD_FILES.test(file)) return false
+      if (/(auth|secret|credential|token|permission|security|deploy|commit|review|payment|config|worker|session|checkout|phone|policy|admin|migration|package|server|login|billing|password|oauth|crypto|storage|service|github|gitlab)/i.test(file)) return false
+      if (!/^(?:[\w-]+\/)*[\w-]+(?:\.test)?\.(?:js|ts|css|md|txt)$/.test(file)) return false
+      const dir = path => path.slice(0, path.lastIndexOf('/') + 1)
+      return approved.some(path => dir(path) === dir(file) && (path.split('.').pop() === file.split('.').pop()))
+    },
     rules: function (files, found) {
       if (!Array.isArray(found)) return files.filter(f => FILES.test(f))
       // A plan has no marked lines yet. Whole-file protections also apply to the final diff.

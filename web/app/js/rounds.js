@@ -661,7 +661,7 @@ const rounds = (function () {
       // rules: start
       if (typeof phonePairing === 'function' && window.top === window) {
         phonePanel ||= phonePairing(() => phoneView(true))
-        phonePanel(actions)
+        // Phone pairing stays off until the service is available.
       }
       // rules: end
     }
@@ -690,6 +690,7 @@ const rounds = (function () {
       const meta = [new Date(round.started).toLocaleString(), whereTo(round)]
       if (files.length) meta.push(files.length + ' files, +' + added + ' −' + removed)
       if (round.ended) meta.push(seconds(round.ended - round.started))
+    if (round.commit && round.checkpoint && round.ended) meta.push(pushInterval(round.checkpoint, round.ended))
       card.appendChild(element('div', meta.join(' · '), 'rdMeta'))
       const checks = []
       if (round.goTest) checks.push('Go tests: ' + round.goTest.passed + ' passed' + (round.goTest.failed ? ', ' + round.goTest.failed + ' failed' : '') + (round.goTest.skipped ? ', ' + round.goTest.skipped + ' skipped' : ''))
@@ -1617,8 +1618,12 @@ const rounds = (function () {
           const still = current()
           if (!still || still.id !== round.id || still.state !== 'working' || still.plan && !round.plan) return { ok: false, error: { kind: 'missing', message: 'the round changed while GoCoder got the newest code', hint: 'gocoder.rounds.status() says how it is now.' } }
           const plan = still.plan
+          const added = files.filter(file => !plan?.files.includes(file))
           if (plan?.state === 'approved' && !plan.small && !plan.ahead && (plan.project || null) === project &&
-              plan.changes === changes && files.every(file => plan.files.includes(file))) {
+              (plan.originalChanges || plan.changes).replace(/\s+/g, ' ') === changes.replace(/\s+/g, ' ') &&
+              plan.files.length + added.length <= 200 && added.every(file => reviewer.routineFile(file, plan.files))) {
+            if (added.length || changes !== plan.changes) update(round.id, { plan: { ...plan,
+              originalFiles: plan.originalFiles || plan.files, originalChanges: plan.originalChanges || plan.changes, changes: changes.slice(0, 4000), files: plan.files.concat(added) } })
             pending = { id: round.id, answer: 'plan_approved' }
             return { ok: true, error: null, id: round.id, state: 'approved', hint: 'Already covered by this round’s approved plan.' }
           }
