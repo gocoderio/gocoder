@@ -71,6 +71,22 @@ function reviewerTicks(t) {
   return () => ticks.slice().forEach(tick => tick())
 }
 
+test('diagnostic waits require a separate, single-use reply and yield to reviews', async function (t) {
+  const o = await openRound(t, 'a.js')
+  const tools = reviewerTools(() => window.review)
+  const call = (name, input) => tools.find(tool => tool.name === 'review_' + name).execute(input)
+  const live = await call('wait', { diagnostic: true, timeout: 0 })
+  t.ok(live.ready && !live.challenge)
+  t.stub(rounds, 'currentRound', () => null)
+  const s = await call('wait', { diagnostic: true, timeout: 2000 })
+  t.ok(s.challenge && !s.ready && !s.round && s.receivedAt >= s.sentAt)
+  t.ok(!(await call('probe_reply', { challenge: 'wrong' })).ok)
+  const reply = await call('probe_reply', { challenge: s.challenge })
+  t.ok(reply.ok && reply.elapsed === reply.repliedAt - s.sentAt)
+  t.ok(!(await call('probe_reply', { challenge: s.challenge })).ok)
+  t.equal(o.commits.length, 0)
+})
+
 test('browser-only review_wait recovers missed delivery and persists an idempotent receipt', async function (t) {
   const refresh = reviewerTicks(t)
   const o = await openRound(t, 'a.js')

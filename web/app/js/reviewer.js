@@ -96,11 +96,38 @@ const reviewer = (function () {
   }
 
   // A hint to check the queue. Only a signed status reply selects the review.
+  // One ephemeral challenge per paired channel. Never enters the review queue.
+  let probe
+  function diagnostic(op, args) {
+    const now = Date.now()
+    if (probe && (probe.channel !== channel || now >= probe.expires || rounds.currentRound()?.state === 'review')) probe = null
+    if (op === 'probeReply') {
+      if (!probe?.sent || probe.id !== args.challenge) return fail('stale', 'No matching diagnostic.')
+      const result = { ok: true, sentAt: probe.sent, repliedAt: now, elapsed: now - probe.sent }
+      probe = null
+      return result
+    }
+    if (rounds.currentRound()?.state === 'review') return null
+    if (!probe) {
+      const p = probe = { channel, id: crypto.randomUUID(), expires: now + 30000 }
+      // Submit after the opt-in listener has started, with jitter between trials.
+      setTimeout(() => {
+        if (probe !== p || channel !== p.channel || !state || rounds.currentRound()?.state === 'review' || Date.now() >= p.expires) return
+        p.sent = Date.now()
+        broadcast({ event: 'review_probe', at: p.sent })
+      }, 50 + Math.floor(Math.random() * 250))
+    }
+    return { ok: true, ready: false, ...(probe.sent ? { challenge: probe.id, sentAt: probe.sent } : {}) }
+  }
   async function notifyReady(id) {
+    const current = rounds.currentRound()
+    probe = null
+    return broadcast({ event: 'review_ready', round: id, shownAt: current?.id === id ? current.shownAt : undefined, at: Date.now() })
+  }
+  async function broadcast(event) {
     const mine = channel
     if (!state || !mine) return false
-    const current = rounds.currentRound()
-    const body = JSON.stringify({ event: 'review_ready', round: id, shownAt: current?.id === id ? current.shownAt : undefined, at: Date.now() })
+    const body = JSON.stringify(event)
     try {
       const mac = await sign('reviewer ' + body)
       if (mine !== channel) return false
@@ -159,6 +186,10 @@ const reviewer = (function () {
     const turn = await rounds.turn(body.op !== 'status' && typeof args.round === 'string' ? args.round : '')
     if (!turn.speaks || !state) return null
     if (state.session && state.session !== body.session) return fail('taken', 'another chat uses this code already', 'The person can turn the review off and on again in Rounds, for a new text.')
+    if (body.op === 'probeReply' || (body.op === 'status' && args.diagnostic === true && state.session)) {
+      const result = diagnostic(body.op, args)
+      if (result) return result
+    }
     // An idle page can confirm delivery without claiming the reviewer is working.
     if (body.op === 'status' && args.monitor === true) {
       const r = rounds.currentRound()

@@ -25,6 +25,13 @@ function reviewClient(code, name, onReady) {
     if (!m || m.to !== 'reviewer' || await sign('reviewer ' + m.body) !== m.mac) return
     let body
     try { body = JSON.parse(m.body) } catch (err) { return }
+    if (body?.event === 'review_probe') {
+      if (window.review === client && Math.abs(Date.now() - body.at) < 30000) {
+        generation++
+        for (const resume of sleepers) resume()
+      }
+      return
+    }
     if (body?.event === 'review_ready') {
       const now = Date.now()
       if (typeof body.round !== 'string' || !Number.isFinite(body.at) || Math.abs(now - body.at) >= 120000) return
@@ -52,7 +59,7 @@ function reviewClient(code, name, onReady) {
   }
   const ask = async function (op, args, ms, passive = false) {
     const id = crypto.randomUUID()
-    const about = round && op !== 'ack' && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
+    const about = round && op !== 'probeReply' && op !== 'ack' && op !== 'status' && op !== 'next' && op !== 'say' ? { round: round.id, shownAt: round.shownAt } : {}
     const body = JSON.stringify({ id: id, at: Date.now(), session: session, op: op, args: Object.assign({}, args, about) })
     const message = { to: 'gocoder', body: body, mac: await sign('gocoder ' + body) }
     let timer, deadline
@@ -98,6 +105,7 @@ function reviewClient(code, name, onReady) {
       return d?.verified ? d.receivedAt : null
     },
     status: function () { return ask('status') },
+    probeReply: challenge => ask('probeReply', { challenge }),
     ack: function (round, shownAt, includeDiff) { return ask('ack', { round, shownAt, includeDiff: includeDiff === true }) },
     // Keep numeric calls short for hosts that serialize browser access.
     wait: async function (options = {}, active) {
@@ -110,7 +118,8 @@ function reviewClient(code, name, onReady) {
       for (;;) {
         const before = generation
         if (active && !active()) return { ok: true, timedOut: true }
-        const s = await ask('status', active ? { monitor: true } : {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()), !!active)
+        const s = await ask('status', active ? { monitor: true } : options.diagnostic ? { diagnostic: true } : {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()), !!active || !!options.diagnostic)
+        if (s.challenge) return { ...s, receivedAt: Date.now() }
         if (active && !active()) return { ok: true, timedOut: true }
         const left = end - Date.now()
         if (s.ready) {
@@ -174,9 +183,10 @@ function reviewerTools(client) {
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
+  add('probe_reply', 'Reply once to a diagnostic challenge in a separate AI action. Never reviews or commits.', { challenge: str }, ['challenge'], (r, i) => r.probeReply(i.challenge))
   // Only waits already in flight can share a receipt. Later retries revalidate.
   const pickups = new WeakMap()
-  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. On concurrent hosts start two bundled waits together (5000 and 13000 ms), immediately renew each empty lane at 13000 ms, stop renewing both on ready and process each revision once. Use short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves.', { timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
+  add('wait', 'Check pending reviews, then wait up to timeout ms (default 3000, maximum 25000). While monitoring, repeat immediately after timedOut and after each decision. On concurrent hosts start two bundled waits together (5000 and 13000 ms), immediately renew each empty lane at 13000 ms, stop renewing both on ready and process each revision once. Use short waits on shared hosts. Set acknowledge to true to record receipt of the ready revision only, or call review_ack separately. With acknowledge, set includeDiff to true for changes and available passing checks. Receipt never approves. For a requested latency test only, set diagnostic to true and return the challenge to the AI for a separate review_probe_reply.', { diagnostic: { type: 'boolean' }, timeout: { ...num, maximum: 25000 }, acknowledge: { type: 'boolean' }, includeDiff: { type: 'boolean' } }, [], async (r, i) => {
     if (i.acknowledge !== true) return r.wait(i)
     const bundle = i.includeDiff === true
     if (!pickups.has(r)) pickups.set(r, new Map())

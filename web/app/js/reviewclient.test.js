@@ -1,3 +1,33 @@
+// Host-only regression. Invoke with the trusted helper outside the reviewer page.
+async function checkReviewerReload(reviewerPairing) {
+  let reload, rejectOld, calls = 0
+  const reports = []
+  const tab = { id: 'test', url: 'https://test.gocoder.io/app/reviewer',
+    onReload(fn) { reload = fn; return () => { reload = null } },
+    call() { return ++calls === 1 ? new Promise((_, reject) => { rejectOld = reject }) : { ok: true } } }
+  const stop = reviewerPairing('developer', 'reviewer').watch(tab, null, s => reports.push(s.ok))
+  const pending = reload()
+  rejectOld(Error('document closed'))
+  await pending
+  stop()
+  if (calls !== 2 || reports.length !== 1 || !reports[0] || reload) throw Error('Missed reload')
+  return true
+}
+
+test('reloaded reviewer rejects the previous document offer and preview pairing', async function (t) {
+  const url = 'https://test.gocoder.io/app/reviewer'
+  const doc = { URL: url, defaultView: {} }
+  doc.defaultView.top = doc.defaultView
+  doc.defaultView.document = doc
+  const tools = reviewerPairTools(doc, () => true, () => { throw Error('unexpected pairing') })
+  const offer = () => tools.find(tool => tool.name === 'review_pair_offer').execute({ context: 'reload' })
+  doc.URL = 'https://test.gocoder.io/preview/app/reviewer.html'
+  t.ok(!(await offer()).ok)
+  doc.URL = url
+  doc.defaultView.document = { URL: url }
+  t.ok(!(await offer()).ok)
+})
+
 test('review_sign_off dispatches only to signOff', async function (t) {
   const client = { signOff: (id, at, note) => [id, at, note] }
   const sign = reviewerTools(() => client).find(tool => tool.name === 'review_sign_off')
