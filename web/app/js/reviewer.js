@@ -286,29 +286,32 @@ const reviewer = (function () {
     const selection = JSON.stringify(only)
     let js = passed.page && (passed.selection === selection || passed.selection === 'null') ? passed.page : null
     if (js && passed.selection === 'null') only = null
-    if (!js) js = await gocoder.self.jsTest(only ? { only: only } : {})
-    if (only && js.ok && js.passed === 0 && only.files.length > 0) { // no test knows what changed
-      only = null
-      js = await gocoder.self.jsTest()
+    async function pages() {
+      if (!js) js = await gocoder.self.jsTest(only ? { only } : {})
+      if (only && js.ok && js.passed === 0 && only.files.length > 0) {
+        only = null
+        js = await gocoder.self.jsTest()
+      }
+      if (js.running) return
+      if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
+      if (!js.ok) problems.push('page tests: ' + ((js.failed || []).map(function (f) { return f.name + ': ' + f.message }).join('; ') || js.error && js.error.message || 'they did not run'))
+      if (!problems.length && js.passed > 0) {
+        passed.page = { ok: true, passed: js.passed, durations: js.durations, timing: js.timing }
+        passed.selection = JSON.stringify(only)
+      }
     }
-    if (js.running) return { ok: false, retry: true, problems: ['page tests still running'] }
-    function withTiming(result) {
-      // Keep diagnostics out of serialized review decisions.
-      return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing } })
-    }
-    if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
-    if (!js.ok) problems.push('page tests: ' + ((js.failed || []).map(function (f) { return f.name + ': ' + f.message }).join('; ') || js.error && js.error.message || 'they did not run'))
-    if (!problems.length && js.passed > 0) {
-      passed.page = { ok: true, passed: js.passed, durations: js.durations, timing: js.timing }
-      passed.selection = JSON.stringify(only)
-    }
-    if (problems.length) return withTiming({ ok: false, page: js.passed || 0, go: 0, skipped: 0, problems })
-    const go = plan.go ? passed.go || await gocoder.self.goTest() : { ok: true, tests: [{ result: 'pass' }] }
-    if (go.running) return { ok: false, retry: true, problems: ['Go tests still running'] }
-    const count = function (what) { return (go.tests || []).filter(function (t) { return t.result === what }) }
-    if (plan.go && go.ok && count('pass').length && !count('fail').length) passed.go = go
-    if (!go.ok || count('fail').length || count('pass').length === 0) problems.push('Go tests: ' + (count('fail').map(function (t) { return t.name }).join(', ') || go.error && go.error.message || 'they did not run'))
-    return withTiming({ ok: problems.length === 0, all: !only, page: js.passed || 0, go: plan.go ? count('pass').length : 0, skipped: (go.skipped || []).length, problems: problems })
+    // Let both suites finish so an interrupted check never loses the other pass.
+    async function runGo() { return plan.go && (passed.go || gocoder.self.goTest()) }
+    const [pageResult, goResult] = await Promise.allSettled([pages(), runGo()])
+    const go = goResult.value || {}
+    const count = what => (go.tests || []).filter(t => t.result === what)
+    if (plan.go && !go.running && go.ok && count('pass').length && !count('fail').length) passed.go = go
+    if (pageResult.status === 'rejected') throw pageResult.reason
+    if (goResult.status === 'rejected') throw goResult.reason
+    if (js.running || go.running) return { ok: false, retry: true, problems: [js.running ? 'page tests still running' : 'Go tests still running'] }
+    if (plan.go && (!go.ok || count('fail').length || !count('pass').length)) problems.push('Go tests: ' + (count('fail').map(t => t.name).join(', ') || go.error && go.error.message || 'they did not run'))
+    const result = { ok: !problems.length, all: !only, page: js.passed || 0, go: count('pass').length, skipped: (go.skipped || []).length, problems }
+    return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing } })
   }
 
   // goTests runs the Go tests of one folder as go test does, compiled. yaegi, which is many times slower, runs those
@@ -463,7 +466,9 @@ const reviewer = (function () {
     if (!state) return ''
     const open = Date.now() - (round.shownAt || Date.now())
     const time = ' ' + (open < 2 * MINUTE ? Math.max(0, Math.round(open / 1000)) + ' s' : Math.round(open / MINUTE) + ' min') + ' so far.'
-    const far = testing && testsSay() ? ': ' + testsSay() : ''
+    const progress = testing && testing.plan && !testing.plan.project && testing.plan.go
+      ? 'checking browser and Go results' : testing && testsSay()
+    const far = progress ? ': ' + progress : ''
     if (answering) return 'It approved the changes. They are committed once the tests have passed' + far + '.' + time
     if (unreceived(round)) return 'No receipt after 60 seconds. Ask the reviewer chat to check the queue. The review is still pending.' + time
     if (!state.heard) return 'It has not come yet: its text is in Rounds, to paste in another chat.'

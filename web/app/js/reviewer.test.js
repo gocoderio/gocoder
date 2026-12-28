@@ -935,6 +935,51 @@ test('the second chat asks the code what a change touches, and picks the tests',
   t.match(o.commits[0], /Tests: 2 of the page, those that this can touch, passed here\.$/)
 })
 
+for (const first of ['page', 'Go']) {
+  test('review waits for both suites when ' + first + ' finishes first', async function (t) {
+    const run = reviewer.runTests
+    await openRound(t, 'sample.go')
+    reviewer.runTests = run
+    const release = {}
+    for (const suite of ['page', 'Go']) {
+      t.stub(gocoder.self, suite === 'page' ? 'jsTest' : 'goTest', () => new Promise(resolve => {
+        release[suite] = () => resolve({ ok: true, passed: 1, tests: [{ result: 'pass' }] })
+      }))
+    }
+    await window.review.diff()
+    const pending = window.review.test({ go: true })
+    await t.until(() => release.page && release.Go, 3000, 'both suites start')
+    release[first]()
+    await Promise.resolve()
+    const text = reviewer.words(rounds.currentRound())
+    release[first === 'page' ? 'Go' : 'page']()
+    t.ok((await pending).tests.ok)
+    t.match(text, /checking browser and Go results/)
+  })
+}
+
+test('review starts both suites together and keeps only passing checks', async function (t) {
+  let pages = 0, go = 0, overlap = false
+  t.stub(gocoder.self, 'jsTest', async function () {
+    pages++
+    await Promise.resolve()
+    if (pages === 1) overlap = go === 1
+    return { ok: pages > 1, passed: pages > 1 ? 1 : 0 }
+  })
+  t.stub(gocoder.self, 'goTest', async function () {
+    go++
+    return { ok: true, tests: [{ result: go === 2 ? 'fail' : 'pass' }] }
+  })
+  const passed = {}
+  t.ok(!(await reviewer.runTests(null, passed)).ok)
+  t.ok(overlap)
+  t.ok((await reviewer.runTests(null, passed)).ok)
+  t.deepEqual([pages, go], [2, 1])
+  const next = {}
+  t.ok(!(await reviewer.runTests(null, next)).ok)
+  t.ok((await reviewer.runTests(null, next)).ok)
+  t.deepEqual([pages, go], [3, 3])
+})
 test('review recovery retries only missing checks on the same revision', async function (t) {
   const passed = {}
   let pages = 0, go = 0
