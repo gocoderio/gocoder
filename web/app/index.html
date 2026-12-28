@@ -517,6 +517,8 @@ ul {
 #status { font-size: small; font-weight: bold; color: brown; }
 #saveState:not(.failed) { display: none; }
 #fileTools { margin-left: auto; }
+#roundButtons { display: flex; flex: none; align-items: center; }
+#roundButtons #stepsButton { order: -1; }
 #filesToggle { flex: none; margin: 0 4px; padding: 3px 4px; border: 0; border-radius: 4px; color: inherit; background: transparent; cursor: pointer; }
 #filesToggle:hover, #filesToggle[aria-expanded=true] { background: #0001; }
 #saveState.failed { color: #c0392b; font-weight: bold; }
@@ -800,6 +802,7 @@ function lessonOpen(obj){
     <span id="fileTools">
       <span id="saveState" role="status"></span>
     </span>
+    <span id="roundButtons"></span>
   </div>
 	  
 	<div style="margin:auto;position: relative;" class="splitter">

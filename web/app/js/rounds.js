@@ -141,7 +141,7 @@ const rounds = (function () {
     '#roundStrip button, #roundsDrawer button, .rvBar button { font: inherit; padding: 2px 10px; border-radius: 4px; border: 1px solid #999; background: #fff; cursor: pointer }',
     '#roundStrip button { flex: none; white-space: nowrap; font-size: 11px; line-height: 15px; padding: 0 8px }',
     '#roundsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
-    '#roundsDrawer { position: fixed; top: 70px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
+    '#roundsDrawer { position: fixed; top: 100px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
     '#roundActions { padding: 8px 2px; border-bottom: 1px solid #ddd }',
@@ -1271,7 +1271,7 @@ const rounds = (function () {
         finally { contribute.disabled = false }
       })
     }
-    const links = document.querySelector('#headLinks')
+    const links = document.querySelector('#roundButtons')
     if (links) {
       const button = element('button', 'Rounds')
       button.id = 'roundsButton'

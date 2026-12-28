@@ -165,6 +165,7 @@ test('the person sees the steps in plain words, and opens and closes them with a
   t.equal(box.hidden, true, 'closed stays closed')
   t.click('#stepsButton')
   t.equal(box.hidden, false)
+  t.ok(box.getBoundingClientRect().top >= document.querySelector('#filebar #stepsButton').getBoundingClientRect().bottom, 'Steps stays accessible above the panel')
   t.match(box.querySelector('li').textContent, /Goes on/)
   t.click('#stepsButton')
   t.equal(box.hidden, true)

@@ -23,7 +23,7 @@
 
   const style = document.createElement('style')
   style.textContent = [
-    '#agentActivity { position: fixed; top: 76px; right: 12px; width: min(380px, 70vw); box-sizing: border-box; max-height: calc(100dvh - 88px); overflow-y: auto; z-index: 60;',
+    '#agentActivity { position: fixed; top: 100px; right: 12px; width: min(380px, 70vw); box-sizing: border-box; max-height: calc(100dvh - 112px); overflow-y: auto; z-index: 60;',
     '  background: rgba(255,255,255,.96); border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15);',
     '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
     '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
@@ -182,7 +182,7 @@
   }
   // The button is there from the first line on: who works without an agent does not need it.
   function addButton() {
-    const links = document.querySelector('#headLinks')
+    const links = document.querySelector('#roundButtons')
     if (!links) return
     const button = document.createElement('button')
     button.id = 'stepsButton'
