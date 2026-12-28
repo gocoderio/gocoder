@@ -323,7 +323,7 @@ const reviewer = (function () {
     const suites = plan?.project ? 'Project' : [!passed.page && 'Browser', (!plan || plan.go) && !passed.go && 'Go'].filter(Boolean).join(' + ') || 'Round'
     let finish
     try { finish = roundTestOutput(suites) } catch {}
-    const stats = { failed: 0 }
+    const stats = { failed: 0, progress: finish?.progress }
     let result, error
     try {
       result = await runSuites(plan, passed, stats)
@@ -345,10 +345,10 @@ const reviewer = (function () {
     let js = passed.page && (passed.selection === selection || passed.selection === 'null') ? passed.page : null
     if (js && passed.selection === 'null') only = null
     async function pages() {
-      if (!js) js = await gocoder.self.jsTest(only ? { only } : {})
+      if (!js) js = await gocoder.self.jsTest({ ...(only ? { only } : {}), onTestProgress: stats.progress })
       if (only && js.ok && js.passed === 0 && only.files.length > 0) {
         only = null
-        js = await gocoder.self.jsTest()
+        js = await gocoder.self.jsTest({ onTestProgress: stats.progress })
       }
       if (js.running) return
       if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
@@ -359,7 +359,7 @@ const reviewer = (function () {
       }
     }
     // Let both suites finish so an interrupted check never loses the other pass.
-    async function runGo() { return plan.go && (passed.go || gocoder.self.goTest()) }
+    async function runGo() { return plan.go && (passed.go || gocoder.self.goTest({ onTestProgress: stats.progress })) }
     const [pageResult, goResult] = await Promise.allSettled([pages(), runGo()])
     const go = goResult.value || {}
     const count = what => (go.tests || []).filter(t => t.result === what)
@@ -370,7 +370,7 @@ const reviewer = (function () {
     if (plan.go && (!go.ok || count('fail').length || !count('pass').length)) problems.push('Go tests: ' + (count('fail').map(t => t.name).join(', ') || go.error && go.error.message || 'they did not run'))
     stats.failed = (js.failed || []).length + count('fail').length
     const result = { ok: !problems.length, all: !only, page: js.passed || 0, go: count('pass').length, skipped: (go.skipped || []).length, problems }
-    return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing } })
+    return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing, goTiming: go.timing, goDurations: (go.tests || []).filter(t => Number.isFinite(t.ms)).map(t => ({ name: t.name, file: 'Go', ms: t.ms })) } })
   }
 
   // goTests runs the Go tests of one folder as go test does, compiled. yaegi, which is many times slower, runs those
@@ -402,6 +402,7 @@ const reviewer = (function () {
     }
     const folders = Array.from(new Set(files.filter(function (f) { return /_test\.go$/.test(f) }).map(function (f) { return f.slice(0, Math.max(0, f.lastIndexOf('/'))) }))).sort()
     for (const folder of folders) {
+      stats.progress?.('Go', 'Testing ' + (folder || project))
       const result = await goTests(Object.assign({ project: project, timeout: GO_TIME }, folder ? { folder: folder } : {}))
       stats.failed += (result.tests || []).filter(one => one.result === 'fail' && !one.name.includes('/')).length
       go += result.tests ? result.tests.filter(function (one) { return one.result === 'pass' && !one.name.includes('/') }).length : ((result.stdout || '').match(/^--- PASS: /gm) || []).length
@@ -410,6 +411,7 @@ const reviewer = (function () {
     const text = function (f) { return easyfs.readTextFile('/' + dir + '/' + f) }
     const scripts = files.filter(function (f) { return /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) })
     if (scripts.length > 0 && (files.includes('package.json') && /"vitest"/.test(text('package.json')) || scripts.some(function (f) { return /['"]vitest['"]/.test(text(f)) }))) {
+      stats.progress?.('Vitest', 'Testing ' + project)
       const result = await gocoder.web.test({ project: project })
       page = result.passed || 0
       stats.failed += Array.isArray(result.failed) ? result.failed.length : Number(result.failed) || 0
@@ -449,7 +451,10 @@ const reviewer = (function () {
     const owner = checks
     if (!pick && owner.retryPick) pick = owner.retryPick
     const passed = { ...owner }
-    if (tested && tested.version === now && tested.project === project && covers(tested, pick)) return Promise.resolve(tested.result)
+    if (tested && tested.version === now && tested.project === project && covers(tested, pick)) {
+      try { roundTestOutput('Round')({ ...tested.result, problems: ['Reused passing checks'] }, 0) } catch {}
+      return Promise.resolve(tested.result)
+    }
     if (testing && testing.version === now && testing.project === project) {
       const one = testing
       return one.planned.then(function () { return covers(one, pick) ? one.promise : one.promise.then(function () { return testsOf(now, pick, project) }) })

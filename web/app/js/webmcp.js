@@ -15,7 +15,7 @@ function showTestTimings(rows) {
   dialog.onclose = () => dialog.remove()
   const table = document.createElement('table')
   table.style.cssText = 'text-align:left;border-spacing:12px 6px;font:14px system-ui'
-  table.createCaption().textContent = rows.length + ' browser tests · ' + rows.filter(r => r.ms > 1000).length + ' over 1 s · target ≤100 ms · select a column to sort'
+  table.createCaption().textContent = rows.length + (rows.some(r => r.file === 'Go') ? ' tests · ' : ' browser tests · ') + rows.filter(r => r.ms > 1000).length + ' over 1 s · target ≤100 ms · select a column to sort'
   const head = table.createTHead().insertRow(), body = table.createTBody()
   let last, direction
   function sort(key) {
@@ -258,13 +258,13 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'test_round', title: 'Run the approved round’s tests',
-      description: 'Run the reviewer-selected tests for the approved working plan. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
-      inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return every browser test duration and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
+      description: 'Run the reviewer-selected tests for the approved working plan. Set timings to true for per-test runtimes. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
+      inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return available browser and Go test durations and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
       execute: async function (input) {
         const result = await gocoder.rounds.test(input)
         const report = result.tests && result.tests.report
         if (input && input.timings && report && report.durations) {
-          showTestTimings(report.durations)
+          showTestTimings(report.durations.concat(report.goDurations || []))
           return { ...result, ...report }
         }
         return result

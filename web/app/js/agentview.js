@@ -5,19 +5,27 @@
 // Display only. The checker owns the verdict and never delegates it to the console.
 function roundTestOutput(suites) {
   const output = document.querySelector('#output')
-  if (!output || output.getAttribute('aria-busy') === 'true') return () => {}
+  if (!output) return () => {}
+  const busy = output.getAttribute('aria-busy') === 'true'
+  document.querySelector('#testActivity')?.remove()
   const line = document.createElement('span')
   const start = performance.now()
   line.dataset.roundTests = 'true'
   line.textContent = suites + ' tests running…'
-  followOutput(el => {
+  if (busy) {
+    line.id = 'testActivity'
+    line.setAttribute('role', 'status')
+    line.style.cssText = 'display:block;white-space:pre-wrap;max-height:5em;overflow:auto'
+    output.before(line)
+  } else followOutput(el => {
     el.querySelectorAll('[data-round-tests]').forEach(old => old.remove())
     if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
     el.append(line)
   })
   const prefix = line.textContent.startsWith('\n') ? '\n' : ''
-  return (result, failed, error) => {
-    if (line.parentNode !== output) return
+  const activity = new Map()
+  const finish = (result, failed, error) => {
+    if (!line.isConnected) return
     let text = 'Test error · ' + error
     if (result) {
       const counts = [result.page && result.page + ' browser', result.go && result.go + ' Go', failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
@@ -26,6 +34,12 @@ function roundTestOutput(suites) {
     }
     followOutput(() => { line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms' })
   }
+  finish.progress = (suite, detail) => {
+    if (!line.isConnected) return
+    activity.set(suite, suite + ' · ' + detail)
+    line.textContent = prefix + Array.from(activity.values()).join(' · ')
+  }
+  return finish
 }
 function pushInterval(checkpoint, ended) {
   return checkpoint && ended >= checkpoint ? 'GitHub confirmed in ' + (ended - checkpoint) + ' ms' : ''

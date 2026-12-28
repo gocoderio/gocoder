@@ -672,7 +672,32 @@ async function finishPageTest(undo, start, clock) {
   return Math.round(clock.now() - start)
 }
 
-async function jsTestSelf(options) {
+// The caller can share one console row across parallel suites. Display errors never change results.
+async function visibleTests(suite, options, run) {
+  let finish
+  if (!options?.onTestProgress) try { finish = roundTestOutput(suite) } catch {}
+  function show(detail) {
+    try { (options?.onTestProgress || finish?.progress)?.(suite, detail) } catch {}
+  }
+  let result, error
+  try {
+    show(suite === 'Go' ? 'Reading local tests' : 'Preparing preview')
+    result = await run(options, show)
+    return result
+  } catch (err) {
+    error = err.message
+    throw err
+  } finally {
+    try {
+      const count = state => result?.tests?.filter(t => t.result === state).length || 0
+      const failed = result?.failed?.length || count('fail')
+      show(result?.ok ? 'Finished' : 'Failed')
+      finish?.(result && { ok: result.ok, page: result.passed, go: count('pass'), skipped: result.skipped?.length, problems: [result.error?.message].filter(Boolean) }, failed, error)
+    } catch {}
+  }
+}
+function jsTestSelf(options) { return visibleTests('Browser', options, runBrowserChecks) }
+async function runBrowserChecks(options, showProgress) {
   options = options || {}
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
@@ -682,7 +707,7 @@ async function jsTestSelf(options) {
   const patch = await diffSelf({ max: 2000000 })
   const sleepFile = fixedTestWait(patch.diff || '')
   if (sleepFile) throw new ApiError('test', sleepFile + ' adds a fixed wait. Use a controlled clock or wait for an event.')
-  testsNow = { what: 'page', done: 0, total: 0 }
+  const progress = testsNow = { what: 'page', done: 0, total: 0 }
   const names = Object.keys(files).filter(function (f) { return /^web\/app\/js\/[^/]+\.test\.js$/.test(f) }).sort()
   if (names.length === 0) throw new ApiError('missing', 'there are no JavaScript tests', 'They are files web/app/js/name.test.js in the project "gocoder": see jsTestSelf in web/app/js/self.js.')
   const run = options.run === undefined ? null : new RegExp(options.run)
@@ -694,7 +719,6 @@ async function jsTestSelf(options) {
   let lap = performance.now()
   const results = []
   const parallel = options.parallel !== false && !run && !options.only && names.some(f => f.endsWith('/webpage.test.js'))
-  const progress = testsNow
   let missing = [] // names of tests that there are not
   // where finds the line of file in a stack, as the frame names a test file by its sourceURL.
   const where = function (err, file) {
@@ -809,6 +833,7 @@ async function jsTestSelf(options) {
     const clearFixture = () => { if (picker.active()) picker.selectPath('') }
     clearFixture()
     for (const test of chosen) {
+      showProgress(progress.done + '/' + progress.total + ' complete · ' + test.name)
       undo.push(clearFixture)
       const result = { name: test.name, file: test.file, ok: true }
       const start = performance.now()
@@ -983,7 +1008,8 @@ async function localGoTests(files) {
 // with its _test.go files and a main of its own for them, and runs that in a worker, apart from the
 // page. A browser cannot start a web server, so tests that use httptest are left out and listed in
 // skipped; requests to this computer or a local network fail, as in the page. The tests come from the local project.
-async function goTestSelf(options) {
+function goTestSelf(options) { return visibleTests('Go', options, runLocalGoChecks) }
+async function runLocalGoChecks(options, showProgress) {
   options = options || {}
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
@@ -1044,6 +1070,7 @@ async function goTestSelf(options) {
     run.map(function (name) { return '\t\t{Name: "' + name + '", F: ' + name + '},\n' }).join('') + '\t}, nil, nil, nil)\n' +
     (funcs.TestMain ? '\tTestMain(m)\n\tos.Exit(0)\n' : '\tos.Exit(m.Run())\n') + '}\n'
   let lap = performance.now()
+  showProgress('Compiling')
   let made = await compileSelf(Object.assign({}, goFiles, tests, { 'zz_gocoder_selftest.go': main }), function () {})
   // A function of the files for other systems that the tests only call, such as removeFiles, is
   // undefined here: an empty one in its place, and once more.
@@ -1057,6 +1084,7 @@ async function goTestSelf(options) {
     return { ok: false, error: { kind: 'compile', message: made.errors.trim(), errors: goErrors(made.errors, Object.assign({}, goFiles, tests)) }, testsFrom: testsFrom, timing: timing }
   }
   lap = performance.now()
+  showProgress('Running tests')
   const output = await runTestWorker(made.wasm, Object.assign({}, goFiles, tests), options.timeout || 180000)
   timing.run = Math.round(performance.now() - lap)
   timing.total = Math.round(performance.now() - began)

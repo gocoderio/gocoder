@@ -1179,6 +1179,16 @@ for (const first of ['page', 'Go']) {
   })
 }
 
+test('Go timings stay separate from browser coverage even with matching names', async function (t) {
+  const rows = [{ name: 'same', file: 'one.test.js', ms: 3 }]
+  t.stub(gocoder.self, 'jsTest', async () => ({ ok: true, passed: 1, durations: rows }))
+  t.stub(gocoder.self, 'goTest', async () => ({ ok: true, tests: [{ name: 'same', result: 'pass', ms: 7 }] }))
+  const result = await reviewer.runTests({ only: null, go: true })
+  t.ok(result.ok)
+  t.deepEqual(result.report.durations, rows)
+  t.deepEqual(result.report.goDurations, [{ name: 'same', file: 'Go', ms: 7 }])
+})
+
 test('round console distinguishes empty, failed, and busy runs', async function (t) {
   const output = document.querySelector('#output')
   const busy = output.getAttribute('aria-busy')
@@ -1197,6 +1207,9 @@ test('round console distinguishes empty, failed, and busy runs', async function 
   page = { ok: true, passed: 1 }
   await run()
   t.equal(output.textContent, before)
+  const activity = document.querySelector('#testActivity')
+  t.after(() => activity?.remove())
+  t.match(activity.textContent, /Tests passed · 1 browser/)
 })
 
 test('review starts both suites together and keeps only passing checks', async function (t) {

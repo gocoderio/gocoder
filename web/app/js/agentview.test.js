@@ -8,6 +8,9 @@ test('fresh round output removes prior test rows and preserves program text', fu
   out.removeAttribute('aria-busy')
   out.textContent = 'Program log'
   const late = roundTestOutput('Browser')
+  late.progress('Browser', '2/8 complete')
+  late.progress('Go', 'Compiling')
+  t.match(out.textContent, /2\/8 complete.*Go · Compiling/)
   roundTestOutput('Go')
   late({ ok: true, page: 8 }, 0)
   t.equal(out.textContent, 'Program log\nGo tests running…')
