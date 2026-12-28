@@ -249,6 +249,7 @@ test('Rounds has exactly one sound preference', function (t) {
   t.click('#roundsButton')
   t.after(function () { document.querySelector('#roundsDrawer').hidden = true })
   t.equal(document.querySelectorAll('#roundsDrawer .rnSound').length, 1)
+  t.ok(document.querySelector('#roundsDrawer .rdMore:not([open]) .rnSound'))
 })
 
 test('Rounds groups local copies with GoCoder and hides the filter for a single repository', function (t) {

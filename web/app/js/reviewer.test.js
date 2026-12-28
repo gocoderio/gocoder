@@ -539,6 +539,8 @@ test('Rounds offers the reviewer, and a click of a script does not turn it on', 
   reviewer.turnOff()
   reviewer.panel(box, function () {})
   t.match(box.textContent, /Enable cross-app review/)
+  t.match(box.querySelector('.rdLine span').textContent, /No reviewer connected/)
+  t.ok(box.querySelector('details:not([open]) .rdSetup button'))
   box.querySelector('button').click()
   t.equal(reviewer.info().on, false)
 })
@@ -1238,6 +1240,19 @@ test('a change to more than scripts of the page runs all tests, and Go tests run
   t.match((await reviewer.runTests({ only: { files: [], names: ['no such test'] }, go: false })).problems[0], /no such test/)
 })
 
+test('Rounds shows a replaced link as disconnected before first contact', function (t) {
+  t.stub(window, 'reviewLink', function (code, name, side, change) {
+    change('replaced')
+    return { close() {} }
+  })
+  t.after(() => reviewer.turnOff())
+  reviewer.turnOn('test-' + crypto.randomUUID(), true)
+  const box = document.createElement('div')
+  reviewer.panel(box, function () {})
+  t.match(box.textContent, /Reviewer disconnected/)
+  t.ok(!box.querySelector('p'))
+})
+
 test('Rounds offers one copy button before and after reviewer pairing', async function (t) {
   await openRound(t, 'a.js')
   const check = function () {
@@ -1246,6 +1261,12 @@ test('Rounds offers one copy button before and after reviewer pairing', async fu
     t.ok(!box.querySelector('textarea'))
     const labels = Array.from(box.querySelectorAll('button'), b => b.textContent)
     t.deepEqual(labels.filter(label => /^Copy/.test(label)), ['Copy reviewer instructions'])
+    const menu = box.querySelector('.rdMore')
+    t.ok(!menu.open && menu.querySelector('.rnSound'))
+    t.ok(menu.textContent.includes('Disconnect reviewer'))
+    const connected = !!reviewer.info().checkedAt
+    t.ok(menu.textContent.includes('Copy reviewer instructions'))
+    t.equal(box.textContent.includes('Anyone with the link'), !connected)
     t.ok(!/[0-9a-f]{32}/.test(box.innerHTML), 'the code is not on the screen')
   }
   check()

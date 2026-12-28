@@ -755,7 +755,16 @@ const reviewer = (function () {
     '.rdReviewer .rdSaid { margin: 8px 0; max-height: 15em; overflow-y: auto; border-top: 1px solid #ddd } .rdReviewer .rdSaid > div { padding: 6px 0; border-bottom: 1px solid #ddd; white-space: pre-wrap; overflow-wrap: anywhere }',
     '.rdReviewer .rdSaid .rdMeta { white-space: normal } .rdReviewer .rdSaid .rdNeeds { border-left: 4px solid #c5221f; padding-left: 8px }',
     '#roundsDrawer .rdReviewer button, .rvOffer .rdReviewer button { margin: 6px 6px 0 0 }',
-    '.rdReviewer button:first-of-type { font-weight: 600 }',
+    '.rdReviewer .rdLine { display:flex;align-items:center;gap:8px;position:relative;flex-wrap:wrap }',
+    '.rdLine > span { flex:1;min-width:8em;font-size:13px;color:#485361 }',
+    '.rdLine > span::before { content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:#9199a2 }',
+    '.rdLine > span:is([data-mode=Watching],[data-mode=Reviewing])::before { background:#178647 }',
+    '.rdReviewer summary { cursor:pointer;font-size:13px } .rdLine > details > summary { list-style:none;padding:4px 6px;border-radius:5px }',
+    '.rdLine > details > summary::-webkit-details-marker { display:none } .rdLine > details[open] > summary,.rdLine summary:hover { background:#e4eaf0 }',
+    '.rdActions,.rdSetup { position:absolute;right:0;top:100%;z-index:10;box-sizing:border-box;max-width:100%;padding:6px;background:white;border:1px solid #d6dce2;border-radius:8px;box-shadow:0 4px 12px #0002;font-size:13px;overflow-wrap:anywhere }',
+    '.rdSetup { padding:12px } .rdSetup p { margin:0 0 8px }',
+    '#roundsDrawer .rdReviewer .rdActions button,.rdReviewer .rdActions > details > summary { display:block;box-sizing:border-box;width:100%;font:inherit;text-align:left;border:0;border-radius:4px;margin:0;padding:7px 10px;background:white;cursor:pointer }',
+    '#roundsDrawer .rdReviewer .rdActions button:hover,.rdReviewer .rdActions > details > summary:hover { background:#f0f4f8 }',
   ].join('\n')
   document.head.appendChild(css)
   // rules: start
@@ -763,7 +772,8 @@ const reviewer = (function () {
   // panel puts the part of the reviewer at the top of the drawer of Rounds. again draws it once more.
   function panel(body, again) {
     const box = body.appendChild(Object.assign(document.createElement('div'), { className: 'rdReviewer' }))
-    const add = function (tag, words) { return box.appendChild(Object.assign(document.createElement(tag), { textContent: words })) }
+    let target = box
+    const add = function (tag, words) { return target.appendChild(Object.assign(document.createElement(tag), { textContent: words })) }
     const button = function (words, onClick) {
       const b = add('button', words)
       b.type = 'button'
@@ -773,29 +783,57 @@ const reviewer = (function () {
         onClick(b)
       })
     }
+    const row = add('div', '')
+    row.className = 'rdLine'
+    target = row
+    const status = add('span', '')
+    const more = add('details', '')
+    more.className = 'rdMore'
+    target = more
+    const toggle = add('summary', '•••')
+    toggle.setAttribute('aria-label', 'Reviewer options')
+    toggle.title = 'Reviewer options'
+    const menu = add('div', '')
+    menu.className = 'rdActions'
+    more.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && more.open) { e.stopPropagation(); more.open = false; toggle.focus() }
+    })
+    more.addEventListener('focusout', e => { if (e.relatedTarget && !more.contains(e.relatedTarget)) more.open = false })
     if (!state) {
-      add('div', 'You approve the goal and plan once per round. A second chat reviews the changes and can commit approved work on a development branch. Protected commits, merges and deployments stay yours.')
-      add('p', 'Use Claude or ChatGPT with browser access. Anyone with the instructions can approve eligible commits from another browser. Share them only with your independent reviewer. Messages are encrypted through commit.gocoder.io.')
+      status.textContent = 'No reviewer connected'
+      target = row
+      const setup = add('details', '')
+      row.insertBefore(setup, more)
+      target = setup
+      add('summary', 'Connect reviewer')
+      const choices = add('div', '')
+      choices.className = 'rdSetup'
+      target = choices
+      add('p', 'Share instructions only with your independent reviewer. Anyone with the link can approve eligible commits. Protected commits stay yours.')
       button('Enable cross-app review', function () { turnOn(undefined, true); again() })
       button('Use this browser only', function () { turnOn(); again() })
+      menu.appendChild(rounds.soundButton())
       return
     }
-    const status = add('div', '')
+    const connecting = () => state && !state.heard && link?.state !== 'replaced'
     function refreshStatus() {
       const checked = state && state.checkedAt
-      status.textContent = presence(rounds.currentRound()) + (state && !state.heard ? ' · Waiting for the reviewer to connect.' : '') + ' · Last queue check ' + (checked ? new Date(checked).toLocaleTimeString() : 'never') +
-        (state && state.next > Date.now() ? ' · Next check expected at ' + clock(state.next) : '')
+      const mode = presence(rounds.currentRound())
+      status.dataset.mode = mode
+      status.textContent = connecting() ? 'Waiting for the reviewer to connect' :
+        (mode === 'Watching' ? 'Reviewer connected' : mode === 'Reviewing' ? 'Reviewing' : 'Reviewer ' + mode.toLowerCase()) +
+        (checked ? ' · Last checked ' + new Date(checked).toLocaleTimeString() : '')
     }
     refreshStatus()
     const refreshTimer = setInterval(function () {
       if (!status.isConnected) return clearInterval(refreshTimer)
       refreshStatus()
     }, 1000)
-    if (link && link.state === 'connecting') add('div', 'Another tab of GoCoder has the connection to the other app, or it is being made.')
-    if (link && link.state === 'replaced') add('div', 'The connection to the other app is used elsewhere. Turn off, and let a reviewer connect again.')
-    const crossApp = appCode(state.code)
-    add('p', crossApp ? 'Paste the instructions into a separate Claude or ChatGPT chat with browser access. Keep GoCoder open. Anyone with the link can approve eligible commits, so share it only with your reviewer.' : 'Only share the instructions with your independent reviewer. This link can approve eligible commits.')
-    if (!crossApp) add('p', 'Open this link in the same browser profile that has GoCoder open. To switch, turn off this reviewer and choose “Enable cross-app review”.')
+    if (connecting()) {
+      target = box
+      add('p', (appCode(state.code) ? 'Use ••• to copy instructions, then paste them into a separate Claude or ChatGPT chat with browser access.' : 'Open the link in the same browser profile that has GoCoder open.') + ' Keep GoCoder open. Share only with your reviewer. Anyone with the link can approve eligible commits.')
+    }
+    target = menu
     button('Copy reviewer instructions', async function (b) {
       try {
         await navigator.clipboard.writeText(text())
@@ -804,8 +842,15 @@ const reviewer = (function () {
         b.textContent = 'Clipboard unavailable. Allow clipboard access and retry.'
       }
     })
+    menu.appendChild(rounds.soundButton())
+    button('Disconnect reviewer', function () { turnOff(); again() })
     const said = (state.said || []).slice().reverse()
     if (said.length > 0) {
+      target = box
+      const history = add('details', '')
+      target = history
+      add('summary', said[0].needed ? 'Reviewer needs you · Messages' : 'Reviewer messages')
+      if (!said[0].needed) menu.appendChild(history)
       const messages = add('div', '')
       messages.className = 'rdSaid'
       messages.setAttribute('aria-label', 'The messages of the second chat')
@@ -816,8 +861,6 @@ const reviewer = (function () {
         one.appendChild(document.createTextNode(m.text))
       })
     }
-    button('Turn off', function () { turnOff(); again() })
-    box.appendChild(rounds.soundButton())
   }
 
   const self = {

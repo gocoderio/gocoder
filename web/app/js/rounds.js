@@ -663,7 +663,7 @@ const rounds = (function () {
     }
     // rules: end
     if (typeof reviewer !== 'undefined') reviewer.panel(body, showDrawer)
-    if (!body.querySelector('.rnSound')) body.appendChild(soundButton())
+    else body.appendChild(soundButton())
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
     const names = new Set(list.map(repositoryOf))
