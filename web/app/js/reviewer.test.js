@@ -129,6 +129,20 @@ test('idle reviewer checks delivery without acknowledging or deciding', async fu
   const got = await window.review.wait({ timeout: 0 })
   t.equal(got.receivedAt, receipt)
   t.ok(!got.round.acknowledgedAt && !o.commits.length)
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const pick = () => wait.execute({ timeout: 0, acknowledge: true, includeDiff: true })
+  const picked = await pick()
+  t.ok(picked.ready && picked.round.id === r.id && picked.round.shownAt === r.shownAt)
+  t.equal(picked.receivedAt, receipt)
+  t.equal(picked.changes.version, o.version)
+  t.match(picked.changes.diff, /\+b/)
+  const at = picked.round.acknowledgedAt
+  t.ok(at >= receipt)
+  t.equal((await pick()).round.acknowledgedAt, at)
+  const current = (await gocoder.rounds.status()).round
+  t.equal(current.acknowledgedAt, at)
+  t.equal(current.state, 'review')
+  t.equal(o.commits.length, 0)
 })
 
 test('browser-only review_wait receives a live resubmission without host messaging', async function (t) {
