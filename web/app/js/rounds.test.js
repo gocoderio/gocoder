@@ -485,6 +485,57 @@ test('a click or key gets sound ready, so that a review after a reload still mak
   t.equal(made, 1, 'one sound for all the chimes')
 })
 
+test('a lost push reply recovers the same saved round as the clock advances', async function (t) {
+  const bar = await openReview(t)
+  const id = rounds.currentRound().id
+  const savedRound = () => JSON.parse(localStorage.getItem('gocoder.rounds')).find(r => r.id === id)
+  t.equal(localStorage.getItem(SELF_PUSH), null)
+  t.after(() => localStorage.removeItem(SELF_PUSH))
+  let clock = Date.now(), synced = false
+  t.stub(Date, 'now', () => ++clock)
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfBase', async () => ({ 'a.js': synced ? 'b' : 'a' }))
+  t.stub(window, 'selfFiles', () => ({ 'a.js': 'b' }))
+  t.stub(window, 'selfVersion', async () => 'fixture')
+  t.stub(window, 'github', async () => { throw new Error('lost reply') })
+  t.stub(window, 'syncSelfFiles', async () => { synced = true; return { ok: true, conflicts: [] } })
+  const answer = gocoder.rounds.answer({ wait: 1500 })
+  press(bar.querySelector('.rvMain'))
+  const local = await answer
+  t.equal(local.answer, 'checkpoint')
+  await t.until(() => savedRound().pushError, 1500, 'lost reply')
+  t.equal(JSON.parse(localStorage.getItem(SELF_PUSH)).at, local.checkpoint)
+  await syncSelf()
+  t.equal(savedRound().state, 'recovered')
+  t.equal(localStorage.getItem(SELF_PUSH), null)
+  t.equal((await gocoder.rounds.answer({ wait: 1 })).answer, 'recovered')
+})
+
+test('a checkpoint releases the next round before GitHub confirms the previous one', async function (t) {
+  const bar = await openReview(t)
+  const id = rounds.currentRound().id
+  let release
+  const confirmation = new Promise(resolve => { release = resolve })
+  t.after(() => release({ commit: 'fixture' }))
+  t.stub(gocoder.self, 'commit', async options => {
+    t.ok(rounds.approving(options.pass))
+    t.equal(options.version, 'fixture')
+    return { ok: true, checkpoint: Date.now(), push: () => confirmation }
+  })
+  const answer = gocoder.rounds.answer({ wait: 1500 })
+  press(bar.querySelector('.rvMain'))
+  const local = await answer
+  t.equal(local.answer, 'checkpoint')
+  t.equal(local.committed, false)
+  t.ok(!local.commit)
+  const next = await gocoder.rounds.start('Independent next work')
+  t.ok(next.ok)
+  release({ commit: 'fixture' })
+  await t.until(() => JSON.parse(localStorage.getItem('gocoder.rounds')).some(r => r.id === id && r.commit === 'fixture'), 1500, 'push confirmed')
+  t.equal(rounds.currentRound().id, next.id)
+})
+
 test('a commit that is refused says why in the review', async function (t) {
   const bar = await openReview(t)
   t.stub(gocoder.self, 'commit', async function () {
@@ -492,7 +543,7 @@ test('a commit that is refused says why in the review', async function (t) {
   })
   const button = bar.querySelector('.rvMain')
   press(button)
-  await t.until(function () { return !button.disabled }, 2000, 'the button comes back')
+  await t.until(function () { return !button.disabled && bar.querySelector('.rvNote').textContent.includes('default branch') }, 2000, 'the button comes back')
   t.match(bar.querySelector('.rvNote').textContent, /it is the default branch of the repository\. Use another branch\. You can still discard/)
 })
 

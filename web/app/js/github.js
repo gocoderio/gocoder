@@ -824,6 +824,33 @@ async function keepCommittedBase(now, commit) {
 
 // commitSelf commits the changes in the project "gocoder" to GoCoder itself, on the branch test, as
 // one commit. test.gocoder.io has it when a person runs scripts/deploy-test.sh.
+// A stored packet is recovery data, never authority to write to GitHub.
+const SELF_PUSH = 'gocoder.pending.gocoderio/gocoder.test'
+let pushingBase = null
+function withSelfLock(work) {
+  return navigator.locks.request(SELF_PUSH, { ifAvailable: true }, lock => {
+    if (!lock) throw new ApiError('busy', 'GoCoder is syncing. Try again when it finishes.')
+    return work()
+  })
+}
+
+// Only the live approval owns the push closure. Never resend an ambiguous request.
+async function stageSelfPush(store, key, packet, send, confirm) {
+  if (store.getItem(key) !== null) throw new ApiError('busy', 'Sync GoCoder to reconcile the previous checkpoint first.')
+  const frozen = JSON.stringify(packet)
+  store.setItem(key, frozen)
+  if (store.getItem(key) !== frozen) throw new ApiError('storage', 'Checkpoint could not be saved.')
+  let used = false
+  return async function () {
+    if (used || store.getItem(key) !== frozen) throw new ApiError('changed', 'Checkpoint unavailable or already sent.')
+    used = true
+    const made = await send(JSON.parse(frozen).request)
+    if (!made?.commit) throw new ApiError('missing', 'GitHub did not confirm a commit.')
+    await confirm(made)
+    if (store.getItem(key) === frozen) store.removeItem(key)
+    return made
+  }
+}
 async function commitSelf(options) {
   options = options || {}
   personCommits('gocoder.self.commit', options.pass)
@@ -843,13 +870,17 @@ async function commitSelf(options) {
     shas[file] = base[file] === undefined ? null : await blobSha(new TextEncoder().encode(base[file]))
   }
   if (typeof checkout !== 'undefined') checkout.destination('gocoderio/gocoder', 'test')
-  const made = await github('commit', { repo: 'gocoderio/gocoder', branch: 'test', message: options.message, files: put, deletes: deletes, base: shas }, COMMIT_WAIT)
-  // What is committed is now what changes are counted from.
+  const request = { repo: 'gocoderio/gocoder', branch: 'test', message: options.message, files: put, deletes, base: shas }
   const now = Object.assign({}, base, put)
-  deletes.forEach(function (file) { delete now[file] })
-  await keepCommittedBase(now, made.commit)
-  return Object.assign({ ok: true, error: null }, made, {
-    hint: 'It is on GitHub. test.gocoder.io has it when a person deploys it, so do not wait for that: go on in the project "gocoder".' })
+  deletes.forEach(file => { delete now[file] })
+  await fileStore.save()
+  const at = Date.now()
+  const push = await stageSelfPush(localStorage, SELF_PUSH,
+    { id: options.round, version: options.version, at, request },
+    payload => github('commit', payload, COMMIT_WAIT), made => keepCommittedBase(now, made.commit))
+  window.dispatchEvent(new Event('gocoder-checkpoint'))
+  pushingBase = now
+  return { ok: true, error: null, checkpoint: at, push }
 }
 
 // rules: end
@@ -881,12 +912,36 @@ function selfFileMatcher(config) {
 // made here: a file that changed both here and on test stays as it is here, and is in conflicts. Then
 // changes are counted from test as it is now.
 async function syncSelf() {
+  return withSelfLock(async () => {
+    const saved = localStorage.getItem(SELF_PUSH)
+    const packet = saved && JSON.parse(saved)
+    const result = await syncSelfFiles(packet?.request)
+    if (saved && result.ok && !result.conflicts.length && localStorage.getItem(SELF_PUSH) === saved) {
+      const { request } = packet
+      let outcome = 'recovered'
+      const base = await selfBase()
+      if (!Object.keys(request.files).every(k => base[k] === request.files[k]) || !request.deletes.every(k => !(k in base))) {
+        localStorage.setItem(SELF_PUSH + '.archive.' + packet.id, saved)
+        outcome = 'needs-review'
+        result.hint = 'Checkpoint archived locally. Review any remaining changes before committing.'
+      }
+      rounds.reconcileCheckpoint(packet.id, packet.at, outcome)
+      localStorage.removeItem(SELF_PUSH)
+    }
+    return result
+  })
+}
+function checkpointMatches(request, name, remote) {
+  return !!request && (remote === undefined ? request.deletes.includes(name) :
+    Object.hasOwn(request.files, name) && request.files[name] === remote)
+}
+async function syncSelfFiles(request) {
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const base = await selfBase()
   const files = selfFiles()
-  const names = Array.from(new Set(Object.keys(base).concat(Object.keys(files))))
+  const names = Array.from(new Set(Object.keys(base).concat(Object.keys(files), Object.keys(request?.files || {}))))
   const have = {}
   for (const name of names) if (base[name] !== undefined) have[name] = await blobSha(new TextEncoder().encode(base[name]))
   const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: names, have: have }, 120000)
@@ -919,12 +974,17 @@ async function syncSelf() {
   for (const [name, content] of Object.entries(got.files)) {
     if (content.text === undefined) continue
     const mine = files[name] !== base[name]
+    // A later undo can equal the old base. Advance only the base when GitHub has the checkpoint.
+    if (checkpointMatches(request, name, content.text)) { base[name] = content.text; continue }
+    if (request && files[name] !== content.text && (Object.hasOwn(request.files, name) || request.deletes.includes(name))) { conflicts.push(name); continue }
     if (mine && files[name] !== content.text) { conflicts.push(name); continue }
     if (files[name] !== content.text) { write[name] = content.text; updated.push(name) }
     base[name] = content.text
   }
   for (const name of Object.keys(have)) {
     if (got.shas[name] !== undefined || got.skipped.some(function (s) { return s === name || s.startsWith(name + ' ') })) continue
+    if (request && files[name] !== undefined && Object.hasOwn(request.files, name)) { conflicts.push(name); continue }
+    if (files[name] === undefined || checkpointMatches(request, name, undefined)) { delete base[name]; continue }
     if (files[name] !== base[name]) { conflicts.push(name); continue }
     if (files[name] !== undefined) { remove.push(name); updated.push(name) }
     delete base[name]

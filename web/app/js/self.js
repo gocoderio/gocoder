@@ -28,6 +28,7 @@ async function siteSource() {
 // rules: start
 // selfBase returns the source that the project was made from, which changes are relative to.
 async function selfBase() {
+  if (typeof pushingBase !== 'undefined' && pushingBase) return { ...pushingBase }
   const kept = await (await caches.open('gocoder-self')).match('/self/source.json')
   const site = await siteSource()
   if (!kept) return site

@@ -613,8 +613,8 @@ const reviewer = (function () {
       const minutes = Number(args.minutes)
       if (!(minutes >= 1 && minutes <= 1440)) return fail('input', 'give the minutes until you look again, 1 to 1440')
       const last = (await gocoder.rounds.list()).rounds.pop()
-      const committed = last?.state === 'committed'
-      const since = committed ? last.ended : last?.state === 'working' && last.sentBackAt
+      const committed = last?.state === 'committed' || last?.state === 'checkpoint'
+      const since = committed ? (last.ended || last.checkpoint) : last?.state === 'working' && last.sentBackAt
       const until = since ? since + LISTEN : 0
       if (until > Date.now()) return fail('early', 'go on listening until ' + clock(until) + ', 10 minutes after the last ' + (committed ? 'commit' : 'send-back'), 'Repeat review_wait with acknowledge: true and includeDiff: true immediately after each timeout until then. Use short waits on shared hosts. Follow the authorized reminder policy afterwards.')
       keep({ next: Date.now() + Math.min(minutes, MOST_AWAY) * MINUTE })

@@ -261,12 +261,25 @@ const deploys = (function () {
   // Prefer the trusted frame. A separate tab can stay open or go behind the editor,
   // so use it for Deploy only when the browser cannot verify the menu button.
   const confirmations = new WeakMap()
+  function invalidateConfirmation() {
+    if (asking?.repo !== 'gocoderio/gocoder') return
+    const frame = asking.querySelector('iframe')
+    if (frame) confirmations.delete(frame.contentWindow)
+    done()
+  }
+  window.addEventListener('gocoder-checkpoint', invalidateConfirmation)
+  window.addEventListener('storage', e => { if (e.key === SELF_PUSH && e.newValue) invalidateConfirmation() })
   function ask(go, question, src, deploy) {
+    if (localStorage.getItem(SELF_PUSH) !== null && new URL(src).searchParams.get('repo') === 'gocoderio/gocoder') {
+      go.title = 'Wait for the GoCoder push or sync to reconcile it.'
+      return
+    }
     const open = asking && asking.go === go
     done()
     if (open) return // a second click closes it
     asking = make('div', '')
     go.after(asking)
+    asking.repo = new URL(src).searchParams.get('repo')
     asking.go = go
     const words = go.textContent.replace(/ …$/, '')
     go.classList.add('dpOpen')

@@ -269,7 +269,7 @@ const rounds = (function () {
         telling = setTimeout(late, until - Date.now())
         return
       }
-      const words = { approved: 'committed', plan_approved: 'plan approved', changes: 'sent back', plan_changes: 'plan sent back', discarded: 'discarded' }[got.answer]
+      const words = { checkpoint: 'saved locally', approved: 'committed', plan_approved: 'plan approved', changes: 'sent back', plan_changes: 'plan sent back', discarded: 'discarded' }[got.answer]
       setNotices(notices.filter(function (n) { return n.kind !== 'alone' }).concat([{ kind: 'alone', words: 'Your answer is saved, but the agent is late, and did not come for it. To wake it, write in its chat: ' + words, at: Date.now() }]))
       titled(TITLES.alone)
     }
@@ -290,6 +290,8 @@ const rounds = (function () {
     if (!round) return null
     const last = (round.reviews || []).slice(-1)[0]
     if (round.state === 'submitted') return { id: round.id, answer: 'submitted', url: round.url, commit: round.commit, author: round.author }
+    if (round.state === 'recovered' || round.state === 'needs-review') return { id: round.id, answer: round.state, committed: false }
+    if (round.state === 'checkpoint') return { id: round.id, answer: 'checkpoint', checkpoint: round.checkpoint, committed: false, error: round.pushError }
     if (round.state === 'committed' && round.commit) return Object.assign({ id: round.id, answer: 'approved', commit: round.commit, url: round.url }, last && last.answer === 'approve' ? { by: 'reviewer', note: last.note } : {})
     if (round.state === 'discarded') return { id: round.id, answer: 'discarded' }
     if (round.state !== 'working') return null
@@ -682,6 +684,7 @@ const rounds = (function () {
     list.slice().reverse().filter(function (round) { return only === '' || repositoryOf(round) === only }).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
+      if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
       card.appendChild(element('div', round.goal, 'rdGoal'))
       const files = round.files || []
@@ -972,6 +975,33 @@ const rounds = (function () {
     answering = true
     try { return await carryOut(round, answer, text, bar, button, review, version, phoneValid) } finally { answering = false }
   }
+  // Release the caller after local persistence. Hold the cross-tab lock through confirmation.
+  function checkpointRound(round, text, pass, version) {
+    return new Promise(resolve => {
+      withSelfLock(async () => {
+        const made = await gocoder.self.commit({ message: text, pass, version, round: round.id })
+        resolve(made)
+        if (!made.ok || !made.checkpoint) return
+        let remote
+        try {
+          remote = await made.push()
+        } catch (err) {
+          const pushError = 'Push unconfirmed. Sync before another push. ' + err.message
+          update(round.id, { pushError })
+          if (pending?.id === round.id) pending = null
+          tell('needed', pushError, round.goal)
+          return
+        } finally { pushingBase = null }
+        const ended = Date.now()
+        update(round.id, { state: 'committed', commit: remote.commit, url: remote.url, ended })
+        if (pending?.id === round.id) pending = null
+        const number = load().findIndex(r => r.id === round.id) + 1
+        tell('commit', '✓ Round ' + number + ' committed · ' + remote.commit.slice(0, 7), round.goal)
+        if (!current()) setTimeout(function () { if (!current()) after.useNewBuild() }, 3000)
+      }).catch(err => resolve(failure(err)))
+    })
+  }
+
   async function carryOut(round, answer, text, bar, button, review, version, phoneValid) {
     if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
       return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
@@ -1017,7 +1047,7 @@ const rounds = (function () {
       try {
         made = round.project
           ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch, pass: pass, version: seen })
-          : await gocoder.self.commit({ message: text, pass: pass, version: seen })
+          : await checkpointRound(round, text, pass, seen)
       } finally {
         approving = null
       }
@@ -1044,10 +1074,15 @@ const rounds = (function () {
         if (review) tell('needed', 'The second chat approved this, but it could not be committed: ' + round.goal, note.textContent)
         return made
       }
-      result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
       if (review) keepReview(round.id, review)
-      update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now(),
-        ...(bar.verdict ? { recommendation: bar.verdict } : {}) })
+      const decision = bar.verdict ? { recommendation: bar.verdict } : {}
+      if (made.checkpoint) {
+        result = { id: round.id, answer: 'checkpoint', checkpoint: made.checkpoint, committed: false, message: text }
+        update(round.id, { state: 'checkpoint', checkpoint: made.checkpoint, ...decision })
+      } else {
+        result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
+        update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now(), ...decision })
+      }
     } else if (answer === 'changes') {
       result = { answer: 'changes', feedback: text }
       if (review) keepReview(round.id, review)
@@ -1082,7 +1117,9 @@ const rounds = (function () {
     if (!review && waiting.length === 0) alone(round.id)
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
     pending = result
-    if (review) {
+    if (result.checkpoint) {
+      tell('info', 'Saved locally · pushing to test', round.goal)
+    } else if (review) {
       if (answer === 'approved') {
         const number = load().findIndex(r => r.id === round.id) + 1
         tell('commit', '✓ Round ' + number + ' committed · ' + result.commit.slice(0, 7),
@@ -1091,7 +1128,7 @@ const rounds = (function () {
       else tell('back', 'The second chat sent this back, to be corrected: ' + round.goal, review.note)
     }
     // A commit to GoCoder itself shows at once, a moment after the agent has its answer.
-    if (answer === 'approved' && !round.project) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300) // the second chat gets its answer first
+    if (answer === 'approved' && !round.project && !result.checkpoint) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300)
     return Object.assign({ ok: true, error: null }, result)
   }
 
@@ -1494,6 +1531,12 @@ const rounds = (function () {
       if (!pass || pass !== approving) return false
       approving = null
       return true
+    },
+    reconcileCheckpoint: function (id, at, state) {
+      const r = load().find(item => item.id === id)
+      if (!r || r.state !== 'checkpoint' || r.checkpoint !== at) throw new Error('Checkpoint history does not match. Recovery data retained.')
+      if (!update(id, { state, ended: Date.now(), pushError: null }) || !load().some(item => item.id === id && item.state === state)) throw new Error('Sync from the original tab to update checkpoint history.')
+      if (pending?.id === id) pending = null
     },
     answerFor: answerFor,
     // rules: end

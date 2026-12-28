@@ -1,5 +1,90 @@
 // Tests of web/app/js/github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('sync after a lost reply reconciles deletion and preserves later edits', async function (t) {
+  let diverged = false
+  let base = { old: 'deleted', a: 'initial', reverted: 'initial' }
+  const prior = localStorage.getItem('gocoder.selfCommit')
+  t.after(() => prior === null ? localStorage.removeItem('gocoder.selfCommit') : localStorage.setItem('gocoder.selfCommit', prior))
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfBase', async () => ({ ...base }))
+  t.stub(window, 'keepSelfBase', async value => { base = value })
+  let working = { a: 'newer local edit', reverted: 'initial' }
+  t.stub(window, 'selfFiles', () => working)
+  t.stub(window, 'newSelfFiles', async () => ({ added: [], tests: [] }))
+  t.stub(window, 'github', async () => diverged ? { commit: 'later', shas: { reverted: 'other' }, skipped: [], files: { reverted: { text: 'remote edit' } } } : ({ commit: 'fixture', shas: { a: 'sha', reverted: 'sha2', added: 'sha3' }, skipped: [], files: { a: { text: 'approved' }, reverted: { text: 'changed' }, added: { text: 'new' } } }))
+  t.stub(window, 'putSelf', (write, remove) => { t.deepEqual(Object.keys(write), []); t.deepEqual(remove, []) })
+  const result = await syncSelfFiles(JSON.parse(JSON.stringify({ files: { a: 'approved', reverted: 'changed', added: 'new' }, deletes: ['old'] })))
+  t.deepEqual(result.conflicts, [])
+  t.deepEqual(base, { a: 'approved', reverted: 'changed', added: 'new' })
+  diverged = true
+  base = { reverted: 'initial', a: 'newer local edit' }
+  const archive = SELF_PUSH + '.archive.fixture'
+  t.equal(localStorage.getItem(SELF_PUSH), null)
+  t.after(() => { localStorage.removeItem(SELF_PUSH); localStorage.removeItem(archive) })
+  const packet = JSON.stringify({ id: 'fixture', at: 10, request: { files: { reverted: 'changed', a: 'approved' }, deletes: [] } })
+  localStorage.setItem(SELF_PUSH, packet)
+  let outcome
+  t.stub(rounds, 'reconcileCheckpoint', (id, at, state) => { outcome = state })
+  const later = await syncSelf()
+  t.deepEqual(later.conflicts, ['a', 'reverted'])
+  t.deepEqual(base, { reverted: 'initial', a: 'newer local edit' })
+  t.equal(localStorage.getItem(SELF_PUSH), packet)
+  working = { reverted: 'remote edit' }
+  const resolved = await syncSelf()
+  t.deepEqual(resolved.conflicts, [])
+  t.equal(outcome, 'needs-review')
+  t.equal(localStorage.getItem(archive), packet)
+  t.equal(localStorage.getItem(SELF_PUSH), null)
+})
+
+test('checkpoint recovery matches only the remote changes that were staged', function (t) {
+  const packet = JSON.parse(JSON.stringify({ files: { a: 'approved' }, deletes: ['old'] }))
+  t.ok(checkpointMatches(packet, 'old', undefined))
+  t.ok(checkpointMatches(packet, 'a', 'approved'))
+  t.ok(!checkpointMatches(packet, 'a', 'different'))
+  t.ok(!checkpointMatches(packet, 'a', undefined))
+})
+
+test('checkpoint pushes exactly the saved version once and waits for confirmation to clear it', async function (t) {
+  let value = null, calls = 0, release, confirmed = false
+  const store = { getItem: () => value, setItem: (_, v) => { value = v }, removeItem: () => { value = null } }
+  const request = { files: { a: 'approved' }, deletes: ['old'], base: { a: 'before' } }
+  const push = await stageSelfPush(store, 'key', { request }, async payload => {
+    calls++
+    t.equal(payload.files.a, 'approved')
+    await new Promise(resolve => { release = resolve })
+    return { commit: 'remote' }
+  }, async () => { confirmed = true })
+  request.files.a = 'later'
+  const work = push()
+  t.ok(value && !confirmed)
+  t.ok(await push().then(() => false, () => true))
+  t.ok(await stageSelfPush(store, 'key', {}).then(() => false, () => true))
+  release()
+  t.equal((await work).commit, 'remote')
+  t.equal(calls, 1)
+  t.ok(confirmed && value === null)
+})
+
+test('checkpoint preserves unknown outcomes and refuses corrupted or unsaved packets', async function (t) {
+  let value = null, calls = 0
+  const store = { getItem: () => value, setItem: (_, v) => { value = v }, removeItem: () => { value = null } }
+  const stage = () => stageSelfPush(store, 'key', { request: {} }, async () => { calls++; throw Error('offline') })
+  const push = await stage()
+  t.ok(await push().then(() => false, () => true))
+  t.ok(value)
+  t.ok(await stage().then(() => false, () => true))
+  value = null
+  const changed = await stage()
+  value = 'changed'
+  t.ok(await changed().then(() => false, () => true))
+  value = null
+  store.setItem = () => {}
+  t.ok(await stage().then(() => false, () => true))
+  t.equal(calls, 1)
+})
+
 test('githubActivity shows how far a download is, with a bar, and goes when it is done', async function (t) {
   const activity = githubActivity('case-reader/casereader-pro', 0)
   t.after(function () { activity.done() })
