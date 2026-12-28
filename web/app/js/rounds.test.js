@@ -557,6 +557,20 @@ test('a checkpoint releases the next round before GitHub confirms the previous o
   t.equal(local.committed, false)
   t.ok(!local.commit)
   t.match(local.hint, /Start the next requested round now/)
+  const history = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  t.stub(projectBar, 'active', () => 'gocoder')
+  const savedReset = localStorage.getItem('gocoder.rounds.testDeployedAt')
+  t.after(() => {
+    localStorage.setItem('gocoder.rounds', JSON.stringify(history.filter(r => r.id !== id)))
+    if (savedReset === null) localStorage.removeItem('gocoder.rounds.testDeployedAt')
+    else localStorage.setItem('gocoder.rounds.testDeployedAt', savedReset)
+  })
+  const at = Date.now() - 1
+  localStorage.setItem('gocoder.rounds.testDeployedAt', String(at))
+  localStorage.setItem('gocoder.rounds', JSON.stringify([
+    { id: 'before', started: at - 10, state: 'committed', ended: at },
+    { id: 'other', project: 'other', started: at + 1 }, history.find(r => r.id === id)
+  ]))
   const next = await gocoder.rounds.start('Independent next work')
   t.ok(next.ok)
   const plan = await gocoder.rounds.plan({ files: ['web/app/js/rounds.js'], changes: 'Next work', wake: 'none' })
@@ -564,6 +578,7 @@ test('a checkpoint releases the next round before GitHub confirms the previous o
   release({ commit: 'fixture' })
   await t.until(() => JSON.parse(localStorage.getItem('gocoder.rounds')).some(r => r.id === id && r.commit === 'fixture'), 1500, 'push confirmed')
   t.equal(rounds.currentRound().id, next.id)
+  t.match(document.querySelector('#roundNotices').textContent, /Round 1 committed · fixture/)
 })
 
 test('a commit that is refused says why in the review', async function (t) {

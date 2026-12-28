@@ -332,7 +332,7 @@ const reviewer = (function () {
       error = err.message
       throw err
     } finally {
-      try { finish?.(result && { ...result, problems: result.problems?.slice() }, stats.failed, error) } catch {}
+      try { finish?.(result && { ...result, scope: plan?.project ? 'Project checks' : result.all ? 'Full browser suite' : 'Selected checks', goFailures: stats.goFailures, failures: stats.failures, problems: result.problems?.slice() }, stats.failed, error) } catch {}
     }
   }
 
@@ -368,7 +368,9 @@ const reviewer = (function () {
     if (goResult.status === 'rejected') throw goResult.reason
     if (js.running || go.running) return { ok: false, retry: true, problems: [js.running ? 'page tests still running' : 'Go tests still running'] }
     if (plan.go && (!go.ok || count('fail').length || !count('pass').length)) problems.push('Go tests: ' + (count('fail').map(t => t.name).join(', ') || go.error && go.error.message || 'they did not run'))
-    stats.failed = (js.failed || []).length + count('fail').length
+    stats.goFailures = count('fail').map(t => ({ ...t, message: t.message || t.output || t.log || go.error?.message }))
+    stats.failures = js.failed || []
+    stats.failed = stats.failures.length + count('fail').length
     const result = { ok: !problems.length, all: !only, page: js.passed || 0, go: count('pass').length, skipped: (go.skipped || []).length, problems }
     return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing, goTiming: go.timing, goDurations: (go.tests || []).filter(t => Number.isFinite(t.ms)).map(t => ({ name: t.name, file: 'Go', ms: t.ms })) } })
   }

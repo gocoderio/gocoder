@@ -11,6 +11,15 @@ test('fresh round output removes prior test rows and preserves program text', fu
   late.progress('Browser', '2/8 complete')
   late.progress('Go', 'Compiling')
   t.match(out.textContent, /2\/8 complete.*Go · Compiling/)
+  late({ ok: false, failures: [
+    { name: 'first', file: 'a.test.js', line: 7, message: 'got 26, want 12' },
+    { name: 'second', message: '<example>' }
+  ] }, 2)
+  const rows = out.querySelectorAll('[data-round-tests] details')
+  t.equal(rows.length, 2)
+  t.ok(rows[0].open)
+  t.match(rows[0].textContent, /first.*a.test.js:7\ngot 26, want 12/)
+  t.equal(rows[1].textContent, 'second<example>')
   roundTestOutput('Go')
   late({ ok: true, page: 8 }, 0)
   t.equal(out.textContent, 'Program log\nGo tests running…')

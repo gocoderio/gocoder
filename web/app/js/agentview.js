@@ -7,7 +7,7 @@ function roundTestOutput(suites) {
   const output = document.querySelector('#output')
   if (!output) return () => {}
   const busy = output.getAttribute('aria-busy') === 'true'
-  document.querySelector('#testActivity')?.remove()
+  document.querySelectorAll('#output [data-round-tests], #testActivity[data-round-tests]').forEach(old => old.remove())
   const line = document.createElement('span')
   const start = performance.now()
   line.dataset.roundTests = 'true'
@@ -18,7 +18,6 @@ function roundTestOutput(suites) {
     line.style.cssText = 'display:block;white-space:pre-wrap;max-height:5em;overflow:auto'
     output.before(line)
   } else followOutput(el => {
-    el.querySelectorAll('[data-round-tests]').forEach(old => old.remove())
     el.querySelectorAll(':scope > pre:empty').forEach(blank => blank.remove())
     line.style.cssText = 'flex:0 0 100%;min-width:0;overflow-wrap:anywhere'
     if (el.textContent && !el.textContent.endsWith('\n')) line.prepend('\n')
@@ -30,11 +29,23 @@ function roundTestOutput(suites) {
     if (!line.isConnected) return
     let text = 'Test error · ' + error
     if (result) {
-      const counts = [result.page && result.page + ' browser', result.go && result.go + ' Go', failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
+      const counts = [result.failures?.length ? (result.page || 0) + '/' + ((result.page || 0) + result.failures.length) + ' browser passed' : result.page && result.page + ' browser', result.go && result.go + ' Go', failed + ' failed', (result.skipped || 0) + ' skipped'].filter(Boolean).join(', ')
       const label = result.retry ? 'Tests pending' : !result.ok ? (failed ? 'Tests failed' : 'Test error') : result.page || result.go ? 'Tests passed' : 'No tests ran'
-      text = [label, counts, (result.problems || []).join('\n').slice(0, 1200)].filter(Boolean).join(' · ')
+      const problems = (result.problems || []).filter(p => !(result.failures?.length && p.startsWith('page tests: ')) && !(result.goFailures?.length && p.startsWith('Go tests: ')))
+      text = [label, counts, result.scope, problems.join('\n')].filter(Boolean).join(' · ')
     }
-    followOutput(() => { line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms' })
+    followOutput(() => {
+      line.textContent = prefix + text + ' · ' + Math.round(performance.now() - start) + ' ms'
+      for (const failure of [...(result?.failures || []), ...(result?.goFailures || [])]) {
+        const details = document.createElement('details')
+        details.open = true
+        const summary = document.createElement('summary')
+        summary.textContent = failure.name
+        const source = [failure.file, failure.line].filter(Boolean).join(':')
+        details.append(summary, [source, failure.message].filter(Boolean).join('\n'))
+        line.append(details)
+      }
+    })
   }
   finish.progress = (suite, detail) => {
     if (!line.isConnected) return

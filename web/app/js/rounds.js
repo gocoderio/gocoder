@@ -644,12 +644,20 @@ const rounds = (function () {
   function sinceTest() {
     try { return Number(localStorage.getItem(countSince)) || 0 } catch (_) { return 0 }
   }
+  function roundProject(r) {
+    return r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'
+  }
+  function roundList(selected) {
+    const list = load().filter(r => !selected || roundProject(r) === selected)
+    const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
+    const counted = since ? list.filter(r => (r.state === 'committed' && r.ended || r.started) > since) : list
+    return { list, since, counted }
+  }
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
     const selected = projectBar.active()
-    const list = load().filter(r => !selected || (r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder') === selected)
-    const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
-    const count = since ? list.filter(r => (r.state === 'committed' && r.ended || r.started) > since).length : list.length
+    const { list, since, counted } = roundList(selected)
+    const count = counted.length
     if (button) button.textContent = 'Rounds' + (since || count ? ' (' + count + ')' : '')
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
@@ -993,7 +1001,7 @@ const rounds = (function () {
         const ended = Date.now()
         update(round.id, { state: 'committed', commit: remote.commit, url: remote.url, ended })
         if (pending?.id === round.id) pending = null
-        const number = load().findIndex(r => r.id === round.id) + 1
+        const number = roundList(projectBar.active() && roundProject(round)).counted.findIndex(r => r.id === round.id) + 1
         tell('commit', '✓ Round ' + number + ' committed · ' + remote.commit.slice(0, 7), round.goal)
         if (!current()) setTimeout(function () { if (!current()) after.useNewBuild() }, 3000)
       }).catch(err => resolve(failure(err)))
@@ -1120,7 +1128,7 @@ const rounds = (function () {
       tell('info', 'Saved locally · pushing to test', round.goal)
     } else if (review) {
       if (answer === 'approved') {
-        const number = load().findIndex(r => r.id === round.id) + 1
+        const number = roundList(projectBar.active() && roundProject(round)).counted.findIndex(r => r.id === round.id) + 1
         tell('commit', '✓ Round ' + number + ' committed · ' + result.commit.slice(0, 7),
           whereTo(round) + ': ' + round.goal + '\n\n' + review.note)
       }

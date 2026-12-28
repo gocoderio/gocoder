@@ -394,7 +394,7 @@ test('a second chat reads a round, and its approval commits once the tests pass,
   const heard = await answer
   t.deepEqual([heard.answer, heard.by, heard.commit], ['approved', 'reviewer', 'abc1234'])
   t.equal(document.querySelector('#roundNotices.aaCommit .rnWords').textContent,
-    '✓ Round ' + (await gocoder.rounds.list()).rounds.length + ' committed · abc1234')
+    '✓ Round ' + document.querySelector('#roundsButton').textContent.match(/\d+/)[0] + ' committed · abc1234')
   const last = (await window.review.status()).round
   t.deepEqual([last.state, last.reviews.length], ['committed', 1])
 })
@@ -1201,15 +1201,21 @@ test('round console distinguishes empty, failed, and busy runs', async function 
   t.match(output.textContent, /No tests ran/)
   page = { ok: false, passed: 2, failed: [{ name: 'fixture', message: 'expected' }] }
   await run()
-  t.match(output.textContent, /Tests failed · 2 browser, 1 failed, 0 skipped/)
+  t.match(output.textContent, /Tests failed · 2\/3 browser passed, 1 failed, 0 skipped/)
   output.setAttribute('aria-busy', 'true')
-  const before = output.textContent
+  const before = Array.from(output.childNodes).filter(n => !n.dataset?.roundTests).map(n => n.textContent).join('')
   page = { ok: true, passed: 1 }
   await run()
   t.equal(output.textContent, before)
   const activity = document.querySelector('#testActivity')
   t.after(() => activity?.remove())
   t.match(activity.textContent, /Tests passed · 1 browser/)
+  t.stub(gocoder.self, 'goTest', async () => ({ ok: false, tests: [{ name: 'TestExample', result: 'fail', output: 'wrong value' }] }))
+  await reviewer.runTests({ only: { files: ['missing.js'], names: [] }, go: true }, { selection: 'null', page })
+  const latest = document.querySelector('#testActivity')
+  t.after(() => latest?.remove())
+  t.match(latest.textContent, /Full browser suite/)
+  t.equal(latest.querySelector('details').textContent, 'TestExamplewrong value')
 })
 
 test('review starts both suites together and keeps only passing checks', async function (t) {
