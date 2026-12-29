@@ -122,6 +122,7 @@ const reviewer = (function () {
   async function notifyReady(id) {
     const current = rounds.currentRound()
     probe = null
+    listeningUntil = 0
     return broadcast({ event: 'review_ready', round: id, shownAt: current?.id === id ? current.shownAt : undefined, at: Date.now() })
   }
   async function broadcast(event) {
@@ -205,7 +206,23 @@ const reviewer = (function () {
     if (body.op === 'status') contact.checkedAt = now
     keep(contact)
     if (first) rounds.redraw() // Show the first signed contact in Rounds
-    try { return await self.handle(body.op, args, Object.assign({ id: body.id, asked: typeof args.round === 'string' }, turn)) } catch (err) { return fail(err.kind || 'internal', err.message, err.hint) }
+    const current = rounds.currentRound()
+    if (body.op === 'status' && Number.isFinite(args.waitUntil) && current?.state !== 'review') {
+      listeningUntil = Math.max(listeningUntil, Math.min(args.waitUntil, now + 3000))
+    }
+    let result
+    try { result = await self.handle(body.op, args, Object.assign({ id: body.id, asked: typeof args.round === 'string' }, turn)) }
+    catch (err) { result = fail(err.kind || 'internal', err.message, err.hint) }
+    if (current?.state === 'review' && (!args.round || (args.round === current.id && args.shownAt === current.shownAt))) {
+      const kind = result?.error?.kind
+      if (kind) {
+        const reason = { changed: 'revision changed', missing: 'item missing', input: 'invalid request', person: 'human decision needed', internal: 'internal failure', unconfirmed: 'receipt not saved', tests: 'checks failed', unread: 'read the remaining diff before answering', busy: 'decision in progress', off: 'reviewer disconnected' }
+        const op = ['ack', 'diff', 'read', 'grep', 'test', 'status', 'answer', 'uses', 'touched'].includes(body.op) ? body.op : 'request'
+        record(current, 'Error · ' + op + ' · ' + (Object.hasOwn(reason, kind) ? reason[kind] : 'request failed'))
+      } else if (body.op === 'ack' && result?.acknowledgedAt) record(current, 'Receipt confirmed')
+      if (result?.tests?.ok === false) record(current, 'Error · checks failed. See test output.')
+    }
+    return result
   }
 
   // version names the changes as they are now, of GoCoder's project, or of another: another file, or other text, is
@@ -454,7 +471,6 @@ const reviewer = (function () {
     if (!pick && owner.retryPick) pick = owner.retryPick
     const passed = { ...owner }
     if (tested && tested.version === now && tested.project === project && covers(tested, pick)) {
-      try { roundTestOutput('Round')({ ...tested.result, problems: ['Reused passing checks'] }, 0) } catch {}
       return Promise.resolve(tested.result)
     }
     if (testing && testing.version === now && testing.project === project) {
@@ -504,8 +520,33 @@ const reviewer = (function () {
   // What the second chat does, for the person to see. It comes from what that chat asks for.
   const keyOf = round => round.id + ':' + round.shownAt // activity belongs to this submission only
   const begun = function (round) { return !!state && !!state.activity && state.activity.key === keyOf(round) }
+  // Keep only this tab's latest submission. No raw errors, search terms or credentials.
+  let traceKey, events = [], listeningUntil = 0
+  function record(round, text) {
+    if (round?.state !== 'review') return
+    if (traceKey !== keyOf(round)) { traceKey = keyOf(round); events = [] }
+    if (events[0]?.text !== text) events.unshift({ at: Date.now(), text })
+    if (events.length > 10) events.pop()
+  }
+  function pickupRating(ms) {
+    return ms < 1000 ? 'Excellent' : ms <= 6000 ? 'Acceptable' : ms <= 20000 ? 'Slow' : ms <= 30000 ? 'Very slow' : 'Potentially stalled'
+  }
+  function details(round) {
+    const now = Date.now(), received = round.acknowledgedAt
+    const ms = Math.max(0, (received || now) - round.shownAt)
+    const quiet = Math.max(0, now - Math.max(round.shownAt, state?.heard || 0, received || 0))
+    const lines = [(received ? 'Pickup' : begun(round) ? 'Active without receipt' : 'Waiting for pickup') + ' · ' + (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s') + (!received && begun(round) ? '' : ' · ' + pickupRating(ms))]
+    if (received || begun(round)) lines.push('Last reviewer contact ' + Math.floor(quiet / 1000) + ' s ago')
+    if (quiet > 30000 && !testing && !answering) lines.push('Potentially stalled. Ask the paired chat to resume review_wait. Keep this tab open.')
+    const stamp = at => new Date(at).toLocaleTimeString()
+    lines.push('', 'Activity · latest first')
+    if (traceKey === keyOf(round)) for (const e of events) lines.push(stamp(e.at) + '  ' + e.text)
+    lines.push(stamp(round.shownAt) + '  Submitted for review')
+    return lines.join('\n')
+  }
   function step(round, words) {
     if (!state || !round || round.state !== 'review') return
+    record(round, words.startsWith('Searching for ') ? 'Searching project code' : words)
     const first = !begun(round)
     keep({ activity: { key: keyOf(round), words: words, busy: true } })
     if (first && rounds.secondHas(round.id)) rounds.reviewStarted()
@@ -553,6 +594,7 @@ const reviewer = (function () {
     if (!busy(round) && unreceived(round)) return 'No receipt after 60 seconds. Ask the reviewer chat to check the queue. The review is still pending.' + time
     if (!state.heard) return 'It has not come yet: its text is in Rounds, to paste in another chat.'
     const ago = Date.now() - state.heard
+    if (!testing && !answering && open > 30000 && (!begun(round) || ago > 30000)) return 'Potentially stalled. Click for details.' + time
     if (begun(round) && ago < 5 * MINUTE) return (testing ? state.activity.words + ' The tests run' + far + '.' : state.activity.words) + (ago > MINUTE ? ' It was last here at ' + clock(state.heard) + ', and may be thinking.' : '') + time
     if (state.activity && !begun(round) && ago < 5 * MINUTE && state.activity.busy) return 'It is on another review now, and comes to this one after it.' + time
     if (late(round)) return 'It was last here at ' + clock(state.heard) + ', and is late. Look in its chat: it may wait for a yes from you. Or answer here.'
@@ -877,6 +919,8 @@ const reviewer = (function () {
     listen(name)
   }
   function turnOff() {
+    listeningUntil = 0
+    events = []
     chatHandoff.cancel()
     if (channel) channel.close()
     channel = null
@@ -1062,6 +1106,7 @@ const reviewer = (function () {
     },
     // here is whether it asked for something in the last minute. words and late: see above.
     here: function () { return !!state && !!state.heard && Date.now() - state.heard < MINUTE },
+    details, pickupRating, record, listening: () => !!state && listeningUntil > Date.now(),
     words: words, unreceived: unreceived, late: late, busy: busy, REMINDER: REMINDER, MOST_AWAY: MOST_AWAY,
   }
   if (SHARED) { // it goes on after a reload, and in a tab that opens

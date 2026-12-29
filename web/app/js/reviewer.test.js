@@ -329,7 +329,7 @@ test('browser-only review_wait receives a live resubmission without host messagi
   const checked = reviewer.info().checkedAt
   const waiting = wait.execute({ timeout: 5000, acknowledge: true, includeDiff: true })
   const overlap = wait.execute({ timeout: 13000, acknowledge: true, includeDiff: true })
-  await t.until(() => reviewer.info().checkedAt > checked, 3000, 'listener checks the empty queue')
+  await t.until(() => reviewer.info().checkedAt > checked && reviewer.listening(), 3000, 'listener checks the empty queue')
   o.version = 'v2'
   o.line = 'corrected'
   const again = await gocoder.rounds.review({ message: 'Fixed', browserOnly: true })
@@ -358,6 +358,7 @@ test('bundled pickup requires every chunk of a long diff before approval', async
   t.equal(pickup.changes.diff.length, pickup.changes.next)
   const approve = () => window.review.approve('Checked the complete change.')
   t.equal((await approve()).error.kind, 'unread')
+  t.match(reviewer.details(rounds.currentRound()), /read the remaining diff before answering/)
   const first = await window.review.diff('a.js')
   t.ok(first.next > 0 && first.next < first.length)
   t.equal((await approve()).error.kind, 'unread')
@@ -424,6 +425,77 @@ test('review_wait records receipt only for an explicit request and rejects stale
   t.equal(calls, 0)
   t.equal((await wait.execute({ acknowledge: true, includeDiff: true })).error.kind, 'changed')
   t.equal(calls, 1)
+})
+
+test('WebMCP prompts advance listening and requests one fallback per unreceived submission', async t => {
+  const tools = {}
+  registerGoCoderTools({ registerTool(entry) { tools[entry.name] = entry } })
+  const call = name => tools[name].execute({ wait: 0 })
+  const r = { id: 'r', state: 'review', shownAt: 1000 }
+  let now = 1000, on = true
+  t.stub(Date, 'now', () => now)
+  t.stub(rounds, 'currentRound', () => r)
+  t.stub(reviewer, 'info', () => ({ on, status: 'Watching', checkedAt: 999 }))
+  t.stub(gocoder.rounds, 'test', async () => ({ running: true, hint: 'poll' }))
+  t.stub(gocoder.rounds, 'review', async () => ({ ok: true, reviewer: { round: r.id, shownAt: r.shownAt, posted: true, wakeRequested: true } }))
+  let waited
+  t.stub(gocoder.rounds, 'answer', async ({ wait }) => { waited = wait; return { id: r.id, answered: false } })
+  const running = await call('test_round')
+  t.equal(running.hint, 'poll')
+  t.ok(running.reviewer.recentCheck && !running.reviewer.listening)
+  r.sentBackAt = now
+  t.ok(!(await call('test_round')).reviewer.recentCheck)
+  t.equal((await call('review_round')).reviewer.wakeRequested, false)
+  now += 5701
+  await tools.round_answer.execute({})
+  t.equal(waited, 300)
+  await call('round_answer')
+  t.equal(waited, 0)
+  now += 300
+  t.ok((await call('round_answer')).reviewer.wakeRequested)
+  t.ok(!(await call('round_answer')).reviewer.wakeRequested)
+  r.shownAt = now
+  t.ok(!(await call('round_answer')).reviewer, 'old submission ignored')
+  await call('review_round')
+  r.acknowledgedAt = now + 425
+  now += 2000
+  const receipt = await call('round_answer')
+  t.equal(receipt.reviewer.pickupMs, 425)
+  t.ok(!receipt.reviewer.wakeRequested && !receipt.answered)
+  on = false
+  t.ok(!(await call('test_round')).reviewer)
+  t.ok(!(await call('round_answer')).reviewer)
+})
+
+test('review details update in place, distinguish pickup from inactivity and redact errors', async t => {
+  const refresh = reviewerTicks(t)
+  await openRound(t, 'a.js')
+  const bar = document.querySelector('#roundStrip span')
+  bar.click()
+  const detail = document.querySelector('#roundStripMore')
+  t.match(detail.textContent, /Waiting for pickup/)
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const receipt = await wait.execute({ acknowledge: true, timeout: 0 })
+  t.ok(receipt.round.acknowledgedAt)
+  t.stub(gocoder.projects, 'read', async () => ({ ok: false, error: { kind: 'missing', message: 'secret fixture' } }))
+  await window.review.read('a.js')
+  refresh()
+  t.match(detail.textContent, /Receipt confirmed/)
+  t.match(detail.textContent, /Error · read · item missing/)
+  t.ok(!detail.textContent.includes('secret fixture'))
+  document.querySelector('.rvSecond')?.remove()
+  const now = Date.now()
+  t.stub(Date, 'now', () => now + 31000)
+  refresh()
+  t.match(detail.textContent, /Potentially stalled/)
+  t.match(detail.textContent, /Last reviewer contact/)
+  bar.click()
+  t.ok(!detail.isConnected)
+})
+
+test('review pickup thresholds include the upper limit and stop at receipt', t => {
+  t.deepEqual([999, 1000, 6000, 6001, 20000, 20001, 30000, 30001].map(reviewer.pickupRating),
+    ['Excellent', 'Acceptable', 'Acceptable', 'Slow', 'Slow', 'Very slow', 'Very slow', 'Potentially stalled'])
 })
 
 test('review_ready reaches the client and requests an independent host wake', async function (t) {
@@ -684,7 +756,7 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.ok(!live.hidden)
   t.match(live.textContent, /Reviewer: Reading changes in a\.js · 1 file read/)
   t.equal(document.querySelectorAll('#agentActivity .aaReviewer').length, 1)
-  t.ok(document.querySelector('#roundStrip button').hidden, 'there is nothing to take over')
+  t.equal(document.querySelector('#roundStrip button').textContent, 'Show review')
   t.ok((await window.review.sendBack('The b should be a c.\nLook at line 1.')).ok)
   const notice = document.querySelector('#roundNotices').textContent
   t.match(notice, /sent this back.*Look at line 1/s)
@@ -723,6 +795,24 @@ test('the second chat says when it looks again, and a long note is refused, not 
   const long = 'y'.repeat(7000) + ' the end'
   t.ok((await window.review.sendBack(long)).ok)
   t.equal((await gocoder.rounds.status()).round.reviews[0].note, long)
+})
+
+test('Show review exposes send-back for a hidden protected review without deciding it', async t => {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules: [file] })
+  t.after(clearNotices)
+  const action = document.querySelector('#roundStrip.reviewing button')
+  t.ok(!action.hidden && action.textContent === 'Show review')
+  document.querySelector('#roundStrip span').click()
+  action.click()
+  await t.until(() => document.querySelector('#diffView .rvBar [data-phone-action="send_back"]'))
+  t.ok(!document.querySelector('#roundStripMore') && !document.querySelector('.rvBar .rvMain'))
+  const draft = document.querySelector('#diffView .rvBar textarea')
+  draft.value = 'Keep my note'
+  await action.onclick()
+  t.ok(draft.isConnected && draft.value === 'Keep my note')
+  t.equal(rounds.currentRound().state, 'review')
+  t.equal(o.commits.length, 0)
 })
 
 test('protected review requires independent checks before the person can commit', async function (t) {
@@ -1359,6 +1449,24 @@ test('review reuses developer checks, runs only missing suites and invalidates e
     registerGoCoderTools({ registerTool(entry) { if (entry.name === 'test_round') tool = entry } })
     t.ok((await tool.execute({})).ok)
     t.deepEqual([pages, go], [1, 0], 'developer ran browser checks only')
+    const line = document.querySelector('[data-round-tests]')
+    const original = line.textContent
+    t.match(original, /Full browser suite · \d+ ms$/)
+    const changes = []
+    const observer = new MutationObserver(records => changes.push(...records))
+    observer.observe(line.parentNode, { childList: true, subtree: true, attributes: true, characterData: true })
+    t.after(() => observer.disconnect())
+    for (let i = 0; i < 2; i++) {
+      t.ok((await tool.execute({})).ok)
+      t.ok(line.isConnected)
+      t.equal(line.textContent, original)
+    }
+    t.equal(changes.length, 0, 'cache hits leave console untouched')
+    observer.disconnect()
+    line.remove()
+    t.ok((await tool.execute({})).ok)
+    t.ok(!document.querySelector('[data-round-tests]'))
+    t.equal(pages, 1)
   } })
   await window.review.diff()
   const receipt = await window.review.test()

@@ -732,6 +732,8 @@ const rounds = (function () {
       return
     }
     if (!more) more = document.body.appendChild(Object.assign(element('div'), { id: 'roundStripMore' }))
+    const round = current()
+    if (round?.state === 'review') text += '\n\n' + reviewer.details(round)
     if (more.textContent !== text) more.textContent = text
   }
 
@@ -758,9 +760,15 @@ const rounds = (function () {
     if (!strip) {
       strip = element('div')
       strip.id = 'roundStrip'
+      // The review card can be hidden while the strip is still visible.
+      const owner = strip
+      const timer = setInterval(() => {
+        if (owner !== strip) return clearInterval(timer)
+        if (owner.classList.contains('reviewing')) showStrip()
+      }, 1000)
       strip.setAttribute('role', 'status')
       const words = strip.appendChild(element('span'))
-      words.title = 'Click to read all of it'
+      words.title = 'Click for live details'
       words.tabIndex = 0
       words.setAttribute('role', 'button')
       words.onclick = function () {
@@ -771,6 +779,14 @@ const rounds = (function () {
       const button = element('button')
       button.type = 'button'
       button.onclick = function () {
+        const live = current()
+        if (live?.state === 'review') {
+          showMore('')
+          if (drawer) drawer.hidden = true
+          const visible = document.querySelector('#diffView .rvBar:not([hidden])')
+          if (visible?.roundId === live.id) return visible.querySelector('textarea')?.focus()
+          return showReview(live, true)
+        }
         paused = !paused
         showStrip()
       }
@@ -782,9 +798,9 @@ const rounds = (function () {
     strip.classList.toggle('paused', paused && !reviewing)
     strip.classList.toggle('reviewing', reviewing)
     // Take over is there only once the person opened the whole story: it was in the way (Doug 2026-12-24).
-    strip.querySelector('button').hidden = reviewing || !paused && !document.querySelector('#roundStripMore')
+    strip.querySelector('button').hidden = reviewing ? false : !paused && !document.querySelector('#roundStripMore')
     strip.querySelector('span').textContent = reviewing
-      ? (busy ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + progress
+      ? (progress.startsWith('Potentially stalled') ? '' : busy ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + progress
       : paused
       ? 'You have the controls: the agent waits until you give them back.'
       : round.plan && round.plan.state === 'waiting' ? 'Your yes is needed: ' + round.goal
@@ -792,7 +808,7 @@ const rounds = (function () {
     const owner = round.project || round.plan?.project || (round.plan ? 'gocoder' : round.scope) || 'gocoder'
     if (projectBar.active() && owner !== projectBar.active()) strip.querySelector('span').prepend(owner + ' · ')
     if (document.querySelector('#roundStripMore')) showMore(wholeStory())
-    strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
+    strip.querySelector('button').textContent = reviewing ? 'Show review' : paused ? 'Give back' : 'Take over'
     // Its height ends above the links of the head, so it has the width of the window: it ended where they
     // start, and with one more button there only its first word was left (Doug 2026-12-23).
     strip.style.maxWidth = Math.max(160, window.innerWidth - 220 - 12) + 'px'

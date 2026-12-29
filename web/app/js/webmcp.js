@@ -89,6 +89,26 @@ function registerGoCoderTools(context) {
   const prints = { untrustedContentHint: true } // a program can print what it fetched from anywhere
   const reads = { untrustedContentHint: true, readOnlyHint: true }
 
+  // Only a receipt for this submission confirms pickup. A recent status check can be stale.
+  let submission
+  function pickupWait() {
+    return Math.max(0, submission.shownAt + 6001 - Date.now())
+  }
+  function pickup(result) {
+    const r = rounds.currentRound()
+    if (!submission || r?.state !== 'review' || r.id !== submission.round || r.shownAt !== submission.shownAt || !reviewer.info().on) return result
+    const pickupMs = r.acknowledgedAt == null ? null : r.acknowledgedAt - r.shownAt
+    const wakeRequested = pickupMs === null && !submission.requested && (!submission.posted || !pickupWait())
+    if (wakeRequested) {
+      submission.requested = true
+      reviewer.record(r, 'Fallback wake requested from developer chat')
+    }
+    const { requested, ...notice } = submission
+    const hint = wakeRequested ? 'If authorized, send only review_ready and the round ID to the paired reviewer once. Then poll round_answer.'
+      : pickupMs !== null ? 'Receipt confirmed. Wait for the decision with round_answer.'
+      : requested ? 'Await pickup with round_answer. Do not repeat the wake.' : 'Check round_answer now for pickup and again after six seconds if needed. Do not resubmit.'
+    return { ...result, reviewer: { ...notice, pickupMs, wakeRequested, pickupStatus: reviewer.pickupRating(pickupMs ?? Date.now() - r.shownAt) }, hint }
+  }
   const tools = [
     {
       name: 'run_go', title: 'Run a Go program', annotations: prints,
@@ -291,10 +311,18 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'test_round', title: 'Run the approved round’s tests',
-      description: 'Run the reviewer-selected tests for the approved working plan. Set timings to true for per-test runtimes. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
+      description: 'On concurrent hosts start the authorized paired reviewer listening during final checks. Run the reviewer-selected tests for the approved working plan. Set timings to true for per-test runtimes. Check running first and repeat test_round if true. Matching checks share work and passing results. Does not submit, approve or commit.',
       inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return available browser and Go test durations and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
       execute: async function (input) {
         const result = await gocoder.rounds.test(input)
+        const info = reviewer.info()
+        if ((result.running || result.ok) && info.on) {
+          const round = rounds.currentRound()
+          const recentCheck = info.status === 'Watching' && info.checkedAt > (round?.sentBackAt || 0) && Date.now() - info.checkedAt < 3000
+          result.reviewer = { round: round?.id, status: info.status, checkedAt: info.checkedAt, recentCheck, listening: reviewer.listening(),
+            hint: reviewer.listening() ? 'Reviewer listening. Keep review_wait active through submission.'
+              : 'On concurrent hosts ask the authorized paired chat once to renew review_wait with acknowledge:true and includeDiff:true during final checks. After a return or reconnect, check test_round for a fresh check-in before resubmitting. Do not block if unavailable.' }
+        }
         const report = result.tests && result.tests.report
         if (input && input.timings && report && report.durations) {
           showTestTimings(report.durations.concat(report.goDurations || []))
@@ -305,15 +333,27 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'review_round', title: 'Ask the person to review a round',
-      description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. The person decides: wait for it with round_answer. Without project it is GoCoder itself.',
+      description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. Notify the paired reviewer automatically. Check round_answer for receipt and again after six seconds if missing. Send a fallback only if reviewer.wakeRequested and authorized.',
       inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('Optional. Defaults to none. Existing wake names are accepted.') } },
-      execute: function (input) { return gocoder.rounds.review(input) },
+      execute: async function (input) {
+        const result = await gocoder.rounds.review(input)
+        if (!result.reviewer) return result
+        submission = { ...result.reviewer }
+        return pickup(result)
+      },
     },
     {
       name: 'round_answer', title: 'The person\'s answer to a review', annotations: { readOnlyHint: true },
-      description: 'Waits up to wait milliseconds (25000) for the person to answer the review: approved (with the commit), changes (with what they want), or discarded (the files are as before the round). answered is false while they have not.',
+      description: 'Waits up to wait milliseconds (25000) for the person to answer the review: approved (with the commit), changes (with what they want), or discarded (the files are as before the round). When pending, check reviewer.pickupMs and reviewer.wakeRequested. Pickup is not approval.',
       inputSchema: { type: 'object', properties: { wait: { type: 'integer', description: 'Milliseconds to wait: 25000 when not given.' } } },
-      execute: function (input) { return gocoder.rounds.answer(input) },
+      execute: async function (input) {
+        const r = rounds.currentRound()
+        if (submission && !submission.requested && r?.state === 'review' && r.id === submission.round && r.shownAt === submission.shownAt && !r.acknowledgedAt) {
+          input = { wait: Math.min(input.wait ?? 25000, pickupWait()) }
+        }
+        const result = await gocoder.rounds.answer(input)
+        return result.answered === false && result.id === submission?.round ? pickup(result) : result
+      },
     },
     {
       name: 'edit_go_project', title: 'Change part of a Go project', // it changes files, so it has no readOnlyHint

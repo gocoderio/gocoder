@@ -118,7 +118,7 @@ function reviewClient(code, name, onReady) {
       for (;;) {
         const before = generation
         if (active && !active()) return { ok: true, timedOut: true }
-        const s = await ask('status', active ? { monitor: true } : options.diagnostic ? { diagnostic: true } : {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()), !!active || !!options.diagnostic)
+        const s = await ask('status', active ? { monitor: true } : options.diagnostic ? { diagnostic: true } : options.acknowledge && timeout ? { waitUntil: end } : {}, timeout === 0 ? 3000 : Math.max(1, end - Date.now()), !!active || !!options.diagnostic)
         if (s.challenge) return { ...s, receivedAt: Date.now() }
         if (active && !active()) return { ok: true, timedOut: true }
         const left = end - Date.now()
