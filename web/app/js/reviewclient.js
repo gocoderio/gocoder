@@ -188,6 +188,8 @@ function reviewerTools(client) {
       } })
   }
   add('status', 'Check the signed reviewer connection and pending round before reading changes.', {}, [], r => r.status())
+  add('say', 'Post a short update or blocker in GoCoder without deciding the review. Use needsMe only when the person must respond. Never include secrets.',
+    { text: str, needsMe: { type: 'boolean' } }, ['text'], (r, i) => r.say(i.text, { needsMe: i.needsMe === true }))
   add('probe_reply', 'Reply once to a diagnostic challenge in a separate AI action. Never reviews or commits.', { challenge: str }, ['challenge'], (r, i) => r.probeReply(i.challenge))
   // Only waits already in flight can share a receipt. Later retries revalidate.
   const pickups = new WeakMap()

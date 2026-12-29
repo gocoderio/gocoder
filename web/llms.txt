@@ -2,6 +2,32 @@
 
 > GoCoder runs Go programs in the web browser, with no server and nothing to install. A script, or an AI assistant that can run JavaScript in a page, can run Go, and Go tests, with one call.
 
+## ChatGPT with browser access
+
+If ChatGPT offers CUA REPL (`cua_repl`), use it to work in the in-app browser.
+Select the existing GoCoder tab for the intended project. Reviewers use a separate
+reviewer tab. Check the site and tab before calling any tools.
+
+With that tab selected as `tab`, discover its WebMCP tools in CUA REPL each turn:
+
+    const webmcp = await tab.capabilities.get('webmcp')
+    const tools = await webmcp.fetchTools()
+    nodeRepl.write(tools.description())
+
+Use `await tools.call(name, input)` with the exact name and input schema shown for
+that tab. Names can include a suffix. Fetch again after navigation or a tool change.
+Prefer WebMCP for GoCoder actions. For other browser interactions, use CUA REPL to
+inspect the page and operate visible controls within your role. Leave approval
+buttons to the person. Reviewers must not press page buttons.
+
+Use `review_say` with `text` to post progress or blockers in GoCoder without deciding
+the review. Set `needsMe: true` only when the person needs to respond.
+Include findings in the GoCoder review decision. If a decision is blocked and no
+message tool is available, tell the requesting chat why. A chat reply alone does
+not update GoCoder. Never approve just to send a message.
+
+## JavaScript in the page
+
 Open https://gocoder.io/app/ and run this JavaScript in the page:
 
     JSON.stringify(await gocoder.run('package main\nfunc main() { println("hi") }'))
