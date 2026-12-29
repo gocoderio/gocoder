@@ -47,23 +47,19 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
   easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
   easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('# deploy/test https://t.example.com\non: { push: { branches: [deploy/test] } }\n'))
-  t.stub(window, 'github', async function (op, args) { return { commit: args.ref === 'main' ? 'aaaaaaa1' : 'bbbbbbb1' } })
+  let requests = 0
+  t.stub(window, 'github', async function (op, args) { requests++; return { commit: args.ref === 'main' ? 'aaaaaaa1' : 'bbbbbbb1' } })
   t.stub(window, 'fetch', async function (url) {
+    requests++
     return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 2 } : { workflow_runs: [{ head_sha: 'bbbbbbb1', html_url: 'https://github.com/o/r/actions/runs/1', created_at: '2026-12-23T12:00:00Z', status: 'completed', conclusion: 'success' }] } } }
   })
-  const fixture = '/' + PROJECTS + '/' + name
-  const file = document.querySelector('#fileName')
-  const state = () => JSON.stringify({fileMatches: file.title === fixture + '/main.go',
-    active: !projectBar.active() ? 'none' : projectBar.active() === name ? 'fixture' : 'other',
-    metadata: easyfs.exists(fixture + '/.gocoder/repo.json'), workflow: easyfs.exists(fixture + '/.github/workflows/d.yml'),
-    connected: deploy.isConnected, title: deploy.title})
   await deploys.refresh()
-  // refresh starts a background count. Await a fresh result even if an older count is cached.
-  await deploys.count(true)
-  t.equal(deploy.textContent, 'Deploy · 2', 'Deploy after counting main against deploy/test ' + state())
-  t.match(document.querySelector('#deployButton').title, /2 commits of gocoderio\/gocoder not yet on test/)
-  document.querySelector('#deployButton').click()
-  await t.wait(100)
+  t.equal(deploy.textContent, 'Deploy')
+  t.equal(requests, 0, 'no deployment requests before opening')
+  deploy.click()
+  await t.until(() => document.querySelector('#deployPanel')?.textContent.includes('2 commits of main wait'), 2000)
+  t.ok(requests > 0)
+  t.equal(deploy.textContent, 'Deploy')
   const panel = document.querySelector('#deployPanel')
   t.match(panel.textContent, /gocoderio\/gocoder.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
   report(true)
@@ -106,7 +102,7 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   document.querySelector('#deployButton').click()
   t.ok(disconnected, 'stop observing a closed panel')
   await deploys.refresh()
-  document.querySelector('#deployButton').click()
+  await deploys.show()
   const original = document.querySelector('#deployPanel .dpGo')
   await t.until(() => !original.disabled, 2000)
   report(true)
@@ -131,7 +127,7 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   projectBar.selectPath(PROJECTS + '/' + name)
   await deploys.refresh()
   unsupported = true
-  document.querySelector('#deployButton').click()
+  await deploys.show()
   const next = document.querySelector('#deployPanel .dpGo')
   await t.until(function () { return !next.disabled }, 2000)
   next.click()
@@ -226,7 +222,7 @@ test('production looks like nothing else, and is off while there is nothing to d
   t.after(function () { if (document.querySelector('#deployPanel')) deploys.show() })
   await t.wait(100)
   deploys.show()
-  deploys.show()
+  await deploys.show()
   const atOnce = Array.from(document.querySelectorAll('#deployPanel .dpOne')).slice(0, 2)
   t.deepEqual(atOnce.map(function (one) { return one.querySelector('.dpGo').disabled }), [true, true], 'off until GitHub has answered')
   t.match(atOnce[1].textContent, /branch main does not have the workflow.*Merge test into main \(7 commits wait\)/, 'what it knew shows at once')
@@ -345,70 +341,9 @@ test('a deploy that the person started is followed until it is live, failed, or 
   t.equal(told[4][0], 'needed', 'not for ever')
 })
 
-test('the number on Deploy stays when GitHub does not answer, is of the open project, and is asked again after a commit or a deploy', async function (t) {
-  const place = document.querySelector('#fileName')
-  const title = place.title
-  const names = ['jstest-count-a', 'jstest-count-b'].map(n => n + '-' + crypto.randomUUID())
-  t.after(async function () { await deploys.watch(null); place.title = title })
-  for (const name of names) {
-    t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': JSON.stringify({ repo: 'o/' + name, ref: 'main', commit: 'c1' }) })).ok)
-    t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
-    easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github')
-    easyfs.mkdir('/' + PROJECTS + '/' + name + '/.github/workflows')
-    easyfs.writeFile('/' + PROJECTS + '/' + name + '/.github/workflows/d.yml', new TextEncoder().encode('on: { push: { branches: [deploy/test] } }\n'))
-  }
-  let ahead = 3 // or null, when there is no answer
-  let asks = 0
-  const urls = []
-  let deployed = 'f5a29de'
-  t.stub(window, 'fetch', async function (url) {
-    asks++
-    urls.push(url)
-    if (ahead === null) return { ok: false, status: 403 }
-    if (url.includes('/actions/')) return { ok: true, json: async () => ({ workflow_runs: deployed ? [{ head_sha: deployed }] : [] }) }
-    return { ok: true, json: async () => ({ ahead_by: ahead }) }
-  })
-  const says = function (words) { return t.until(function () { const b = document.querySelector('#deployButton'); return b && b.textContent === words }, 2000, words) }
-  const open = function (name) { place.title = '/' + PROJECTS + '/' + name + '/main.go'; return deploys.refresh() }
-  await open(names[0])
-  await says('Deploy \u00b7 3')
-  t.ok(urls.some(url => url.endsWith('/actions/workflows/d.yml/runs?branch=deploy%2Ftest&event=push&status=success&per_page=1')))
-  t.ok(urls.some(url => url.endsWith('/compare/f5a29de...main')), 'count from the successful commit, even if the deploy branch advanced')
-  ahead = null
-  await deploys.count(true)
-  await says('Deploy \u00b7 3')
-  await open(names[1])
-  await says('Deploy')
-  await deploys.count(true)
-  t.ok(document.querySelector('#deployButton').title.includes('commits of o/' + names[1] + ' wait for test is not known'))
-  await open(names[0])
-  await says('Deploy \u00b7 3')
-  ahead = 0
-  await deploys.count(true)
-  await says('Deploy')
-  t.ok(!/not/.test(document.querySelector('#deployButton').title), 'none wait')
-  const before = asks
-  await open(names[0])
-  await t.wait(50)
-  t.equal(asks, before, 'an answer is good for some minutes')
-  let commit = 'aaa1'
-  t.stub(rounds, 'saved', function () { return { answer: 'approved', commit: commit } })
-  await deploys.seeCommit()
-  ahead = 1
-  commit = 'aaa2'
-  await deploys.seeCommit()
-  await says('Deploy \u00b7 1')
-  await deploys.watch({ repo: 'o/' + names[0], to: 'deploy/test', commit: 'aaa2', at: Date.now() })
-  await says('Deploying test \u2026')
-  deployed = 'aaa2'
-  ahead = 0
-  await deploys.watch(null)
-  await says('Deploy')
-  t.ok(urls.some(url => url.endsWith('/compare/aaa2...main')))
-  // Only one of two workflows succeeded at the tip. Both last succeeded at aaa2.
+test('the panel counts from the last commit where both deployment workflows succeeded', async function (t) {
   const workflow = 'on: { push: { branches: [deploy/test] } }'
-  easyfs.writeFile('/' + PROJECTS + '/' + names[0] + '/.github/workflows/e.yml', new TextEncoder().encode(workflow))
-  await deploys.refresh()
+  let deployed = true
   t.stub(window, 'github', async () => ({ commit: 'bbb3' }))
   t.stub(window, 'fetch', async url => ({ ok: true, json: async () => {
     if (url.includes('/compare/')) return { ahead_by: url.includes('/compare/aaa2...') ? 4 : 0 }
@@ -416,15 +351,12 @@ test('the number on Deploy stays when GitHub does not answer, is of the open pro
     const commits = !deployed ? [] : url.includes('/e.yml/') ? ['bbb3', 'aaa2'] : ['aaa2']
     return { workflow_runs: commits.map(head_sha => ({ head_sha })) }
   } }))
-  await deploys.count(true)
-  await says('Deploy · 4')
   const [target] = deploys.targetsOf(['d.yml', 'e.yml'].map(file => ({ file, text: workflow })), 'main')
-  const state = await deploys.stateOf('o/' + names[0], target)
+  const state = await deploys.stateOf('o/r', target)
   t.equal(state.waiting, 4)
   t.match(deploys.sayState(target, state), /failed.*4 commits wait/)
-  deployed = ''
-  await deploys.count(true)
-  t.match(document.querySelector('#deployButton').title, /not known/)
+  deployed = false
+  t.equal((await deploys.stateOf('o/r', target)).waiting, null)
 })
 
 test('a deploy to test says when it updates the sign-in page of GoCoder too', async function (t) {
