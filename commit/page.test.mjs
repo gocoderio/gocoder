@@ -42,6 +42,66 @@ const signedIn = function (shared, more) {
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+test('issue confirmation requires known visibility, the opener and a trusted click', async () => {
+  for (const visibility of [undefined, 'public', 'private', 'changed', 'account', 'repository']) {
+    const shared = browser()
+    signedIn(shared)
+    shared.local.set('gocoder-github-allowed', JSON.stringify({login:'me',repos:['o/r']}))
+    const posts = []
+    let reads = 0
+    const t = tab(shared, '/issue?origin=https://gocoder.io', async (url, options) => {
+      if (options.method === 'POST') { posts.push(JSON.parse(options.body)); return answer(201,{number:7}) }
+      if (url.endsWith('/user')) return answer(200,{login:'me'})
+      reads++
+      const v = visibility === 'changed' && reads > 1 ? 'private' : ['changed','account','repository'].includes(visibility) ? 'public' : visibility
+      return answer(200,{id:visibility === 'repository' && reads > 1 ? 10 : 9,full_name:'o/r',visibility:v,private:v && v === 'private'})
+    }, false)
+    t.run(`
+      window.top = window
+      window.opener = {postMessage() {}}
+      window.addEventListener = (_, fn) => window.receive = fn
+      window.removeEventListener = () => {}
+      document.body = {replaceChildren(el) {window.main = el}}
+      document.createElement = () => ({style:{}, append(...items) {window.post = items[2]}})
+      issuePage()
+    `)
+    const send = source => t.run("window.receive({origin:'https://gocoder.io',source:" + source + ",data:{type:'issueDraft',repo:'o/r',title:'Title',body:'Body'}})")
+    await send('{}')
+    assert.equal(t.run('window.post'), undefined)
+    await send('window.opener')
+    assert.equal(posts.length, 0)
+    const button = t.run('window.post')
+    if (!visibility) { assert.equal(button, undefined); continue }
+    assert.ok(t.run('window.main.textContent').includes('@me'))
+    await button.onclick({isTrusted:false})
+    assert.equal(posts.length, 0)
+    if (visibility === 'account') signedIn(shared, {login:'other',access:'a2'})
+    await button.onclick({isTrusted:true})
+    await button.onclick({isTrusted:true})
+    assert.deepEqual(posts, ['changed','account','repository'].includes(visibility) ? [] : [{title:'Title',body:'Body'}])
+  }
+})
+
+test('private issues require consent, filter pulls and never expose a posting operation', async () => {
+  const shared = browser()
+  signedIn(shared)
+  const calls = []
+  const t = tab(shared, '/', async (url, options) => {
+    calls.push(url)
+    assert.equal(options.method, 'GET')
+    assert.equal(options.headers.Authorization, 'Bearer a1')
+    return answer(200, url.includes('/issues') ? [{number:1,state:'open',title:'One'}, {number:2,state:'open',pull_request:{}}] : {id:9,full_name:'o/r',private:true,visibility:'private'})
+  }, true)
+  await assert.rejects(t.run("OPS.issues({repo:'o/r'})"), e => e.kind === 'permission')
+  assert.equal(calls.length,0)
+  shared.local.set('gocoder-github-allowed', JSON.stringify({login:'me',repos:['o/r']}))
+  const result = await t.run("OPS.issues({repo:'o/r',page:2})")
+  assert.equal(result.issues.length,1)
+  assert.equal(result.issues[0].number,1)
+  assert.equal(t.run('typeof OPS.postIssue'), 'undefined')
+  await assert.rejects(t.run("OPS.issues({repo:'o/r',number:-1})"), e => e.kind === 'input')
+})
+
 test('a sign-in that did not start here is refused', async () => {
   const calls = []
   const fetch = async (url) => { calls.push(url); return answer(200, { access_token: 'theirs', login: 'them' }) }
@@ -482,7 +542,8 @@ test('with a Turnstile key a deploy waits for the check of Cloudflare, and the s
 })
 
 test('the server asks Cloudflare about the check, for this site and a deploy only', async () => {
-  const source = readFileSync(new URL('worker.js', import.meta.url), 'utf8').replace("import page from './page.html'", "const page = '{{CHECK}}'").replaceAll("'./relay.js'", "'" + new URL('relay.js', import.meta.url).href + "'")
+  const source = readFileSync(new URL('worker.js', import.meta.url), 'utf8').replace("import page from './page.html'", "const page = '{{CHECK}}'")
+    .replaceAll("'./relay.js'", JSON.stringify(new URL('relay.js', import.meta.url).href))
   const worker = (await import('data:text/javascript,' + encodeURIComponent(source))).default
   const env = { TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET: 'x', PARENTS: 'https://gocoder.io' }
   const good = { success: true, hostname: 'commit.gocoder.io', action: 'deploy' }

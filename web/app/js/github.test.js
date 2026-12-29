@@ -1,5 +1,15 @@
 // Tests of web/app/js/github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('Private backlog uses the trusted service for the requested page', async function (t) {
+  t.stub(window, 'github', async (op, args) => {
+    t.equal(op,'issues')
+    t.deepEqual(args,{repo:'team/private',page:2})
+    return {issues:[{number:42}],more:false}
+  })
+  const data = await githubBacklog('team/private',2,async () => new Response('',{status:404}))
+  t.equal(data.issues[0].number,42)
+})
+
 test('GitHub backlog filters pull requests and closed issues', async function (t) {
   const data = await githubBacklog('team/demo', 2, async (url, options) => {
     t.equal(url, 'https://api.github.com/repos/team/demo/issues?state=open&per_page=30&page=2')

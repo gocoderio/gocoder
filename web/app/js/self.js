@@ -147,13 +147,16 @@ async function hashOf(text) {
 }
 
 // scriptErrors finds the scripts that do not parse, which would leave the page without them.
-function scriptErrors(files) {
+async function scriptErrors(files) {
   const AsyncFunction = (async function () {}).constructor
   const errors = []
   for (const [name, text] of Object.entries(files)) {
     if (!name.endsWith('.js')) continue
     try {
-      new AsyncFunction(text)
+      if (name === 'commit/worker.js' || name === 'commit/relay.js') {
+        const compiler = await loadEsbuild()
+        await compiler.transform(text, {loader:'js',format:'esm',sourcefile:name})
+      } else new AsyncFunction(text)
     } catch (err) {
       errors.push({ file: name, line: null, column: null, message: String(err) })
     }
@@ -235,7 +238,7 @@ async function buildSelf(onProgress, compile) {
     return result
   }
   if (files['web/app/index.html'] === undefined) return fail('missing', 'web/app/index.html is not there', [])
-  const broken = scriptErrors(files)
+  const broken = await scriptErrors(files)
   if (broken.length > 0) return fail('script', broken[0].file + ': ' + broken[0].message, broken)
 
   const preview = await caches.open('gocoder-preview')

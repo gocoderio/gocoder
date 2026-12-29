@@ -31,6 +31,10 @@ only commit where they have write access and the app is installed.
   connection for each side. When the free allowance of a day is used up, reviewers in another app cannot connect until the
   next day; the sign-in and the commits go on.
 
+## GitHub Issues
+
+For private Backlog reads and confirmed issue creation, grant the GitHub App repository Issues read and write permission. Existing installations must accept the change. The user must have access to the selected repository and allow private reads in GoCoder. The issues message only reads. Only the standalone /issue page can post after showing the account, visibility and draft. Deploy the trusted page before enabling the editor change.
+
 ## Set it up
 
 1. Make a GitHub App (GitHub: Settings, Developer settings, GitHub Apps, New GitHub App), owned by

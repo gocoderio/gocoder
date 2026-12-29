@@ -247,7 +247,7 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'create_issue', title: 'Draft a GitHub issue',
-      description: 'Prepare a short issue for the selected GitHub repository. Never include secrets. The user confirms in GoCoder and edits and posts on GitHub. Success only means the draft was shown.',
+      description: 'Prepare a short issue for the selected GitHub repository. Never include secrets. The user edits in GoCoder and confirms posting on commit.gocoder.io. Success only means the draft was shown.',
       inputSchema: {type:'object', additionalProperties:false, properties:{title:text('Issue title'),body:text('Description')}, required:['title']},
       execute: async input => rounds.draftIssue(input),
     },

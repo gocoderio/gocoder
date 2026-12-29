@@ -1,5 +1,12 @@
 // Tests of web/app/js/self.js and github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('the commit Worker parses as a module without executing it', async function (t) {
+  const module = "import page from './page.html'; export default {page}"
+  t.equal((await scriptErrors({'commit/worker.js':module,'commit/relay.js':'export class Relay {}'})).length, 0)
+  t.equal((await scriptErrors({'commit/worker.js':'export default {'})).length, 1)
+  t.equal((await scriptErrors({'web/app/js/example.js':module})).length, 1)
+})
+
 test('new test sleeps are rejected and event checks are allowed', function (t) {
   const diff = '--- a/x.test.js\n+++ b/x.test.js\n@@ -1 +1 @@\n+'.replaceAll('\\n', '\n')
   t.equal(fixedTestWait(diff + 'await t.' + 'wait(1200)'), 'x.test.js')

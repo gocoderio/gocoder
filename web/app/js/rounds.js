@@ -9,8 +9,9 @@ async function checkRoundIssue(issue, scope) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isSafeInteger(number)) return 'Invalid issue reference.'
   try {
     const response = await fetch('https://api.github.com/repos/' + repo + '/issues/' + number, {credentials:'omit', cache:'no-store', redirect:'error'})
-    if (response.ok) {
-      const latest = await response.json()
+    if (response.ok || [401,403,404].includes(response.status)) {
+      const latest = response.ok ? await response.json() : (await github('issues', {repo,number}, 20000)).issues[0]
+      if (!latest) return 'Issue is closed or no longer available.'
       const source = checkoutIdentity(scope)
       if (projectBar.active() !== scope || source?.host !== 'github.com' || source.repo !== repo) return 'Repository changed during issue check.'
       if (latest.number !== number || latest.pull_request || latest.state !== 'open') return 'Issue is closed or no longer available. Reassess before continuing.'
@@ -692,20 +693,37 @@ const rounds = (function () {
     const dialog = element('dialog')
     dialog.id = 'issueDraft'
     dialog.style.cssText = 'width:min(420px,85vw);border:1px solid #ccc;border-radius:10px;padding:20px;font:14px system-ui'
-    const note = element('p', 'GitHub will post under your signed-in GitHub username. Public issues are visible to everyone. Private issues are visible to people with repository access. Check the account and visibility on GitHub before posting.')
+    const note = element('p', 'GitHub will post under your signed-in GitHub username. Public issues are visible to everyone. Private issues are visible to people with repository access. ')
     const cancel = element('button', 'Cancel')
-    const open = element('button', 'Continue to GitHub')
+    const open = element('button', 'Review before posting')
     open.style.marginLeft = '8px'
     cancel.onclick = () => dialog.close()
     dialog.onclose = () => dialog.remove()
     open.onclick = () => {
       const current = checkoutIdentity(selected)
       if (projectBar.active() !== selected || current.host !== 'github.com' || current.repo !== repo) { note.textContent = 'Repository changed. Cancel and try again.'; return }
-      const url = new URL('https://github.com/' + repo + '/issues/new')
-      if (subject.value) url.searchParams.set('title', subject.value)
-      if (description.value) url.searchParams.set('body', description.value)
-      window.open(url.href, '_blank', 'noopener,noreferrer')
-      dialog.close()
+      if (!subject.value.trim()) { subject.focus(); return }
+      const popup = window.open(GITHUB_PAGE + '/issue?origin=' + encodeURIComponent(location.origin), '_blank')
+      if (!popup) { note.textContent = 'Allow the confirmation window and try again.'; return }
+      let sent = false
+      const receive = event => {
+        if (event.origin !== GITHUB_PAGE || event.source !== popup) return
+        if (projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return stop()
+        if (!sent && event.data?.type === 'issueReady') {
+          sent = true
+          popup.postMessage({type:'issueDraft',repo,title:subject.value,body:description.value}, GITHUB_PAGE)
+          dialog.close()
+        } else if (sent && event.data?.type === 'issuePosted' && event.data.repo === repo) {
+          stop()
+          backlog = null
+          if (drawer && !drawer.hidden) { showDrawer(); if (backlog) backlog.open = true }
+        }
+      }
+      function stop() { window.removeEventListener('message', receive); clearTimeout(timer); open.disabled = false }
+      const timer = setTimeout(stop, 300000)
+      window.addEventListener('message', receive)
+      open.disabled = true
+      dialog.onclose = () => { if (!sent) stop(); dialog.remove() }
     }
     dialog.append(element('strong', 'Add issue · ' + repo), note)
     const subject = element('input')
@@ -718,7 +736,7 @@ const rounds = (function () {
       field.value = value
       dialog.append(field)
     }
-    dialog.append(element('p', 'The draft goes in the GitHub URL and may appear in browser history. Remove sensitive text before continuing.'))
+    dialog.append(element('p', 'Confirm your account and visibility on commit.gocoder.io before posting.'))
     dialog.append(cancel, open)
     document.body.append(dialog)
     dialog.showModal()
@@ -748,7 +766,7 @@ const rounds = (function () {
       rows.append(status)
       try {
         const { issues, more } = await githubBacklog(repo, page)
-        if (!box.isConnected || projectBar.active() !== selected) return
+        if (!box.isConnected || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
         for (const issue of issues) {
           const row = element('div', undefined, 'rdIssue')
           const link = element('a', '#' + issue.number)

@@ -290,14 +290,24 @@ test('Backlog starts one round only in the selected repository', async function 
   await t.until(() => !document.querySelector('#issueDraft'), 1000, 'cancel draft')
   let create, destination
   registerGoCoderTools({registerTool(entry) { if (entry.name === 'create_issue') create = entry }})
-  t.stub(window, 'open', url => { destination = new URL(url) })
+  let listener, sent
+  const popup = {postMessage(data, origin) { sent = {origin, data} }}
+  const addListener = window.addEventListener.bind(window)
+  t.stub(window, 'addEventListener', (name, fn, opts) => { if (name === 'message') listener = fn; addListener(name, fn, opts) })
+  t.stub(window, 'open', url => { destination = new URL(url); return popup })
   t.equal((await create.execute({title:'A & B', body:'<img>'})).posted, false)
   t.ok(!destination && !document.querySelector('#issueDraft img'))
   document.querySelector('#issueDraft textarea').value = 'Edited'
   t.click('#issueDraft button:last-child')
-  t.equal(destination.origin + destination.pathname, 'https://github.com/gocoderio/gocoder/issues/new')
-  t.equal(destination.searchParams.get('title'), 'A & B')
-  t.equal(destination.searchParams.get('body'), 'Edited')
+  t.equal(destination.origin + destination.pathname, 'https://commit.gocoder.io/issue')
+  t.ok(!destination.href.includes('Edited'))
+  const ready = {source:popup,origin:GITHUB_PAGE,data:{type:'issueReady'}}
+  listener({...ready,origin:'https://example.com'})
+  listener({...ready,source:{}})
+  t.ok(!sent)
+  listener(ready)
+  t.deepEqual(sent,{origin:GITHUB_PAGE,data:{type:'issueDraft',repo:'gocoderio/gocoder',title:'A & B',body:'Edited'}})
+  listener(ready)
   t.click('.rdBacklog > summary')
   await t.until(() => drawer.querySelector('.rdIssue button'), 1500, 'issue row')
   const row = drawer.querySelector('.rdIssue')

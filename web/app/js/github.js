@@ -32,6 +32,7 @@ function asShown(shown, now) {
 // repoVersion is the version of the changes that repoChanges gave: another one when any file changes.
 async function githubBacklog(repo, page = 1, request = fetch) {
   const response = await request('https://api.github.com/repos/' + repo + '/issues?state=open&per_page=30&page=' + page, { credentials: 'omit' })
+  if ([401,403,404].includes(response.status)) return github('issues', {repo,page}, 20000)
   if (!response.ok) throw new Error('GitHub returned ' + response.status)
   const rows = await response.json()
   return { issues: rows.filter(i => !i.pull_request && i.state === 'open' && Number.isSafeInteger(i.number)), more: /rel="next"/.test(response.headers.get('Link') || '') }
@@ -908,7 +909,7 @@ async function newSelfFiles(commit, names) {
 // selfFileMatcher tells whether a path of the repository is one of GoCoder's source, by the patterns of
 // Go's filepath.Glob in config.files, and not a library's. Go files are those in the folder itself.
 function selfFileMatcher(config) {
-  const patterns = config.files.concat('*.go').map(function (pattern) {
+  const patterns = config.files.concat('*.go', 'commit/page.html', 'commit/page.test.mjs', 'commit/README.md', 'commit/worker.js', 'commit/relay.js').map(function (pattern) {
     return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*') + '$')
   })
   const libraries = new RegExp(config.libraries)
