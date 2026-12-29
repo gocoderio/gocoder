@@ -705,18 +705,22 @@ const rounds = (function () {
       if (!subject.value.trim()) { subject.focus(); return }
       const popup = window.open(GITHUB_PAGE + '/issue?origin=' + encodeURIComponent(location.origin), '_blank')
       if (!popup) { note.textContent = 'Allow the confirmation window and try again.'; return }
-      let sent = false
+      let sent
       const receive = event => {
         if (event.origin !== GITHUB_PAGE || event.source !== popup) return
         if (projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return stop()
         if (!sent && event.data?.type === 'issueReady') {
-          sent = true
-          popup.postMessage({type:'issueDraft',repo,title:subject.value,body:description.value}, GITHUB_PAGE)
+          sent = {title:subject.value, body:description.value}
+          popup.postMessage({type:'issueDraft',repo,...sent}, GITHUB_PAGE)
           dialog.close()
         } else if (sent && event.data?.type === 'issuePosted' && event.data.repo === repo) {
+          const number = event.data.number
+          if (!Number.isSafeInteger(number) || number <= 0) return
           stop()
-          backlog = null
-          if (drawer && !drawer.hidden) { showDrawer(); if (backlog) backlog.open = true }
+          if (drawer && !drawer.hidden) {
+            showDrawer()
+            backlog?.showPosted({...sent, number})
+          }
         }
       }
       function stop() { window.removeEventListener('message', receive); clearTimeout(timer); open.disabled = false }
@@ -758,6 +762,50 @@ const rounds = (function () {
     box.append(heading)
     const rows = element('div')
     box.append(rows)
+    const shown = new Map()
+    const empty = element('div', 'No open issues.', 'rdMeta')
+    function showIssue(issue, posted = false) {
+      const existing = shown.get(issue.number)
+      if (existing) {
+        if (posted) rows.prepend(existing)
+        return
+      }
+      const row = element('div', undefined, 'rdIssue')
+      const link = element('a', '#' + issue.number)
+      link.href = 'https://github.com/' + repo + '/issues/' + issue.number
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      const info = element('details')
+      info.append(element('summary', issue.title), element('p', issue.body || 'No description.'))
+      const start = element('button', 'Start round')
+      start.type = 'button'
+      function updateStart() {
+        start.disabled = !!current()
+        start.title = start.disabled ? 'Please finish the current round before starting this issue.' : ''
+      }
+      updateStart()
+      start.onclick = async function () {
+        if (!box.isConnected || start.disabled || current() || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
+        start.disabled = true
+        const result = await gocoder.rounds.start('Prepare a plan for GitHub issue ' + repo + '#' + issue.number,
+          {repo, number:issue.number, title:issue.title, body:issue.body || ''})
+        if (result.ok) {
+          drawer.hidden = true
+          gocoder.say('Ask your developer chat to read the selected issue with issue_context and propose a plan.')
+        }
+        else { updateStart(); rows.prepend(element('div', result.error.message, 'rdMeta')) }
+      }
+      row.append(link, info, start)
+      shown.set(issue.number, row)
+      empty.remove()
+      if (posted) rows.prepend(row)
+      else rows.append(row)
+    }
+    box.showPosted = issue => {
+      box.open = true
+      if (!rows.children.length) loadPage(1)
+      showIssue(issue, true)
+    }
     let loading = false
     async function loadPage(page) {
       if (loading) return
@@ -767,38 +815,10 @@ const rounds = (function () {
       try {
         const { issues, more } = await githubBacklog(repo, page)
         if (!box.isConnected || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
-        for (const issue of issues) {
-          const row = element('div', undefined, 'rdIssue')
-          const link = element('a', '#' + issue.number)
-          link.href = 'https://github.com/' + repo + '/issues/' + issue.number
-          link.target = '_blank'
-          link.rel = 'noopener noreferrer'
-          const info = element('details')
-          info.append(element('summary', issue.title), element('p', issue.body || 'No description.'))
-          const start = element('button', 'Start round')
-          start.type = 'button'
-          function updateStart() {
-            start.disabled = !!current()
-            start.title = start.disabled ? 'Please finish the current round before starting this issue.' : ''
-          }
-          updateStart()
-          start.onclick = async function () {
-            if (!box.isConnected || start.disabled || current() || projectBar.active() !== selected || checkoutIdentity(selected).repo !== repo) return
-            start.disabled = true
-            const result = await gocoder.rounds.start('Prepare a plan for GitHub issue ' + repo + '#' + issue.number,
-              {repo, number:issue.number, title:issue.title, body:issue.body || ''})
-            if (result.ok) {
-              drawer.hidden = true
-              gocoder.say('Ask your developer chat to read the selected issue with issue_context and propose a plan.')
-            }
-            else { updateStart(); rows.prepend(element('div', result.error.message, 'rdMeta')) }
-          }
-          row.append(link, info, start)
-          rows.append(row)
-        }
+        for (const issue of issues) showIssue(issue)
         status.remove()
         if (more) next('Load more', page + 1)
-        else if (!rows.children.length) rows.append(element('div', 'No open issues.', 'rdMeta'))
+        else if (!rows.children.length) rows.append(empty)
       } catch {
         status.textContent = 'Issues unavailable. Check GitHub access.'
         next('Retry', page, status)

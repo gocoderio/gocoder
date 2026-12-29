@@ -275,7 +275,8 @@ test('Backlog starts one round only in the selected repository', async function 
   t.stub(window, 'checkoutIdentity', name => ({name, host:'github.com', repo:'gocoderio/gocoder', ref:'test'}))
   const goals = []
   t.stub(projectBar, 'active', () => selected)
-  t.stub(window, 'fetch', async () => new Response(JSON.stringify([{number:4, state:'open', title:'<fix>', body:'<img>'}])))
+  let releaseList
+  t.stub(window, 'fetch', () => new Promise(resolve => { releaseList = () => resolve(new Response(JSON.stringify([{number:4, state:'open', title:'<fix>', body:'<img>'}]))) }))
   let context, captured
   registerGoCoderTools({registerTool(entry) { if (entry.name === 'issue_context') context = entry }})
   t.stub(gocoder.rounds, 'start', async (goal, issue) => { goals.push(goal); captured = issue; return {ok:true} })
@@ -309,8 +310,24 @@ test('Backlog starts one round only in the selected repository', async function 
   t.deepEqual(sent,{origin:GITHUB_PAGE,data:{type:'issueDraft',repo:'gocoderio/gocoder',title:'A & B',body:'Edited'}})
   listener(ready)
   t.click('.rdBacklog > summary')
-  await t.until(() => drawer.querySelector('.rdIssue button'), 1500, 'issue row')
-  const row = drawer.querySelector('.rdIssue')
+  await t.until(() => releaseList, 1500, 'pending issue list')
+  const posted = {...ready, data:{type:'issuePosted', repo:'gocoderio/gocoder', number:6}}
+  listener({...posted,source:{}})
+  listener({...posted,origin:'https://example.com'})
+  listener({...posted,data:{...posted.data,repo:'other/repo'}})
+  listener({...posted,data:{...posted.data,number:-1}})
+  t.equal(drawer.querySelectorAll('.rdIssue').length, 0)
+  listener(posted)
+  t.ok(drawer.querySelector('.rdBacklog').open)
+  t.equal(drawer.querySelector('.rdIssue a').textContent, '#6')
+  t.equal(drawer.querySelector('.rdIssue summary').textContent, 'A & B')
+  t.equal(drawer.querySelector('.rdIssue p').textContent, 'Edited')
+  releaseList()
+  await t.until(() => drawer.querySelectorAll('.rdIssue').length === 2, 1500, 'stale list merged')
+  t.equal(drawer.querySelector('.rdIssue a').textContent, '#6')
+  drawer.querySelector('.rdBacklog').showPosted({number:6, title:'A & B', body:'Edited'})
+  t.equal(drawer.querySelectorAll('.rdIssue').length, 2)
+  const row = drawer.querySelectorAll('.rdIssue')[1]
   t.equal(row.querySelector('p').textContent, '<img>')
   t.ok(!row.querySelector('img'))
   const start = row.querySelector('button')
