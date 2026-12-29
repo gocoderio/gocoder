@@ -805,7 +805,7 @@ function repoApi() {
       c.deleted.forEach(function (file) { base[file] = c.meta.base[file] })
       const toDeploy = projectToDeploy(c.dir, c.changed.concat(c.added, c.deleted)) // as the files are now, before the commit
       const began = performance.now()
-      if (typeof checkout !== 'undefined') checkout.destination(c.meta.repo, branch)
+      if (typeof checkout !== 'undefined') checkout.commitTo(c.meta.repo, branch)
       const made = await github('commit', { repo: c.meta.repo, branch: branch, message: options.message, files: files, deletes: c.deleted, base: base, from: options.from || c.meta.commit }, COMMIT_WAIT)
       // The project now has what is on GitHub: later changes are counted from here.
       const meta = Object.assign({}, c.meta, { ref: branch, commit: made.commit, base: Object.assign({}, c.meta.base), local: Object.assign({}, c.meta.local) })
@@ -815,6 +815,7 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { delete meta.base[file]; delete meta.local[file] })
       writeProject(c.dir, { [REPO_META]: JSON.stringify(meta, null, 1) + '\n' })
+      if (typeof checkout !== 'undefined' && checkout.moved(name)) document.querySelector('#repositoryLink').textContent = 'github.com/' + c.meta.repo + ' · ' + branch
       return savedTo(Object.assign({ ok: true, error: null, project: name }, made, { timing: { github: Math.round(performance.now() - began) } },
         toDeploy ? { toDeploy: toDeploy, hint: toDeployNote(toDeploy) + ' Tell the person: until then they try the code from before.' } : {}))
     }),

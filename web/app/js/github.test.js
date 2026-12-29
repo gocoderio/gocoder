@@ -228,6 +228,33 @@ test('a commit to a project from GitHub needs a branch, except on a gocoder/ bra
   t.deepEqual(sent, ['commit gocoder/fix', 'commit dev'])
 })
 
+test('a project opened on main commits to a gocoder/ branch, and to no other', async function (t) {
+  const name = 'jstest-commitlock' + '-' + crypto.randomUUID()
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'new\n' })).ok, 'create')
+  t.after(function () { easyfs.remove('/' + PROJECTS + '/' + name) })
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'main', commit: 'c', base: { 'a.txt': 'old' } }))
+  const tab = projectSession(new MapStore(), checkoutIdentity)
+  tab.bind(name)
+  t.stub(checkout, 'commitTo', tab.commitTo)
+  t.stub(checkout, 'moved', tab.moved)
+  const link = document.querySelector('#repositoryLink')
+  const words = link.textContent
+  t.after(function () { link.textContent = words })
+  const sent = []
+  t.stub(rounds, 'approving', function () { return true })
+  t.stub(window, 'github', async function (op, args) { sent.push(args.branch); return { commit: 'n', branch: args.branch } })
+  const version = await repoVersion(await repoChanges(name))
+  t.equal((await gocoder.repo.commit(name, { message: 'm', branch: 'dev', version: version })).ok, false)
+  t.deepEqual(sent, [])
+  t.ok((await gocoder.repo.commit(name, { message: 'm', branch: 'gocoder/fix', version: version })).ok)
+  t.deepEqual(sent, ['gocoder/fix'])
+  t.ok(tab.allows(name), 'the tab still has its project')
+  t.equal(link.textContent, 'github.com/o/r · gocoder/fix')
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/a.txt', 'newer\n')
+  t.ok((await gocoder.repo.commit(name, { message: 'm', version: await repoVersion(await repoChanges(name)) })).ok, 'and the next commit goes there too')
+  t.deepEqual(sent, ['gocoder/fix', 'gocoder/fix'])
+})
+
 test('only the person commits: an agent\'s own gocoder.repo.commit and gocoder.self.commit are refused', async function (t) {
   const name = 'jstest-commitround' + '-' + crypto.randomUUID()
   t.ok((await gocoder.projects.create(name, { 'a.txt': 'new\n' })).ok, 'create')

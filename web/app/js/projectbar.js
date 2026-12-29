@@ -224,7 +224,28 @@ function projectSession(store, identify, historyStore, resume, remote) {
     requireProject(saved.name)
     if (saved.host !== 'github.com' || saved.repo !== repo || saved.ref !== branch) throw new Error('Destination differs from the locked checkout.')
   }
-  return { bind, verifyOwner, allows, contains, requireProject, destination, remember, reopened, conflict, get locked() { return !!saved }, get name() { return saved?.name } }
+  // commitTo allows the branch of a commit: that of the project, or one of GoCoder's own, gocoder/..., in the same
+  // repository, as the default branch takes no commits. For GoCoder itself it is test only.
+  function commitTo(repo, branch) {
+    if (saved && saved.host === 'github.com' && saved.repo === repo && repo.toLowerCase() !== 'gocoderio/gocoder' && /^gocoder\/./.test(branch)) return requireProject(saved.name)
+    destination(repo, branch)
+  }
+  // moved keeps the project in this tab after a commit to such a branch, as the project is on it from then on.
+  function moved(name) {
+    if (!saved || conflict || name !== saved.name) return false
+    const value = {...identify(name), owner}
+    if (repoPath(value) !== repoPath(saved) || value.ref === saved.ref || !/^gocoder\/./.test(value.ref)) return false
+    const old = JSON.stringify(saved), record = JSON.stringify(value)
+    saved = value
+    try {
+      store.setItem(key, record)
+      for (const suffix of [resume, repoPath(value)]) {
+        if (suffix && historyStore?.getItem(key + '.' + suffix) === old) historyStore.setItem(key + '.' + suffix, record)
+      }
+    } catch (_) { /* It is committed, and this tab has it until a reload. */ }
+    return true
+  }
+  return { bind, verifyOwner, allows, contains, requireProject, destination, commitTo, moved, remember, reopened, conflict, get locked() { return !!saved }, get name() { return saved?.name } }
 }
 function checkoutIdentity(name) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) throw new Error('Invalid project name')

@@ -370,6 +370,38 @@ test('confirmed project survives reload and rejects a different checkout or bran
   t.ok(!restored.allows('demo'))
   t.ok(!projectSession(new MapStore(),identify).locked)
 })
+test('a commit may go to a gocoder/ branch of the same repository, and the tab stays with the project there', function (t) {
+  const store = new MapStore(), records = new MapStore(), remote = repositoryAddress('github.com/example/demo')
+  let ref = 'main', repo = 'example/demo'
+  const identify = name => ({name, host:'github.com', repo, ref})
+  const tab = projectSession(store, identify, records)
+  tab.verifyOwner('alice')
+  tab.bind('demo')
+  tab.remember()
+  const refused = function (action) { try { action() } catch (_) { return true } return false }
+  tab.commitTo('example/demo', 'main') // GitHub's side refuses a default branch
+  tab.commitTo('example/demo', 'gocoder/faster')
+  for (const [r, b] of [['example/demo','dev'], ['example/demo','gocoder/'], ['example/demo','gocoder-x'], ['example/demo','x/gocoder/y'], ['example/other','gocoder/faster']]) t.ok(refused(() => tab.commitTo(r, b)), r + ' ' + b)
+  t.ok(refused(() => tab.destination('example/demo', 'gocoder/faster')), 'another branch does not open in this tab')
+  t.ok(!tab.moved('demo'), 'it is still on main')
+  ref = 'dev'
+  t.ok(!tab.moved('demo') && !tab.allows('demo'), 'a branch that no commit went to')
+  ref = 'gocoder/faster'
+  t.ok(!tab.moved('other'))
+  repo = 'example/other'
+  t.ok(!tab.moved('demo'))
+  repo = 'example/demo'
+  t.ok(tab.moved('demo') && tab.allows('demo'))
+  for (const again of [projectSession(store, identify, records), projectSession(new MapStore(), identify, records, null, remote)]) {
+    t.ok(again.verifyOwner('alice') && again.allows('demo'), 'after a reload, and from its address')
+  }
+  repo = 'gocoderio/gocoder'
+  ref = 'test'
+  const own = projectSession(new MapStore(), identify)
+  own.bind('gocoder')
+  own.commitTo('gocoderio/gocoder', 'test')
+  t.ok(refused(() => own.commitTo('gocoderio/gocoder', 'gocoder/x')))
+})
 test('project search accepts only supported hosts and pins GitLab downloads', async function(t) {
   t.equal(repositoryAddress('https://gitlab.com/org/group/demo.git').repo,'org/group/demo')
   for (const url of ['github.com/../x','https://user@github.com/x/y','gitlab.com.evil/x/y','github.com/a/b?token=x']) t.ok(!repositoryAddress(url))
