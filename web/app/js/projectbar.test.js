@@ -310,6 +310,20 @@ test('repository picker displays the resolved branch before importing', async fu
   t.ok(!checkout.locked)
 })
 
+test('checkout owner survives reload and repository resume', t => {
+  const store = new MapStore(), records = new MapStore(), remote = repositoryAddress('github.com/team/demo')
+  const open = tab => projectSession(tab, name => ({name, ...remote, ref:'test'}), records, null, remote)
+  const first = open(store)
+  t.ok(first.verifyOwner('alice'))
+  first.bind('demo')
+  first.remember()
+  for (const tab of [store, new MapStore()]) {
+    const next = open(tab)
+    t.ok(!next.verifyOwner('bob') && !next.allows('demo'))
+    t.ok(next.verifyOwner('alice') && next.allows('demo'))
+  }
+})
+
 test('confirmed project survives reload and rejects a different checkout or branch', function(t) {
   const store = new MapStore()
   let ref = 'test'
@@ -490,4 +504,32 @@ test('a folder without tests is not shown as passed', async function (t) {
   t.equal(projectBar.lastTests(dir), undefined)
   projectBar.ran(dir, 'test', '', 'Program compile error=[x]')
   t.deepEqual(projectBar.lastTests(dir), { error: true })
+})
+
+test('repository creation accepts only the trusted popup and retries open without creating twice', function(t) {
+  const button = document.querySelector('#createRepo'), popup = {focus() {}}, opened = []
+  let launches = 0
+  const remove = repositoryActions('me', (_,repo)=>opened.push(repo), url=>{
+    t.equal(new URL(url).origin, GITHUB_PAGE)
+    t.equal(new URL(url).searchParams.get('owner'),'me')
+    launches++
+    return popup
+  })
+  t.after(()=>{ remove(); button.textContent = 'Create repository' })
+  button.click()
+  button.click()
+  const data = {type:'repoCreated',repo:'me/demo',ref:'trunk'}
+  const event = {source:popup,origin:GITHUB_PAGE,data}
+  t.ok(!createdRepository({...event,origin:'https://example.org'},popup,'me'))
+  t.ok(!createdRepository({...event,source:window},popup,'me'))
+  t.ok(!createdRepository(event,popup,'someone'))
+  const message = new Event('message')
+  Object.assign(message,event)
+  window.dispatchEvent(message)
+  window.dispatchEvent(message)
+  t.equal(opened.length,1)
+  button.click()
+  t.equal(launches,1)
+  t.equal(opened.length,2)
+  t.deepEqual(opened[1],{host:'github.com',repo:'me/demo',ref:'trunk'})
 })

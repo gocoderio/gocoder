@@ -491,6 +491,34 @@ test('Rounds groups local copies with GoCoder and hides the filter for a single 
   t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 4)
 })
 
+test('Rounds pins the active round and sorts finished rounds by completion without changing history', function (t) {
+  const key = 'gocoder.rounds', before = localStorage.getItem(key)
+  t.after(() => {
+    if (before === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const list = [
+    { id: 'old', goal: 'Resumed', started: 1, state: 'working' },
+    { id: 'later', goal: 'Last finished', started: 2, ended: 6, state: 'committed' },
+    { id: 'new', goal: 'First finished', started: 3, ended: 4, state: 'committed' }
+  ]
+  function goals() {
+    const saved = JSON.stringify(list)
+    localStorage.setItem(key, saved)
+    const drawer = document.querySelector('#roundsDrawer')
+    if (drawer) drawer.hidden = true
+    t.click('#roundsButton')
+    t.equal(localStorage.getItem(key), saved)
+    return Array.from(document.querySelectorAll('#roundsDrawer .rdCard .rdGoal'), el => el.textContent)
+  }
+  t.deepEqual(goals(), ['Resumed', 'Last finished', 'First finished'])
+  list[0].state = 'review'
+  t.deepEqual(goals(), ['Resumed', 'Last finished', 'First finished'])
+  Object.assign(list[0], {state: 'committed', ended: 5})
+  t.deepEqual(goals(), ['Last finished', 'Resumed', 'First finished'])
+})
+
 test('the review of a project names its repository on the button, and the list of rounds can show one repository', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   const name = 'jstest-round' + '-' + crypto.randomUUID()

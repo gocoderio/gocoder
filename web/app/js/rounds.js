@@ -1018,7 +1018,10 @@ const rounds = (function () {
     names.forEach(function (name) { pick.appendChild(Object.assign(element('option', name), { value: name })) })
     pick.value = only
 
-    list.slice().reverse().filter(function (round) { return only === '' || repositoryOf(round) === only }).forEach(function (round) {
+    const active = reviewProto.current(list, me)
+    const order = round => round === active ? Infinity : round.ended || round.started
+    const visible = list.filter(round => !only || repositoryOf(round) === only)
+    visible.reverse().sort((a, b) => order(b) - order(a)).forEach(function (round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))

@@ -150,7 +150,7 @@ function repoPath(state) {
 }
 function projectSession(store, identify, historyStore, resume, remote) {
   const key = 'gocoder.project.v1'
-  let saved
+  let saved, owner
   let reopened = false, conflict = false
   try {
     saved = JSON.parse(store.getItem(key) || 'null')
@@ -176,6 +176,21 @@ function projectSession(store, identify, historyStore, resume, remote) {
       }
     }
   } catch (_) { saved = {} }
+  function verifyOwner(login) {
+    if (!login || (saved?.owner && saved.owner !== login)) return false
+    owner = login
+    // Upgrade a checkout saved before sign-in was required.
+    if (saved?.name && !saved.owner && !conflict) {
+      const old = JSON.stringify(saved)
+      saved.owner = owner
+      const record = JSON.stringify(saved)
+      store.setItem(key, record)
+      for (const suffix of [resume, repoPath(saved)]) {
+        if (suffix && historyStore?.getItem(key + '.' + suffix) === old) historyStore.setItem(key + '.' + suffix, record)
+      }
+    }
+    return true
+  }
   function remember() {
     if (!saved || !allows(saved.name)) return
     const path = repoPath(saved)
@@ -187,14 +202,14 @@ function projectSession(store, identify, historyStore, resume, remote) {
   function allows(name) {
     if (conflict) return false
     if (!saved) return true
-    try { return !!name && name === saved.name && JSON.stringify(identify(name)) === JSON.stringify(saved) } catch (_) { return false }
+    try { return !!name && name === saved.name && JSON.stringify({...identify(name), owner}) === JSON.stringify(saved) } catch (_) { return false }
   }
   function requireProject(name) {
     if (!allows(name)) throw new Error('Start a new chat to use another checkout.')
   }
   function bind(name) {
     requireProject(name)
-    const value = identify(name)
+    const value = {...identify(name), owner}
     store.setItem(key, JSON.stringify(value))
     saved = value
   }
@@ -209,7 +224,7 @@ function projectSession(store, identify, historyStore, resume, remote) {
     requireProject(saved.name)
     if (saved.host !== 'github.com' || saved.repo !== repo || saved.ref !== branch) throw new Error('Destination differs from the locked checkout.')
   }
-  return { bind, allows, contains, requireProject, destination, remember, reopened, conflict, get locked() { return !!saved }, get name() { return saved?.name } }
+  return { bind, verifyOwner, allows, contains, requireProject, destination, remember, reopened, conflict, get locked() { return !!saved }, get name() { return saved?.name } }
 }
 function checkoutIdentity(name) {
   if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(name)) throw new Error('Invalid project name')
@@ -293,7 +308,7 @@ function showCheckout(name, file) {
     history.replaceState(history.state, '', checkoutURL(state))
   }
   const link = document.querySelector('#repositoryLink')
-  document.querySelector('#activeProject').hidden = document.querySelector('#repoSearch').hidden = true
+  for (const id of ['activeProject','repoSearch','openRepo','createRepo']) document.getElementById(id).hidden = true
   const dir = PROJECTS + '/' + name
   addressFolder = dir
   pathOpen(file && checkout.contains(file) && easyfs.exists('/' + trimSlashes(file)) ? file : dir)
@@ -303,6 +318,42 @@ function showCheckout(name, file) {
   if (state.repo) link.href = 'https://' + state.host + '/' + state.repo
   link.title = 'Start a new chat to change projects.'
 }
+function repositoryActions(owner, open = chooseCheckout, launch = url => window.open(url, 'gocoder-create')) {
+  const create = document.querySelector('#createRepo'), existing = document.querySelector('#openRepo')
+  const field = document.querySelector('#repoSearch')
+  let popup, created
+  const available = () => !checkout.locked && !selectingProject && !document.body.classList.contains('needsLogin')
+  if (checkout.locked) return
+  create.hidden = existing.hidden = false
+  field.hidden = true
+  existing.onclick = () => {
+    if (!available()) return
+    existing.hidden = true
+    field.hidden = false
+    field.focus()
+  }
+  create.onclick = () => {
+    if (!available()) return
+    if (created) return open('', created)
+    if (popup && !popup.closed) return popup.focus()
+    const url = new URL('/create', GITHUB_PAGE)
+    url.search = new URLSearchParams({owner, origin:location.origin})
+    popup = launch(url.href)
+    if (!popup) alert('Allow the GitHub window and try again.')
+  }
+  const receive = event => {
+    const repo = createdRepository(event, popup, owner)
+    if (!repo || checkout.locked) return
+    popup = null
+    created = repo
+    create.textContent = 'Retry opening ' + repo.repo
+    create.title = 'Repository created on GitHub'
+    if (available()) open('', repo)
+  }
+  window.addEventListener('message', receive)
+  return () => window.removeEventListener('message', receive)
+}
+
 let selectingProject = false
 async function resolveCheckout(remote, request = fetch) {
   const {host,repo} = remote
@@ -433,13 +484,13 @@ function selectExample(id, choose = chooseCheckout) {
   return choose(id === 'self' ? 'gocoder' : id, null, fetch, item)
 }
 async function chooseCheckout(name, remote, request = fetch, example = null) {
-  if (checkout.locked || selectingProject) return
+  if (checkout.locked || selectingProject || document.body.classList.contains('needsLogin')) return
   selectingProject = true
   const pick = document.querySelector('#activeProject'), field = document.querySelector('#repoSearch')
   const hash = location.hash
   try {
-    const state = example ? {name} : remote ? await resolveCheckout(remote,request) : checkoutIdentity(name)
-    if (location.hash !== hash) return
+    const state = example ? {name} : remote ? remote.ref ? remote : await resolveCheckout(remote,request) : checkoutIdentity(name)
+    if (location.hash !== hash || document.body.classList.contains('needsLogin')) return
     const label = state.repo ? state.host + '/' + state.repo + (state.ref ? ' · ' + state.ref : '') : name
     const dialog = document.createElement('dialog')
     dialog.innerHTML = '<form method="dialog"><h2>Do you trust this project?</h2><strong></strong><p>Use this project for this session. Start a new chat to switch projects.</p><button autofocus>Cancel</button> <button value="open">Trust and open</button></form>'
@@ -454,7 +505,7 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
     document.body.append(dialog)
     await new Promise(resolve=>{dialog.onclose=resolve; dialog.showModal()})
     dialog.remove()
-    if (dialog.returnValue !== 'open' || location.hash !== hash) return
+    if (dialog.returnValue !== 'open' || location.hash !== hash || document.body.classList.contains('needsLogin')) return
     if (remote) {
       state.ref ||= dialog.querySelector('[name=branch]').value.trim()
       if (!state.ref) return
@@ -482,6 +533,7 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
       }
       if (location.hash !== hash || checkout.locked) return
     } else if (JSON.stringify(checkoutIdentity(name)) !== JSON.stringify(state)) throw new Error('Checkout changed')
+    if (document.body.classList.contains('needsLogin')) return
     checkout.bind(name)
     const dir = PROJECTS + '/' + name
     const has = f => easyfs.exists('/' + dir + '/' + f)
@@ -490,7 +542,11 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
     if (script && !has('index.html')) writeProject(dir, {'index.html':'<!doctype html><body><script type="module" src="./' + script + '"></script>'})
     showCheckout(name, example && has('main.go') ? dir + '/main.go' : web && has('index.html') ? dir + '/index.html' : '')
     if (web && has('index.html')) await webPage.run(dir)
-  } catch (err) { field.setCustomValidity(err.message); field.reportValidity() }
+  } catch (err) {
+    field.hidden = false
+    field.setCustomValidity(err.message)
+    field.reportValidity()
+  }
   finally {
     if (!checkout.locked && remote && hash && location.hash === hash) history.replaceState(history.state,'',location.pathname + location.search)
     if (!checkout.locked) pick.value = ''

@@ -520,6 +520,7 @@ function registerGoCoderTools(context) {
       execute: async function (input, call) {
         try {
           if (typeof checkout !== 'undefined' && checkout.locked && input?.project) checkout.requireProject(input.project)
+          if (document.body.classList.contains('needsLogin')) throw Error('Sign in with GitHub first.')
           return await execute(input || {}, call && call.signal)
         } catch (err) {
           return { ok: false, error: { kind: 'input', message: err.message } }
@@ -532,4 +533,4 @@ function registerGoCoderTools(context) {
   })
 }
 
-if (document.modelContext) registerGoCoderTools(document.modelContext)
+if (document.modelContext) accountReady.then(() => registerGoCoderTools(document.modelContext))

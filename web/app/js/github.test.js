@@ -160,7 +160,7 @@ test('the commit page tells how far it is, without answering yet', async functio
   githubProgress.set(id, function (p) { told = p })
   githubWaiting.set(id, function () { answered = true })
   t.after(function () { githubProgress.delete(id); githubWaiting.delete(id) })
-  window.dispatchEvent(new MessageEvent('message', { origin: GITHUB_PAGE, data: { gocoderGithub: id, progress: { done: 3, total: 9 } } }))
+  window.dispatchEvent(new MessageEvent('message', { origin: GITHUB_PAGE, source: githubFrame.contentWindow, data: { gocoderGithub: id, progress: { done: 3, total: 9 } } }))
   t.deepEqual(told, { done: 3, total: 9 })
   t.equal(answered, false, 'still waiting for the answer')
 })
@@ -361,4 +361,68 @@ test('a project opened again from its repository keeps what never goes to GitHub
   await gocoder.repo.open('o/other', { project: name, replace: true })
   t.ok(!easyfs.exists('/' + dir + '/supabase/functions/.env'), 'another repository does not get the secrets')
   t.equal(supaSecretsSetting(dir), null, 'nor the key')
+})
+
+test('sign-out hides the editor and repository picker until GitHub verifies the same user again', async t => {
+  const gate = document.querySelector('#accountGate'), owner = await accountReady
+  const restored = {signedIn:true,verified:true,login:owner,expires:Date.now()+600000}
+  let status = {signedIn:false}
+  t.stub(window,'github',async () => status)
+  const resume = () => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))
+  const choose = () => chooseCheckout('', {host:'github.com',repo:'team/demo',ref:'main'})
+  const pending = choose()
+  t.ok(document.querySelector('dialog:modal strong'))
+  window.dispatchEvent(new Event('githubSignedOut'))
+  await pending
+  t.ok(!checkout.locked && !document.querySelector('dialog:modal'))
+  gate.querySelector('button').focus()
+  t.equal(document.activeElement,gate.querySelector('button'))
+  try {
+    resume()
+    await Promise.resolve()
+    t.ok(gate.open && !gate.querySelector('button').hidden)
+    t.equal(t.box('#projectPicker').width,0)
+    t.equal(t.box('#runButton').width,0)
+    t.equal(gocoder.version,null)
+  } finally {
+    status = restored
+    resume()
+    await t.until(()=>!gate.open,2000,'verified account restored')
+  }
+  t.equal(document.querySelector('#githubAccount span').textContent,owner)
+  t.ok(gocoder.version)
+  const retry = choose()
+  document.querySelector('dialog:modal').close('cancel')
+  await retry
+  t.ok(!checkout.locked)
+})
+
+test('GitHub gate requires a verified current session for the same user', function(t) {
+  const valid = {signedIn:true, verified:true, login:'me', expires:Date.now()+60000}
+  t.ok(verifiedAccount(valid))
+  t.ok(verifiedAccount(valid,'me'))
+  for (const status of [null, {...valid,signedIn:false}, {...valid,verified:false}, {...valid,expires:0}, {...valid,login:'other'}]) {
+    t.ok(!verifiedAccount(status,'me'))
+  }
+})
+
+test('created repositories open with their actual default branch, empty or with README', async function(t) {
+  t.stub(window, 'gocoderUsesRealFiles', true)
+  for (const visibility of ['public','private']) for (const starter of ['empty','readme']) {
+    const name = 'jstest-' + crypto.randomUUID(), repo = 'me/'+visibility+'-'+starter
+    const files = starter === 'empty' ? {} : {'README.md':{text:'Welcome'}}
+    t.stub(window,'github',async (op,args) => {
+      t.equal(op,'read')
+      t.equal(args.ref,'trunk')
+      return {repo,ref:'trunk',commit:'',files,shas:files['README.md'] ? {'README.md':await blobSha(new TextEncoder().encode('Welcome'))} : {},same:[],skipped:[]}
+    })
+    const result = await gocoder.repo.open(repo,{project:name,ref:'trunk'})
+    t.ok(result.ok,JSON.stringify(result.error))
+    t.after(()=>easyfs.remove('/'+projectFolder(name)))
+    const lock = projectSession(new MapStore(),checkoutIdentity)
+    lock.bind(name)
+    t.ok(lock.allows(name) && !lock.allows('other'))
+    t.equal(checkoutIdentity(name).ref,'trunk')
+    t.equal(result.files,Object.keys(files).length)
+  }
 })

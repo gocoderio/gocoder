@@ -51,7 +51,7 @@ const githubWaiting = new Map()
 const githubProgress = new Map() // request id -> function that is told how far it is
 
 window.addEventListener('message', function (event) {
-  if (event.origin !== GITHUB_PAGE || !event.data) return
+  if (event.origin !== GITHUB_PAGE || !event.data || !githubFrame || event.source !== githubFrame.contentWindow) return
   if (event.data.gocoderGithubReady && githubFrame && event.source === githubFrame.contentWindow) githubFrame.ready()
   // How far a request is, before its answer: { done, total }.
   if (event.data.progress && typeof event.data.gocoderGithub === 'number') {
@@ -68,6 +68,7 @@ window.addEventListener('message', function (event) {
 
 // github asks commit.gocoder.io to do op, and resolves to its answer. A mistake is an ApiError.
 async function github(op, args, ms) {
+  if (op !== 'status' && document.body.classList.contains('needsLogin')) throw new ApiError('signin','Sign in with GitHub first.')
   if (!githubReady) {
     githubFrame = document.createElement('iframe')
     githubFrame.title = 'GoCoder and GitHub'
@@ -101,6 +102,7 @@ async function github(op, args, ms) {
     githubProgress.delete(id)
     if (activity) activity.done()
   })
+  if (reply.signedOut && op !== 'status') window.dispatchEvent(new Event('githubSignedOut'))
   if (reply.error && reply.error.kind === 'permission') askPermission(reply.error.details)
   if (reply.error) throw new ApiError(reply.error.kind, reply.error.message, reply.error.hint, reply.error.details)
   return reply.result
@@ -238,6 +240,68 @@ async function blobSha(bytes) {
 function bytesOf(text) { return Uint8Array.from(atob(text), function (c) { return c.charCodeAt(0) }) }
 
 // githubApi makes gocoder.github.
+function verifiedAccount(status, owner) {
+  return status?.signedIn && status.verified && status.login && (!owner || status.login === owner) && status.expires > Date.now()
+}
+
+function requireGitHub() {
+  const gate = document.querySelector('#accountGate'), button = gate.querySelector('button')
+  const note = gate.querySelector('p'), account = document.querySelector('#githubAccount')
+  let owner, checking, timer, poll
+  function lock(message) {
+    document.body.classList.add('needsLogin')
+    for (const dialog of document.querySelectorAll('dialog:modal')) dialog.close('cancel')
+    gate.open = true
+    note.textContent = message
+    button.hidden = false
+  }
+  return new Promise(resolve => {
+    async function check() {
+      if (checking) return
+      checking = true
+      try {
+        const status = await github('status', {verify:true}, 20000)
+        if (!verifiedAccount(status, owner)) return lock(owner ? 'Sign in again as @' + owner + '.' : 'Sign in to use GoCoder.')
+        if (!checkout.verifyOwner(status.login)) return lock('Sign in with the GitHub account that opened this project.')
+        clearInterval(poll)
+        clearTimeout(timer)
+        owner = status.login
+        account.querySelector('span').textContent = owner
+        account.querySelector('img').src = 'https://github.githubassets.com/favicons/favicon.svg'
+        gate.open = false
+        const hidden = document.body.classList.contains('needsLogin')
+        document.body.classList.remove('needsLogin')
+        if (hidden) window.dispatchEvent(new Event('resize'))
+        timer = setTimeout(() => { lock('Checking GitHub sign-in…'); check() }, Math.min(status.expires - Date.now(), 2147483647))
+        resolve(owner)
+      } catch (error) {
+        lock('Could not verify GitHub. Try signing in again.')
+      } finally { checking = false }
+    }
+    button.onclick = () => {
+      const popup = window.open(GITHUB_PAGE + '/signin', 'gocoder-github')
+      if (!popup) return lock('Allow the GitHub sign-in window and try again.')
+      clearInterval(poll)
+      poll = setInterval(() => {
+        if (popup.closed) clearInterval(poll)
+        check()
+      }, 2000)
+    }
+    if (window === top) window.addEventListener('focus', check)
+    window.addEventListener('pageshow', event => { if (event.persisted) check() })
+    window.addEventListener('githubSignedOut', () => lock('Sign in again to continue.'))
+    check()
+  })
+}
+
+function createdRepository(event, popup, owner) {
+  const data = event.data
+  if (!popup || event.source !== popup || event.origin !== GITHUB_PAGE || data?.type !== 'repoCreated') return
+  const remote = repositoryAddress('github.com/' + data.repo)
+  if (remote && remote.repo === data.repo && data.repo.split('/')[0] === owner && typeof data.ref === 'string' && data.ref) return {...remote, ref:data.ref}
+}
+
+
 function githubApi() {
   return {
     status: apiCall(function () { return github('status', {}, 20000) }),

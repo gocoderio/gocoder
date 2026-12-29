@@ -202,7 +202,15 @@
     /* The links at the right of the page header */
     #head { position: relative; }
 
-#headLinks { position: absolute; right: 12px; top: 24px; font-size: 13px; line-height: 22px; white-space: nowrap; }
+body.needsLogin > :not(#accountGate) { display:none !important }
+#accountGate { top:30%; border:1px solid #ddd; border-radius:12px; padding:28px; text-align:center; font:16px system-ui; max-width:80vw }
+#accountGate button { padding:10px 16px; border:0; border-radius:6px; color:white; background:#198348; font:inherit; cursor:pointer }
+#githubAccount { position:absolute; top:25px; right:12px; font:13px system-ui; display:flex; align-items:center; gap:5px }
+#projectPicker button { font:inherit; cursor:pointer; white-space:nowrap }
+#projectPicker:has(#createRepo:not([hidden])) { max-width:calc(100% - 152px); gap:4px }
+#projectPicker:has(#createRepo:not([hidden])) #activeProject { min-width:95px }
+#projectPicker #createRepo { overflow:hidden; text-overflow:ellipsis }
+#headLinks { position: absolute; right: 125px; top: 24px; font-size: 13px; line-height: 22px; white-space: nowrap; }
 
 
     /* The file list: the folder and what can be done in it, then a row for each folder and file */
@@ -781,10 +789,12 @@ function lessonOpen(obj){
 <!-- The page is taller than the window and must not scroll. "hidden" only stops the user: a script or tool
      that scrolls a button into view would still shift the page. "clip" stops that too, and the browser
      applies it to body only because html has an overflow of its own. -->
-<body style="overflow: clip;">
+<body style="overflow: clip;" class="needsLogin">
+  <dialog id="accountGate" aria-label="GitHub sign-in" open><strong>GoCoder</strong><p role="status">Checking GitHub sign-in…</p><button hidden>Sign in with GitHub</button></dialog>
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
-      <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><input type="search" id="repoSearch" aria-label="Search GitHub and GitLab or enter a repository URL" placeholder="GitHub or GitLab URL or search" list="repoMatches"><datalist id="repoMatches"></datalist><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
+      <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><button id="createRepo" hidden>Create repository</button><button id="openRepo" hidden>Open existing repository</button><input type="search" id="repoSearch" aria-label="Search GitHub and GitLab or enter a repository URL" placeholder="GitHub or GitLab URL or search" list="repoMatches"><datalist id="repoMatches"></datalist><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
+      <div id="githubAccount"><img alt="GitHub" width="16" height="16" referrerpolicy="no-referrer"><span></span></div>
       <div id="headLinks"></div>
       <div hidden><div id="roundActions"></div><div id="contributionHome">
         <button type="button" id="contributeButton" title="Prepare GoCoder for a public GitHub pull request">Contribute</button>
@@ -1262,6 +1272,7 @@ async function downloadWASM(url) {
   })
   engineReady.then((lastOpen) => {
     engineStarted()
+    if (!checkout.locked) accountReady.then(owner => repositoryActions(owner))
 
     document.getElementById("runButton").disabled = false;
     document.querySelector('#runButton').value='Run'
@@ -1320,7 +1331,8 @@ async function downloadWASM(url) {
 }
 
 debugLog("about to downloadWASM")
-downloadWASM('wasm/gocoder.wasm.gz')
+const accountReady = requireGitHub()
+accountReady.then(() => downloadWASM('wasm/gocoder.wasm.gz'))
 
 // ---- Add a Go package ----------------------------------------------------------------
 // The Go module proxy (proxy.golang.org) allows requests from any web page, so the page
@@ -2231,7 +2243,8 @@ window.gocoder = (function () {
       return { ok: true, error: null, rules: AGENT_RULES, hint: 'gocoder.projects.rules(name) gives these with the project\'s own rules.' }
     },
     // version changes when anything on the page or in llms.txt does.
-    version: GOCODER_VERSION,
+    // Preview clients wait for a version before interacting with the editor.
+    get version() { return document.body.classList.contains('needsLogin') ? null : GOCODER_VERSION },
     // help resolves to llms.txt, help('quick') to its first part, and help({ since: version }) to what
     // has changed since that version.
     help: async function (about) {
