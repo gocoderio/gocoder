@@ -540,21 +540,16 @@ const rounds = (function () {
     }
     const head = box.appendChild(element('div', heading(), 'rvHead'))
     const now = box.appendChild(element('div', reviewer.words(round), 'rvNow'))
-    const line = box.appendChild(element('div', 'You can reserve the final decision for yourself after review. '))
-    const mine = element('button', 'Leave this one to me')
-    mine.type = 'button'
+
     const yours = function () {
       theirs = ''
-      if (bar.hidden) { showReview(current(), true); return }
+      if (bar.hidden) { showReview(current()); return }
       bar.classList.remove('rvTheirs')
       box.remove()
       showStrip()
       titled('Review ready')
     }
-    // rules: start
-    byPerson(mine, function () { update(round.id, { forPerson: true }); yours() })
-    // rules: end
-    line.appendChild(mine)
+
     bar.prepend(box)
     showStrip()
     let told = false
@@ -797,13 +792,7 @@ const rounds = (function () {
       button.type = 'button'
       button.onclick = function () {
         const live = current()
-        if (live?.state === 'review') {
-          showMore('')
-          if (drawer) drawer.hidden = true
-          const visible = document.querySelector('#diffView .rvBar:not([hidden])')
-          if (visible?.roundId === live.id) return visible.querySelector('textarea')?.focus()
-          return showReview(live, true)
-        }
+        if (live?.state === 'review') return
         paused = !paused
         showStrip()
       }
@@ -815,7 +804,7 @@ const rounds = (function () {
     strip.classList.toggle('paused', paused && !reviewing)
     strip.classList.toggle('reviewing', reviewing)
     // Take over is there only once the person opened the whole story: it was in the way (Doug 2026-12-24).
-    strip.querySelector('button').hidden = reviewing ? false : !paused && !document.querySelector('#roundStripMore')
+    strip.querySelector('button').hidden = reviewing || (!paused && !document.querySelector('#roundStripMore'))
     strip.querySelector('span').textContent = reviewing
       ? (progress.startsWith('Potentially stalled') ? '' : busy ? 'The reviewer is working: ' : 'Waiting for the reviewer: ') + progress
       : paused
@@ -825,7 +814,7 @@ const rounds = (function () {
     const owner = round.project || round.plan?.project || (round.plan ? 'gocoder' : round.scope) || 'gocoder'
     if (projectBar.active() && owner !== projectBar.active()) strip.querySelector('span').prepend(owner + ' · ')
     if (document.querySelector('#roundStripMore')) showMore(wholeStory())
-    strip.querySelector('button').textContent = reviewing ? 'Show review' : paused ? 'Give back' : 'Take over'
+    strip.querySelector('button').textContent = paused ? 'Give back' : 'Take over'
     // Its height ends above the links of the head, so it has the width of the window: it ended where they
     // start, and with one more button there only its first word was left (Doug 2026-12-23).
     strip.style.maxWidth = Math.max(160, window.innerWidth - 220 - 12) + 'px'
@@ -1097,11 +1086,33 @@ const rounds = (function () {
         const show = element('button', 'Show the changes')
         show.type = 'button'
         show.onclick = function () {
-          if (round.state === 'review' && current()?.id === round.id) showReview(current(), true)
+          if (round.state === 'review' && current()?.id === round.id) {
+            const live = current()
+            if (live.state !== 'review' || live.shownAt !== round.shownAt) return
+            if (theirs !== round.id) showReview(live)
+            else {
+              const bar = document.querySelector('.rvBar[hidden]')
+              if (bar?.roundId !== live.id || bar.submission !== live.shownAt) return
+              window.showDiff(live.goal, bar.reviewDiff)
+            }
+          }
           else window.showDiff(round.goal, { files: round.files || [], diff: round.diff, truncated: round.truncated })
           drawer.hidden = true
         }
         actions.appendChild(show)
+        // rules: start
+        if (round.state === 'review' && !round.forPerson && theirs === round.id && document.querySelector('.rvBar.rvTheirs[hidden]')) {
+          const mine = element('button', 'Leave this one to me')
+          mine.type = 'button'
+          byPerson(mine, function () {
+            const live = current()
+            if (live?.state !== 'review' || live.id !== round.id || live.shownAt !== round.shownAt) return
+            update(round.id, { forPerson: true })
+            showReview(current())
+          })
+          actions.appendChild(mine)
+        }
+        // rules: end
       }
       if (round.url) {
         const link = element('a', round.state === 'submitted' ? ' View pull request' : ' commit ' + String(round.commit).slice(0, 7))
@@ -1194,7 +1205,7 @@ const rounds = (function () {
   }
 
   // The review: the diff, with the person's three answers under its head.
-  async function showReview(round, manual = false) {
+  async function showReview(round) {
     const self = !round.project
     // All of the diff for the person to read, not the first 20000 characters that a script gets.
     const diff = self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 })
@@ -1288,13 +1299,17 @@ const rounds = (function () {
     asks.appendChild(element('div', round.goal))
     bar.prepend(asks)
     if (ruled && may) theirs = round.id
-    if (may && !manual) {
-      // Keep the reviewer’s answer controls connected without replacing the editor.
+    if (may) {
+      // Reuse this submission's full diff for read-only viewing. History stores only a preview.
+      bar.submission = round.shownAt
+      bar.reviewDiff = diff
       document.querySelector('#diffView .rvBar')?.closest('#diffView')?.remove()
       bar.hidden = true
       bar.style.display = 'none'
       document.body.appendChild(bar)
+      showDrawer()
     } else {
+      if (bar.verdict && drawer) drawer.hidden = true
       window.showDiff(round.goal, diff)
       const view = document.querySelector('#diffView')
       view.querySelector('.dvHead').after(bar)

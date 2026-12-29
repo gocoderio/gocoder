@@ -539,7 +539,7 @@ test('WebMCP reviewer requires pairing and a current review before committing', 
 
 test('a second chat reads a round, and its approval commits once the tests pass, with its note', async function (t) {
   const o = await openRound(t, 'a.js')
-  t.match(document.querySelector('.rvBar').textContent, /Leave this one to me/)
+  t.ok(document.querySelector('.rvBar').hidden && !document.querySelector('#diffView'))
   const status = await window.review.wait(1000)
   t.ok(status.ready, JSON.stringify(status))
   t.equal(status.round.plan.changes, 'Change a.')
@@ -679,7 +679,10 @@ test('the person can answer first, or keep the round, while the tests of an appr
   const o = await openRound(t, 'a.js')
   await window.review.diff()
   o.during = async function () {
-    const keep = Array.from(document.querySelectorAll('.rvBar button')).find(function (b) { return /Leave this one/.test(b.textContent) })
+    const drawer = document.querySelector('#roundsDrawer')
+    if (!drawer || drawer.hidden) t.click('#roundsButton')
+    const keep = Array.from(document.querySelectorAll('#roundsDrawer button')).find(b => b.textContent === 'Leave this one to me')
+    t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
     keep.click()
     t.ok(keep.isConnected, 'a click of a script does nothing')
     press(keep) // see rounds.test.js
@@ -756,7 +759,7 @@ test('the person sees what the second chat does, and gets a notice when it start
   t.ok(!live.hidden)
   t.match(live.textContent, /Reviewer: Reading changes in a\.js · 1 file read/)
   t.equal(document.querySelectorAll('#agentActivity .aaReviewer').length, 1)
-  t.equal(document.querySelector('#roundStrip button').textContent, 'Show review')
+  t.ok(document.querySelector('#roundStrip button').hidden)
   t.ok((await window.review.sendBack('The b should be a c.\nLook at line 1.')).ok)
   const notice = document.querySelector('#roundNotices').textContent
   t.match(notice, /sent this back.*Look at line 1/s)
@@ -803,20 +806,20 @@ test('the second chat says when it looks again, and a long note is refused, not 
   t.equal((await gocoder.rounds.status()).round.reviews[0].note, long)
 })
 
-test('Show review exposes send-back for a hidden protected review without deciding it', async t => {
+test('pending protected review keeps progress in the strip and changes read-only', async t => {
   const file = 'web/app/js/rounds.js'
-  const o = await openRound(t, file, { rules: [file] })
+  const o = await openRound(t, file, { rules: [file], line: 'x'.repeat(21000) + 'End of changes' })
   t.after(clearNotices)
-  const action = document.querySelector('#roundStrip.reviewing button')
-  t.ok(!action.hidden && action.textContent === 'Show review')
   document.querySelector('#roundStrip span').click()
-  action.click()
-  await t.until(() => document.querySelector('#diffView .rvBar [data-phone-action="send_back"]'))
-  t.ok(!document.querySelector('#roundStripMore') && !document.querySelector('.rvBar .rvMain'))
-  const draft = document.querySelector('#diffView .rvBar textarea')
-  draft.value = 'Keep my note'
-  await action.onclick()
-  t.ok(draft.isConnected && draft.value === 'Keep my note')
+  t.ok(document.querySelector('#roundStripMore'))
+  t.ok(document.querySelector('#roundStrip.reviewing button').hidden)
+  const drawer = document.querySelector('#roundsDrawer')
+  if (!drawer || drawer.hidden) t.click('#roundsButton')
+  const show = [...document.querySelectorAll('#roundsDrawer .rdCard button')].find(b => b.textContent === 'Show the changes')
+  show.click()
+  t.match(document.querySelector('#diffView pre').textContent, /End of changes/)
+  t.ok(!document.querySelector('#diffView .rvBar'))
+  t.ok(document.querySelector('.rvBar').hidden)
   t.equal(rounds.currentRound().state, 'review')
   t.equal(o.commits.length, 0)
 })
@@ -843,6 +846,8 @@ test('protected review requires independent checks before the person can commit'
   t.equal(done.answer, 'reviewed')
   t.equal(o.commits.length, 0)
   t.ok(o.ran > 0 && button())
+  t.ok(document.querySelector('#diffView .rvBar:not([hidden]) .rvMain'))
+  t.ok(!document.querySelector('#roundStrip.reviewing'))
   t.ok(!(await window.review.status()).ready)
   o.version = 'v2'
   press(button())
