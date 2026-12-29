@@ -482,6 +482,28 @@ test('the bar refreshes when a call of gocoder ends, such as a commit', async fu
   t.ok(refreshed > 0, 'refreshed after projects.write')
 })
 
+test('Sync tests repairs an unverified GoCoder checkout even at the current commit', async function (t) {
+  const file = document.querySelector('#fileName'), title = file.title
+  t.after(() => { file.title = title; projectBar.refresh() })
+  file.title = '/' + SELF + '/main.go'
+  const revision = localStorage.getItem('gocoder.selfCommit') || 'current'
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfBase', async () => ({}))
+  t.stub(window, 'selfFiles', () => ({}))
+  t.stub(window, 'fetch', async () => new Response(revision))
+  let synced = false
+  t.stub(window, 'localGoTests', async () => {
+    if (!synced) throw new ApiError('missing', 'Unverified test list')
+    return {}
+  })
+  t.stub(window, 'syncSelf', async () => { synced = true; return { ok: true, conflicts: [], updated: [] } })
+  const button = () => Array.from(document.querySelectorAll('#projectBar button')).find(b => b.textContent === 'Sync tests')
+  projectBar.refresh()
+  await t.until(button, 2000)
+  button().click()
+  await t.until(() => synced && !document.querySelector('#projectBar button:disabled') && !button(), 2000)
+})
+
 test('newer is only about commits that change files the project has', async function (t) {
   const answers = {
     'https://api.github.com/repos/o/r/compare/a1...b1': { status: 'ahead', files: [{ filename: 'commit/page.html' }] },

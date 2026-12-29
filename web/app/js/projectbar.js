@@ -766,10 +766,12 @@ const projectBar = (function () {
       const branch = project.self ? 'test' : project.meta.ref
       let changed = 0
       let mine = null
+      let needsTests = false
       let wanted = null // the files that the project has, of all those of the repository
       if (project.self) {
         const base = await selfBase()
         const files = selfFiles()
+        try { await localGoTests(files) } catch (err) { needsTests = err.kind === 'missing' }
         changed = changedFrom(base, files).length
         wanted = function (file) { return file in base || file in files }
         try { mine = localStorage.getItem('gocoder.selfCommit') } catch (err) {}
@@ -790,11 +792,12 @@ const projectBar = (function () {
       } else if (run) {
         parts.push(chip(run.ok ? '✓ last run' : '✗ last run', run.ok ? 'good' : 'bad', 'How the last run or tests here ended'))
       }
-      // Get latest only when there is something to get. Without an answer from GitHub, nothing is shown:
-      // scripts can still call gocoder.self.sync() or gocoder.repo.sync(name).
+      // A local commit invalidates the Go test list even when the branch is current.
       if (head && mine && head !== mine && await newer(repo, mine, head, wanted)) {
         parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
         parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
+      } else if (needsTests) {
+        parts.push(button('Sync tests', 'Sync GoCoder with test to verify its Go tests and keep local edits', getLatest))
       }
       if (changed > 0) {
         parts.push(button(changed === 1 ? '1 file changed' : changed + ' files changed', 'Show what is changed here, in the place of the editor', function () {
