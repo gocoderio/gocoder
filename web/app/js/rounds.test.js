@@ -377,6 +377,39 @@ test('Rounds has exactly one sound preference', function (t) {
   t.ok(document.querySelector('#roundsDrawer .rdMore:not([open]) .rnSound'))
 })
 
+test('Rounds folds past objections and shows the final result and readable duration', function (t) {
+  const before = localStorage.getItem('gocoder.rounds')
+  t.after(function () {
+    if (before === null) localStorage.removeItem('gocoder.rounds')
+    else localStorage.setItem('gocoder.rounds', before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const started = Date.now() - 3530500
+  localStorage.setItem('gocoder.rounds', JSON.stringify([{ id: 'history', started, ended: started + 3530500,
+    state: 'committed', goal: 'Simplify cards', summary: 'Shorter summaries.', check: { ok: true },
+    reviews: [{ answer: 'send_back', note: 'Earlier objection' }], recommendation: { note: 'Resolved' } }]))
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  const card = document.querySelector('#roundsDrawer .rdCard')
+  const history = card.querySelector('details')
+  t.equal(history.open, false)
+  t.ok(history.textContent.includes('Earlier objection') && history.textContent.includes('Resolved'))
+  t.ok(card.innerText.includes('58m 51s') && card.innerText.includes('Independently approved'))
+  const visible = Array.from(card.children).filter(el => el !== history).map(el => el.textContent).join(' ')
+  t.ok(!visible.includes('Earlier objection') && !visible.includes('check ok'))
+  t.ok(visible.includes('Shorter summaries.'))
+  for (const state of ['working', 'review']) {
+    const sentBack = state === 'working'
+    localStorage.setItem('gocoder.rounds', JSON.stringify([{ id: 'feedback', started, state, sentBack, goal: 'Cards', feedback: 'Fix the title' }]))
+    document.querySelector('#roundsDrawer').hidden = true
+    t.click('#roundsButton')
+    const row = document.querySelector('#roundsDrawer .rdCard')
+    t.ok(row.querySelector('details').textContent.includes('Fix the title'))
+    t.equal(Array.from(row.children).some(el => el !== row.querySelector('details') && el.textContent.includes('Fix the title')), sentBack)
+  }
+})
+
 test('Rounds groups local copies with GoCoder and hides the filter for a single repository', function (t) {
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () {

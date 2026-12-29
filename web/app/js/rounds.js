@@ -858,7 +858,8 @@ const rounds = (function () {
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
-      const heading = element('div', round.goal, 'rdGoal')
+      const title = round.state === 'committed' && round.message ? round.message.split('\n')[0].trim() : ''
+      const heading = element('div', title && title.length < round.goal.length ? title : round.goal, 'rdGoal')
       card.appendChild(heading)
       if (round.issue) {
         showIssueLabel(heading, round.issue)
@@ -872,21 +873,38 @@ const rounds = (function () {
       const files = round.files || []
       const added = files.reduce(function (n, f) { return n + (f.added || 0) }, 0)
       const removed = files.reduce(function (n, f) { return n + (f.removed || 0) }, 0)
-      const meta = [new Date(round.started).toLocaleString(), whereTo(round)]
-      if (files.length) meta.push(files.length + ' files, +' + added + ' −' + removed)
-      if (round.ended) meta.push(seconds(round.ended - round.started))
-    if (round.commit && round.checkpoint && round.ended) meta.push(pushInterval(round.checkpoint, round.ended))
-      card.appendChild(element('div', meta.join(' · '), 'rdMeta'))
+      const history = element('details')
+      const reviews = round.reviews || []
+      const approved = round.recommendation || reviews.at(-1)?.answer === 'approve'
+      const done = round.state === 'committed' || round.state === 'submitted'
+      const summary = (round.summary || '').trim()
+      const outcome = summary.split(/(?:^|\s)Tests: /)[0].trim()
+      if (done && outcome && outcome.length <= 180 && outcome !== heading.textContent && outcome !== round.goal) card.append(element('div', outcome))
       const checks = []
-      if (round.goTest) checks.push('Go tests: ' + round.goTest.passed + ' passed' + (round.goTest.failed ? ', ' + round.goTest.failed + ' failed' : '') + (round.goTest.skipped ? ', ' + round.goTest.skipped + ' skipped' : ''))
-      if (round.tests) checks.push('tests: ' + round.tests.passed + ' passed' + (round.tests.failed ? ', ' + round.tests.failed + ' failed' : ''))
-      if (round.check) checks.push(round.check.ok ? 'check ok' : 'check failed')
-      if (checks.length) card.appendChild(element('div', checks.join(' · '), 'rdMeta'))
-      if (round.feedback && !(round.reviews || []).some(function (r) { return r.note === round.feedback })) card.appendChild(element('div', 'You asked: ' + round.feedback, 'rdMeta'))
-      ;(round.reviews || []).forEach(function (r) {
-        card.appendChild(element('div', (r.answer === 'approve' ? 'A second chat approved it: ' : 'A second chat sent it back: ') + r.note, 'rdMeta'))
-      })
-      if (round.late) card.appendChild(element('div', 'The agent looked for your answer ' + minutes(round.late) + ' late.', 'rdMeta'))
+      if (round.goTest) checks.push('Go: ' + round.goTest.passed + ' passed' + (round.goTest.failed ? ', ' + round.goTest.failed + ' failed' : '') + (round.goTest.skipped ? ', ' + round.goTest.skipped + ' skipped' : ''))
+      if (round.tests) checks.push(round.tests.passed + ' tests passed' + (round.tests.failed ? ', ' + round.tests.failed + ' failed' : ''))
+      if (round.check && !round.check.ok) checks.push('Check failed')
+      if (done && approved) checks.push('Independently approved')
+      if (checks.length) card.append(element('div', checks.join(' · '), 'rdMeta'))
+      const meta = []
+      if (files.length) meta.push(files.length + (files.length === 1 ? ' file' : ' files') + ' · +' + added + ' −' + removed)
+      if (round.ended) {
+        const s = Math.round((round.ended - round.started) / 1000)
+        meta.push(s < 60 ? seconds(round.ended - round.started) : (s >= 3600 ? Math.floor(s / 3600) + 'h ' : '') + Math.floor(s / 60) % 60 + 'm ' + s % 60 + 's')
+      }
+      if (meta.length) card.append(element('div', meta.join(' · '), 'rdMeta'))
+      if (round.state === 'working' && round.sentBack && round.feedback) card.append(element('div', round.feedback, 'rdMeta'))
+      history.append(element('summary', 'Review history'))
+      const note = text => history.append(element('div', text, 'rdMeta'))
+      note(new Date(round.started).toLocaleString() + ' · ' + whereTo(round))
+      if (heading.textContent !== round.goal) note(round.goal)
+      if (summary) note(summary)
+      if (round.feedback && !reviews.some(r => r.note === round.feedback)) note('You asked: ' + round.feedback)
+      reviews.forEach(r => note((r.answer === 'approve' ? 'Approved: ' : 'Sent back: ') + r.note))
+      if (round.recommendation) note('Recommended: ' + round.recommendation.note)
+      if (round.late) note('Agent checked ' + minutes(round.late) + ' late.')
+      if (round.commit && round.checkpoint && round.ended) note(pushInterval(round.checkpoint, round.ended))
+      card.append(history)
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
       if (round.diff) {
