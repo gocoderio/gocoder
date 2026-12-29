@@ -1139,10 +1139,18 @@ test('the buttons of a review, and of a plan, can be reached in a low window', a
   const view = document.querySelector('#diffView')
   view.style.height = '260px'
   view.style.bottom = 'auto'
-  await t.wait(100)
+  // ResizeObserver may run later than a fixed timer in a background tab.
+  const dimensions = () => 'view=' + view.clientHeight + 'px, bar=' + bar.offsetHeight +
+    'px, maxHeight=' + bar.style.maxHeight + ', remaining=' + (view.clientHeight - 33 - bar.offsetHeight) +
+    'px, visibility=' + document.visibilityState
+  try {
+    await t.until(() => view.clientHeight === 260 && parseFloat(bar.style.maxHeight) < view.clientHeight - 33, 3000)
+  } catch (err) {
+    throw new Error('Review bar did not resize: ' + dimensions() + ' (' + err.message + ')')
+  }
   const at = function (e) { const box = e.getBoundingClientRect(); return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === e }
-  bar.querySelectorAll('.rvButtons button').forEach(function (button) { t.ok(at(button), button.textContent + ' shows') })
-  t.ok(bar.offsetHeight < view.clientHeight - 33, 'and some of the changes')
+  bar.querySelectorAll('.rvButtons button').forEach(function (button) { t.ok(at(button), button.textContent + ' shows: ' + dimensions()) })
+  t.ok(bar.offsetHeight < view.clientHeight - 33, 'and some of the changes: ' + dimensions())
   await gocoder.rounds.end()
   view.remove()
   await gocoder.rounds.start('A round with a long plan')
