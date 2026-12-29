@@ -33,6 +33,10 @@ test('review_sign_off dispatches only to signOff', async function (t) {
   const sign = reviewerTools(() => client).find(tool => tool.name === 'review_sign_off')
   const input = { round: 'r', shownAt: 42, note: 'Checked the current change.' }
   t.deepEqual(await sign.execute(input), ['r', 42, input.note])
+  const technicalDetails = 'See input.js line 12.'
+  t.deepEqual(await sign.execute({ ...input, technicalDetails }), ['r', 42, input.note + '\n\n' + technicalDetails])
+  const back = reviewerTools(() => ({ sendBack: note => note })).find(tool => tool.name === 'review_send_back')
+  t.equal(await back.execute({ ...input, technicalDetails }), input.note + '\n\n' + technicalDetails)
   t.equal((await sign.execute({ ...input, shownAt: undefined })).error.kind, 'input')
 })
 

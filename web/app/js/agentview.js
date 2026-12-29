@@ -80,11 +80,16 @@ function pushInterval(checkpoint, ended) {
     '#agentActivity summary { cursor:pointer } #agentActivity > summary { color:#245898 }',
     '#agentActivity ol > li:nth-child(n+6 of :not([hidden])) { display:none }',
     '#agentActivity .aaReviewer { padding: 5px 8px; border-bottom: 1px solid #eee; color: #54258a; background: #f6f1ff }',
-    '#agentActivity li.aaCommit { border-left: 4px solid #188038 }',
+    '#agentActivity li.aaCommit { box-shadow:inset 3px 0 #188038 }',
+    '#agentActivity li, #agentActivity .rnOne { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }',
+    '#agentActivity li details { white-space:pre-wrap; overflow-wrap:anywhere }',
+    '#agentActivity li summary { list-style-position:inside; overflow:hidden; text-overflow:ellipsis }',
+    '#agentActivity li details:not([open]) > summary { white-space:nowrap }',
+    '#agentActivity li .rnWords { font-weight:400 }',
     '#agentActivity[open] > summary span, #agentActivity:not([open]) > summary strong { display:none }',
     '#agentActivity ol { list-style:none; margin:0; padding:0; max-height:35dvh; overflow-y:auto }',
     '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
-    '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 } #agentActivity .aaSay { font-weight: 600 }',
+    '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 }',
     '#agentActivity .aaRun .aaName::before { content: "\\25B6  "; color: #1a73e8 }',
     '#agentActivity .aaOk .aaName::before { content: "\\2713  "; color: #188038 }',
     '#agentActivity .aaFail .aaName::before { content: "\\2717  "; color: #c5221f }',
@@ -109,11 +114,11 @@ function pushInterval(checkpoint, ended) {
       const ol = box.querySelector('ol')
       const rows = Array.from(ol.children).filter(li => li !== noticePosition).slice(0, MAX).map(function (li) {
         const text = selector => li.querySelector(selector)?.textContent || ''
-        const details = li.querySelector('details')
+        const details = li.querySelector('details:not(.aaStep)')
         const body = Array.from(li.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()
         return { state: li.classList.contains('aaHistory') ? 'aaHistory' : li.className, commit: li.classList.contains('aaCommit'), round: li.dataset.round, project: li.dataset.project, goal: text('.aaGoal'), issue: li.querySelector('.aaGoal')?.dataset.issue, time: text('.aaAt'),
-          name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).map(n => n.textContent).join('') : text('.aaMore'),
-          summary: text('summary') }
+          name: text('.aaName') || body, more: details ? Array.from(details.childNodes).slice(1).filter(n => !n.classList?.contains('aaGoal')).map(n => n.textContent).join('') : text('.aaMore'),
+          summary: details ? text('summary') : '' }
       })
       storage.setItem(historyKey, JSON.stringify({ rows, at: latestNotice?.at, index: Array.from(ol.childNodes).indexOf(noticePosition) }))
     } catch (err) {} // Storage may be unavailable.
@@ -144,11 +149,10 @@ function pushInterval(checkpoint, ended) {
         if (['aaOk', 'aaFail', 'aaHistory', 'aaSay'].includes(row.state)) li.className = row.state
         if (row.commit && row.state === 'aaHistory') li.classList.add('aaCommit')
         if (row.summary) {
-          if (row.state === 'aaHistory') add('span', 'aaName', row.name)
           const details = li.appendChild(document.createElement('details'))
           const heading = details.appendChild(document.createElement('summary'))
-          if (row.state !== 'aaHistory') heading.className = 'aaName'
-          heading.textContent = row.summary
+          heading.className = 'aaName'
+          heading.textContent = row.state === 'aaHistory' ? row.name : row.summary
           details.style.whiteSpace = 'pre-wrap'
           details.append(row.more)
         } else {
@@ -156,11 +160,25 @@ function pushInterval(checkpoint, ended) {
           if (row.more) add('span', 'aaMore', ' ' + row.more)
           if (row.state === 'aaRun') li.querySelector('.aaName').append(' (running at reload)')
         }
+        compactStep(li)
         ol.appendChild(li)
       }
     } catch (err) {}
   }
 
+  function compactStep(row) {
+    const goal = row.querySelector('.aaGoal')
+    let details = row.querySelector('details')
+    if (!details) {
+      details = row.appendChild(document.createElement('details'))
+      details.className = 'aaStep'
+      const summary = details.appendChild(document.createElement('summary'))
+      summary.append(row.querySelector('.aaName'))
+      const more = row.querySelector('.aaMore')
+      if (more) summary.append(' ', more)
+    }
+    if (goal) details.append(goal)
+  }
   function filterSteps() {
     if (!box) return
     const name = projectBar.active()
@@ -208,7 +226,7 @@ function pushInterval(checkpoint, ended) {
       label.textContent = latestNotice.words
       if (latestNotice.more) {
         const details = row.appendChild(document.createElement('details'))
-        details.appendChild(document.createElement('summary')).textContent = 'Details'
+        details.appendChild(document.createElement('summary')).append(label)
         details.append(latestNotice.more)
       }
       noticePosition.replaceWith(row)
@@ -253,6 +271,7 @@ function pushInterval(checkpoint, ended) {
       item.prepend(goal)
     }
     item.dataset.project = projectBar.active()
+    compactStep(item)
     ol.prepend(item)
     while (ol.children.length > MAX) {
       if (ol.lastChild === noticePosition) noticePosition = null
@@ -351,14 +370,12 @@ function pushInterval(checkpoint, ended) {
           }
         }
         if (name === 'run' && item.className === 'aaOk' && item.dataset.round) {
-          const details = document.createElement('details')
-          const heading = document.createElement('summary')
-          heading.style.cursor = 'pointer'
+          const details = item.querySelector('details')
+          details.classList.remove('aaStep')
           const label = item.querySelector('.aaName')
           label.textContent = 'Program finished'
-          heading.append(label)
-          details.append(heading, words + ' ', more)
-          item.append(details)
+          details.querySelector('summary').replaceChildren(label)
+          details.append(words + ' ', more)
         }
       }
       try {

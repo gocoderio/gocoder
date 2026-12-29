@@ -168,6 +168,11 @@ function reviewClient(code, name, onReady) {
 }
 
 function reviewerTools(client) {
+  const feedback = {
+    note: { type: 'string', description: 'One short sentence in plain English for the user. Explain what went wrong or what you verified. Leave code, filenames and test instructions out.' },
+    technicalDetails: { type: 'string', description: 'Optional specifics for the developer, including code references and regression tests.' }
+  }
+  const message = i => i.technicalDetails?.trim() ? i.note.trim() + '\n\n' + i.technicalDetails.trim() : i.note
   const str = { type: 'string' }, num = { type: 'integer', minimum: 0 }
   const tools = []
   function add(name, description, properties, required, run) {
@@ -212,12 +217,12 @@ function reviewerTools(client) {
   add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
   add('test', 'Reuse sufficient passing checks from review_wait. Request missing checks here. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
-  add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', { note: str }, ['note'], (r, i) => r.sendBack(i.note))
-  add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, note: str }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, i.note))
-  add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { note: str, round: str }, ['note','round'], async (r, i) => {
+  add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', feedback, ['note'], (r, i) => r.sendBack(message(i)))
+  add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, ...feedback }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, message(i)))
+  add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { ...feedback, round: str }, ['note','round'], async (r, i) => {
     const s = await r.status()
     if (!s.ok || !s.ready || !s.round || s.round.id !== i.round) return { ok: false, error: { kind: 'changed', message: 'Check review_status and read the current changes again.' } }
-    return r.approve(i.note)
+    return r.approve(message(i))
   })
   return tools
 }

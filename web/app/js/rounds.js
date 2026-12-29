@@ -400,13 +400,12 @@ const rounds = (function () {
     box.textContent = ''
     notices.slice().reverse().forEach(function (notice) {
       const one = box.appendChild(element('div', undefined, 'rnOne ' + notice.kind))
-      one.appendChild(element('div', notice.words, 'rnWords'))
-      if (notice.more && notice.kind === 'alone') one.appendChild(element('div', notice.more, 'rnMore'))
-      else if (notice.more) {
+      const words = element('span', notice.words, 'rnWords')
+      if (notice.more) {
         const details = one.appendChild(element('details'))
-        details.appendChild(element('summary', 'Details'))
+        details.appendChild(element('summary')).append(words)
         details.appendChild(element('div', notice.more, 'rnMore'))
-      }
+      } else one.append(words)
       one.prepend(element('span', new Date(notice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), 'aaAt'))
     })
   }
@@ -619,15 +618,30 @@ const rounds = (function () {
   }
   // rules: end
 
-  // past gives the earlier answers of second chats to a round, each with its note to read.
+  // Keep the complete note for the developer. Older reviews may have no short explanation.
+  function reviewText(note) {
+    const text = (note || '').trim()
+    const first = text.split('\n', 1)[0].trim()
+    return first.length > 200 ? { summary: '', details: text } : { summary: first, details: text.slice(first.length).trim() }
+  }
+  function reviewMessage(prefix, note) {
+    const { summary, details } = reviewText(note)
+    const box = element('div', (prefix + ' ' + summary).trim(), 'rdMeta')
+    if (details) {
+      const more = box.appendChild(element('details'))
+      more.appendChild(element('summary', 'Show technical details'))
+      more.appendChild(element('div', details)).style.whiteSpace = 'pre-wrap'
+    }
+    return box
+  }
+
   function past(round) {
     const back = (round.reviews || []).filter(function (r) { return r.answer === 'send_back' })
     if (back.length === 0) return null
     const box = element('div', 'Try ' + (back.length + 1) + ' of this round. ', 'rvPast')
     back.forEach(function (r) {
-      const one = box.appendChild(element('details'))
-      one.appendChild(element('summary', 'Sent back at ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ': read why'))
-      one.appendChild(element('div', r.note))
+      const time = new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      box.appendChild(reviewMessage('Sent back at ' + time + '.', r.note))
     })
     return box
   }
@@ -722,7 +736,10 @@ const rounds = (function () {
     if (!round) return ''
     if (round.state === 'review') return 'A second chat reviews this: ' + round.goal + '\n\n' + reviewer.words(round)
     if (round.plan && round.plan.state === 'waiting') return 'The agent has a plan, and changes nothing before you approve it: ' + round.goal
-    if (round.sentBack) return 'This was sent back, so nothing was committed. The agent corrects it now: ' + round.goal + (round.feedback ? '\n\nWhy it was sent back:\n' + round.feedback : '')
+    if (round.sentBack) {
+      const reason = round.reviews?.some(r => r.note === round.feedback) ? reviewText(round.feedback).summary : round.feedback
+      return 'This was sent back, so nothing was committed. The agent corrects it now: ' + round.goal + (reason ? '\n\nWhy it was sent back:\n' + reason : '')
+    }
     return 'The agent works on this: ' + round.goal + '\n\nTake over, in the bar above, stops it until you give the controls back.'
   }
   function showMore(text) {
@@ -1060,15 +1077,17 @@ const rounds = (function () {
         meta.push(s < 60 ? seconds(round.ended - round.started) : (s >= 3600 ? Math.floor(s / 3600) + 'h ' : '') + Math.floor(s / 60) % 60 + 'm ' + s % 60 + 's')
       }
       if (meta.length) card.append(element('div', meta.join(' · '), 'rdMeta'))
-      if (round.state === 'working' && round.sentBack && round.feedback) card.append(element('div', round.feedback, 'rdMeta'))
+      if (round.state === 'working' && round.sentBack && round.feedback) {
+        card.append(reviews.some(r => r.note === round.feedback) ? reviewMessage('The reviewer requested changes.', round.feedback) : element('div', round.feedback, 'rdMeta'))
+      }
       history.append(element('summary', 'Review history'))
       const note = text => history.append(element('div', text, 'rdMeta'))
       note(new Date(round.started).toLocaleString() + ' · ' + whereTo(round))
       if (heading.textContent !== round.goal) note(round.goal)
       if (summary) note(summary)
       if (round.feedback && !reviews.some(r => r.note === round.feedback)) note('You asked: ' + round.feedback)
-      reviews.forEach(r => note((r.answer === 'approve' ? 'Approved: ' : 'Sent back: ') + r.note))
-      if (round.recommendation) note('Recommended: ' + round.recommendation.note)
+      reviews.forEach(r => history.append(reviewMessage(r.answer === 'approve' ? 'Approved.' : 'Sent back.', r.note)))
+      if (round.recommendation) history.append(reviewMessage('Reviewer recommends committing.', round.recommendation.note))
       if (round.late) note('Agent checked ' + minutes(round.late) + ' late.')
       if (round.commit && round.checkpoint && round.ended) note(pushInterval(round.checkpoint, round.ended))
       card.append(history)
@@ -1228,7 +1247,7 @@ const rounds = (function () {
     }
     // rules: start
     else if (ruled && (bar.verdict = reviewer.verdict(round, diff.version))) {
-      ruled.prepend(element('div', 'Reviewer recommends committing. ' + bar.verdict.note))
+      ruled.prepend(reviewMessage('Reviewer recommends committing.', bar.verdict.note))
       add('Approve & commit to ' + whereTo(round), 'approved', true)
     }
     else if (ruled && !reviewer.info().on) {

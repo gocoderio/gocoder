@@ -435,7 +435,7 @@ test('Rounds folds past objections and shows the final result and readable durat
   const started = Date.now() - 3530500
   localStorage.setItem('gocoder.rounds', JSON.stringify([{ id: 'history', started, ended: started + 3530500,
     state: 'committed', goal: 'Simplify cards', summary: 'Shorter summaries.', check: { ok: true },
-    reviews: [{ answer: 'send_back', note: 'Earlier objection' }], recommendation: { note: 'Resolved' } }]))
+    reviews: [{ answer: 'send_back', note: 'Earlier objection' }, { answer: 'send_back', note: 'legacy technical note '.repeat(16) }], recommendation: { note: 'Resolved' } }]))
   const drawer = document.querySelector('#roundsDrawer')
   if (drawer) drawer.hidden = true
   t.click('#roundsButton')
@@ -443,6 +443,9 @@ test('Rounds folds past objections and shows the final result and readable durat
   const history = card.querySelector('details')
   t.equal(history.open, false)
   t.ok(history.textContent.includes('Earlier objection') && history.textContent.includes('Resolved'))
+  const legacy = history.querySelector('details:not([open])')
+  t.ok(legacy && legacy.textContent.includes('legacy technical note'))
+  t.equal(history.querySelectorAll('details').length, 1, 'short notes need no extra click')
   t.ok(card.innerText.includes('58m 51s') && card.innerText.includes('Independently approved'))
   const visible = Array.from(card.children).filter(el => el !== history).map(el => el.textContent).join(' ')
   t.ok(!visible.includes('Earlier objection') && !visible.includes('check ok'))
