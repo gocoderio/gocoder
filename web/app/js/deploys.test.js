@@ -13,14 +13,40 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   const pair = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify'])
   const key = {id:'AQ',spki:pack(await crypto.subtle.exportKey('spki',pair.publicKey))}
   const details = {repo:'o/r',from:'test',to:'deploy/test',sha:'a'.repeat(40),previous:'b'.repeat(40),force:false}
-  const config = {repoId:7,writer:'test-writer',users:{1:key,2:key},sources:{'deploy/test':'test','deploy/production':'test'}}
+  const config = {repoId:7,users:{1:key,2:key},sources:{'deploy/test':'test','deploy/production':'test'}}
   const records = new Map(), writes = []
   const object = Object.create(service.Relay.prototype)
   object.ctx = {storage:{transaction:async fn => fn({put:(k,v)=>records.set(k,v),get:k=>records.get(k),delete:k=>records.delete(k)})}}
   const env = {DEPLOY_KEYS:JSON.stringify({'o/r':config}),RELAY:{idFromName:s=>s,get:()=>({fetch:(u,o)=>object.fetch(new Request(u,o))})}}
+  const alg = 'RSASSA-PKCS1-v1_5'
+  const app = await crypto.subtle.generateKey({name:alg,modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
+  // Strip the 26-byte PKCS#8 envelope for this 2048-bit test key to model GitHub's download.
+  const rsa = new Uint8Array(await crypto.subtle.exportKey('pkcs8',app.privateKey)).slice(26)
+  const pem = '-----BEGIN RSA PRIVATE KEY-----\n' + btoa(String.fromCharCode(...rsa)) + '\n-----END RSA PRIVATE KEY-----\n'
+  Object.assign(env,{GITHUB_CLIENT_ID:'login',DEPLOY_APP_CLIENT_ID:'deploy',DEPLOY_APP_PRIVATE_KEY:pem})
   let user = 1, push = true, race = false, source = details.sha, target = details.previous
+  let failure = '', installs = 0, tokens = 0
   service.transport(async (u,o) => {
     const path = new URL(u).pathname
+    if (path === '/repos/o/r/installation' || path === '/app/installations/42/access_tokens') {
+      const [header,payload,signature] = o.headers.Authorization.slice(7).split('.')
+      const decode = s => atob(s.replaceAll('-','+').replaceAll('_','/'))
+      t.equal(JSON.parse(decode(header)).alg,'RS256')
+      const {iss,iat,exp} = JSON.parse(decode(payload)), now = Date.now()/1000
+      t.equal(iss,'deploy')
+      t.ok(iat <= now && exp > now && exp <= now+600)
+      t.ok(await crypto.subtle.verify(alg,app.publicKey,Uint8Array.from(decode(signature),c=>c.charCodeAt(0)),bytes(header+'.'+payload)))
+      if (path.endsWith('/installation')) {
+        installs++
+        t.equal(o.method,'GET')
+        return failure === 'installation' ? new Response(null,{status:404}) : Response.json({id:42})
+      }
+      t.equal(o.method,'POST')
+      t.deepEqual(JSON.parse(o.body),{repository_ids:[7],permissions:{contents:'write'}})
+      if (failure === 'exchange') return new Response(null,{status:403})
+      if (failure === 'empty') return Response.json({})
+      return Response.json({token:'temporary-'+ ++tokens})
+    }
     if (o.method !== 'GET') {
       const input = JSON.parse(o.body).variables.input
       if (race) target='d'.repeat(40)
@@ -73,11 +99,22 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   const lost=await sign(); push=false; t.equal(await status(lost),403); push=true
   const moved=await sign(); source='c'.repeat(40); t.equal(await status(moved),409); source=details.sha
   const changed=await sign(); target='c'.repeat(40); t.equal(await status(changed),409); target=details.previous
+  t.equal(installs,0)
+  env.DEPLOY_APP_CLIENT_ID='login'
+  t.equal((await send('/challenge',details)).status,403)
+  env.DEPLOY_APP_CLIENT_ID='deploy'
+  env.DEPLOY_APP_PRIVATE_KEY='invalid'
+  t.equal(await status(await sign()),403)
+  env.DEPLOY_APP_PRIVATE_KEY=pem
+  for (failure of ['installation','exchange','empty']) t.equal(await status(await sign()),403)
+  failure=''
+  t.equal(tokens,0)
+  t.equal(writes.length,0)
   const rollback=await sign(5,{}, {...details,force:true}); race=true; t.equal(await status(rollback),409); race=false; target=details.previous
   t.equal(writes.length,0)
   const valid=await sign(); t.equal(await status(valid),200); t.equal(await status(valid),403)
   const production=await sign(5,{}, {...details,to:'deploy/production'}); t.equal(await status(production),200)
-  t.deepEqual(writes,['test','production'].map(name=>['/graphql','Bearer test-writer',{repositoryId:'repo7',refUpdates:[{name:'refs/heads/deploy/'+name,beforeOid:details.previous,afterOid:details.sha,force:false}]}]))
+  t.deepEqual(writes,['test','production'].map((name,i)=>['/graphql','Bearer temporary-'+(i+2),{repositoryId:'repo7',refUpdates:[{name:'refs/heads/deploy/'+name,beforeOid:details.previous,afterOid:details.sha,force:false}]}]))
 })
 
 test('a workflow says where a project can be deployed, and from which branch', function (t) {

@@ -72,12 +72,14 @@ The standalone page shows the repository, destination and full source SHA. A pas
 
 ### Before enabling deployment
 
-1. Restrict creation, updates, force pushes and deletion of deploy/* with a GitHub ruleset. Only a separate deployment writer should be allowed to bypass it. Exclude the browser app and ordinary users from bypass. Protect workflow edits and access to reruns separately. Verify the ordinary account cannot push a deployment ref directly. The Worker cannot enforce rules on GitHub itself.
-2. Give that writer a repository-scoped Contents write token, stored only in the commit Worker's DEPLOY_KEYS secret. Use a dedicated writer per repository. Never put the token in the browser, source, or logs. Missing configuration blocks deployment.
-3. On the standalone deployment page, choose Set up or replace a deployment passkey. Create a passkey and give only the displayed public record to the administrator. Verify the person, numeric GitHub ID and public record out of band, including for recovery. Replace the previous record only after that independent check. Signing in cannot change trusted keys. Keep an independent administrator recovery path.
-4. Set DEPLOY_KEYS to this JSON shape using actual numeric GitHub IDs, lower-case repository names, and only approved source mappings. Rotate the writer before its token expires.
+1. Create a separate GitHub App for deployments. Disable webhooks, grant only repository Contents read and write (plus automatic Metadata read), and install on selected repositories only. Keep the sign-in App separate.
+2. In the commit Worker's Settings → Variables and Secrets, set DEPLOY_APP_CLIENT_ID to the deployment App's Client ID. Generate a private key for that App and store the entire downloaded RSA PEM as the secret DEPLOY_APP_PRIVATE_KEY. Keep it out of source, chat and logs. The Worker finds the installation and requests a temporary token for just the verified repository after each passkey check.
+3. On the standalone deployment page, choose Set up or replace a deployment passkey. Verify the person's numeric GitHub ID and displayed public record through an independent channel before adding or replacing a key. Keep an independent administrator recovery path.
+4. Set the Worker secret DEPLOY_KEYS using numeric GitHub IDs, lower-case repository names and approved branch mappings. Remove the old writer field and revoke the old token once migrated. Missing App configuration blocks deployment.
 
-    {"owner/repo":{"repoId":123,"writer":"<server-only token>","sources":{"deploy/test":"test","deploy/production":"main"},"users":{"456":{"id":"<credential ID>","spki":"<P-256 public key>"}}}}
+    {"owner/repo":{"repoId":123,"sources":{"deploy/test":"test","deploy/production":"main"},"users":{"456":{"id":"<credential ID>","spki":"<P-256 public key>"}}}}
+
+5. Restrict creation, updates, force pushes and deletion of deploy/* in GitHub. Allow only the dedicated deployment App to bypass the ruleset. Protect workflow changes and reruns separately. Verify ordinary users cannot push deployment refs and confirm a test deployment with a passkey before enabling production.
 
 The existing Durable Object binding uses a separate deploy: namespace inaccessible through public relay URLs. It holds at most one pending challenge per user and no GitHub credentials. Only the standalone commit.gocoder.io page requests WebAuthn. After cancellation or branch movement, review again for a fresh prompt.
 

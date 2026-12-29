@@ -148,6 +148,27 @@ async function verifiedPasskey(key, proof, challenge) {
   return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'}, publicKey, rawSignature(decode64(proof.signature)), new Uint8Array([...auth, ...await digest(client)]))
 }
 
+// GitHub supplies PKCS#1 PEM. Web Crypto imports the same RSA key in a PKCS#8 envelope.
+async function deploymentToken(env, github, at, repoId) {
+  const pem = env.DEPLOY_APP_PRIVATE_KEY.trim()
+  const rsa = decode64(pem.replace(/-----(BEGIN|END) RSA PRIVATE KEY-----|\s/g, ''))
+  const wrap = (tag, bytes) => [tag, 0x82, bytes.length >> 8, bytes.length & 255, ...bytes]
+  const pkcs8 = wrap(48, [2,1,0, ...decode64('MA0GCSqGSIb3DQEBAQUA'), ...wrap(4, rsa)])
+  const alg = 'RSASSA-PKCS1-v1_5'
+  const key = await crypto.subtle.importKey('pkcs8', new Uint8Array(pkcs8), {name:alg,hash:'SHA-256'}, false, ['sign'])
+  const now = Math.floor(Date.now()/1000)
+  const part = value => encode64(utf8(JSON.stringify(value)))
+  const data = part({alg:'RS256',typ:'JWT'}) + '.' + part({iss:env.DEPLOY_APP_CLIENT_ID,iat:now-60,exp:now+300})
+  const jwt = 'Bearer ' + data + '.' + encode64(new Uint8Array(await crypto.subtle.sign(alg, key, utf8(data))))
+  const {id} = await github(at + '/installation', 'GET', undefined, jwt)
+  if (!Number.isSafeInteger(id) || id <= 0) throw Error()
+  const {token} = await github('/app/installations/' + id + '/access_tokens', 'POST', {
+    repository_ids:[repoId], permissions:{contents:'write'}
+  }, jwt)
+  if (typeof token !== 'string' || !token.trim()) throw Error()
+  return 'Bearer ' + token
+}
+
 async function deployRequest(request, env, url) {
   const deny = (error = 'Could not verify deployment. Please try again.') => answer({error},403)
   if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin || !request.headers.get('Authorization')?.startsWith('Bearer ')) return deny()
@@ -170,7 +191,8 @@ async function deployRequest(request, env, url) {
     const user = await github('/user')
     const config = JSON.parse(env.DEPLOY_KEYS || '{}')[repo.toLowerCase()]
     const key = config?.users?.[user.id]
-    if (!key?.id || !key.spki || !config.writer || config.sources?.[to] !== from) return deny('Ask the administrator to enable this deployment and register your passkey.')
+    if (!env.DEPLOY_APP_CLIENT_ID || env.DEPLOY_APP_CLIENT_ID === env.GITHUB_CLIENT_ID || !env.DEPLOY_APP_PRIVATE_KEY) return deny('Ask the administrator to configure a separate deployment App.')
+    if (!key?.id || !key.spki || config.sources?.[to] !== from) return deny('Ask the administrator to enable this deployment and register your passkey.')
     const binding = JSON.stringify([user.id, repo, from, to, sha, previous, force, key.id, key.spki])
     const store = env.RELAY.get(env.RELAY.idFromName('deploy:' + user.id))
     const once = async data => (await store.fetch('https://internal/deploy', {method:'POST',body:JSON.stringify(data)})).json()
@@ -189,7 +211,8 @@ async function deployRequest(request, env, url) {
       return answer({challenge,id:key.id},200)
     }
     if (saved.until <= Date.now()) return deny()
-    const writer = 'Bearer ' + config.writer
+    const writer = await deploymentToken(env, github, at, repository.id)
+    if (saved.until <= Date.now()) return deny()
     // GitHub checks the expected head atomically, even on a rollback or first deploy.
     const ref = {name:'refs/heads/' + to, beforeOid:previous || '0'.repeat(40), afterOid:sha, force}
     const result = await github('/graphql','POST',{
