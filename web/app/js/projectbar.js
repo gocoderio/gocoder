@@ -311,18 +311,105 @@ async function resolveCheckout(remote, request = fetch) {
   const ref = response.ok && (await response.json()).default_branch
   return {host,repo,ref:ref || ''}
 }
-async function chooseCheckout(name, remote, request = fetch) {
+// Runnable library demos recovered from 8b6bb84. Remote projects use the normal trust flow.
+const projectExamples = {
+  tour: { text: 'Take the Go tour', module: 'github.com/gocoderio/tour' },
+  uuid: { text: 'Generate a unique ID', module: 'github.com/google/uuid', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/google/uuid"
+)
+
+func main() {
+	fmt.Println(uuid.NewString())
+}
+` },
+  decimal: { text: 'Add prices without rounding errors', module: 'github.com/shopspring/decimal', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/shopspring/decimal"
+)
+
+func main() {
+	a, _ := decimal.NewFromString("0.1")
+	b, _ := decimal.NewFromString("0.2")
+	fmt.Println("decimal:", a.Add(b).String())
+
+	x, y := 0.1, 0.2
+	fmt.Println("float64:", x+y)
+}
+` },
+  treeprint: { text: 'Print a tree of files', module: 'github.com/xlab/treeprint', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/xlab/treeprint"
+)
+
+func main() {
+	tree := treeprint.New()
+	src := tree.AddBranch("src")
+	src.AddNode("main.go")
+	src.AddNode("go.mod")
+	tree.AddNode("README.md")
+	fmt.Println(tree.String())
+}
+` },
+  wordwrap: { text: 'Wrap long lines of text', module: 'github.com/mitchellh/go-wordwrap', code:
+`package main
+
+import (
+	"fmt"
+
+	"github.com/mitchellh/go-wordwrap"
+)
+
+func main() {
+	text := "The quick brown fox jumps over the lazy dog"
+	fmt.Println(wordwrap.WrapString(text, 16))
+}
+` },
+  mine: { text: 'Mine a toy Bitcoin block', module: 'github.com/gocoderio/mine' },
+  hello: { text: 'Run a program from GitHub', module: 'github.com/dougwatson/hello' },
+  ytd: { text: 'Download a YouTube video', module: 'github.com/dougwatson/ytd' },
+  self: { text: 'Build GoCoder in GoCoder', module: 'github.com/gocoderio/gocoder' }
+}
+function addProjectExamples(pick) {
+  const group = document.createElement('optgroup')
+  group.label = 'Examples'
+  for (const [id, item] of Object.entries(projectExamples)) {
+    const option = new Option(item.text, 'example:' + id)
+    option.title = item.module
+    group.append(option)
+  }
+  pick.insertBefore(group, pick.children[1] || null)
+}
+function selectExample(id, choose = chooseCheckout) {
+  const item = projectExamples[id]
+  if (!item || checkout.locked || selectingProject) return
+  if (!item.code && id !== 'self') return choose('', repositoryAddress(item.module))
+  return choose(id === 'self' ? 'gocoder' : id, null, fetch, item)
+}
+async function chooseCheckout(name, remote, request = fetch, example = null) {
   if (checkout.locked || selectingProject) return
   selectingProject = true
   const pick = document.querySelector('#activeProject'), field = document.querySelector('#repoSearch')
   const hash = location.hash
   try {
-    const state = remote ? await resolveCheckout(remote,request) : checkoutIdentity(name)
+    const state = example ? {name} : remote ? await resolveCheckout(remote,request) : checkoutIdentity(name)
     if (location.hash !== hash) return
     const label = state.repo ? state.host + '/' + state.repo + (state.ref ? ' · ' + state.ref : '') : name
     const dialog = document.createElement('dialog')
     dialog.innerHTML = '<form method="dialog"><h2>Do you trust this project?</h2><strong></strong><p>Use this project for this session. Start a new chat to switch projects.</p><button autofocus>Cancel</button> <button value="open">Trust and open</button></form>'
-    dialog.querySelector('strong').textContent = label
+    dialog.querySelector('strong').textContent = example ? example.text + ' · ' + example.module : label
     if (remote) {
       field.value = state.host + '/' + state.repo
       if (!state.ref) dialog.querySelector('button').insertAdjacentHTML('beforebegin','<label>Branch <input name="branch" placeholder="Enter the exact branch" required></label><br>')
@@ -350,6 +437,16 @@ async function chooseCheckout(name, remote, request = fetch) {
       if (location.hash !== hash) return
       const actual = checkoutIdentity(name)
       if (actual.ref !== state.ref || actual.host !== state.host || actual.repo.toLowerCase() !== state.repo.toLowerCase()) throw new Error('Repository changed')
+    } else if (example) {
+      if (checkout.locked) return
+      if (example === projectExamples.self) await openSelf(false)
+      else {
+        name += '-' + crypto.randomUUID().slice(0,8)
+        if (easyfs.exists('/' + projectFolder(name))) throw new Error('Project exists')
+        writeProject(makeProject(name), {'main.go': example.code})
+        fileStore.changed()
+      }
+      if (location.hash !== hash || checkout.locked) return
     } else if (JSON.stringify(checkoutIdentity(name)) !== JSON.stringify(state)) throw new Error('Checkout changed')
     checkout.bind(name)
     const dir = PROJECTS + '/' + name
@@ -357,7 +454,7 @@ async function chooseCheckout(name, remote, request = fetch) {
     const web = remote && !has('go.mod') && !has('main.go')
     const script = web && ['index.js','main.js','app.js','index.mjs','main.mjs'].find(has)
     if (script && !has('index.html')) writeProject(dir, {'index.html':'<!doctype html><body><script type="module" src="./' + script + '"></script>'})
-    showCheckout(name, web && has('index.html') ? dir + '/index.html' : '')
+    showCheckout(name, example && has('main.go') ? dir + '/main.go' : web && has('index.html') ? dir + '/index.html' : '')
     if (web && has('index.html')) await webPage.run(dir)
   } catch (err) { field.setCustomValidity(err.message); field.reportValidity() }
   finally {
@@ -453,11 +550,15 @@ const projectBar = (function () {
     function populate() {
       const names = easyfs.exists('/' + PROJECTS) ? easyfs.readdir('/' + PROJECTS).map(e => e.name || e).filter(n => goIsdir(PROJECTS + '/' + n)).sort() : []
       pick.replaceChildren(new Option('Select project', ''), ...names.map(name => new Option(name, name)))
+      addProjectExamples(pick)
       pick.value = active
     }
     pick.addEventListener('focus', populate)
     pick.addEventListener('pointerdown', function () { if (document.activeElement === pick) populate() })
-    pick.onchange = () => { if (pick.value) chooseCheckout(pick.value) }
+    pick.onchange = () => {
+      if (pick.value.startsWith('example:')) return selectExample(pick.value.slice(8))
+      if (pick.value) chooseCheckout(pick.value)
+    }
     const field = document.querySelector('#repoSearch')
     field.oninput = () => field.setCustomValidity('')
     field.onkeydown = async event => {

@@ -319,38 +319,63 @@ func TestStopRun(t *testing.T) {
 	}
 }
 
-// TestTourAnswers runs every tour lesson whose answer is already in its main.go and
-// checks the output against the lesson's .answer pattern, as the page does.
+// TestTourAnswers exercises the shipped programs, including unfinished exercises.
 func TestTourAnswers(t *testing.T) {
-	// Lessons that are meant to fail until the learner changes the program, and the
-	// one whose output depends on the platform ("Go runs on js").
-	unsolved := map[string]bool{
-		"_02_basics/_03_exported-names":                    true,
-		"_03_flowcontrol/_08_exercise-loops-and-functions": true,
-		"_03_flowcontrol/_09_switch":                       true,
-		"_04_moretypes/_23_exercise-maps":                  true,
-		"_04_moretypes/_26_exercise-fibonacci-closure":     true,
-		"_05_methods/_09_interfaces":                       true,
-		"_05_methods/_18_exercise-stringer":                true,
-		"_05_methods/_20_exercise-errors":                  true,
-		"_05_methods/_22_exercise-reader":                  true,
-		"_05_methods/_23_exercise-rot-reader":              true,
-	}
 	const tour = "home/src/github.com/gocoderio/tour/"
-	answers, err := filepath.Glob(tour + "*/*/.answer")
-	if err != nil || len(answers) < 50 {
-		t.Fatalf("found %d lessons with an answer (err=%v)", len(answers), err)
+	programs, err := filepath.Glob(tour + "*/*/main.go")
+	if err != nil || len(programs) < 106 {
+		t.Fatalf("found %d Tour programs, expected at least 106: %v", len(programs), err)
 	}
-	for _, answer := range answers {
-		dir := filepath.Dir(answer)
-		lesson := strings.TrimPrefix(dir, tour)
-		if unsolved[lesson] {
-			continue
-		}
-		t.Run(lesson, func(t *testing.T) {
-			pattern, err := os.ReadFile(answer)
-			if err != nil {
-				t.Fatal(err)
+	programs = append(programs, tour+"main.go")
+	compileErrors := map[string]string{
+		"_02_basics/_03_exported-names": "undefined: math.pi",
+		"_03_flowcontrol/_08_exercise-loops-and-functions": "missing return",
+		"_04_moretypes/_18_exercise-slices": "missing return",
+		"_04_moretypes/_26_exercise-fibonacci-closure": "missing return",
+		"_05_methods/_09_interfaces": "cannot use v",
+		"_05_methods/_22_exercise-reader": "cannot use MyReader",
+		"_05_methods/_23_exercise-rot-reader": "cannot use",
+		"_05_methods/_25_exercise-images": "cannot use m",
+	}
+	expected := map[string]string{
+		"main.go": "(?s)^Inception.*Level 3: Hello from inside Level 3",
+		"_03_flowcontrol/_09_switch": "^Go runs on [a-z0-9]+ !!!",
+		"_04_moretypes/_23_exercise-maps": "^FAIL\n f",
+		"_05_methods/_18_exercise-stringer": "^loopback: \\[127 0 0 1\\]\ngoogleDNS: \\[8 8 8 8\\]",
+		"_05_methods/_20_exercise-errors": "^0 <nil>\n0 <nil>\n$",
+		"_07_concurrency/_07_exercise-equivalent-binary-trees": "^$",
+		"_08_solutions/binarytrees": "(?s)^tree.New.*PASSED\n.*PASSED",
+		"_08_solutions/binarytrees_quit": "(?s)^tree.New.*PASSED\n.*PASSED",
+		"_08_solutions/errors": "^1\\.414.*\n0 Sqrt: negative number -2",
+		"_08_solutions/fib": "^0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n$",
+		"_08_solutions/http": "^I'm a frayed knot.Hello: Gophers!$",
+		"_08_solutions/image": "^IMAGE:iVBOR",
+		"_08_solutions/loops": "^1\\.414.* 1\\.414.* 0\n$",
+		"_08_solutions/maps": "^PASS\n",
+		"_08_solutions/readers": "^OK!",
+		"_08_solutions/rot13": "^You cracked the code!",
+		"_08_solutions/slices": "^IMAGE:iVBOR",
+		"_08_solutions/stringers": "^loopback: 127.0.0.1\ngoogleDNS: 8.8.8.8",
+		"_08_solutions/webcrawler": "^Found: https://golang.org/",
+	}
+	for _, source := range programs {
+		dir := filepath.Dir(source)
+		lesson := strings.TrimSuffix(strings.TrimPrefix(source, tour), "/main.go")
+		if !t.Run(lesson, func(t *testing.T) {
+			pattern, special := expected[lesson]
+			if !special && compileErrors[lesson] == "" {
+				answer, err := os.ReadFile(filepath.Join(dir, ".answer"))
+				if err != nil { t.Fatal(err) }
+				pattern = string(answer)
+			}
+			if lesson == "_08_solutions/http" {
+				// Exercise both lesson handlers without binding a port in the browser.
+				b, err := os.ReadFile(source)
+				if err != nil { t.Fatal(err) }
+				dir = "home/src/tour-http-test"
+				defer os.RemoveAll(dir)
+				code := strings.Replace(string(b), "func main()", "func serve()", 1)
+				writeFiles(t, map[string]string{"tour-http-test/main.go": code + "\ntype response struct{ http.ResponseWriter }\nfunc (response) Write(p []byte) (int,error) { return fmt.Print(string(p)) }\nfunc main(){ String(\"I'm a frayed knot.\").ServeHTTP(response{},nil); (&Struct{\"Hello\",\":\",\"Gophers!\"}).ServeHTTP(response{},nil) }"})
 			}
 			timeout := runTimeout
 			if lesson == "_03_flowcontrol/_04_forever" {
@@ -361,10 +386,26 @@ func TestTourAnswers(t *testing.T) {
 			if timeout != runTimeout && !strings.Contains(errs, "stopped after 100ms") {
 				t.Fatalf("expected the endless lesson to time out, got %q", errs)
 			}
-			if !regexp.MustCompile(string(pattern)).MatchString(out) {
-				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", answer, out, errs, pattern)
+			if want := compileErrors[lesson]; want != "" {
+				if !strings.Contains(errs, "compile error") || !strings.Contains(errs, want) { t.Fatalf("expected %s, got %q", want, errs) }
+				return
 			}
-		})
+			switch lesson {
+			case "_05_methods/_13_nil-interface-values":
+				if !strings.Contains(errs, "panic: runtime error: invalid memory address or nil pointer dereference") { t.Fatal("expected nil pointer panic", errs) }
+			case "_05_methods/_15_type-assertions":
+				if !strings.Contains(errs, "panic: interface conversion: interface {} is string, not float64") { t.Fatal("expected type assertion panic", errs) }
+			default:
+				if timeout == runTimeout && errs != "" { t.Fatal(errs) }
+			}
+			// The exercise prints two map entries in unspecified order.
+			if lesson == "_05_methods/_18_exercise-stringer" && out == "googleDNS: [8 8 8 8]\nloopback: [127 0 0 1]\n" {
+				out = "loopback: [127 0 0 1]\ngoogleDNS: [8 8 8 8]\n"
+			}
+			if !regexp.MustCompile(pattern).MatchString(out) {
+				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", lesson, out, errs, pattern)
+			}
+		}) { t.Errorf("Tour lesson failed: %s", lesson) }
 	}
 }
 

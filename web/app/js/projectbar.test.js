@@ -1,5 +1,62 @@
 // Tests of web/app/js/projectbar.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('Examples offers every demo and routes each selection through checkout', async function(t) {
+  const pick = document.querySelector('#activeProject')
+  pick.dispatchEvent(new Event('focus'))
+  const options = Array.from(pick.querySelectorAll('optgroup[label="Examples"] option'))
+  const repos = ['gocoderio/tour','google/uuid','shopspring/decimal','xlab/treeprint','mitchellh/go-wordwrap','gocoderio/mine','dougwatson/hello','dougwatson/ytd','gocoderio/gocoder']
+  t.deepEqual(options.map(o=>o.title), repos.map(r=>'github.com/'+r))
+  const expected = {
+    uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    decimal: /^decimal: 0\.3\nfloat64: 0\.30000000000000004$/,
+    treeprint: /src[\s\S]+main\.go[\s\S]+go\.mod[\s\S]+README\.md/,
+    wordwrap: /^The quick brown\nfox jumps over\nthe lazy dog$/
+  }
+  for (const option of options) {
+    const id = option.value.slice(8), item = projectExamples[id]
+    t.equal(option.text, item.text)
+    let calls = 0
+    await selectExample(id, async (name, remote, request, demo)=>{
+      calls++
+      if (expected[id]) {
+        t.equal(name,id)
+        t.ok(demo.code.includes('"'+option.title+'"'))
+        const result = await gocoder.run(demo.code)
+        t.ok(result.ok && expected[id].test(result.stdout.trim()), id + ': ' + (result.error?.message || result.stdout))
+      } else if (id === 'self') {
+        t.equal(name,'gocoder')
+        t.ok(demo === projectExamples.self)
+      } else t.deepEqual(remote,{host:'github.com',repo:option.title.slice(11)})
+    })
+    t.equal(calls,1)
+  }
+})
+
+test('Example trust cancellation, fresh demo files and non-destructive GoCoder reopen', async function(t) {
+  const bound = [], opened = [], fresh = []
+  t.stub(checkout, 'bind', name => bound.push(name))
+  t.stub(window, 'showCheckout', (name, path) => opened.push([name,path]))
+  t.stub(window, 'openSelf', async reset => fresh.push(reset))
+  let answer = ''
+  t.stub(HTMLDialogElement.prototype, 'showModal', function() { this.returnValue = answer; this.onclose() })
+  const before = easyfs.exists('/' + projectFolder('uuid'))
+  await selectExample('uuid')
+  t.equal(bound.length,0)
+  t.equal(opened.length,0)
+  answer = 'open'
+  await selectExample('uuid')
+  const name = bound[0]
+  t.match(name, /^uuid-[0-9a-f]{8}$/)
+  t.after(() => gocoder.projects.remove(name))
+  const path = projectFolder(name) + '/main.go'
+  t.deepEqual(opened, [[name,path]])
+  t.equal(easyfs.readTextFile('/'+path), projectExamples.uuid.code)
+  t.equal(easyfs.exists('/' + projectFolder('uuid')),before)
+  await selectExample('self')
+  t.deepEqual(fresh,[false])
+  t.deepEqual(bound,[name,'gocoder'])
+})
+
 test('a simulated selection stays in this test', function (t) {
   projectBar.selectPath(PROJECTS + '/fixture-only')
   t.equal(projectBar.active(), 'fixture-only')
