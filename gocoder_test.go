@@ -355,7 +355,7 @@ func TestTourAnswers(t *testing.T) {
 		"_08_solutions/readers": "^OK!",
 		"_08_solutions/rot13": "^You cracked the code!",
 		"_08_solutions/slices": "^IMAGE:iVBOR",
-		"_08_solutions/stringers": "^loopback: 127.0.0.1\ngoogleDNS: 8.8.8.8",
+		"_08_solutions/stringers": "^" + regexp.QuoteMeta("loopback: 127.0.0.1\ngoogleDNS: 8.8.8.8\n") + "$",
 		"_08_solutions/webcrawler": "^Found: https://golang.org/",
 	}
 	for _, source := range programs {
@@ -401,6 +401,9 @@ func TestTourAnswers(t *testing.T) {
 			// The exercise prints two map entries in unspecified order.
 			if lesson == "_05_methods/_18_exercise-stringer" && out == "googleDNS: [8 8 8 8]\nloopback: [127 0 0 1]\n" {
 				out = "loopback: [127 0 0 1]\ngoogleDNS: [8 8 8 8]\n"
+			}
+			if lesson == "_08_solutions/stringers" && out == "googleDNS: 8.8.8.8\nloopback: 127.0.0.1\n" {
+				out = "loopback: 127.0.0.1\ngoogleDNS: 8.8.8.8\n"
 			}
 			if !regexp.MustCompile(pattern).MatchString(out) {
 				t.Errorf("output does not match %s\n out=%q\nerrs=%q\nwant=%q", lesson, out, errs, pattern)

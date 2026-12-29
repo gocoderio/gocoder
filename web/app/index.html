@@ -1581,12 +1581,26 @@ function runTests() {
 // goRunner runs the program in a folder, fileName, for the person.
 async function goRunner(fileName,buttonName) {
   localNetwork.running(fileName)
-  const timeout = runTimeout
+  const options = buttonName !== 'test' && checkout.locked && trimSlashes(fileName) === projectFolder(checkout.name)
+    ? exampleRunOptions(checkoutIdentity(checkout.name), document.querySelector('#argString').value, runTimeout)
+    : {timeout: runTimeout}
+  const timeout = options.timeout
   document.querySelector('#output').innerHTML = '' //clear old results
   document.querySelector('#status').innerHTML = ''
   debugLog("goRunner(",fileName,buttonName,")")  
     try {
         argString=document.querySelector('#argString').value
+        if (options.needsVideo) {
+          const form = videoPrompt(() => JSON.stringify([outputTurn, currentPath,
+            document.querySelector('#fileName').title, checkout.locked && checkoutIdentity(checkout.name)]), video => {
+            const args = document.querySelector('#argString'), previous = args.value
+            args.value = video
+            try { runner(buttonName) } finally { args.value = previous }
+          })
+          document.querySelector('#output').replaceChildren(form)
+          form.querySelector('input').focus()
+          return
+        }
         debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
         const response = await runProgram(fileName,buttonName, argString, timeout, true, document.querySelector('#stdinText').value)
         debugLog("javascript->go goRunner response=",response)

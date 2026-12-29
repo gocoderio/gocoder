@@ -21,6 +21,23 @@ test('GitHub backlog filters pull requests and closed issues', async function (t
   t.ok(data.more)
 })
 
+test('sync reconciles matching native tests without importing or replacing others', async t => {
+  const text = '//go:build !wasm\n\npackage main\n'
+  const sha = await blobSha(new TextEncoder().encode(text))
+  const paths = ['same_test.go', 'edited_test.go', 'missing_test.go']
+  const prior = localStorage.getItem('gocoder.selfCommit')
+  t.after(() => prior === null ? localStorage.removeItem('gocoder.selfCommit') : localStorage.setItem('gocoder.selfCommit', prior))
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfBase', async () => ({'same_test.go':'old','edited_test.go':'original'}))
+  t.stub(window, 'selfFiles', () => ({'same_test.go':text,'edited_test.go':'local'}))
+  t.stub(window, 'newSelfFiles', async () => ({added:[],tests:paths.map(path=>({path,sha}))}))
+  t.stub(window, 'github', async () => ({commit:'fixture', skipped:[], shas:Object.fromEntries(paths.map(p=>[p,sha])), files:Object.fromEntries(paths.map(p=>[p,{text}]))}))
+  t.stub(window, 'putSelf', (write, remove) => { t.deepEqual(write,{}); t.deepEqual(remove,[]) })
+  t.stub(window, 'keepSelfBase', async base => t.deepEqual(base,{'same_test.go':text,'edited_test.go':'original'}))
+  await syncSelfFiles()
+})
+
 test('sync after a lost reply reconciles deletion and preserves later edits', async function (t) {
   let diverged = false
   let base = { old: 'deleted', a: 'initial', reverted: 'initial' }

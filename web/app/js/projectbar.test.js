@@ -4,9 +4,10 @@ test('Examples offers every demo and routes each selection through checkout', as
   const pick = document.querySelector('#activeProject')
   pick.dispatchEvent(new Event('focus'))
   const options = Array.from(pick.querySelectorAll('optgroup[label="Examples"] option'))
-  const repos = ['gocoderio/tour','google/uuid','shopspring/decimal','xlab/treeprint','mitchellh/go-wordwrap','gocoderio/mine','dougwatson/hello','dougwatson/ytd','gocoderio/gocoder']
-  t.deepEqual(options.map(o=>o.title), repos.map(r=>'github.com/'+r))
+  const repos = ['gocoderio/tour','google/uuid','shopspring/decimal','xlab/treeprint','mitchellh/go-wordwrap','gocoderio/mine','Go standard library','dougwatson/ytd','gocoderio/gocoder']
+  t.deepEqual(options.map(o=>o.title), repos.map(r=>r.includes('/') ? 'github.com/'+r : r))
   const expected = {
+    hello: /^Hello, World!$/,
     uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     decimal: /^decimal: 0\.3\nfloat64: 0\.30000000000000004$/,
     treeprint: /src[\s\S]+main\.go[\s\S]+go\.mod[\s\S]+README\.md/,
@@ -20,7 +21,7 @@ test('Examples offers every demo and routes each selection through checkout', as
       calls++
       if (expected[id]) {
         t.equal(name,id)
-        t.ok(demo.code.includes('"'+option.title+'"'))
+        if (id !== 'hello') t.ok(demo.code.includes('"'+option.title+'"'))
         const result = await gocoder.run(demo.code)
         t.ok(result.ok && expected[id].test(result.stdout.trim()), id + ': ' + (result.error?.message || result.stdout))
       } else if (id === 'self') {
@@ -30,6 +31,37 @@ test('Examples offers every demo and routes each selection through checkout', as
     })
     t.equal(calls,1)
   }
+})
+
+test('YouTube prompt validates input and drops stale submissions without network access', t => {
+  const calls = []
+  let state = 'original'
+  const form = videoPrompt(() => state, video => calls.push(video))
+  const input = form.querySelector('input')
+  function submit(value) {
+    input.value = value
+    input.dispatchEvent(new Event('input'))
+    form.dispatchEvent(new Event('submit', {cancelable:true}))
+  }
+  submit('https://example.org/wrong')
+  t.equal(calls.length, 0)
+  t.ok(!input.validity.valid)
+  submit(' abcdefghijk ')
+  submit('https://youtu.be/abcdefghijk')
+  t.equal(calls.join(','), 'abcdefghijk,https://youtu.be/abcdefghijk')
+  state = 'changed'
+  submit('abcdefghijk')
+  t.equal(calls.length, 2)
+})
+
+test('Example settings only affect Mine and YTD on GitHub', t => {
+  const opts = (repo, args = '', timeout = DEFAULT_TIMEOUT, host = 'github.com') => exampleRunOptions({host, repo}, args, timeout)
+  t.equal(opts('gocoderio/mine').timeout, 120000)
+  t.equal(opts('gocoderio/mine', '', 30000).timeout, 30000)
+  t.equal(opts('gocoderio/mine', '', DEFAULT_TIMEOUT, 'gitlab.com').timeout, DEFAULT_TIMEOUT)
+  t.ok(opts('dougwatson/ytd').needsVideo)
+  t.ok(!opts('dougwatson/ytd', 'abcdefghijk').needsVideo)
+  t.ok(!opts('other/ytd').needsVideo)
 })
 
 test('Example trust cancellation, fresh demo files and non-destructive GoCoder reopen', async function(t) {

@@ -976,7 +976,8 @@ async function syncSelfFiles(request) {
     if (typeof text === 'string' ? await blobSha(new TextEncoder().encode(text)) !== sha : have[path] !== sha || got.shas[path] !== sha) {
       throw new ApiError('github', 'Incomplete Go test download: ' + path, 'Sync again.')
     }
-    if (typeof text === 'string' && !isBrowserGo(text)) delete got.files[path]
+    // An already-present native test can match GitHub despite a stale baseline.
+    if (typeof text === 'string' && !isBrowserGo(text) && files[path] !== text) delete got.files[path]
   }
   const fromGitHub = performance.now() - began
   for (const [name, content] of Object.entries(got.files)) {

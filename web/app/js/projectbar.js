@@ -378,7 +378,14 @@ func main() {
 }
 ` },
   mine: { text: 'Mine a toy Bitcoin block', module: 'github.com/gocoderio/mine' },
-  hello: { text: 'Run a program from GitHub', module: 'github.com/dougwatson/hello' },
+  hello: { text: 'Hello, World!', module: 'Go standard library', code: `package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("Hello, World!")
+}
+` },
   ytd: { text: 'Download a YouTube video', module: 'github.com/dougwatson/ytd' },
   self: { text: 'Build GoCoder in GoCoder', module: 'github.com/gocoderio/gocoder' }
 }
@@ -391,6 +398,33 @@ function addProjectExamples(pick) {
     group.append(option)
   }
   pick.insertBefore(group, pick.children[1] || null)
+}
+function videoPrompt(state, launch) {
+  const original = state()
+  const form = document.createElement('form')
+  form.innerHTML = '<label>YouTube URL or video ID <input required></label> <button>Run</button>'
+  const input = form.querySelector('input')
+  form.onsubmit = event => {
+    event.preventDefault()
+    if (original !== state()) return
+    const video = input.value.trim()
+    if (!/^(?:[\w-]{11}|https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\/[^\s"']+)$/.test(video)) {
+      input.setCustomValidity('Enter a YouTube link or an 11-character video ID.')
+      input.reportValidity()
+      return
+    }
+    launch(video)
+  }
+  input.oninput = () => input.setCustomValidity('')
+  return form
+}
+
+function exampleRunOptions(state, args, timeout) {
+  const repo = state.host === 'github.com' && state.repo
+  return {
+    timeout: repo === 'gocoderio/mine' && timeout === DEFAULT_TIMEOUT ? 120000 : timeout,
+    needsVideo: repo === 'dougwatson/ytd' && !args.trim()
+  }
 }
 function selectExample(id, choose = chooseCheckout) {
   const item = projectExamples[id]
