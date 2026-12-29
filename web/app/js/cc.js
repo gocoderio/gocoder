@@ -10,14 +10,25 @@ const CC_CLANG = {
   size: '27 MB',
 }
 
+// Headers that stand before those of the C library, with what it leaves out here. fcntl.h: locks on files. A program
+// has its own copy of the files, so nobody else can hold one, and it always gets it.
+const CC_HEADERS = {
+  'fcntl.h': '#include_next <fcntl.h>\n#ifndef F_SETLK\n#include <stdarg.h>\n#define F_RDLCK 0\n#define F_WRLCK 1\n#define F_UNLCK 2\n#define F_GETLK 5\n#define F_SETLK 6\n#define F_SETLKW 7\n' +
+    'static __inline__ int gocoder_fcntl(int fd, int cmd, ...) {\n  va_list more;\n  int result;\n  va_start(more, cmd);\n' +
+    '  if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {\n    struct flock *lock = va_arg(more, struct flock *);\n    result = fcntl(fd, F_GETFL) < 0 ? -1 : 0;\n    if (cmd == F_GETLK && result == 0) lock->l_type = F_UNLCK;\n' +
+    '  } else if (cmd == F_SETFD || cmd == F_SETFL) {\n    result = fcntl(fd, cmd, va_arg(more, int));\n  } else {\n    result = fcntl(fd, cmd);\n  }\n  va_end(more);\n  return result;\n}\n#define fcntl gocoder_fcntl\n#endif\n',
+}
+
 const ccode = (function () {
   const SOURCE = /\.(c|cc|cpp|cxx)$/
   const CODE = /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/
   const LEFT_OUT = /(^|\/)(\.git|\.gocoder|node_modules|CMakeFiles)\//
   // What a program does not get, as it can read all that it is given: files that hold keys.
   const KEYS = /\.(pem|key|p12|pfx|jks|keystore)$|(^|\/)(id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.netrc|\.pgpass|\.git-credentials|credentials(\.json)?|service-account[^/]*\.json)$/i
-  const FLAGS = { c: ['-std=gnu17'], cpp: ['-std=gnu++17', '-fno-exceptions'],
-    both: ['-O1', '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_MMAN'] }
+  const HEADERS = '.gocoder/cc' // a project has no files of its own there
+  // A K&R function, int f(a) int a; { }, is still C17: a warning for each would hide the others.
+  const FLAGS = { c: ['-std=gnu17', '-Wno-deprecated-non-prototype'], cpp: ['-std=gnu++17', '-fno-exceptions'],
+    both: ['-O1', '-isystem', HEADERS, '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_MMAN'] }
   // The stack is 8 MB, as on a desktop, and stands first, so that a program that uses more stops instead of writing
   // over its own data. A program gets at most 512 MB.
   const LINK = ['-lwasi-emulated-signal', '-lwasi-emulated-process-clocks', '-lwasi-emulated-getpid', '-lwasi-emulated-mman',
@@ -233,6 +244,13 @@ const ccode = (function () {
       { details: { targets: list.map(shown) } })
   }
 
+  // withHeaders adds CC_HEADERS, for the compiler only: the program does not see them.
+  function withHeaders(files) {
+    const all = Object.assign({}, files)
+    Object.keys(CC_HEADERS).forEach(function (name) { all[HEADERS + '/' + name] = CC_HEADERS[name] })
+    return all
+  }
+
   // homeOf gives the folder that a program runs in: that of its file, as with a terminal there. One in src or tests
   // runs at the top of the project, as with make, unless there are files for it to read beside it.
   function homeOf(name, names) {
@@ -387,7 +405,7 @@ const ccode = (function () {
       const own = target.sources
       try {
         for (let round = 0; ; round++) {
-        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: files, link: LINK, units: target.sources.map(function (name) {
+        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: LINK, units: target.sources.map(function (name) {
           const cpp = !name.endsWith('.c')
           return { file: name, cpp: cpp, flags: FLAGS[cpp ? 'cpp' : 'c'].concat(FLAGS.both, folders) }
         }) } }, [], progress)])

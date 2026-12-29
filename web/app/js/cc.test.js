@@ -228,6 +228,22 @@ test('a program can save over the same file any number of times', async function
   t.equal((await ccRun(project, { timeout: 20000 })).stdout, '6000\n')
 })
 
+test('a program gets its locks on files, and fcntl does the rest as before', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#define _POSIX_C_SOURCE 200112L\n#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\nint main(void) {\n  struct flock lock;\n  int fd = open("x.log", O_RDWR | O_CREAT, 0666);\n  memset(&lock, 0, sizeof lock);\n  lock.l_type = F_WRLCK;\n  lock.l_whence = SEEK_SET;\n  printf("%d ", fcntl(fd, F_SETLK, &lock));\n  printf("%d ", fcntl(fd, F_GETLK, &lock) == 0 && lock.l_type == F_UNLCK);\n  printf("%d ", fcntl(fd, F_SETFL, O_APPEND) == 0 && (fcntl(fd, F_GETFL) & O_APPEND) != 0);\n  printf("%d\\n", fcntl(99, F_SETLK, &lock) == -1 && errno == EBADF);\n}\n', 'same.cpp': '#include <fcntl.h>\n#include <cstdio>\nint main() { struct flock l{}; l.l_type = F_RDLCK; std::printf("%d\\n", fcntl(0, F_SETLKW, &l)); }\n', 'list.c': '#include <dirent.h>\n#include <stdio.h>\nint main(void) { DIR *d = opendir(".gocoder"); puts(d ? "seen" : "not there"); }\n' })
+  const got = await ccRun(project, { target: 'main.c' })
+  t.deepEqual([got.error, got.stdout, got.log], [null, '0 1 1 1\n', ''])
+  t.equal((await ccRun(project, { target: 'same.cpp' })).stdout, '0\n')
+  t.equal((await ccRun(project, { target: 'list.c' })).stdout, 'not there\n')
+})
+
+test('K&R functions give no warnings, and other mistakes do', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint add();\nint add(a, b)\nint a, b;\n{\n  return a + b;\n}\nint main(argc, argv)\nint argc;\nchar *argv[];\n{\n  printf("%d\\n", add(argc, 2));\n  return 0;\n}\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error, got.stdout, got.diagnostics], [null, '3\n', []])
+  const wrong = await ccRun(project, { edits: [{ file: 'main.c', old: '"%d\\n", add(argc, 2)', new: '"%s\\n", add(argc, 2)' }], timeout: 500 })
+  t.ok(wrong.diagnostics.some(function (d) { return d.severity === 'warning' && d.line === 12 }))
+})
+
 test('a command line is split as in a terminal', function (t) {
   t.deepEqual(ccode.parts.argsOf('a "b c" \'d "e\' f\\ g --x="y z" ""'), ['a', 'b c', 'd "e', 'f g', '--x=y z', ''])
 })
