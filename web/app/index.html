@@ -1026,6 +1026,7 @@ const contributionMode = (() => {
 <script charset="utf-8" src="js/savings.js"></script>
 <script charset="utf-8" src="js/readme.js"></script>
 <script charset="utf-8" src="js/tstest.js"></script>
+<script charset="utf-8" src="js/cc.js"></script>
 <script>
 
 const readmeContainer = document.querySelector('#readmeContent');
@@ -1512,11 +1513,12 @@ async function runProgram(dir, buttonName, args, timeout, live, input, own) {
   runBegan = performance.now()
   programBegan = Date.now()
   localNetwork.running(dir)
+  const inC = ccode.runs()
   // The time so far. goRunnerCallback shows the exact time when the program ends.
   const first = running === 0 // otherwise this one waits, and the output is of another
   let shown = ''
   const clock = setInterval(function () {
-    if (preparing > 0) return
+    if (preparing > 0 || inC !== ccode.runs()) return // or a program in C took the output box
     status.textContent = progress ? '' : ((performance.now() - runBegan) / 1000).toFixed(1) + 's'
     if (!live || !first || progress) return
     const text = printedSoFar()
@@ -1553,7 +1555,7 @@ async function runProgram(dir, buttonName, args, timeout, live, input, own) {
     goWails.ended(dir)
     status.innerHTML = before
     running--
-    if (running === 0) {
+    if (running === 0 && !ccode.busy()) {
       button.value = 'Run'
       button.classList.remove('stop')
       output.setAttribute('aria-busy', 'false')
@@ -1575,6 +1577,7 @@ document.querySelector('#runKeys').textContent = /Mac|iPhone|iPad/.test(navigato
 
 // runOrStop is what the Run button does.
 function runOrStop() {
+  if (ccode.stop()) return // a program in C or C++: js/cc.js
   if (running > 0) {
     goStop()
     return
@@ -1596,6 +1599,7 @@ async function goRunner(fileName,buttonName) {
     ? exampleRunOptions(checkoutIdentity(checkout.name), document.querySelector('#argString').value, runTimeout)
     : {timeout: runTimeout}
   const timeout = options.timeout
+  const inC = ccode.runs()
   document.querySelector('#output').innerHTML = '' //clear old results
   document.querySelector('#status').innerHTML = ''
   debugLog("goRunner(",fileName,buttonName,")")  
@@ -1615,6 +1619,7 @@ async function goRunner(fileName,buttonName) {
         debugLog("STEP 00: index.html goRun(baseUrl,button, srgString)="+fileName, buttonName,argString)
         const response = await runProgram(fileName,buttonName, argString, timeout, true, document.querySelector('#stdinText').value)
         debugLog("javascript->go goRunner response=",response)
+        if (inC !== ccode.runs()) return // a program in C or C++ took its place, and its output is shown
         goRunnerCallback(fileName,response,timeout,buttonName);
     } catch (err) {
         console.error('Caught exception', err)
@@ -2172,6 +2177,10 @@ window.gocoder = (function () {
     // web builds pages in TypeScript and React and shows them (js/webpage.js), checks the types of
     // TypeScript projects (js/tscheck.js) and runs their tests (js/tstest.js).
     web: Object.assign(webPage.api(), { check: apiCall(typeCheck.check), test: apiCall(tsTest.test) }),
+    // cc builds and runs programs in C and C++ (js/cc.js). runProject and testProject take the language of the project.
+    cc: ccode.api(),
+    runProject: apiCall(function (options) { return ccode.any('program', options) }),
+    testProject: apiCall(function (options) { return ccode.any('test', options) }),
     // status resolves to what a script needs to know first, in one call: see llms.txt.
     status: async function () {
       await ready
@@ -2350,14 +2359,21 @@ function runner(buttonName) {
   const empty = editor.getValue().trim() === ''
   // An empty file of a page's project still has a page to show.
   const pageOfFile = buttonName !== 'test' && webPage.folderOf(document.getElementById('fileName').getAttribute('title') || '')
-  if (empty && !pageOfFile && buttonName !== 'test') {
+  // So has one in C or C++.
+  if (empty && !pageOfFile && buttonName !== 'test' && !ccode.folderFor(document.getElementById('fileName').getAttribute('title') || '', buttonName, currentPath)) {
     document.querySelector('#output').textContent = 'Nothing to run on this page.'
     document.querySelector('#status').innerHTML = ''
     return
   }
   if (running > 0) goStop() // from the keyboard: run this one instead
+  ccode.stop()
   if (!empty) saveFile();
   fileName=document.getElementById('fileName').getAttribute('title')
+  const inC = ccode.folderFor(fileName, buttonName, currentPath)
+  if (inC) { // in C or C++: js/cc.js
+    ccode.run(inC, buttonName === 'test' ? 'test' : 'program')
+    return
+  }
   const page = buttonName !== 'test' && webPage.folderOf(fileName)
   if (page && wailsAppOf(page)) { // the page of a Wails app: js/wails.js
     goRunner(wailsAppOf(page), buttonName)

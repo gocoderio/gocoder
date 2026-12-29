@@ -1960,6 +1960,8 @@ const webPage = (function () {
 // are got when a file needs them.
 const editorMode = (function () {
   const script = { files: ['javascript'] }
+  const C = { files: ['clike'], mode: 'text/x-csrc' }
+  const CPP = { files: ['clike'], mode: 'text/x-c++src' }
   const MODES = {
     ts: Object.assign({ mode: { name: 'javascript', typescript: true } }, script),
     tsx: { files: ['xml', 'javascript', 'jsx'], mode: { name: 'jsx', base: { name: 'javascript', typescript: true } } },
@@ -1970,6 +1972,7 @@ const editorMode = (function () {
     css: { files: ['css'], mode: 'css' },
     html: { files: ['xml', 'javascript', 'css', 'htmlmixed'], mode: 'htmlmixed' },
     svg: { files: ['xml'], mode: 'xml' },
+    c: C, h: C, cc: CPP, cpp: CPP, cxx: CPP, hh: CPP, hpp: CPP, hxx: CPP,
   }
   const loading = new Map()
   function load(name) {

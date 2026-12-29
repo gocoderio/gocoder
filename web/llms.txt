@@ -243,6 +243,24 @@ Types and tests work for each project in TypeScript, also without an index.html:
 - vi.mock needs a function that gives the stand-in. Not there: snapshots, coverage, vi.resetModules, the address of a page (location), and most of Node's modules.
 - Packages come from the npm registry, in the versions of package-lock.json, or else those that npm would choose for package.json. Their install scripts do not run.
 
+## gocoder.cc: programs in C and C++
+
+GoCoder compiles C17 and C++17 (GNU dialects) with Clang 22, and runs the program, all in the browser. The first run gets the compiler, 27 MB, which the browser keeps:
+
+    await gocoder.projects.create("sum", { "main.c": source })
+    await gocoder.cc.run({ project: "sum", stdin: "1 2", args: "-v" })
+    await gocoder.cc.test({ project: "sum", target: "tests/sum_test.c" })
+
+- The result is { id, ok, running, project, target, sources, stdout, stderr, exitCode, error, diagnostics, files, timing }, and often a hint. error.kind is compile, link, trap (a crash), exit (a status other than 0), test, timeout, limit (more than 1000000 bytes printed), stopped, target, busy, assets (the compiler could not be had), or one of a project. diagnostics are what the compiler said, each { severity, file, line, column, message }.
+- Options: target, args (a text or a list), stdin, timeout (5000 ms when not given, at most 600000; compiling does not count), files and edits to write first, output (8000 characters, or "all"), wait (25000), replace: true to stop what runs, and sources, a list of all source files, when GoCoder does not find the right ones.
+- A program is a .c, .cc, .cpp or .cxx file with a main function. gocoder.cc.targets({ project }) lists them. With several, error.kind is target and error.targets has them: pass one as target. A test is a program with test in its name, or in a folder tests: it passes when it ends with 0.
+- What is compiled: the file with main, sources beside it when no other program is in that folder, those named as the headers that are included (sum.h and sum.c), and those that have what the linker misses. sources in the result says which, and added those that the linker asked for. Headers are found beside the file, in the project's folder, and in include, inc and src. No Makefile, CMake file or shell command runs. Compiled files are used again until a source, a header or a flag changes.
+- The program gets a copy of the project without files that hold keys, such as .env, and runs in the folder of its file, or for one in src or tests in the project's own folder, unless files to read are beside it: folder in the result says which. What it writes is in files of the result, and is not saved. All input is there from the start: it cannot wait for more. It has a stack of 8 MB and at most 512 MB of memory.
+- Not there: C++ exceptions (try, throw, catch), setjmp, threads, processes, the network, graphics, and libraries other than libc and libc++.
+- gocoder.cc.wait(id) waits for a run that is running, and gocoder.cc.stop() ends it. gocoder.cc.example({ kind: "c", project: "name" }) makes a project to start from: c, cpp or mixed.
+- gocoder.runProject({ project }) and gocoder.testProject({ project }) do the same in the language of the project: Go, C, C++ or a web page.
+- gocoder.code.uses does not know C and C++: search their text with gocoder.projects.grep.
+
 ## gocoder.self: change GoCoder itself
 
 GoCoder can build itself in the browser, so that you can try a change to it in seconds, without a server:
@@ -450,7 +468,7 @@ Writes the source of one Go file as gofmt does, without running it. Resolves to 
 
 ## WebMCP tools
 
-In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, find_code_uses, write_go_project, patch_go_project, start_round, plan_round, test_round, review_round, round_answer, edit_go_project, show_web_page and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above. After start_round use plan_round with files and changes, then wait for plan_approved via round_answer before editing. Use test_round after edits. If running, repeat test_round. It shares matching reviewer checks and never submits a review.
+In a browser with WebMCP, the page also offers these as tools, for agents that cannot run JavaScript in a page: run_go, test_go, wait_for_go, stop_go, read_go_file, read_go_output, link_to_go, go_status, list_go_projects, read_go_project, read_go_lines, grep_go_project, find_code_uses, write_go_project, patch_go_project, start_round, plan_round, test_round, review_round, round_answer, edit_go_project, show_web_page, run_project, test_project, wait_for_project, stop_project and delete_go_project, and for GitHub github_status, open_github_repo, github_repo_status, diff_github_repo and commit_github_repo. run_go and test_go take edits and output too, and test_go skip. They do the same as the functions above. After start_round use plan_round with files and changes, then wait for plan_approved via round_answer before editing. Use test_round after edits. If running, repeat test_round. It shares matching reviewer checks and never submits a review.
 
 ## gocoder.version, gocoder.info() and gocoder.help()
 
@@ -481,6 +499,10 @@ In a browser with WebMCP, the page also offers these as tools, for agents that c
 ## Changes
 
 What is new for scripts, by the day in gocoder.version.
+
+### 2026-12-28
+
+- gocoder.cc runs and tests programs in C and C++, and Run and Test do so in the page. gocoder.runProject and gocoder.testProject, and run_project and test_project of WebMCP, take the language of the project.
 
 ### 2026-12-26
 

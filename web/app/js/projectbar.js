@@ -12,7 +12,7 @@
 // opens that line, when there is such a file.
 function linkSources(html, dir) {
   dir = trimSlashes(dir || '')
-  return html.replace(/(^|[\s\[(])((?:[\w.-]+\/)*(?:go\.(?:mod|work)|[\w.-]+\.(?:go|tsx?|jsx?|[cm][jt]s|css|html|json))):(\d+)(?::(\d+))?/g, function (all, before, file, line, col) {
+  return html.replace(/(^|[\s\[(])((?:[\w.-]+\/)*(?:go\.(?:mod|work)|[\w.-]+\.(?:go|tsx?|jsx?|[cm][jt]s|css|html|json|c|cc|cpp|cxx|h|hh|hpp|hxx))):(\d+)(?::(\d+))?/g, function (all, before, file, line, col) {
     const path = sourcePath(file, dir)
     if (!path) return all
     return before + '<a href="#" class="srcLink" data-file="' + path + '" data-line="' + line + '">' + file + ':' + line + (col ? ':' + col : '') + '</a>'
@@ -540,7 +540,7 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
     const web = remote && !has('go.mod') && !has('main.go')
     const script = web && ['index.js','main.js','app.js','index.mjs','main.mjs'].find(has)
     if (script && !has('index.html')) writeProject(dir, {'index.html':'<!doctype html><body><script type="module" src="./' + script + '"></script>'})
-    showCheckout(name, example && has('main.go') ? dir + '/main.go' : web && has('index.html') ? dir + '/index.html' : '')
+    showCheckout(name, example && has('main.go') ? dir + '/main.go' : web && has('index.html') ? dir + '/index.html' : has('go.mod') || has('main.go') || has('package.json') || hasReadme(dir) ? '' : ccode.mainOf(dir))
     if (web && has('index.html')) await webPage.run(dir)
   } catch (err) {
     field.hidden = false
@@ -639,15 +639,18 @@ const projectBar = (function () {
     const pick = document.querySelector('#activeProject')
     function populate() {
       const names = easyfs.exists('/' + PROJECTS) ? easyfs.readdir('/' + PROJECTS).map(e => e.name || e).filter(n => goIsdir(PROJECTS + '/' + n)).sort() : []
-      pick.replaceChildren(new Option('Select project', ''), ...names.map(name => new Option(name, name)))
+      pick.replaceChildren(new Option('Select project', ''), ...names.map(name => new Option(name, name)),
+        new Option('New C project', 'new:c'), new Option('New C++ project', 'new:cpp'), new Option('New C and C++ project', 'new:mixed'))
       addProjectExamples(pick)
       pick.value = active
     }
     pick.addEventListener('focus', populate)
     pick.addEventListener('pointerdown', function () { if (document.activeElement === pick) populate() })
-    pick.onchange = () => {
+    pick.onchange = async () => {
       if (pick.value.startsWith('example:')) return selectExample(pick.value.slice(8))
-      if (pick.value) chooseCheckout(pick.value)
+      const start = /^new:(\w+)$/.exec(pick.value) // js/cc.js
+      const name = start ? await ccode.starter(start[1]) : pick.value
+      if (name) chooseCheckout(name)
     }
     const field = document.querySelector('#repoSearch')
     field.oninput = () => field.setCustomValidity('')

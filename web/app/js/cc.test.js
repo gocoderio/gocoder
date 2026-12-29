@@ -1,0 +1,331 @@
+// Tests of web/app/js/cc.js and its workers: gocoder.self.jsTest() runs them in a preview of GoCoder. They use the real
+// compiler, which comes from the npm registry the first time.
+
+async function ccProject(t, files, name) {
+  name = name || 'jstest-cc'
+  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const made = await gocoder.projects.create(name, files)
+  t.ok(made.ok, 'create')
+  t.after(function () { return gocoder.projects.remove(name) })
+  return name
+}
+const ccRun = function (project, options) { return gocoder.cc.run(Object.assign({ project: project, wait: 120000 }, options)) }
+
+test('C reads its input and arguments, and gives its exit status', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint main(int argc, char **argv) {\n  int a, b;\n  scanf("%d %d", &a, &b);\n  printf("%d %s\\n", a + b, argv[1]);\n  fprintf(stderr, "careful\\n");\n  return 3;\n}\n' })
+  const got = await ccRun(project, { stdin: '2 40', args: '"two words" x' })
+  t.deepEqual([got.stdout, got.stderr, got.exitCode, got.ok, got.error.kind], ['42 two words\n', 'careful\n', 3, false, 'exit'])
+  const again = await ccRun(project, { stdin: '1 1', args: ['x'] })
+  t.equal(again.stdout, '2 x\n')
+  t.ok(again.timing.steps[0].reused, 'the same file is not compiled again')
+})
+
+test('C++17 has its standard library, also in several files and folders', async function (t) {
+  const project = await ccProject(t, {
+    'src/main.cpp': '#include <iostream>\n#include <map>\n#include <optional>\n#include <string>\n#include "shapes/area.hpp"\nint main() {\n  std::map<std::string, int> m{{"b", area(2, 3)}, {"a", 1}};\n  for (const auto &[k, v] : m) std::cout << k << v << " ";\n  std::optional<int> none;\n  std::cout << none.value_or(9) << std::endl;\n}\n',
+    'include/shapes/area.hpp': '#pragma once\nint area(int w, int h);\n', 'src/shapes/area.cc': '#include <shapes/area.hpp>\nint area(int w, int h) { return w * h; }\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error, got.stdout, got.exitCode], [null, 'a1 b6 9\n', 0])
+  t.deepEqual(got.sources, ['src/main.cpp', 'src/shapes/area.cc'])
+})
+
+test('C and C++ go together, and a change of only a header counts', async function (t) {
+  const project = await ccProject(t, { 'main.cpp': '#include <cstdio>\nextern "C" {\n#include "n.h"\n}\nint main() { std::printf("%d %d\\n", n(), N); }\n', 'n.h': '#define N 1\nint n(void);\n', 'n.c': '#include "n.h"\nint n(void) { return N * 10; }\n' })
+  t.equal((await ccRun(project)).stdout, '10 1\n')
+  const changed = await ccRun(project, { edits: [{ file: 'n.h', old: 'N 1', new: 'N 2' }] })
+  t.equal(changed.stdout, '20 2\n')
+  t.ok(changed.timing.steps.every(function (step) { return !step.reused }))
+})
+
+test('two projects with the same names of files are kept apart', async function (t) {
+  const source = function (n) { return { 'main.c': '#include <stdio.h>\n#include "v.h"\nint main(void) { printf("%d\\n", V); }\n', 'v.h': '#define V ' + n + '\n' } }
+  const one = await ccProject(t, source(1))
+  const two = await ccProject(t, source(2), 'jstest-cc-two')
+  t.deepEqual([(await ccRun(one)).stdout, (await ccRun(two)).stdout, (await ccRun(one)).stdout], ['1\n', '2\n', '1\n'])
+})
+
+test('mistakes have their kind, file and line', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint main(void) {\n  int x = 1\n  return x;\n}\n' })
+  const syntax = await ccRun(project)
+  t.deepEqual([syntax.error.kind, syntax.error.file, syntax.error.line, syntax.exitCode, syntax.stdout], ['compile', 'main.c', 3, null, ''])
+  t.equal(syntax.diagnostics[0].column, 12)
+  const header = await ccRun(project, { files: { 'main.c': '#include "gone.h"\nint main(void) { return 0; }\n' } })
+  t.deepEqual([header.error.kind, header.error.line], ['compile', 1])
+  t.match(header.error.message, /gone\.h' file not found/)
+  const symbol = await ccRun(project, { files: { 'main.c': 'int other(void);\nint main(void) { return other(); }\n' } })
+  t.equal(symbol.error.kind, 'link')
+  t.match(symbol.error.message, /undefined symbol: other/)
+  t.match(symbol.log, /main\.c/)
+})
+
+test('try and throw say that they do not work yet', async function (t) {
+  const project = await ccProject(t, { 'main.cpp': '#include <stdexcept>\nint main() {\n  try { throw std::runtime_error("x"); } catch (...) { return 1; }\n}\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error.kind, got.error.line], ['compile', 3])
+  t.match(got.hint, /exceptions do not work in GoCoder yet/)
+})
+
+test('a crash, an endless loop and too much output end, and the next run works', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <assert.h>\nint main(void) { assert(1 == 2); }\n' })
+  const crash = await ccRun(project)
+  t.deepEqual([crash.error.kind, crash.exitCode], ['trap', null])
+  t.match(crash.stderr, /1 == 2/)
+  const loop = await ccRun(project, { timeout: 300, files: { 'main.c': '#include <stdio.h>\nint main(void) { puts("began"); for (volatile int i = 0;; i++); }\n' } })
+  t.deepEqual([loop.error.kind, loop.stdout], ['timeout', 'began\n'])
+  const flood = await ccRun(project, { files: { 'main.c': '#include <stdio.h>\nint main(void) { for (;;) puts("0123456789"); }\n' } })
+  t.equal(flood.error.kind, 'limit')
+  t.equal(flood.truncated.stdout, 1000000)
+  const fine = await ccRun(project, { files: { 'main.c': '#include <stdio.h>\nint main(void) { puts("fine"); }\n' } })
+  t.deepEqual([fine.ok, fine.stdout], [true, 'fine\n'])
+})
+
+test('stop ends a program at once, and nothing of it comes later', async function (t) {
+  const project = await ccProject(t, { 'main.c': 'int main(void) { for (volatile int i = 0;; i++); }\n' })
+  const first = await gocoder.cc.run({ project: project, timeout: 60000, wait: 0 })
+  t.equal(first.running, true)
+  t.equal((await gocoder.cc.run({ project: project })).error.kind, 'busy')
+  t.equal(gocoder.cc.stop(), true)
+  t.equal((await gocoder.cc.wait(first.id)).error.kind, 'stopped')
+  t.equal(gocoder.cc.stop(), false)
+  t.equal((await ccRun(project, { files: { 'main.c': '#include <stdio.h>\nint main(void) { puts("next"); }\n' } })).stdout, 'next\n')
+})
+
+test('a program gets a copy of its project, and no keys or other files', async function (t) {
+  const project = await ccProject(t, { 'app/main.c': '#include <stdio.h>\nstatic void show(const char *name) {\n  char line[50] = "";\n  FILE *f = fopen(name, "r");\n  printf("%s: %s\\n", name, f ? fgets(line, 50, f) : "none");\n  if (f) fclose(f);\n}\nint main(void) {\n  show("beside.txt"); show("../top.txt"); show("../.env"); show("../keys/id_rsa"); show("../../jstest-cc-two/main.c"); show("/home/src/projects/jstest-cc/top.txt");\n  FILE *f = fopen("made.txt", "w"); fputs("made", f); fclose(f); show("made.txt");\n}\n',
+    'app/beside.txt': 'B', 'top.txt': 'T', '.env': 'KEY=1', 'keys/id_rsa': 'K' })
+  await ccProject(t, { 'main.c': 'secret' }, 'jstest-cc-two')
+  const got = await ccRun(project)
+  t.equal(got.stdout, 'beside.txt: B\n../top.txt: T\n../.env: none\n../keys/id_rsa: none\n../../jstest-cc-two/main.c: none\n/home/src/projects/jstest-cc/top.txt: none\nmade.txt: made\n')
+  t.deepEqual(got.files, [{ path: 'app/made.txt', bytes: 4, text: 'made' }])
+  t.ok(!easyfs.exists('/' + PROJECTS + '/' + project + '/app/made.txt'), 'the project is as it was')
+})
+
+test('with several programs one is chosen, and only its files are compiled', async function (t) {
+  const say = function (text) { return '#include <stdio.h>\nint main(void) { puts("' + text + '"); }\n' }
+  const project = await ccProject(t, { 'one.c': say('one'), 'two.c': say('two'), 'broken.c': 'this is not C\n', 'tests/sum_test.c': '#include "../sum.h"\nint main(void) { return sum(1, 2) != 4; }\n', 'sum.h': 'int sum(int a, int b);\n', 'sum.c': 'int sum(int a, int b) { return a + b; }\n' })
+  const asked = await ccRun(project)
+  t.equal(asked.error.kind, 'target')
+  t.deepEqual(asked.error.targets.map(function (x) { return x.name }), ['one.c', 'two.c'])
+  const two = await ccRun(project, { target: 'two.c' })
+  t.deepEqual([two.stdout, two.sources], ['two\n', ['two.c']])
+  const tested = await gocoder.cc.test({ project: project, wait: 120000 })
+  t.deepEqual([tested.ok, tested.error.kind, tested.exitCode, tested.sources], [false, 'test', 1, ['tests/sum_test.c', 'sum.c']])
+  const right = await gocoder.cc.test({ project: project, wait: 120000, edits: [{ file: 'tests/sum_test.c', old: '!= 4', new: '!= 3' }] })
+  t.equal(right.ok, true)
+  t.equal((await ccRun(project, { target: 'gone.c' })).error.kind, 'missing')
+})
+
+test('main is found where it is one', async function (t) {
+  const files = { 'a.c': 'int main(void)\n{\n}\n', 'b.c': '// int main() {}\nconst char *s = "int main() {";\n', 'c.cpp': 'auto main(int argc, char *argv[]) -> int {}\n', 'd.c': 'int main(void);\nint domain(int x) { return x; }\n', 'e.h': 'int main() {}\n', 'latest.c': 'extern "C" int\nmain() {}\n', 'test_a.c': 'int main() {}\n' }
+  const project = await ccProject(t, files)
+  t.deepEqual((await gocoder.cc.targets({ project: project })).targets.map(function (x) { return x.name + ' ' + x.kind }), ['a.c program', 'c.cpp program', 'latest.c program', 'test_a.c test'])
+})
+
+test('Run, Stop and the choice of a program work in the page', async function (t) {
+  const say = function (text) { return '#include <stdio.h>\nint main(void) { puts("<b>' + text + '</b>"); }\n' }
+  const project = await ccProject(t, { 'one.c': say('one'), 'two.c': say('two'), 'notes.txt': 'x', 'loop.c': 'int main(void) { for (volatile int i = 0;; i++); }\n' })
+  const root = PROJECTS + '/' + project
+  const output = document.querySelector('#output')
+  t.after(function () { ccode.stop(); try { localStorage.removeItem('gocoder.cc.program.' + root) } catch (err) {} })
+  pathOpen(root + '/notes.txt')
+  t.click('#runButton')
+  await t.until(function () { return output.querySelectorAll('.ccChoices button').length === 3 }, 5000)
+  Array.from(output.querySelectorAll('.ccChoices button')).find(function (b) { return b.textContent === 'two.c' }).click()
+  await t.until(function () { return /<b>two<\/b>/.test(output.textContent) }, 60000)
+  t.equal(output.querySelector('.ccOutput b'), null)
+  await t.until(function () { return !ccode.busy() }, 5000)
+  t.click('#runButton') // the choice is remembered
+  await t.until(function () { return /<b>two<\/b>/.test(output.textContent) }, 60000)
+  await t.until(function () { return !ccode.busy() }, 5000)
+  pathOpen(root + '/loop.c')
+  t.click('#runButton')
+  await t.until(function () { return document.querySelector('#runButton').value === 'Stop' }, 5000)
+  t.click('#runButton')
+  await t.until(function () { return document.querySelector('#runButton').value === 'Run' }, 5000)
+  t.match(output.textContent, /Stopped/)
+})
+
+test('a project opens at its program, and Run needs no open file', async function (t) {
+  const project = await ccProject(t, { 'a.c': 'int f(void) { return 1; }\n', 'src/main.cpp': '#include <cstdio>\nint main() { std::puts("opened"); }\n' })
+  const root = PROJECTS + '/' + project
+  t.equal(ccode.mainOf(root), root + '/src/main.cpp')
+  t.equal(defaultFile(root, ['a.c', 'README.md']), root + '/src/main.cpp')
+  const name = document.querySelector('#fileName')
+  pathOpen(root)
+  name.title = ''
+  editor.setValue('')
+  t.click('#runButton')
+  await t.until(function () { return /opened/.test(document.querySelector('#output').textContent) }, 60000)
+})
+
+test('an error in the page is a link to its line', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include "part.h"\nint main(void) { return part(); }\n', 'part.h': 'int part(void);\n', 'part.c': '#include "part.h"\n\nint part(void) { return nothing; }\n' })
+  pathOpen(PROJECTS + '/' + project + '/main.c')
+  t.click('#runButton')
+  const link = function () { return document.querySelector('#output .srcLink') }
+  await t.until(function () { return link() !== null }, 60000)
+  t.equal(link().dataset.line, '3')
+  link().click()
+  await t.until(function () { return document.querySelector('#fileName').title.endsWith('part.c') && editor.getCursor().line === 2 }, 5000)
+  t.equal(editor.getOption('mode'), 'text/x-csrc')
+})
+
+test('Go and web projects run as before', async function (t) {
+  const project = await ccProject(t, { 'main.go': 'package main\nfunc main() { println("go") }\n', 'extra/tool.c': 'int main(void) { return 0; }\n' })
+  const root = PROJECTS + '/' + project
+  t.equal(ccode.folderFor(root + '/main.go', 'run', root), '')
+  t.equal(ccode.folderFor(root + '/README.md', 'run', root), '')
+  t.equal(ccode.folderFor(root + '/extra/tool.c', 'run', root + '/extra'), root)
+  t.match((await gocoder.runProject({ project: project })).stderr, /go/)
+  t.equal((await gocoder.runProject({ project: project, target: 'extra/tool.c', wait: 120000 })).exitCode, 0)
+  const web = await ccProject(t, { 'index.html': '<p>x</p>', 'native/a.c': 'int main(void) { return 0; }\n' }, 'jstest-cc-two')
+  t.equal(ccode.folderFor(PROJECTS + '/' + web + '/index.html', 'run', PROJECTS + '/' + web), '')
+})
+
+test('the starters run, and pass their tests', async function (t) {
+  for (const kind of ['c', 'cpp', 'mixed']) {
+    const project = await ccProject(t, CC_EXAMPLES[kind], 'jstest-cc-start')
+    const got = await ccRun(project)
+    t.deepEqual([kind, got.error, got.exitCode], [kind, null, 0])
+    if (kind !== 'mixed') t.equal((await gocoder.cc.test({ project: project, wait: 120000 })).ok, true)
+  }
+})
+
+test('old C, operators, and data files at the top of the project work', async function (t) {
+  const old = await ccProject(t, { 'src/main.c': '#include <stdio.h>\nint main(argc, argv)\n  int argc;\n  char **argv;\n{\n  char line[20] = "";\n  FILE *f = fopen("data/in.txt", "r");\n  if (!f) { perror("data"); return 1; }\n  printf("%d %s\\n", argc, fgets(line, 20, f));\n  return 0;\n}\n', 'data/in.txt': 'read' })
+  const got = await ccRun(old, { args: 'x' })
+  t.deepEqual([got.error, got.stdout, got.folder], [null, '2 read\n', ''])
+  const beside = await ccRun(old, { files: { 'src/data/in.txt': 'near', 'src/list.csv': 'x' }, args: 'x' })
+  t.deepEqual([beside.stdout, beside.folder], ['2 near\n', 'src'])
+  const cpp = await ccProject(t, { 'main.cpp': '#include <cstdio>\n#include "v.h"\nint main() { V v = V{1} + V{2}; Dog d; Animal &a = d; std::printf("%d %d\\n", v.x, a.legs()); }\n',
+    'v.h': '#pragma once\nstruct V { int x; };\nV operator+(V a, V b);\nstruct Animal { virtual int legs(); };\nstruct Dog : Animal { int legs() override; };\n',
+    'lib/ops.cpp': '#include "../v.h"\nV operator+(V a, V b) { return V{a.x + b.x}; }\n', 'lib/all.cpp': '#include "../v.h"\nint Animal::legs() { return 0; }\nint Dog::legs() { return 4; }\n' }, 'jstest-cc-two')
+  const made = await ccRun(cpp)
+  t.deepEqual([made.error, made.stdout, made.added], [null, '3 4\n', ['lib/all.cpp', 'lib/ops.cpp']])
+})
+
+test('a program can make only so many files, folders and names', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\nint main(int argc, char **argv) {\n  static char name[5000];\n  int pad = argc > 1 ? 3000 : 0, n = 0;\n  memset(name, 97, pad);\n  for (;; n++) {\n    sprintf(name + pad, "%d", n);\n    int f = n % 2 ? mkdir(name, 0777) : open(name, O_CREAT | O_WRONLY, 0666);\n    if (f < 0) break;\n    if (n % 2 == 0) close(f);\n  }\n  printf("%d %s\\n", n, errno == ENOSPC ? "full" : strerror(errno));\n  if (pad) { memset(name, 98, 4999); printf("%d %s\\n", rename("main.c", name), errno == ENAMETOOLONG ? "long" : strerror(errno)); }\n  unlink("0"); printf("%d\\n", open("0", O_CREAT | O_WRONLY, 0666) >= 0);\n}\n' })
+  const many = await ccRun(project, { timeout: 20000 })
+  t.equal(many.stdout, '20000 full\n1\n')
+  const long = await ccRun(project, { args: 'long', timeout: 20000 })
+  t.match(long.stdout, /^1\d\d\d full\n-1 long\n1\n$/)
+})
+
+test('a file that cannot be opened is left as it is, and output that is moved is there', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\n#include <wasi/libc.h>\nint main(void) {\n  struct stat s;\n  int last = -1, f;\n  while ((f = open("keep.txt", O_RDONLY)) >= 0) last = f;\n  int many = errno == EMFILE;\n  f = open("keep.txt", O_WRONLY | O_TRUNC);\n  stat("keep.txt", &s);\n  printf("%d %d %d\\n", many, f, (int)s.st_size);\n  f = open("new.txt", O_CREAT | O_WRONLY, 0666);\n  printf("%d %d\\n", f, stat("new.txt", &s));\n  fflush(stdout);\n  __wasilibc_fd_renumber(1, last);\n  write(last, "moved\\n", 6);\n}\n', 'keep.txt': 'data' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error, got.stdout, got.files], [null, '1 -1 4\n-1 -1\nmoved\n', []])
+})
+
+test('a deleted file takes its room until it is closed, and a project file gives none', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n#include <unistd.h>\nstatic char part[4 << 20];\nstatic int fds[100];\nstatic int fill(int gone) {\n  int n = 0;\n  for (; n < 100; n++) {\n    char name[20];\n    sprintf(name, "t%d", n);\n    fds[n] = open(name, O_CREAT | O_WRONLY, 0666);\n    int full = write(fds[n], part, sizeof part) != sizeof part;\n    if (gone) unlink(name);\n    if (full) return errno == ENOSPC ? n : -1;\n  }\n  return n;\n}\nint main(void) {\n  int first = fill(1);\n  unlink("big.txt");\n  int f = open("more", O_CREAT | O_WRONLY, 0666);\n  printf("%d %d ", first, write(f, part, sizeof part) == sizeof part);\n  close(f);\n  for (int i = 0; i <= first; i++) close(fds[i]);\n  printf("%d\\n", fill(0));\n}\n', 'big.txt': 'x'.repeat(8 << 20) })
+  t.equal((await ccRun(project, { timeout: 20000 })).stdout, '16 0 16\n')
+})
+
+test('a program can save over the same file any number of times', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\nint main(void) {\n  char from[1001], to[1001];\n  memset(from, 97, 1000); memset(to, 98, 1000); from[1000] = to[1000] = 0;\n  int n = 0;\n  for (; n < 6000; n++) {\n    int f = open(from, O_CREAT | O_WRONLY | O_TRUNC, 0666);\n    if (f < 0) break;\n    int wrote = write(f, "x", 1);\n    close(f);\n    if (wrote != 1 || rename(from, to) != 0) break;\n  }\n  printf("%d\\n", n);\n}\n' })
+  t.equal((await ccRun(project, { timeout: 20000 })).stdout, '6000\n')
+})
+
+test('a command line is split as in a terminal', function (t) {
+  t.deepEqual(ccode.parts.argsOf('a "b c" \'d "e\' f\\ g --x="y z" ""'), ['a', 'b c', 'd "e', 'f g', '--x=y z', ''])
+})
+
+test('a newer run may start while the one before compiles', async function (t) {
+  const slow = '#include <iostream>\n#include <map>\n#include <regex>\nint main() { std::cout << "slow" << std::regex_match("a", std::regex("a")) << std::endl; }\n'
+  const project = await ccProject(t, { 'main.cpp': slow, 'quick.c': '#include <stdio.h>\nint main(void) { puts("quick"); }\n' })
+  await ccRun(project, { target: 'quick.c' }) // the compiler is there
+  const first = await gocoder.cc.run({ project: project, target: 'main.cpp', wait: 100 })
+  t.equal(first.running, true)
+  const second = await ccRun(project, { target: 'quick.c', replace: true })
+  t.equal(second.stdout, 'quick\n')
+  t.ok(second.timing.total < 30000, 'it did not wait for the time limit of the other')
+  t.equal((await gocoder.cc.wait(first.id)).error.kind, 'stopped')
+})
+
+test('sources are found by headers, by names that the linker misses, and not without need', async function (t) {
+  const project = await ccProject(t, {
+    'src/main.c': '#include <stdio.h>\n#include "app.h"\nint main(void) { printf("%d %d\\n", app_run(2), level); }\n', 'include/app.h': 'int app_run(int n);\nextern int level;\n',
+    'src/core/run.c': '#include "app.h"\n#include "list.h"\nint level = 5;\nint app_run(int n) { return list_size() * n; }\n', 'include/list.h': 'int list_size(void);\n',
+    'src/list.c': 'int list_size(void) { return 21; }\n#ifdef TEST_LIST\nint main(void) { return 0; }\n#endif\n', 'src/core/other.c': 'not C\n',
+    'tests/test_list.c': 'int help(void);\nint main(void) { return help(); }\n', 'tests/helpers.c': 'int help(void) { return 0; }\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error, got.stdout, got.sources], [null, '42 5\n', ['src/main.c', 'src/list.c', 'src/core/run.c']])
+  t.equal((await gocoder.cc.test({ project: project, wait: 120000 })).ok, true)
+})
+
+test('files are told apart, and a full copy is emptied by renaming', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\n#include <sys/stat.h>\nstatic char part[1 << 20];\nint main(void) {\n  struct stat a, b;\n  stat("a.txt", &a); stat("b.txt", &b);\n  printf("%d", a.st_ino != b.st_ino);\n  for (int i = 0; i < 40; i++) {\n    FILE *f = fopen("new", "w");\n    for (int j = 0; j < 4; j++) if (fwrite(part, 1, sizeof part, f) != sizeof part) { printf(" full at %d", i); return 1; }\n    fclose(f);\n    rename("new", "old");\n  }\n  puts(" done");\n}\n', 'a.txt': 'a', 'b.txt': 'b' })
+  t.equal((await ccRun(project)).stdout, '1 done\n')
+})
+
+test('all that was printed before an endless loop is there', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint main(void) { for (int i = 0; i < 1000; i++) printf("line %d\\n", i); for (volatile int i = 0;; i++); }\n' })
+  const got = await ccRun(project, { timeout: 800, output: 'all' })
+  t.equal(got.error.kind, 'timeout')
+  t.match(got.stdout, /line 999\n$/)
+})
+
+test('a program gets no files of other projects, wherever its file is', function (t) {
+  for (const file of ['home/src/jstest-loose.c', PROJECTS + '/jstest-loose.c']) {
+    easyfs.writeFile('/' + file, 'int main(void) { return 0; }\n')
+    t.after(function () { easyfs.remove('/' + file) })
+    const root = ccode.parts.rootOf(file)
+    t.equal(root, getPath(file))
+    t.ok(Object.keys(ccode.parts.snapshot(root)).every(function (name) { return !name.includes('/') }))
+  }
+  t.equal(ccode.testsIn('home/src'), '')
+  easyfs.writeFile('/home/src/github.com/jstest-o/r/a_test.c', 'int main(void) { return 0; }\n')
+  t.after(function () { easyfs.remove('/home/src/github.com/jstest-o/r/a_test.c') })
+  t.equal(ccode.testsIn('home/src/github.com/jstest-o'), '')
+  t.equal(ccode.testsIn('home/src/github.com/jstest-o/r'), 'home/src/github.com/jstest-o/r')
+})
+
+test('a C file without a program leaves Run to the page or the Go program', async function (t) {
+  const project = await ccProject(t, { 'index.html': '<p>x</p>', 'native.c': 'int f(void) { return 1; }\n', 'go/main.go': 'package main\nfunc main() {}\n', 'go/h.c': 'int g(void) { return 1; }\n' })
+  const root = PROJECTS + '/' + project
+  t.equal(ccode.folderFor(root + '/native.c', 'run', root), '')
+  t.equal(ccode.folderFor(root + '/go/h.c', 'run', root + '/go'), '')
+})
+
+test('Run takes what is in the editor, also after the choice of a program', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint main(void) { puts("before"); }\n' })
+  const output = document.querySelector('#output')
+  pathOpen(PROJECTS + '/' + project + '/main.c')
+  await t.until(function () { return editor.getValue().includes('before') }, 5000)
+  const at = editor.getValue().split('\n')[1].indexOf('before')
+  editor.replaceRange('typed', { line: 1, ch: at }, { line: 1, ch: at + 6 }, '+input') // as typing does
+  await ccode.run(PROJECTS + '/' + project, 'program', 'main.c')
+  t.match(output.textContent, /typed/)
+})
+
+test('a use is no definition, and another program keeps its files', async function (t) {
+  const project = await ccProject(t, { 'hw1/main.c': 'int sort(int);\nint run(void);\nint main(void) { return sort(1) + run(); }\n', 'hw2/main.c': 'int main(void) { return 0; }\n', 'hw2/sort.c': 'int sort(int x) { return 99; }\n',
+    'lib/uses.c': '#include "nothere.h"\nint other(void) { if (run()) { return 1; } return sort(2); }\n' })
+  const got = await ccRun(project, { target: 'hw1/main.c' })
+  t.deepEqual([got.error.kind, got.sources], ['link', ['hw1/main.c']])
+  t.match(got.error.message, /undefined symbol: (sort|run)/)
+})
+
+test('names are found where they are defined', function (t) {
+  const names = function (text) { return Array.from(ccode.parts.definedIn(text)).sort() }
+  t.deepEqual(names('int a = 1, *p;\nstatic int s;\nextern int e;\nint f(void);\nint list[3] = {1, 2};\nint g(int x)\n{ if (h(x)) { y = 2; } return k; }\n'), ['a', 'g', 'list', 'p'])
+  t.deepEqual(names('namespace n { int f() { return 1; } }\nvoid Stack::push(int v) { a.push(v); }\nextern { int c(void) { return 2; } }\nclass Q { void push() {} };\n'), ['Q::push', 'Stack::push', 'c', 'n::f'])
+})
+
+test('a main for each system is one program, and a test does not take its place', async function (t) {
+  const project = await ccProject(t, { 'src/main.c': '#ifdef _WIN32\nint main(int a, char **b) { return 1; }\n#else\nint main(void) { return 0; }\n#endif\n', 'tests/test_a.c': 'int main(void) { return 7; }\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.target, got.exitCode], ['src/main.c', 0])
+})
+
+test('stop during a compile leaves the next compiler alone', async function (t) {
+  const project = await ccProject(t, { 'main.cpp': '#include <regex>\n#include <iostream>\nint main() { std::cout << std::regex_match("a", std::regex("a")) << std::endl; }\n' })
+  const first = await gocoder.cc.run({ project: project, wait: 300 })
+  t.equal(first.running, true)
+  t.equal(gocoder.cc.stop(), true)
+  t.equal(ccode.busy(), false)
+  const next = await ccRun(project)
+  t.equal(next.stdout, '1\n')
+})

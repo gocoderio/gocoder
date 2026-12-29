@@ -85,6 +85,21 @@ function registerGoCoderTools(context) {
       required: ['new'],
     },
   }
+  const projectInput = function (tests) {
+    return {
+      type: 'object',
+      properties: {
+        project: project,
+        target: text('For C and C++: the file with the main function to ' + (tests ? 'test' : 'run') + ', such as ' + (tests ? 'tests/sum_test.c' : 'src/main.cpp') + '. Needed only when there are several.'),
+        args: text('A command line for the program.'),
+        stdin: text('What the program reads as its input.'),
+        timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000. Compiling does not count.' },
+        files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Files to write into the project first.' },
+        edits: edits,
+      },
+      required: ['project'],
+    }
+  }
   const LONG = ' If running is true in the result, the program goes on: call wait_for_go with its id.'
   const prints = { untrustedContentHint: true } // a program can print what it fetched from anywhere
   const reads = { untrustedContentHint: true, readOnlyHint: true }
@@ -382,6 +397,30 @@ function registerGoCoderTools(context) {
       description: 'In one call: the version, the programs that run or wait, the saved projects with how their last run ended and whether their files changed since, and the storage used.',
       inputSchema: { type: 'object', properties: {} },
       execute: function () { return gocoder.status() },
+    },
+    {
+      name: 'run_project', title: 'Run a project in its language', annotations: prints,
+      description: 'Runs a saved project in Go, C, C++ or as a web page, whichever it is. Returns stdout, stderr, exitCode, error and, for C and C++, diagnostics with file, line and column. With several C or C++ programs error.kind is target and lists them: pass one as target. If running is true, call wait_for_project with its id. C++ exceptions, threads, network and graphics do not work in C and C++.',
+      inputSchema: projectInput(false),
+      execute: function (input) { return gocoder.runProject(input) },
+    },
+    {
+      name: 'test_project', title: 'Test a project in its language', annotations: prints,
+      description: 'Runs the tests of a saved project: go test, Vitest, or one C or C++ test program, a file with main and test in its name, which fails with an exit status other than 0. With several of those pass one as target. If running is true, call wait_for_project with its id.',
+      inputSchema: projectInput(true),
+      execute: function (input) { return gocoder.testProject(input) },
+    },
+    {
+      name: 'wait_for_project', title: 'Wait for a project that runs', annotations: reads,
+      description: 'Waits up to 25 seconds for a program of run_project or test_project to end, and returns its result, or what it has printed so far.',
+      inputSchema: { type: 'object', properties: { id: id }, required: ['id'] },
+      execute: function (input) { return /^cc/.test(input.id) ? gocoder.cc.wait(input.id) : gocoder.wait(input.id) },
+    },
+    {
+      name: 'stop_project', title: 'Stop what runs',
+      description: 'Stops the program of run_project or test_project that is at work. Returns stopped: whether there was any.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: async function () { const inC = gocoder.cc.stop(); return { stopped: gocoder.stop() || inC } },
     },
     {
       name: 'show_web_page', title: 'Build and show a web page', annotations: prints,

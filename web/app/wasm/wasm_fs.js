@@ -68,6 +68,7 @@ function defaultFile(folder, names, exists) {
     if (exists(at(name))) return at(name)
   }
   for (const name of ['index.html', 'package.json']) if (names.includes(name)) return at(name)
+  for (const name of ['main.c', 'main.cpp', 'main.cc', 'main.cxx', 'src/main.c', 'src/main.cpp', 'src/main.cc', 'src/main.cxx']) if (exists(at(name))) return at(name)
   const other = names.find(function (name) { return name !== 'README.md' && /\.[A-Za-z0-9]+$/.test(name) && isText(name) })
   return at(other || 'main.go')
 }
@@ -567,7 +568,7 @@ function listFiles(path, focusName) {
         return row
     }))
     showTrash(null) //its row is gone
-    const tests = path.startsWith('home/src/') && entries.some(function (entry) { return !entry.folder && entry.name.endsWith('_test.go') }) || tsTestsIn(path) !== ''
+    const tests = path.startsWith('home/src/') && entries.some(function (entry) { return !entry.folder && entry.name.endsWith('_test.go') }) || tsTestsIn(path) !== '' || ccode.testsIn(path) !== ''
     document.getElementById('testButton').style.display = tests ? '' : 'none'
     const index = function (name) { return entries.findIndex(function (entry) { return entry.name === name }) }
     buttonFocusIndex = index(focusName)

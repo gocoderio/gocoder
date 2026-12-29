@@ -490,6 +490,7 @@ test('Sync tests repairs an unverified GoCoder checkout even at the current comm
   t.stub(window, 'isSelf', () => true)
   t.stub(window, 'selfBase', async () => ({}))
   t.stub(window, 'selfFiles', () => ({}))
+  t.stub(window, 'projectFiles', () => []) // the preview need not have the project gocoder
   t.stub(window, 'fetch', async () => new Response(revision))
   let synced = false
   t.stub(window, 'localGoTests', async () => {
