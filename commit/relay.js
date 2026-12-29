@@ -25,7 +25,20 @@ export class Relay {
     // Answered without waking this object, so that an open page costs nothing while nothing happens.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
+  async deployment(request) {
+    const entry = await request.json()
+    const result = await this.ctx.storage.transaction(async tx => {
+      if (!entry.take) { await tx.put('pending', entry); return true }
+      const pending = await tx.get('pending')
+      await tx.delete('pending')
+      return pending || null
+    })
+    return Response.json(result)
+  }
   fetch(request) {
+    // Only internal POSTs reach this path. Public relay rooms are GET-only hex IDs.
+    if (request.method === 'POST' && new URL(request.url).pathname === '/deploy') return this.deployment(request)
+
     const side = new URL(request.url).searchParams.get('side')
     const pair = new WebSocketPair()
     // The newest of a side is the one: the last may be a connection that broke, which is not known here for a while.

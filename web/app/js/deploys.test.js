@@ -1,6 +1,85 @@
 // Tests of web/app/js/deploys.js: gocoder.self.jsTest() runs them in a preview of GoCoder. No test deploys, or
 // asks GitHub anything.
 
+test('deploy requires a fresh verified passkey for the exact GitHub user, target and commit', async t => {
+  const files = await (await (await caches.open('gocoder-preview')).match('/preview/source.json')).json()
+  const worker = files['commit/worker.js'].replace(/^import .*$/gm,'').replace(/^export \{ Relay \}.*$/m,'')
+  const url = URL.createObjectURL(new Blob([files['commit/relay.js'], '\nlet fetch; export function transport(fn){fetch=fn}\n',worker],{type:'text/javascript'}))
+  t.after(() => URL.revokeObjectURL(url))
+  const service = await import(url)
+  const origin = 'https://commit.gocoder.io', bytes = s => new TextEncoder().encode(s)
+  const pack = value => btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+  const hash = async data => new Uint8Array(await crypto.subtle.digest('SHA-256',data))
+  const pair = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify'])
+  const key = {id:'AQ',spki:pack(await crypto.subtle.exportKey('spki',pair.publicKey))}
+  const details = {repo:'o/r',from:'test',to:'deploy/test',sha:'a'.repeat(40),previous:'b'.repeat(40),force:false}
+  const config = {repoId:7,writer:'test-writer',users:{1:key,2:key},sources:{'deploy/test':'test','deploy/production':'test'}}
+  const records = new Map(), writes = []
+  const object = Object.create(service.Relay.prototype)
+  object.ctx = {storage:{transaction:async fn => fn({put:(k,v)=>records.set(k,v),get:k=>records.get(k),delete:k=>records.delete(k)})}}
+  const env = {DEPLOY_KEYS:JSON.stringify({'o/r':config}),RELAY:{idFromName:s=>s,get:()=>({fetch:(u,o)=>object.fetch(new Request(u,o))})}}
+  let user = 1, push = true, race = false, source = details.sha, target = details.previous
+  service.transport(async (u,o) => {
+    const path = new URL(u).pathname
+    if (o.method !== 'GET') {
+      const input = JSON.parse(o.body).variables.input
+      if (race) target='d'.repeat(40)
+      if (input.refUpdates[0].beforeOid !== target) return Response.json({errors:[{message:'stale'}]})
+      writes.push([path,o.headers.Authorization,input])
+      return Response.json({data:{updateRefs:{clientMutationId:null}}})
+    }
+    if (path === '/user') return Response.json({id:user})
+    if (path === '/repos/o/r') return Response.json({id:7,node_id:'repo7',full_name:'o/r',permissions:{push}})
+    return Response.json({object:{sha:path.endsWith('/heads/test') ? source : target}})
+  })
+  // A browser strips Origin from constructed Requests. Model the incoming Worker request.
+  const send = (suffix,body,site=origin) => service.default.fetch({url:origin+'/api/deploy'+suffix,method:'POST',headers:new Headers({Origin:site,Authorization:'Bearer test-user'}),json:async()=>body},env)
+  t.equal((await send('/challenge',details,'https://test.gocoder.io')).status,403)
+  const page = files['commit/page.html']
+  const client = page.slice(page.indexOf('const packPasskey ='),page.indexOf('async function deploy()'))
+  const calls = []
+  const confirm = new Function('token','load','navigator','fetch',client+'\nreturn confirmDeployment')(
+    async ()=>'test-user',()=>({access:'test-user'}),{credentials:{get:async ({publicKey})=>{
+      t.equal(publicKey.userVerification,'required')
+      throw new DOMException('Canceled','NotAllowedError')
+    }}},(path,init)=>{ calls.push(path); return send(path.slice('/api/deploy'.length),JSON.parse(init.body)) })
+  let canceled
+  try { await confirm(details) } catch (e) { canceled=e.name }
+  t.equal(canceled,'NotAllowedError')
+  t.deepEqual(calls,['/api/deploy/challenge'])
+  async function sign(flags=5, overrides={}, values=details) {
+    const response = await send('/challenge',values)
+    t.equal(response.status,200, 'challenge: '+await response.clone().text())
+    const {challenge} = await response.json()
+    const client = bytes(JSON.stringify({type:'webauthn.get',origin,challenge,...overrides}))
+    const auth = new Uint8Array([...await hash(bytes('commit.gocoder.io')),flags,0,0,0,1])
+    const sig = new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,new Uint8Array([...auth,...await hash(client)])))
+    function integer(v) {
+      while (v.length>1 && v[0]===0) v=v.slice(1)
+      return v[0]>=128 ? [2,v.length+1,0,...v] : [2,v.length,...v]
+    }
+    const seq = [...integer(sig.slice(0,32)),...integer(sig.slice(32))]
+    return {...values,proof:{id:key.id,auth:pack(auth),client:pack(client),signature:pack([48,seq.length,...seq])}}
+  }
+  const status = async body => (await send('',body)).status
+  t.equal(await status(details),403)
+  t.equal(await status(await sign(1)),403)
+  t.equal(await status(await sign(5,{origin:'https://test.gocoder.io'})),403)
+  t.equal(await status(await sign(5,{challenge:'wrong'})),403)
+  const bad = await sign(); bad.proof.signature='AA'; t.equal(await status(bad),403)
+  for (const change of [{to:'deploy/production'},{sha:'c'.repeat(40)},{force:true},{previous:null}]) t.equal(await status({...await sign(),...change}),403)
+  const expired=await sign(); records.get('pending').until=0; t.equal(await status(expired),403)
+  const other=await sign(); user=2; t.equal(await status(other),403); user=1
+  const lost=await sign(); push=false; t.equal(await status(lost),403); push=true
+  const moved=await sign(); source='c'.repeat(40); t.equal(await status(moved),409); source=details.sha
+  const changed=await sign(); target='c'.repeat(40); t.equal(await status(changed),409); target=details.previous
+  const rollback=await sign(5,{}, {...details,force:true}); race=true; t.equal(await status(rollback),409); race=false; target=details.previous
+  t.equal(writes.length,0)
+  const valid=await sign(); t.equal(await status(valid),200); t.equal(await status(valid),403)
+  const production=await sign(5,{}, {...details,to:'deploy/production'}); t.equal(await status(production),200)
+  t.deepEqual(writes,['test','production'].map(name=>['/graphql','Bearer test-writer',{repositoryId:'repo7',refUpdates:[{name:'refs/heads/deploy/'+name,beforeOid:details.previous,afterOid:details.sha,force:false}]}]))
+})
+
 test('a workflow says where a project can be deployed, and from which branch', function (t) {
   const of = function (text) { return deploys.targetsOf([text], 'dev').map(function (x) { return [x.name, x.to, x.from, x.site] }) }
   t.deepEqual(of('on:\n  push:\n    branches: [deploy/test, "deploy/production"]\n'), [['test', 'deploy/test', 'dev', ''], ['production', 'deploy/production', 'dev', '']])
@@ -12,14 +91,8 @@ test('a workflow says where a project can be deployed, and from which branch', f
 })
 
 test('the button Deploy shows for a project with such a workflow, says how it is, and opens the page where the person says yes', async function (t) {
-  let report, disconnected = false, unsupported = false
   const opened = []
   t.stub(window, 'open', function (...args) { opened.push(args); return null })
-  t.stub(window, 'IntersectionObserver', class {
-    constructor(fn, options) { if (unsupported) throw new Error('unsupported'); t.ok(options.trackVisibility); this.fn = fn }
-    observe(target) { report = visible => this.fn([{ target, intersectionRatio: 1, isVisible: visible }]) }
-    disconnect() { disconnected = true }
-  })
   const name = 'jstest-deploys-' + crypto.randomUUID()
   const title = document.querySelector('#fileName').title
   t.after(function () { document.querySelector('#fileName').title = title })
@@ -62,52 +135,25 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.equal(deploy.textContent, 'Deploy')
   const panel = document.querySelector('#deployPanel')
   t.match(panel.textContent, /gocoderio\/gocoder.*test.*The branch main goes to https:\/\/t\.example\.com.*Live since .*bbbbbbb\. 2 commits of main wait\./s)
-  report(true)
-  panel.querySelector('.dpGo').click()
-  t.equal(opened.length, 0, 'verified visibility keeps confirmation embedded')
-  const frame = panel.querySelector('iframe')
-  t.equal(frame.src, 'https://commit.gocoder.io/deploy?repo=gocoderio%2Fgocoder&from=main&to=deploy%2Ftest')
-  t.equal(panel.querySelector('.dpOther').rel, 'noopener')
-  const says = function (data, source) { window.dispatchEvent(new MessageEvent('message', { data: data, origin: 'https://commit.gocoder.io', source: source })) }
-  says({ gocoderDeployHeight: 9999 }, frame.contentWindow)
-  t.equal(frame.style.height, '420px', 'not taller than the panel can be')
-  says({ gocoderDeployNot: true }, window)
-  t.ok(panel.querySelector('iframe'), 'only its own frame counts')
   const go = panel.querySelector('.dpGo')
-  t.deepEqual([go.textContent, go.classList.contains('dpOpen')], ['Deploy to test ▾', true], 'it shows that the question is open')
+  const src = 'https://commit.gocoder.io/deploy?repo=gocoderio%2Fgocoder&from=main&to=deploy%2Ftest'
   go.click()
-  t.deepEqual([go.textContent, go.classList.contains('dpOpen'), panel.querySelector('iframe')], ['Deploy to test …', false, null], 'a second click closes it')
-  go.click()
-  says({ gocoderDeployNot: true }, panel.querySelector('iframe').contentWindow)
-  t.equal(panel.querySelector('iframe'), null, 'Not now')
-  go.click()
-  t.ok(panel.querySelector('iframe'))
-  window.dispatchEvent(new Event('gocoder-checkpoint'))
-  t.equal(panel.querySelector('.dpOther'), null, 'checkpoint closes the existing confirmation and link')
+  t.deepEqual(opened, [[src,'_blank','noopener,noreferrer']], 'passkeys always use the tracked standalone tab')
   t.equal(panel.querySelector('iframe'), null)
-  report(undefined)
+  t.equal(panel.querySelector('.dpOther').href, src, 'manual link if blocked')
+  t.equal(go.getAttribute('aria-expanded'),'true')
   go.click()
-  t.equal(opened.length, 1, 'missing isVisible opens a tab')
-  opened.length = 0
+  t.equal(panel.querySelector('.dpOther'), null, 'a second click closes the question')
   go.click()
-  report(false)
-  go.click()
-  t.deepEqual(opened, [[frame.src, '_blank', 'noopener,noreferrer']], 'open only the trusted confirmation')
-  t.equal(panel.querySelector('iframe'), null, 'no duplicate embedded confirmation')
-  t.equal(panel.querySelector('.dpOther').href, frame.src, 'manual link if blocked')
-  go.click()
-  report(true)
-  go.click()
-  t.ok(panel.querySelector('iframe'), 'embedded confirmation recovers')
+  window.dispatchEvent(new Event('gocoder-checkpoint'))
+  t.equal(panel.querySelector('.dpOther'), null, 'checkpoint closes the link')
   document.querySelector('#deployButton').click()
-  t.ok(disconnected, 'stop observing a closed panel')
   await deploys.refresh()
   await deploys.show()
   const original = document.querySelector('#deployPanel .dpGo')
   await t.until(() => !original.disabled, 2000)
-  report(true)
   original.click()
-  const source = document.querySelector('#deployPanel iframe').contentWindow
+  t.equal(document.querySelector('#deployPanel iframe'),null)
   projectBar.selectPath(PROJECTS + '/different-project')
   document.querySelector('#deployButton').click()
   const other = document.querySelector('#deployPanel')
@@ -117,7 +163,8 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.stub(rounds, 'tell', (...args) => messages.push(args))
   const fetchBefore = window.fetch
   t.stub(window, 'fetch', async () => ({ ok: true, json: async () => ({ workflow_runs: [{ head_sha: 'aaaaaaa1', path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'deploy/test', created_at: new Date().toISOString(), status: 'completed', conclusion: 'failure' }] }) }))
-  says({ gocoderDeploy: { repo: 'gocoderio/gocoder', to: 'deploy/test', commit: 'aaaaaaa1' } }, source)
+  window.dispatchEvent(new Event('focus'))
+  await t.until(() => document.querySelector('#deployButton').textContent.includes('Deploying test'), 2000)
   await deploys.look()
   await t.until(() => messages.length > 0, 2000)
   t.equal(messages[0][4], name, 'delayed confirmation belongs to the original project')
@@ -126,12 +173,12 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   window.fetch = fetchBefore
   projectBar.selectPath(PROJECTS + '/' + name)
   await deploys.refresh()
-  unsupported = true
+  opened.length = 0
   await deploys.show()
   const next = document.querySelector('#deployPanel .dpGo')
   await t.until(function () { return !next.disabled }, 2000)
   next.click()
-  t.equal(opened.length, 2, 'throwing observer opens a tab')
+  t.equal(opened.length, 1, 'the next confirmation opens one tab')
   t.after(function () { return deploys.watch(null) })
   window.dispatchEvent(new Event('focus'))
   await t.wait(50)

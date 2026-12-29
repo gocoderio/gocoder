@@ -34,6 +34,9 @@ the page / only, so that it does not stand between them and the answer. -->
 <h1><span id="deployVerb">Deploy to</span> <span id="deployTo"></span>?</h1>
 <p class="repo" id="deployRepo"></p>
 <p id="deployWhat"></p>
+<details id="keySetup" hidden><summary>Set up or replace a deployment passkey</summary>
+<p>Your administrator must verify your identity and approve the public key separately.</p>
+<button id="makeKey">Create passkey</button><p id="publicKeyInfo" style="overflow-wrap:anywhere"></p></details>
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
 <div id="deployCheck" hidden></div>
 <div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
@@ -64,7 +67,7 @@ the page / only, so that it does not stand between them and the answer. -->
 <details><summary>What GoCoder can and cannot do</summary>
 <p>Your GitHub sign-in stays in this browser, on this page only: programs that run in GoCoder cannot read it.</p>
 <p>GoCoder commits to your repositories on any branch except the default branch and those that GitHub protects, and to its own, gocoderio/gocoder, only on the branch test.</p>
-<p>Only you deploy, with a click on this page, which GoCoder can show in its panel.</p>
+<p>Deployments require your passkey in a separate tab.</p>
 </details>
 </footer>
 <script nonce="{{NONCE}}">
@@ -628,16 +631,46 @@ function allow() {
   }
 }
 
-// deploy moves the branch deploy/<name> of a repository to a commit, with a click of the person. That is
-// all: a workflow of the repository starts when its branch moves, and does the rest, for any host.
-// It also shows in the panel of GoCoder, as a frame. No program there can click in it, as it is of another site.
-// What is left is to lay it under something else, so that the person clicks here without knowing: so the button
-// works only while the browser says that all of it is in sight, with nothing over it (whileSeen). A browser that
-// cannot say so gets a link to a tab of its own. The address has repo, from, the branch whose commits go out, and to, the branch deploy/<name>.
-//
-// At /merge it asks in the same way to bring what the branch from has more into the branch to, such as test into main,
-// before that is deployed (Doug 2026-12-24: not on a page of GitHub). It moves to up to from, or merges them when to
-// has commits of its own. That puts nothing live, so a branch deploy/... is refused there.
+// Deployments require a standalone passkey prompt. Merges keep the visibility check and cannot target deploy/*.
+const packPasskey = value => btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '')
+const unpackPasskey = value => Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
+
+// This only produces public material. The browser cannot add or replace a trusted key.
+async function prepareKey() {
+  const output = document.getElementById('publicKeyInfo')
+  try {
+    const user = await gh('/user')
+    const credential = await navigator.credentials.create({publicKey:{
+      rp:{name:'GoCoder Deploy', id:'commit.gocoder.io'},
+      user:{id:new TextEncoder().encode(String(user.id)),name:user.login,displayName:user.login},
+      challenge:crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams:[{type:'public-key',alg:-7}],
+      authenticatorSelection:{userVerification:'required',residentKey:'required'}
+    }})
+    const spki = credential.response.getPublicKey()
+    if (!spki) throw Error()
+    output.textContent = 'Give this public record to your administrator through a verified channel. GitHub ID ' + user.id + ' ' + JSON.stringify({id:credential.id,spki:packPasskey(spki)})
+  } catch { output.textContent = 'Passkey setup did not finish. Try again in a browser that supports passkeys.' }
+}
+
+async function confirmDeployment(details) {
+  const access = await token()
+  async function post(path, body) {
+    if (!access || load()?.access !== access) throw Error('Sign in again')
+    const response = await fetch(path, {method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer ' + access},body:JSON.stringify(body)})
+    const result = await response.json()
+    if (!response.ok) throw Error(result.error || 'Could not verify the deployment')
+    return result
+  }
+  if (!navigator.credentials?.get) throw Error('Open this page in a browser with passkey support')
+  const {challenge,id} = await post('/api/deploy/challenge',details)
+  const credential = await navigator.credentials.get({publicKey:{rpId:'commit.gocoder.io',challenge:unpackPasskey(challenge),
+    allowCredentials:[{type:'public-key',id:unpackPasskey(id)}],userVerification:'required',timeout:90000}})
+  if (!credential) throw Error('Passkey confirmation canceled')
+  const r = credential.response
+  const proof = {id:credential.id,client:packPasskey(r.clientDataJSON),auth:packPasskey(r.authenticatorData),signature:packPasskey(r.signature)}
+  if (!(await post('/api/deploy',{...details,proof})).ok) throw Error('Deployment was not confirmed')
+}
+
 async function deploy() {
   show()
   const merging = location.pathname === '/merge'
@@ -650,6 +683,7 @@ async function deploy() {
   }
   const fits = function () { if (framed) told({ gocoderDeployHeight: main.offsetHeight }) }
   const say = function (text, address, words) { tell(text, address, words); fits() }
+  if (framed && !merging) return say('Confirm with your passkey in a separate tab.', location.href, 'Review deployment')
   if (framed && !canSee()) return say('This browser cannot ask here.', location.href, 'Open it in a tab of its own')
   const params = new URLSearchParams(location.search)
   const from = params.get('from') || ''
@@ -682,7 +716,11 @@ async function deploy() {
     const back = between ? between.behind_by : 0 // commits that are there and not in from
     const many = between ? between.ahead_by : 0
     if (merging && many === 0) return say(to + ' has all of ' + from + ' already.')
-    document.getElementById('deployRepo').textContent = repo
+    document.getElementById('deployRepo').textContent = merging ? repo : repo + ' · ' + sha
+    if (!merging) {
+      document.getElementById('keySetup').hidden = false
+      document.getElementById('makeKey').onclick = prepareKey
+    }
     document.getElementById('deployVerb').textContent = merging ? 'Merge ' + from + ' into' : 'Deploy to'
     document.getElementById('deployHead').textContent = merging ? 'What goes in' : 'What goes live'
     document.getElementById('deployTo').textContent = merging ? to : to.slice('deploy/'.length)
@@ -702,7 +740,7 @@ async function deploy() {
     const sure = document.getElementById('deploySureBox')
     const forAll = /^deploy\/(production|prod|live|release)$/i.test(to) // what everybody uses takes one click more
     if (forAll) box.className = 'all'
-    yes.textContent = merging ? 'Merge' : 'Deploy'
+    yes.textContent = merging ? 'Merge' : 'Deploy with passkey'
     document.getElementById('deploySure').hidden = !forAll
     let seen = false
     let started = false
@@ -769,11 +807,12 @@ async function deploy() {
         return
       }
       try {
-        // Exactly the commit that this page shows. Forced only to take commits back, which it says.
-        if (target) await gh(at + '/git/refs/heads/' + inAddress(to), { method: 'PATCH', body: { sha: sha, force: back > 0 } })
-        else await gh(at + '/git/refs', { method: 'POST', body: { ref: 'refs/heads/' + to, sha: sha } })
+        document.getElementById('deployNo').disabled = true
+        await confirmDeployment({repo, from, to, sha, previous:target ? target.object.sha : null, force:back > 0})
       } catch (err) {
-        return say('It was not deployed: ' + err.message + '. Open this page again to see how things are now.')
+        document.getElementById('deployNo').disabled = false
+        const why = err.name === 'NotAllowedError' ? 'Passkey confirmation canceled or unavailable.' : err.message
+        return say('It was not deployed: ' + why, location.href, 'Review again')
       }
       box.hidden = true
       say('Started. GoCoder tells you when it is live.' + (framed ? '' : ' You can close this window.'), 'https://github.com/' + repo + '/actions', 'Watch it on GitHub')

@@ -420,6 +420,13 @@ async function deployPage(o = {}) {
   const wrote = []
   const fetch = async (url, options = {}) => {
     if (url === '/api/check') return o.check(JSON.parse(options.body))
+    if (url === '/api/deploy/challenge') return answer(200,{id:'AQ',challenge:'Ag'})
+    if (url === '/api/deploy') {
+      const body = JSON.parse(options.body)
+      assert.equal(body.proof.id,'AQ')
+      wrote.push(body)
+      return o.fails ? answer(403,{error:'Update is not a fast forward'}) : answer(200,{ok:true})
+    }
     const path = new URL(url).pathname.replace('/repos/o/r', '')
     if (options.method !== 'GET') { wrote.push([options.method, path, JSON.parse(options.body)]); return o.fails ? answer(422, { message: 'Update is not a fast forward' }) : answer(200, {}) }
     if (path.startsWith('/git/ref/heads/')) { const at = refs[path.slice(15)]; return at ? answer(200, { object: { sha: at } }) : answer(404, {}) }
@@ -429,18 +436,31 @@ async function deployPage(o = {}) {
     if (path.startsWith('/commits/')) return answer(200, { sha: 'aaaaaaa1', commit: { message: 'all' } })
     assert.fail(url)
   }
-  const t = tab(shared, o.address || '/deploy?repo=o/r&from=test&to=deploy/test', fetch, o.framed, o.more)
+  const t = tab(shared, o.address || '/deploy?repo=o/r&from=test&to=deploy/test', fetch, o.framed, {navigator:{locks:shared.locks,credentials:{get:async ({publicKey}) => {
+    assert.equal(publicKey.userVerification,'required')
+    if (o.cancel) return null
+    const bytes = new Uint8Array([1])
+    return {id:'AQ',response:{clientDataJSON:bytes,authenticatorData:bytes,signature:bytes}}
+  }}},...o.more})
   await settle()
   return { t, wrote, says: () => t.elements.state.textContent, shows: () => t.elements.deploy?.hidden === false }
 }
 
-test('a deploy moves the branch to the commit that the page shows, once the person clicks', async () => {
+test('canceling passkey verification never writes a ref', async () => {
+  const p = await deployPage({cancel:true})
+  await p.t.elements.deployYes.onclick()
+  assert.deepEqual(p.wrote, [])
+  assert.match(p.says(), /canceled/)
+})
+
+test('deploy requests verification for the exact displayed commit', async () => {
   const p = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' } })
   assert.ok(p.shows())
   assert.match(p.t.elements.deployWhat.textContent, /^2 new commits from the branch test\.$/)
   assert.deepEqual(p.wrote, [])
   await p.t.elements.deployYes.onclick()
-  assert.deepEqual(p.wrote, [['PATCH', '/git/refs/heads/deploy/test', { sha: 'aaaaaaa1', force: false }]])
+  assert.match(p.t.elements.deployRepo.textContent,/aaaaaaa1/)
+  assert.deepEqual(p.wrote.map(b=>[b.to,b.sha,b.previous,b.force]),[['deploy/test','aaaaaaa1','bbbbbbb1',false]])
   assert.match(p.says(), /^Started/)
 })
 
@@ -448,11 +468,11 @@ test('the first deploy makes the branch, and one that takes commits back says so
   const first = await deployPage()
   assert.match(first.t.elements.deployWhat.textContent, /first deploy/)
   await first.t.elements.deployYes.onclick()
-  assert.deepEqual(first.wrote, [['POST', '/git/refs', { ref: 'refs/heads/deploy/test', sha: 'aaaaaaa1' }]])
+  assert.equal(first.wrote[0].previous,null)
   const back = await deployPage({ refs: { 'deploy/test': 'bbbbbbb1' }, behind: 1 })
   assert.match(back.t.elements.deployWhat.textContent, /takes back 1 commit that is live now/)
   await back.t.elements.deployYes.onclick()
-  assert.equal(back.wrote[0][2].force, true)
+  assert.equal(back.wrote[0].force, true)
 })
 
 test('nothing is deployed when it cannot be, and the page says why', async () => {
@@ -481,10 +501,10 @@ test('nothing is deployed when it cannot be, and the page says why', async () =>
   assert.ok((await deployPage({ workflow: "on:\n  push:\n    branches:\n      - 'deploy/*'\n" })).shows())
 })
 
-test('a silent visibility observer offers a separate review and never enables deploy', async () => {
+test('a silent visibility observer offers a separate review and never enables merge', async () => {
   class IntersectionObserver { observe() {} }
   class IntersectionObserverEntry { get isVisible() { return false } }
-  const p = await deployPage({ framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
+  const p = await deployPage({ address:'/merge?repo=o/r&from=test&to=main', refs:{main:'bbbbbbb1'}, framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
   const { deployHelp, deployYes } = p.t.elements
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.deepEqual([deployHelp.hidden, deployYes.disabled], [false, true])
@@ -497,7 +517,7 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   class IntersectionObserver { constructor(fn, options) { assert.ok(options.trackVisibility); see = (isVisible, ratio = 1) => fn([{ isVisible, intersectionRatio: ratio }]) } observe() {} }
   class IntersectionObserverEntry { get isVisible() { return false } }
   const wait = () => new Promise((resolve) => setTimeout(resolve, 80))
-  const p = await deployPage({ framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
+  const p = await deployPage({ address:'/merge?repo=o/r&from=test&to=main', refs:{main:'bbbbbbb1'}, framed: true, more: { IntersectionObserver, IntersectionObserverEntry } })
   const yes = p.t.elements.deployYes
   assert.ok(p.shows())
   yes.disabled = true // as in the page
@@ -505,7 +525,7 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   await wait()
   assert.equal(yes.disabled, true, 'something lies over it')
   assert.equal(p.t.elements.deployHelp.hidden, false, 'explain when visibility stays unverified')
-  assert.equal(p.t.elements.deploySeparate.href, '/deploy?repo=o/r&from=test&to=deploy/test')
+  assert.equal(p.t.elements.deploySeparate.href, '/merge?repo=o/r&from=test&to=main')
   await yes.onclick()
   assert.deepEqual(p.wrote, [], 'the timeout grants no authority')
   see(true, 0.5)
@@ -528,7 +548,7 @@ test('in the panel of GoCoder the button works only while all of it is in sight'
   // A browser that cannot tell gives a link.
   const old = await deployPage({ framed: true })
   assert.ok(!old.shows())
-  assert.match(old.says(), /cannot ask here/)
+  assert.match(old.says(), /passkey in a separate tab/)
 })
 
 test('with a Turnstile key a deploy waits for the check of Cloudflare, and the server confirms it', async () => {

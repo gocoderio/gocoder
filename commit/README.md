@@ -19,7 +19,7 @@ storage, and does the calls to GitHub itself.
   bring what one branch has more into another, with the same click, and nothing goes live: `to` moves up to `from`, or
   both are merged when it has commits of its own. It is never forced, and never into a branch `deploy/...`.
 - `worker.js`: serves the page, and swaps a sign-in code or a refresh token for tokens, which needs the
-  GitHub App's client secret. It keeps nothing and logs nothing.
+  GitHub App's client secret. It also verifies deployment passkeys and writes deployment refs. It logs nothing.
 
 One Worker and one GitHub App serve everyone. Each person signs in with their own GitHub account, and can
 only commit where they have write access and the app is installed.
@@ -68,15 +68,19 @@ and `await gocoder.github.status()` says `signedIn: true` after that.
 
 ## Deploy
 
-Any project on GitHub can have the button Deploy, for any host. The project says itself how it is deployed,
-with a GitHub Actions workflow that starts when a branch `deploy/<name>` is pushed, such as `deploy/test` or
-`deploy/production`. `/deploy?repo=owner/name&from=main&to=deploy/production` shows the commits that would go
-out, and its button moves that branch to them. GitHub does the rest, so GoCoder has no keys of the host, and
-the GitHub App needs no more than Contents. Only a person can do it: a commit to a branch `deploy/...` is
-refused, and the button is on this page, where no program in GoCoder can click. GoCoder shows the page in its
-panel. There the button works only while the browser says that all of it is in sight with nothing over it
-(whileSeen in page.html), so that nobody clicks it without knowing, and `deploy/production` needs a tick as well. An
-agent that moves the person's own mouse is not kept out by this, nor was it by a window.
+The standalone page shows the repository, destination and full source SHA. A passkey with user verification is required for every deployment, including test. The Worker checks the GitHub user and push permission, source and destination again, then writes the approved SHA. A new prompt replaces that user's prior challenge. A confirmation expires after 90 seconds and is consumed once. Merge is unchanged.
+
+### Before enabling deployment
+
+1. Restrict creation, updates, force pushes and deletion of deploy/* with a GitHub ruleset. Only a separate deployment writer should be allowed to bypass it. Exclude the browser app and ordinary users from bypass. Protect workflow edits and access to reruns separately. Verify the ordinary account cannot push a deployment ref directly. The Worker cannot enforce rules on GitHub itself.
+2. Give that writer a repository-scoped Contents write token, stored only in the commit Worker's DEPLOY_KEYS secret. Use a dedicated writer per repository. Never put the token in the browser, source, or logs. Missing configuration blocks deployment.
+3. On the standalone deployment page, choose Set up or replace a deployment passkey. Create a passkey and give only the displayed public record to the administrator. Verify the person, numeric GitHub ID and public record out of band, including for recovery. Replace the previous record only after that independent check. Signing in cannot change trusted keys. Keep an independent administrator recovery path.
+4. Set DEPLOY_KEYS to this JSON shape using actual numeric GitHub IDs, lower-case repository names, and only approved source mappings. Rotate the writer before its token expires.
+
+    {"owner/repo":{"repoId":123,"writer":"<server-only token>","sources":{"deploy/test":"test","deploy/production":"main"},"users":{"456":{"id":"<credential ID>","spki":"<P-256 public key>"}}}}
+
+The existing Durable Object binding uses a separate deploy: namespace inaccessible through public relay URLs. It holds at most one pending challenge per user and no GitHub credentials. Only the standalone commit.gocoder.io page requests WebAuthn. After cancellation or branch movement, review again for a fresh prompt.
+
 
 With a Cloudflare Turnstile widget the page also asks Cloudflare whether the visitor is a person, before the
 button works. That is optional: make a widget for the domain, put its site key in `TURNSTILE_SITE_KEY` in

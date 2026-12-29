@@ -1,7 +1,7 @@
 // commit.gocoder.io: the page through which GoCoder reads from and commits to GitHub (page.html), and
 // the one thing that page cannot do itself: swap the code of a GitHub sign-in, or a refresh token, for
 // tokens, which needs the GitHub App's client secret. It also asks Cloudflare whether the check "are you a
-// person?" of a deploy was passed (check). It keeps nothing, and logs nothing: no tokens, no
+// person?" of a deploy was passed (check). Only a pending passkey challenge is stored. No logs of tokens,
 // codes, no addresses. See README.md.
 
 import page from './page.html'
@@ -11,6 +11,8 @@ export { Relay } from './relay.js' // the way to a reviewer in another app: apar
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+    if (request.method === 'POST' && ['/api/deploy/challenge','/api/deploy'].includes(url.pathname)) return deployRequest(request, env, url)
+
     if (request.method === 'POST' && (url.pathname === '/api/token' || url.pathname === '/api/refresh')) {
       return swap(request, env, url)
     }
@@ -107,6 +109,96 @@ async function swap(request, env, url) {
     refresh_token: data.refresh_token,
     refresh_token_expires_in: data.refresh_token_expires_in,
   }, 200)
+}
+
+
+// Deployments use a separate writer. Protect deploy/* on GitHub so the browser's
+// normal GitHub App token cannot move those refs. See README for provisioning.
+const deployOrigin = 'https://commit.gocoder.io'
+const utf8 = s => new TextEncoder().encode(s)
+const digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+const encode64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '')
+const decode64 = s => Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
+
+// WebAuthn returns a DER sequence of two integers. Web Crypto expects r || s.
+function rawSignature(sig) {
+  if (sig[0] !== 48 || sig[1] !== sig.length - 2) throw Error()
+  let pos = 2
+  const raw = new Uint8Array(64)
+  for (const end of [32,64]) {
+    if (sig[pos++] !== 2) throw Error()
+    const n = sig[pos++]
+    if (!n || n > 33 || sig[pos] >= 128 || (n === 33 && sig[pos] !== 0)) throw Error()
+    const value = sig.slice(pos, pos + n)
+    raw.set(value.slice(-32), end - Math.min(n,32))
+    pos += n
+  }
+  if (pos !== sig.length) throw Error()
+  return raw
+}
+
+async function verifiedPasskey(key, proof, challenge) {
+  if (!proof || proof.id !== key.id) return false
+  const client = decode64(proof.client), auth = decode64(proof.auth)
+  const data = JSON.parse(new TextDecoder().decode(client))
+  if (data.type !== 'webauthn.get' || data.origin !== deployOrigin || data.crossOrigin || data.challenge !== challenge) return false
+  const rp = await digest(utf8('commit.gocoder.io'))
+  if (auth.length < 37 || !rp.every((b,i) => auth[i] === b) || (auth[32] & 5) !== 5 || (auth[32] & 64) || (auth[32] & 24) === 16) return false
+  const publicKey = await crypto.subtle.importKey('spki', decode64(key.spki), {name:'ECDSA',namedCurve:'P-256'}, false, ['verify'])
+  return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'}, publicKey, rawSignature(decode64(proof.signature)), new Uint8Array([...auth, ...await digest(client)]))
+}
+
+async function deployRequest(request, env, url) {
+  const deny = (error = 'Could not verify deployment. Please try again.') => answer({error},403)
+  if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin || !request.headers.get('Authorization')?.startsWith('Bearer ')) return deny()
+  try {
+    const {repo, from, to, sha, previous, force, proof} = await request.json()
+    if (![repo,to,sha,previous ?? ''].every(v => typeof v === 'string') || !/^[\w.-]+\/[\w.-]+$/.test(repo) || repo.split('/').some(p => /^\.+$/.test(p)) ||
+        typeof from !== 'string' || !/^[\w][\w./#+-]*$/.test(from) || from.split('/').some(p => !p || p.startsWith('.')) ||
+        !/^deploy\/[A-Za-z0-9][\w-]{0,60}$/.test(to) || !/^[0-9a-f]{40}$/.test(sha) ||
+        (previous !== null && !/^[0-9a-f]{40}$/.test(previous)) || typeof force !== 'boolean') return deny()
+    const finish = url.pathname === '/api/deploy'
+    if (finish && !proof) return deny()
+    const at = '/repos/' + repo
+    async function github(path, method = 'GET', body, authorization = request.headers.get('Authorization')) {
+      const result = await fetch('https://api.github.com' + path, {method, redirect:'error', body:JSON.stringify(body),
+        headers:{Authorization:authorization, 'User-Agent':'GoCoder-deploy', 'Content-Type':'application/json'}})
+      if (result.status === 404 && method === 'GET' && path.startsWith(at + '/git/ref/')) return null
+      if (!result.ok) throw Error()
+      return result.json()
+    }
+    const user = await github('/user')
+    const config = JSON.parse(env.DEPLOY_KEYS || '{}')[repo.toLowerCase()]
+    const key = config?.users?.[user.id]
+    if (!key?.id || !key.spki || !config.writer || config.sources?.[to] !== from) return deny('Ask the administrator to enable this deployment and register your passkey.')
+    const binding = JSON.stringify([user.id, repo, from, to, sha, previous, force, key.id, key.spki])
+    const store = env.RELAY.get(env.RELAY.idFromName('deploy:' + user.id))
+    const once = async data => (await store.fetch('https://internal/deploy', {method:'POST',body:JSON.stringify(data)})).json()
+    let saved
+    if (finish) {
+      saved = await once({take:true})
+      if (!saved || saved.binding !== binding || saved.until <= Date.now() || !await verifiedPasskey(key, proof, saved.challenge)) return deny()
+    }
+    const head = async branch => (await github(at + '/git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/')))?.object.sha ?? null
+    const [repository, source, target] = await Promise.all([github(at),head(from),head(to)])
+    if (!repository.permissions?.push || repository.id !== config.repoId || repository.full_name.toLowerCase() !== repo.toLowerCase()) return deny()
+    if (source !== sha || target !== previous || source === target) return answer({error:'Branches changed. Review the new commit and confirm again.'},409)
+    if (!finish) {
+      const challenge = encode64(crypto.getRandomValues(new Uint8Array(32)))
+      if (await once({binding, challenge, until:Date.now()+90000}) !== true) return deny()
+      return answer({challenge,id:key.id},200)
+    }
+    if (saved.until <= Date.now()) return deny()
+    const writer = 'Bearer ' + config.writer
+    // GitHub checks the expected head atomically, even on a rollback or first deploy.
+    const ref = {name:'refs/heads/' + to, beforeOid:previous || '0'.repeat(40), afterOid:sha, force}
+    const result = await github('/graphql','POST',{
+      query:'mutation($input:UpdateRefsInput!){updateRefs(input:$input){clientMutationId}}',
+      variables:{input:{repositoryId:repository.node_id,refUpdates:[ref]}}
+    }, writer)
+    if (result.errors?.length || !result.data?.updateRefs) return answer({error:'GitHub declined the update. Review the latest commit and confirm again.'},409)
+    return answer({ok:true},200)
+  } catch { return deny() }
 }
 
 function answer(data, status) {

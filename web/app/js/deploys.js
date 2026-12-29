@@ -10,9 +10,6 @@ const deploys = (function () {
   const LONGEST = 45 * 60000     // then nothing more is asked
   const ownTab = window.top === window
   let panel = null
-  let visibility = null
-  // Only choose where to ask. The trusted page checks its own buttons independently.
-  const visibleDeploys = new WeakSet()
   let watched = null
   let timer = null
   let misses = 0 // the questions about the deploy without an answer, in a row
@@ -261,13 +258,9 @@ const deploys = (function () {
     window.addEventListener('focus', check)
   }
 
-  // Prefer the trusted frame. A separate tab can stay open or go behind the editor,
-  // so use it for Deploy only when the browser cannot verify the menu button.
-  const confirmations = new WeakMap()
+  // Only merges remain embedded. Deployment confirmation needs a top-level passkey prompt.
   function invalidateConfirmation() {
     if (asking?.repo !== 'gocoderio/gocoder') return
-    const frame = asking.querySelector('iframe')
-    if (frame) confirmations.delete(frame.contentWindow)
     done()
   }
   window.addEventListener('gocoder-checkpoint', invalidateConfirmation)
@@ -293,7 +286,7 @@ const deploys = (function () {
       go.textContent = words + ' …'
       go.setAttribute('aria-expanded', 'false')
     }
-    if (go.classList.contains('dpGo') && !visibleDeploys.has(go)) {
+    if (deploy) {
       // Use the original click. Waiting for the iframe's timeout can lose user activation.
       make('div', 'Review in a secure tab. If it did not open, use this link.', asking)
       make('a', 'Open secure confirmation', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener noreferrer' })
@@ -301,8 +294,7 @@ const deploys = (function () {
       window.open(src, '_blank', 'noopener,noreferrer')
       return
     }
-    const frame = make('iframe', '', asking, { src: src, title: question })
-    if (deploy) confirmations.set(frame.contentWindow, { project: projectBar.active(), repo: deploy.repo, to: deploy.to, commit: deploy.commit, site: deploy.site })
+    make('iframe', '', asking, { src: src, title: question })
     make('a', 'Open it in a tab of its own instead', asking, { className: 'dpOther', href: src, target: '_blank', rel: 'noopener' })
   }
   function done() {
@@ -316,21 +308,11 @@ const deploys = (function () {
   async function show() {
     done()
     if (panel) {
-      if (visibility) visibility.disconnect()
-      visibility = null
       document.querySelector('#contributionHome').appendChild(document.querySelector('#contributeButton'))
       panel.remove()
       panel = null
       return
     }
-    try {
-      visibility = new IntersectionObserver(function (entries) {
-        for (const entry of entries) {
-          if (entry.isVisible && entry.intersectionRatio >= 0.99) visibleDeploys.add(entry.target)
-          else visibleDeploys.delete(entry.target)
-        }
-      }, { trackVisibility: true, delay: 100, threshold: [0, 0.99, 1] })
-    } catch (_) { /* No visibility tracking: ask in a secure tab. */ }
     panel = make('div', '', document.body, { id: 'deployPanel' })
     panel.setAttribute('role', 'region')
     panel.setAttribute('aria-label', 'Deploy')
@@ -365,7 +347,6 @@ const deploys = (function () {
         }
         // Off until GitHub has said that it can be used: it was red first, and grey some seconds later (Doug 2026-12-24).
         const go = make('button', 'Deploy to ' + target.name + ' …', one, { type: 'button', disabled: true, className: 'dpGo', title: 'Shows what goes out, and asks you', onclick: function () { ask(go, 'Deploy to ' + target.name, address(group.repo, target), { repo: group.repo, to: target.to, site: target.site, commit: go.deployHead, go: go }) } })
-        if (visibility) visibility.observe(go)
         stateOf(group.repo, target).then(function (state) {
           const no = whyNot(target, state)
           // GoCoder's own sign-in page goes out with test (.github/workflows/deploy-signin.yml), and everybody uses it.
@@ -443,7 +424,7 @@ const deploys = (function () {
     const frame = asking && asking.querySelector('iframe')
     if (frame && event.source === frame.contentWindow) {
       if (Number.isFinite(event.data.gocoderDeployHeight)) frame.style.height = Math.min(420, Math.max(120, event.data.gocoderDeployHeight)) + 'px'
-      if (event.data.gocoderDeployNot) { confirmations.delete(event.source); return done() }
+      if (event.data.gocoderDeployNot) return done()
     }
     const merge = event.data.gocoderMerge
     if (merge && frame && event.source === frame.contentWindow && typeof merge.repo === 'string' && typeof merge.from === 'string' && typeof merge.to === 'string') {
@@ -454,13 +435,6 @@ const deploys = (function () {
       rounds.tell('commit', merge.from + ' is merged into ' + merge.to + '.', 'Nothing went live. Deploy puts it live.', 'Merged')
       return
     }
-    const told = event.data.gocoderDeploy
-    if (!told || typeof told.repo !== 'string' || !/^deploy\/[\w-]+$/.test(told.to) || !/^[0-9a-f]{7,64}$/.test(told.commit)) return
-    const request = confirmations.get(event.source)
-    if (!request || request.repo !== told.repo || request.to !== told.to || request.commit !== told.commit) return
-    confirmations.delete(event.source)
-    if (panel && frame && event.source === frame.contentWindow) show()
-    watch({ project: request.project, repo: told.repo, to: told.to, commit: told.commit, at: Date.now(), site: request.site })
   })
   document.addEventListener('DOMContentLoaded', function () {
     let kept = null
