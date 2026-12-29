@@ -832,7 +832,7 @@ const rounds = (function () {
   function roundList(selected) {
     const list = load().filter(r => !selected || roundProject(r) === selected)
     const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
-    const counted = since ? list.filter(r => (r.state === 'committed' && r.ended || r.started) > since) : list
+    const counted = since ? list.filter(r => reviewProto.open(r) || (r.state === 'committed' && r.ended || r.started) > since) : list
     return { list, since, counted }
   }
   let backlog
@@ -1026,9 +1026,9 @@ const rounds = (function () {
     pick.value = only
 
     const active = reviewProto.current(list, me)
-    const order = round => round === active ? Infinity : round.ended || round.started
+    const priority = round => round === active ? 2 : reviewProto.open(round) ? 1 : 0
     const visible = list.filter(matches)
-    visible.reverse().sort((a, b) => order(b) - order(a))
+    visible.reverse().sort((a, b) => priority(b) - priority(a) || (b.ended || b.started) - (a.ended || a.started))
     const older = visible.filter(round => !recent.has(round))
     visible.filter(round => recent.has(round)).forEach(addCard)
     if (showingOlder) older.forEach(addCard)

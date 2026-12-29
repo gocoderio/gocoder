@@ -554,6 +554,18 @@ test('Rounds pins the active round and sorts finished rounds by completion witho
   t.deepEqual(goals(), ['Resumed', 'Last finished', 'First finished'])
   Object.assign(list[0], {state: 'committed', ended: 5})
   t.deepEqual(goals(), ['Last finished', 'Resumed', 'First finished'])
+  rounds.testDeployed(5)
+  Object.assign(list[0], {state: 'working', tab: 'another-tab', ended: undefined})
+  t.deepEqual(goals(), ['Resumed', 'Last finished'])
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (2)')
+  t.click('.rdMoreRounds')
+  t.equal(document.querySelector('#roundsDrawer .rdCard .rdGoal').textContent, 'Resumed')
+  list.push({id: 'mine', goal: 'This tab', started: 2, state: 'review'})
+  t.deepEqual(goals(), ['This tab', 'Resumed', 'Last finished'])
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (3)')
+  rounds.testDeployed(7)
+  t.deepEqual(goals(), ['This tab', 'Resumed'])
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (2)')
 })
 
 test('the review of a project names its repository on the button, and the list of rounds can show one repository', async function (t) {
