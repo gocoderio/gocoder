@@ -5,7 +5,13 @@
     const source = (await (await caches.open('gocoder-preview')).match('/preview/source.json')).clone()
     const code = (await source.json())['commit/contributions/worker.mjs']
     if (!code) return null
-    const module = URL.createObjectURL(new Blob([code + '\nexport {publish,validate,sessionCookie,random}'], {type:'text/javascript'}))
+    // Scope the transport to this Worker module. Editor requests must never enter the fixture.
+    const transport = `
+      let Response = globalThis.Response
+      let fetch = async () => { throw Error('Unexpected Worker request') }
+      export function useTransport(request, response) { fetch = request; Response = response }
+    `
+    const module = URL.createObjectURL(new Blob([transport, code, '\nexport {publish,validate,sessionCookie,random}'], {type:'text/javascript'}))
     t.after(() => URL.revokeObjectURL(module))
     return import(module)
   }
@@ -17,32 +23,37 @@
     const send = (path,cookie='') => s.default.fetch({url:origin+path,method:'GET',headers:new Headers({Cookie:cookie})},env)
     // Browsers strip Set-Cookie on Response construction. Capture the outgoing
     // Worker headers at that boundary without installing cookies in the test browser.
-    const NativeResponse = Response
-    const cookies = []
-    t.stub(window,'Response',class extends NativeResponse {
+    const cookies = [], requests = []
+    class WorkerResponse extends Response {
       constructor(body, options) {
         const cookie = options?.headers?.get('Set-Cookie')
         if (cookie) cookies.push(cookie)
         super(body,options)
       }
-    })
+    }
+    s.useTransport(async (url,opts) => {
+      // Never put query parameters, credentials, or unknown paths in test reports.
+      if (url === 'https://github.com/login/oauth/access_token') {
+        requests.push(opts?.method === 'POST' && opts.body?.get('code_verifier') ? 'POST token' : 'invalid token exchange')
+        return Response.json({access_token:'private-fixture',scope:'public_repo'})
+      }
+      if (url === 'https://api.github.com/user') {
+        requests.push(opts?.method === 'GET' ? 'GET user' : 'invalid user lookup')
+        return Response.json({login:'alice'})
+      }
+      requests.push('unexpected endpoint')
+      throw Error('Unexpected Worker request')
+    }, WorkerResponse)
     const start = await send('/signin')
     const url = new URL(start.headers.get('Location'))
     t.equal(url.origin,'https://github.com')
     t.equal(url.searchParams.get('code_challenge_method'),'S256')
     const cookie = cookies.shift().split(';')[0]
-    let requests = 0
-    t.stub(window,'fetch',async (url,opts) => {
-      requests++
-      if (url === 'https://github.com/login/oauth/access_token' && opts.body.get('code_verifier')) return Response.json({access_token:'private-fixture',scope:'public_repo'})
-      if (url === 'https://api.github.com/user') return Response.json({login:'alice'})
-      throw Error('Unexpected URL')
-    })
     await send('/callback?code=x&state=invalid',cookie)
-    t.equal(requests,0)
+    t.deepEqual(requests,[], 'Invalid OAuth state must not contact GitHub')
     const done = await send('/callback?code=x&state='+url.searchParams.get('state'),cookie)
+    t.deepEqual(requests,['POST token','GET user'], 'OAuth request sequence, callback status ' + done.status)
     t.equal(done.status,303)
-    t.equal(requests,2)
     const session = cookies.pop().match(/__Host-contributor=[^;]+/)[0]
     const page = await send('/review',session)
     const html = await page.text()

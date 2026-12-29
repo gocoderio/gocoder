@@ -25,7 +25,10 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.after(function () { document.querySelector('#fileName').title = title })
   t.ok((await gocoder.projects.create(name, { 'main.go': 'package main\n', '.gocoder/repo.json': '{ "repo": "gocoderio/gocoder", "ref": "main", "commit": "c1" }' })).ok)
   t.after(() => easyfs.remove('/' + PROJECTS + '/' + name))
+  // The preview can finish selecting its startup project during create(). Match the picker to the test file.
   document.querySelector('#fileName').title = '/' + PROJECTS + '/' + name + '/main.go'
+  projectBar.selectPath(PROJECTS + '/' + name)
+  t.after(() => projectBar.selectPath(PROJECTS))
   await deploys.refresh()
   t.ok(!document.querySelector('#examplesButton, #examplesMenu, #headLinks #contributeButton, #headLinks #deployButton'))
   document.querySelector('#roundsButton').click()
@@ -45,8 +48,16 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.stub(window, 'fetch', async function (url) {
     return { ok: true, json: async function () { return /compare/.test(url) ? { ahead_by: 2 } : { workflow_runs: [{ head_sha: 'bbbbbbb1', html_url: 'https://github.com/o/r/actions/runs/1', created_at: '2026-12-23T12:00:00Z', status: 'completed', conclusion: 'success' }] } } }
   })
+  const fixture = '/' + PROJECTS + '/' + name
+  const file = document.querySelector('#fileName')
+  const state = () => JSON.stringify({fileMatches: file.title === fixture + '/main.go',
+    active: !projectBar.active() ? 'none' : projectBar.active() === name ? 'fixture' : 'other',
+    metadata: easyfs.exists(fixture + '/.gocoder/repo.json'), workflow: easyfs.exists(fixture + '/.github/workflows/d.yml'),
+    connected: deploy.isConnected, title: deploy.title})
   await deploys.refresh()
-  await t.until(function () { return document.querySelector('#deployButton').textContent === 'Deploy · 2' }, 2000)
+  // refresh starts a background count. Await a fresh result even if an older count is cached.
+  await deploys.count(true)
+  t.equal(deploy.textContent, 'Deploy · 2', 'Deploy after counting main against deploy/test ' + state())
   t.match(document.querySelector('#deployButton').title, /2 commits of gocoderio\/gocoder not yet on test/)
   document.querySelector('#deployButton').click()
   await t.wait(100)
@@ -91,8 +102,6 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.ok(panel.querySelector('iframe'), 'embedded confirmation recovers')
   document.querySelector('#deployButton').click()
   t.ok(disconnected, 'stop observing a closed panel')
-  projectBar.selectPath(PROJECTS + '/' + name)
-  t.after(() => projectBar.selectPath(PROJECTS))
   await deploys.refresh()
   document.querySelector('#deployButton').click()
   const original = document.querySelector('#deployPanel .dpGo')
