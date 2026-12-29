@@ -1,5 +1,16 @@
 // Tests of web/app/js/self.js and github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+// jsTestSelf has already built and opened this preview. Never recursively start a suite.
+test('Build GoCoder in GoCoder produces a working preview', async t => {
+  t.ok(IN_PREVIEW)
+  t.ok(document.querySelector('#runButton'))
+  t.ok(document.querySelector('#output'))
+  const run = await gocoder.run('package main\nimport "fmt"\nfunc main(){ fmt.Println(6 * 7) }')
+  t.ok(run.ok, run.error?.message)
+  t.equal(run.stdout.trim(), '42')
+})
+
+
 test('the commit Worker parses as a module without executing it', async function (t) {
   const module = "import page from './page.html'; export default {page}"
   t.equal((await scriptErrors({'commit/worker.js':module,'commit/relay.js':'export class Relay {}'})).length, 0)

@@ -1,5 +1,203 @@
 // Tests of web/app/js/projectbar.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+// Snapshot of github.com/gocoderio/mine/main.go with an 8-bit target and bounded search.
+test('Mine example finds the first matching toy block', async t => {
+  t.equal(projectExamples.mine.module, 'github.com/gocoderio/mine')
+  const result = await gocoder.run(String.raw`package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"math/big"
+	"math/bits"
+	"time"
+)
+
+type Header struct {
+	Version    uint32
+	PrevBlock  [32]byte // internal byte order
+	MerkleRoot [32]byte // internal byte order
+	Time       uint32
+	Bits       uint32
+	Nonce      uint32
+}
+
+// 80-byte serialization exactly as Bitcoin hashes it
+func (h *Header) Bytes() []byte {
+	b := make([]byte, 80)
+	binary.LittleEndian.PutUint32(b[0:], h.Version)
+	copy(b[4:], h.PrevBlock[:])
+	copy(b[36:], h.MerkleRoot[:])
+	binary.LittleEndian.PutUint32(b[68:], h.Time)
+	binary.LittleEndian.PutUint32(b[72:], h.Bits)
+	binary.LittleEndian.PutUint32(b[76:], h.Nonce)
+	return b
+}
+
+func dsha(b []byte) [32]byte { a := sha256.Sum256(b); return sha256.Sum256(a[:]) }
+
+func reverse(b []byte) []byte {
+	r := make([]byte, len(b))
+	for i := range b {
+		r[i] = b[len(b)-1-i]
+	}
+	return r
+}
+
+// Block hashes are displayed byte-reversed
+func display(h [32]byte) string { return hex.EncodeToString(reverse(h[:])) }
+
+func fromDisplay(s string) (out [32]byte) {
+	b, _ := hex.DecodeString(s)
+	copy(out[:], reverse(b))
+	return
+}
+
+// "bits" is a compact float: 1 byte exponent, 3 bytes mantissa
+func target(bitsField uint32) *big.Int {
+	exp := bitsField >> 24
+	mant := big.NewInt(int64(bitsField & 0xffffff))
+	if exp < 3 { // small exponents drop low mantissa bytes
+		return mant.Rsh(mant, uint(8*(3-exp)))
+	}
+	return mant.Lsh(mant, uint(8*(exp-3)))
+}
+
+func leadingZeroBits(h [32]byte) int {
+	n := 0
+	for i := 31; i >= 0; i-- { // most significant byte is last
+		if h[i] == 0 {
+			n += 8
+			continue
+		}
+		return n + bits.LeadingZeros8(h[i])
+	}
+	return n
+}
+
+func main() {
+	g := Header{
+		Version:    1,
+		MerkleRoot: fromDisplay("4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"),
+		Time:       1231006505,
+		Bits:       0x1d00ffff,
+		Nonce:      2083236893,
+	}
+	hash := dsha(g.Bytes())
+	t := target(g.Bits)
+	hv := new(big.Int).SetBytes(reverse(hash[:]))
+
+	fmt.Println("=== Bitcoin genesis block ===")
+	fmt.Println("mined at   :", time.Unix(int64(g.Time), 0).UTC().Format(time.RFC1123))
+	fmt.Println("header hex :", hex.EncodeToString(g.Bytes()))
+	fmt.Println("block hash :", display(hash))
+	fmt.Printf("target     : %064x\n", t)
+	fmt.Println("hash<target:", hv.Cmp(t) < 0, "  leading zero bits:", leadingZeroBits(hash))
+	fmt.Println("matches the known genesis hash:",
+		display(hash) == "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")
+
+	// Expected work: Satoshi needed ~2^32 hashes on average at difficulty 1
+	fmt.Printf("expected hashes at difficulty 1: ~%.2e\n\n", float64(uint64(1)<<32))
+
+	// Now mine our own block on top of genesis, at a toy difficulty
+	const want = 8
+	b := Header{
+		Version:    1,
+		PrevBlock:  hash,
+		MerkleRoot: dsha([]byte("hello from GoCoder")),
+		Time:       uint32(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC).Unix()),
+		Bits:       0x1f0fffff,
+	}
+	fmt.Printf("=== Mining a toy block (need %d leading zero bits) ===\n", want)
+	start := time.Now()
+	buf := b.Bytes()
+	var tries uint64
+	for nonce := uint32(0); nonce < 2048; nonce++ {
+		binary.LittleEndian.PutUint32(buf[76:], nonce)
+		tries++
+		h := dsha(buf)
+		if leadingZeroBits(h) >= want {
+			el := time.Since(start)
+			fmt.Println("found nonce:", nonce)
+			fmt.Println("block hash :", display(h))
+			fmt.Printf("tries      : %d in %v (%.0f hashes/s)\n", tries, el.Round(time.Millisecond), float64(tries)/el.Seconds())
+			fmt.Printf("at this speed, one real genesis-difficulty block would take ~%.1f hours\n",
+				float64(uint64(1)<<32)/(float64(tries)/el.Seconds())/3600)
+			break
+		}
+	}
+}
+`)
+  t.ok(result.ok, result.error?.message)
+  t.ok(result.stdout.includes('matches the known genesis hash: true'))
+  t.ok(result.stdout.includes('found nonce: 701\nblock hash : 008b03c1d7613995526342a45839e71d4865e71ff0049d7be0c7f7817d9ba91c\ntries      : 702 '))
+})
+
+// github.com/dougwatson/ytd/main.go fetch and progress with a local stream client.
+// Never run the live downloader as a prerequisite for a commit.
+test('Downloader accepts complete bytes and rejects short streams and rate limits offline', async t => {
+  t.equal(projectExamples.ytd.module, 'github.com/dougwatson/ytd')
+  const result = await gocoder.run(String.raw`package main
+import ("bytes"; "context"; "errors"; "fmt"; "io"; "net/http"; "strings")
+type Client struct{ size int64; err error }
+type Video struct{}
+type Format struct{}
+func (c *Client) GetStreamContext(ctx context.Context, v *Video, f *Format) (io.ReadCloser,int64,error) {
+ return io.NopCloser(strings.NewReader("clip")),c.size,c.err
+}
+func ErrUnexpectedStatusCode(code int) error { return fmt.Errorf("status %d",code) }
+func fetch(ctx context.Context, client *Client, video *Video, format *Format, what string) ([]byte, error) {
+	stream, size, err := client.GetStreamContext(ctx, video, format)
+	if err != nil {
+		return nil, fmt.Errorf("downloading the %s: %w", what, err)
+	}
+	defer stream.Close()
+	var data bytes.Buffer
+	n, err := io.Copy(&data, io.TeeReader(stream, &progress{what: what, size: size}))
+	fmt.Println()
+	if errors.Is(err, ErrUnexpectedStatusCode(http.StatusForbidden)) {
+		return nil, fmt.Errorf("YouTube stopped sending the %s after %.1f of %.1f MB. It does this after about one minute of a longer video", what, float64(n)/1e6, float64(size)/1e6)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("downloading the %s: %w", what, err)
+	}
+	if size > 0 && n != size {
+		return nil, fmt.Errorf("downloading the %s: got %d of %d bytes", what, n, size)
+	}
+	return data.Bytes(), nil
+}
+
+// progress shows on one line how much was written to it.
+type progress struct {
+	what       string
+	size, done int64
+}
+
+func (p *progress) Write(b []byte) (int, error) {
+	p.done += int64(len(b))
+	fmt.Printf("\r%-8s %.1f of %.1f MB", p.what, float64(p.done)/1e6, float64(p.size)/1e6)
+	return len(b), nil
+}
+
+
+func main(){
+ for _, c := range []Client{{4,nil},{7,nil},{0,errors.New("429 Too Many Requests")}} {
+ data, err := fetch(context.Background(), &c, &Video{}, &Format{}, "picture")
+ if err != nil { fmt.Println("rejected", len(data),err); continue }
+ fmt.Println("received",string(data))
+ }
+}`)
+  t.ok(result.ok, result.error?.message)
+  t.deepEqual(result.stdout.split('\n').filter(line=>/^(received|rejected)/.test(line)), [
+    'received clip',
+    'rejected 0 downloading the picture: got 4 of 7 bytes',
+    'rejected 0 downloading the picture: 429 Too Many Requests'
+  ])
+})
+
+
 test('Examples offers every demo and routes each selection through checkout', async function(t) {
   const pick = document.querySelector('#activeProject')
   pick.dispatchEvent(new Event('focus'))
