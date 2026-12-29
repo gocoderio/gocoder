@@ -70,27 +70,21 @@ function pushInterval(checkpoint, ended) {
     'self.jsTest': 'Runs the page tests of GoCoder', 'self.diff': 'Looks at the changes to GoCoder', 'self.commit': 'Commits GoCoder to GitHub', 'self.use': 'Switches to a build of GoCoder', 'self.restore': 'Goes back to the GoCoder of before',
     'web.show': 'Shows the page', 'github.signIn': 'Asks you to sign in to GitHub', 'network.ask': 'Asks you for access to your network' }
   const MAX = 30 // lines in the list
-  const HIDE_AFTER = 60000 // milliseconds without a call, after which the list hides itself when no round is open
 
   let box = null
-  let closed = false, lastRound
-  let hideTimer = null
   const running = new Map() // name -> how to end the item of a call that resolved while still running
 
   const style = document.createElement('style')
   style.textContent = [
-    '#agentActivity { position: fixed; top: 100px; right: 12px; width: min(380px, 70vw); box-sizing: border-box; max-height: calc(100dvh - 112px); overflow-y: auto; z-index: 60;',
-    '  background: rgba(255,255,255,.96); border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15);',
-    '  font: 12px/1.4 system-ui, sans-serif; color: #222 }',
-    '.wpPageShown #agentActivity { top: 124px }', // under the buttons of a page that shows
-    '#agentActivity .aaHead { display: flex; justify-content: space-between; padding: 4px 8px; font-weight: 600; border-bottom: 1px solid #eee }',
+    '#agentActivity { width:100%; min-width:0; overflow-wrap:anywhere; font:13px/1.4 system-ui,sans-serif; color:#222 }',
+    '#agentActivity summary { cursor:pointer } #agentActivity > summary { color:#245898 }',
+    '#agentActivity ol > li:nth-child(n+6 of :not([hidden])) { display:none }',
     '#agentActivity .aaReviewer { padding: 5px 8px; border-bottom: 1px solid #eee; color: #54258a; background: #f6f1ff }',
-    '#agentActivity .aaHead button { border: none; background: none; cursor: pointer; font-size: 14px; line-height: 1 }',
     '#agentActivity li.aaCommit { border-left: 4px solid #188038 }',
-    '#agentActivity ol { list-style: none; margin: 0; padding: 0 }',
+    '#agentActivity[open] > summary span, #agentActivity:not([open]) > summary strong { display:none }',
+    '#agentActivity ol { list-style:none; margin:0; padding:0; max-height:35dvh; overflow-y:auto }',
     '#agentActivity li { padding: 4px 8px; border-bottom: 1px solid #f3f3f3 }',
     '#agentActivity .aaMore { color: #666 } #agentActivity .aaAt { float: right; margin-left: 8px; color: #888 } #agentActivity .aaSay { font-weight: 600 }',
-    '#stepsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#agentActivity .aaRun .aaName::before { content: "\\25B6  "; color: #1a73e8 }',
     '#agentActivity .aaOk .aaName::before { content: "\\2713  "; color: #188038 }',
     '#agentActivity .aaFail .aaName::before { content: "\\2717  "; color: #c5221f }',
@@ -150,7 +144,7 @@ function pushInterval(checkpoint, ended) {
         if (['aaOk', 'aaFail', 'aaHistory', 'aaSay'].includes(row.state)) li.className = row.state
         if (row.commit && row.state === 'aaHistory') li.classList.add('aaCommit')
         if (row.summary) {
-          if (row.state === 'aaHistory') li.append(row.name)
+          if (row.state === 'aaHistory') add('span', 'aaName', row.name)
           const details = li.appendChild(document.createElement('details'))
           const heading = details.appendChild(document.createElement('summary'))
           if (row.state !== 'aaHistory') heading.className = 'aaName'
@@ -174,40 +168,27 @@ function pushInterval(checkpoint, ended) {
     box.querySelectorAll('ol > li').forEach(row => {
       row.hidden = !!name && (byRound.get(row.dataset.round) || row.dataset.project || 'gocoder') !== name
     })
+    const latest = box.querySelector('ol > li:not([hidden])')
+    box.hidden = !latest
+    const label = latest?.querySelector('.aaName, .rnWords')?.textContent || ''
+    box.querySelector('summary span').textContent = (latest?.classList.contains('aaFail') ? 'Failed · ' : '') + label
   }
   window.addEventListener('projectselected', filterSteps)
   function list() {
     if (!box) {
-      box = document.createElement('div')
+      box = document.createElement('details')
       box.id = 'agentActivity'
-      box.setAttribute('role', 'log')
-      box.setAttribute('aria-label', 'What a script or AI agent is doing in GoCoder')
-      box.innerHTML = '<div class="aaHead"><span>What the agent is doing</span><button type="button" aria-label="hide">×</button></div><div class="aaReviewer" hidden><strong>Reviewer:</strong> <span></span></div><ol></ol>'
-      box.querySelector('button').onclick = function () { closed = true; box.hidden = true }
-      document.body.appendChild(box)
-      new MutationObserver(filterSteps).observe(box.querySelector('ol'), { childList: true })
-      const controls = document.querySelector('#controls')
-      const fit = function () {
-        const edge = document.querySelector('#controls')?.getBoundingClientRect().top
-        const bottom = edge > 0 ? Math.min(innerHeight, edge) : innerHeight
-        box.style.maxHeight = Math.max(80, bottom - parseFloat(getComputedStyle(box).top) - 8) + 'px'
-      }
-      fit()
-      window.addEventListener('resize', fit)
-      if (controls) {
-        const observer = new ResizeObserver(fit)
-        for (const part of controls.parentElement.children) observer.observe(part)
-        observer.observe(controls.parentElement)
-        window.addEventListener('load', fit)
-      }
-      addButton()
+      box.open = true
+      box.hidden = true
+      box.innerHTML = '<summary title="Show or hide recent steps"><span></span><strong>Recent steps</strong></summary><div class="aaReviewer" hidden><strong>Reviewer:</strong> <span></span></div><ol role="log" aria-label="Recent steps"></ol>'
+      document.querySelector('#roundActions').prepend(box)
+      new MutationObserver(filterSteps).observe(box.querySelector('ol'), {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['class']
+      })
     }
-    box.hidden = closed || Boolean(document.querySelector('#diffView')) // not over a diff that the person reads
-    clearTimeout(hideTimer)
-    hideTimer = setTimeout(hide, HIDE_AFTER)
     return box.querySelector('ol')
   }
-  // Keep the saved notices inside Steps, without covering a review or reopening on redraw.
+  // Keep notices in the timeline without reopening the history.
   let latestNotice, noticePosition
   // Reserve the notice's place as steps arrive, even when timestamps tie.
   window.showAgentNotices = function (section, notice) {
@@ -222,7 +203,9 @@ function pushInterval(checkpoint, ended) {
       const time = row.appendChild(document.createElement('span'))
       time.className = 'aaAt'
       time.textContent = new Date(latestNotice.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-      row.append(latestNotice.words)
+      const label = row.appendChild(document.createElement('span'))
+      label.className = 'aaName'
+      label.textContent = latestNotice.words
       if (latestNotice.more) {
         const details = row.appendChild(document.createElement('details'))
         details.appendChild(document.createElement('summary')).textContent = 'Details'
@@ -233,7 +216,6 @@ function pushInterval(checkpoint, ended) {
       while (ol.children.length > MAX) ol.lastElementChild.remove()
     }
     if (!notice) { latestNotice = noticePosition = null; return }
-    if (fresh && notice.kind !== 'start') closed = false
     section.classList.toggle('aaCommit', notice.kind === 'commit')
     latestNotice = notice
     section.dataset.round = notice.round || ''
@@ -246,35 +228,13 @@ function pushInterval(checkpoint, ended) {
       else ol.prepend(noticePosition)
       while (ol.children.length > MAX) ol.lastElementChild.remove()
       restoredAt = null
-      box.scrollTop = 0
     }
   }
 
-  // While a round is open the list stays: the agent may think, or work outside GoCoder (Doug 2026-12-23).
-  function hide() {
-    if (typeof rounds !== 'undefined' && rounds.currentRound()) hideTimer = setTimeout(hide, HIDE_AFTER)
-    else box.hidden = true
-  }
-  // The button is there from the first line on: who works without an agent does not need it.
-  function addButton() {
-    const links = document.querySelector('#roundButtons')
-    if (!links) return
-    const button = document.createElement('button')
-    button.id = 'stepsButton'
-    button.type = 'button'
-    button.textContent = 'Steps'
-    button.title = 'What the agent is doing, step by step'
-    button.onclick = function () { box.hidden = closed = !box.hidden }
-    links.appendChild(button)
-  }
 
   // line puts a new line at the top of the list.
   function line(words, name) {
     const round = typeof rounds === 'undefined' ? null : rounds.currentRound()
-    if (round && round.id !== lastRound) {
-      lastRound = round.id
-      closed = false
-    }
     const ol = list()
     const item = document.createElement('li')
     item.innerHTML = '<span class="aaAt"></span><span class="aaName"></span> <span class="aaMore"></span>'
@@ -400,7 +360,6 @@ function pushInterval(checkpoint, ended) {
           details.append(heading, words + ' ', more)
           item.append(details)
         }
-        if (!document.querySelector('#diffView')) list() // not over a diff that the person reads
       }
       try {
         const result = await fn.apply(this, args)
@@ -460,7 +419,6 @@ function pushInterval(checkpoint, ended) {
     view.innerHTML = '<div class="dvHead"><b></b><span></span><button type="button">Back to the code</button></div><pre></pre>'
     view.querySelector('b').textContent = 'Changes to review: ' + title
     view.querySelector('.dvHead span').textContent = result.files.length + ' files, +' + added + ' −' + removed + (result.truncated ? ' (cut: ask for fewer files)' : '')
-    if (box) box.hidden = true // it would cover the diff; the next call shows it again
     const pre = view.querySelector('pre')
     for (const line of result.diff.split('\n')) {
       const span = document.createElement('span')

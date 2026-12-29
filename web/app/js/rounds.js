@@ -303,7 +303,7 @@ const rounds = (function () {
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
     '#roundActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid #ddd }',
-    '#roundActions #scriptLink, #roundActions button { color:#245898; font:inherit; background:none; border:0; padding:0; text-decoration:none; cursor:pointer }',
+    '#roundActions button { color:#245898; font:inherit; background:none; border:0; padding:0; text-decoration:none; cursor:pointer }',
     '#roundActions :is(a,button):hover { text-decoration:underline } #roundActions [role=status]:empty { display:none }',
     '#roundActions iframe, #roundActions [role=status] { flex:0 0 100%; border:0 } #roundActions iframe { height:340px; width:100% }',
     '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
@@ -987,9 +987,7 @@ const rounds = (function () {
     const body = drawer.querySelector('.rdBody')
     body.textContent = ''
     const actions = drawer.querySelector('#roundActions')
-    if (actions && !actions.firstChild) {
-      actions.hidden = false
-      actions.insertAdjacentHTML('beforeend', '<a id="scriptLink" href="../llms.txt" target="_blank" rel="noopener">AI instructions</a>')
+    if (actions && !phonePanel) {
       // rules: start
       if (typeof phonePairing === 'function' && window.top === window) {
         phonePanel ||= phonePairing(() => phoneView(true))
@@ -1117,8 +1115,6 @@ const rounds = (function () {
       drawer.hidden = !drawer.hidden
       if (!drawer.hidden) backlog = null
     }
-    const activity = document.querySelector('#agentActivity')
-    if (activity && !drawer.hidden) activity.hidden = true
     showDrawer()
   }
 

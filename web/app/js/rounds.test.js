@@ -420,6 +420,7 @@ test('Rounds has exactly one sound preference', function (t) {
   if (drawer) drawer.hidden = true
   t.click('#roundsButton')
   t.after(function () { document.querySelector('#roundsDrawer').hidden = true })
+  t.ok(!document.querySelector('#stepsButton, #roundsDrawer #scriptLink'))
   t.equal(document.querySelectorAll('#roundsDrawer .rnSound').length, 1)
   t.ok(document.querySelector('#roundsDrawer .rdMore:not([open]) .rnSound'))
 })
