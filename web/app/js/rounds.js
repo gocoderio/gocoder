@@ -983,11 +983,16 @@ const rounds = (function () {
     box.ontoggle = () => { if (box.open && !rows.children.length) loadPage(1) }
     return box
   }
+  let showingOlder = false
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
     const selected = projectBar.active()
     const { list, since, counted } = roundList(selected)
-    const count = counted.length
+    const names = new Set(list.map(repositoryOf))
+    if (selected || !names.has(only)) only = ''
+    const matches = round => !only || repositoryOf(round) === only
+    const recent = new Set(counted.filter(matches))
+    const count = recent.size
     if (button) button.textContent = 'Rounds' + (since || count ? ' (' + count + ')' : '')
     if (!drawer || drawer.hidden) return
     const body = drawer.querySelector('.rdBody')
@@ -1013,9 +1018,7 @@ const rounds = (function () {
     }
     if (list.length === 0) body.appendChild(element('p', 'No rounds yet. An agent starts one with gocoder.rounds.start(goal).', 'rdMeta'))
     // With rounds of more than one repository, the person can choose to see those of one.
-    const names = new Set(list.map(repositoryOf))
     const pick = drawer.querySelector('select')
-    if (selected || !names.has(only)) only = ''
     pick.hidden = !!selected || names.size < 2
     pick.textContent = ''
     pick.appendChild(Object.assign(element('option', 'All repositories'), { value: '' }))
@@ -1024,8 +1027,23 @@ const rounds = (function () {
 
     const active = reviewProto.current(list, me)
     const order = round => round === active ? Infinity : round.ended || round.started
-    const visible = list.filter(round => !only || repositoryOf(round) === only)
-    visible.reverse().sort((a, b) => order(b) - order(a)).forEach(function (round) {
+    const visible = list.filter(matches)
+    visible.reverse().sort((a, b) => order(b) - order(a))
+    const older = visible.filter(round => !recent.has(round))
+    visible.filter(round => recent.has(round)).forEach(addCard)
+    if (showingOlder) older.forEach(addCard)
+    else if (older.length) {
+      const more = element('button', 'More', 'rdMoreRounds')
+      more.type = 'button'
+      more.style.cssText = 'background:none;border:0;color:#175aa2;text-decoration:underline;cursor:pointer'
+      more.onclick = function () {
+        showingOlder = true
+        more.remove()
+        older.forEach(addCard)
+      }
+      body.appendChild(more)
+    }
+    function addCard(round) {
       const card = element('div', undefined, 'rdCard ' + round.state)
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
@@ -1123,11 +1141,12 @@ const rounds = (function () {
       }
       if (actions.childNodes.length) card.appendChild(actions)
       body.appendChild(card)
-    })
+    }
   }
 
   window.addEventListener('projectselected', function () { if (drawer) drawer.hidden = true; showStrip() })
   function toggleDrawer() {
+    showingOlder = false
     if (!drawer) {
       drawer = element('div')
       drawer.id = 'roundsDrawer'
@@ -1138,6 +1157,7 @@ const rounds = (function () {
       close.onclick = function () { drawer.hidden = true }
       close.before(document.querySelector('#deployHome'))
       drawer.querySelector('select').onchange = function () {
+        showingOlder = false
         only = this.value
         showDrawer()
       }
@@ -1782,7 +1802,10 @@ const rounds = (function () {
     if (gave === key) heard()
   }
   window.addEventListener('storage', function (event) {
-    if (event.key === countSince) return showDrawer()
+    if (event.key === countSince) {
+      showingOlder = false
+      return showDrawer()
+    }
     if (event.key !== KEY) return
     putBack()
     fromElsewhere()
@@ -1923,6 +1946,7 @@ const rounds = (function () {
     whereTo: whereTo,
     testDeployed: function (at) {
       if (!Number.isFinite(at) || at <= sinceTest()) return
+      showingOlder = false
       try { localStorage.setItem(countSince, String(at)) } catch (_) { return }
       showDrawer()
     },

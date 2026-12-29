@@ -425,7 +425,14 @@ test('Rounds has exactly one sound preference', function (t) {
   t.ok(document.querySelector('#roundsDrawer .rdMore:not([open]) .rnSound'))
 })
 
+function withoutDeploymentCutoff(t) {
+  const key = 'gocoder.rounds.testDeployedAt', saved = localStorage.getItem(key)
+  localStorage.removeItem(key)
+  t.after(() => saved === null ? localStorage.removeItem(key) : localStorage.setItem(key, saved))
+}
+
 test('Rounds folds past objections and shows the final result and readable duration', function (t) {
+  withoutDeploymentCutoff(t)
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () {
     if (before === null) localStorage.removeItem('gocoder.rounds')
@@ -493,9 +500,35 @@ test('Rounds groups local copies with GoCoder and hides the filter for a single 
   pick.value = ''
   pick.dispatchEvent(new Event('change'))
   t.equal(document.querySelectorAll('#roundsDrawer .rdCard').length, 4)
+  withoutDeploymentCutoff(t)
+  list[0].started = list[3].started = 1
+  save()
+  rounds.testDeployed(2)
+  const count = () => document.querySelector('#roundsButton').textContent
+  const cards = () => document.querySelectorAll('#roundsDrawer .rdCard').length
+  function choose(repo) {
+    pick.value = repo
+    pick.dispatchEvent(new Event('change'))
+  }
+  choose('gocoderio/gocoder')
+  t.equal(count(), 'Rounds (2)')
+  t.click('.rdMoreRounds')
+  t.equal(cards(), 3)
+  choose('someone/thing')
+  t.equal(count(), 'Rounds (0)')
+  t.equal(cards(), 0)
+  t.click('.rdMoreRounds')
+  t.equal(cards(), 1)
+  const key = 'gocoder.rounds.testDeployedAt'
+  localStorage.setItem(key, '3')
+  window.dispatchEvent(new StorageEvent('storage', { key }))
+  t.equal(cards(), 0)
+  choose('')
+  t.equal(cards(), 2)
 })
 
 test('Rounds pins the active round and sorts finished rounds by completion without changing history', function (t) {
+  withoutDeploymentCutoff(t)
   const key = 'gocoder.rounds', before = localStorage.getItem(key)
   t.after(() => {
     if (before === null) localStorage.removeItem(key)
@@ -646,6 +679,33 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.equal((await asked).answer, 'approved')
   await t.until(function () { return built.length > 0 }, 2000, 'the page is built')
   t.deepEqual(built, [PROJECTS + '/' + name])
+})
+
+test('Rounds shows the counted cards and More reveals older history below them', function (t) {
+  const key = 'gocoder.rounds', cutoff = key + '.testDeployedAt'
+  for (const name of [key, cutoff]) {
+    const saved = localStorage.getItem(name)
+    t.after(() => saved === null ? localStorage.removeItem(name) : localStorage.setItem(name, saved))
+  }
+  const history = JSON.stringify([1, 2, 3].map(n => ({ id: 'r' + n, goal: 'Round ' + n, started: n, ended: n, state: 'committed' })))
+  localStorage.removeItem(cutoff)
+  localStorage.setItem(key, history)
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
+  const goals = () => Array.from(document.querySelectorAll('#roundsDrawer .rdCard .rdGoal'), el => el.textContent)
+  for (const n of [3, 2, 1, 0]) {
+    rounds.testDeployed(3 - n)
+    t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (' + n + ')')
+    const all = ['Round 3', 'Round 2', 'Round 1']
+    t.deepEqual(goals(), all.slice(0, n))
+    const more = document.querySelector('#roundsDrawer .rdMoreRounds')
+    t.equal(!!more, n < 3)
+    if (more) more.click()
+    t.deepEqual(goals(), all)
+    t.equal(localStorage.getItem(key), history)
+  }
 })
 
 test('the test deployment resets only the displayed count and keeps newer rounds', async function (t) {
