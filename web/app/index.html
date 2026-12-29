@@ -531,7 +531,7 @@ ul {
 #repoSearch { width:225px }
 #roundButtons[hidden], body.noProject #agentActivity, body.noProject #roundsDrawer { display:none; }
 #roundButtons { display: flex; flex: none; align-items: center; }
-#roundButtons #deployButton { order: 1; }
+#deployHome { margin-left:auto; white-space:nowrap }
 #filebar { container-type: inline-size; }
 #fileTools { min-width: 0; }
 #saveState.failed { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -795,7 +795,7 @@ function lessonOpen(obj){
       <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><button id="createRepo" hidden>Create repository</button><button id="openRepo" hidden>Open existing repository</button><input type="search" id="repoSearch" aria-label="Search GitHub and GitLab or enter a repository URL" placeholder="GitHub or GitLab URL or search" list="repoMatches"><datalist id="repoMatches"></datalist><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
       <div id="githubAccount"><img alt="GitHub" width="16" height="16" referrerpolicy="no-referrer"><span></span></div>
       <div id="headLinks"></div>
-      <div hidden><div id="roundActions"></div><div id="contributionHome">
+      <div hidden><span id="deployHome"></span><div id="roundActions"></div><div id="contributionHome">
         <button type="button" id="contributeButton" title="Prepare GoCoder for a public GitHub pull request">Contribute</button>
       </div></div>
 		  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <div style="align-self: center;padding-left:140px"><b style="color:#2ECC71;margin-top:30px;">GoCoder</b><b id="domainExt" style="color:grey"></b>

@@ -301,12 +301,12 @@ const rounds = (function () {
     '#roundsButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#roundsDrawer { position: fixed; top: 100px; right: 8px; bottom: 40px; width: min(420px, 92vw); overflow-y: auto; z-index: 65; background: #fff;',
     '  border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
-    '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
+    '#roundsDrawer .rdHead { position: sticky; top: 0; display: flex; align-items:center; gap:6px; padding: 6px 10px; background: #f6f8fa; border-bottom: 1px solid #ddd; font-weight: 600 }',
     '#roundActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid #ddd }',
     '#roundActions button { color:#245898; font:inherit; background:none; border:0; padding:0; text-decoration:none; cursor:pointer }',
     '#roundActions :is(a,button):hover { text-decoration:underline } #roundActions [role=status]:empty { display:none }',
     '#roundActions iframe, #roundActions [role=status] { flex:0 0 100%; border:0 } #roundActions iframe { height:340px; width:100% }',
-    '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; max-width: 60% }',
+    '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; min-width:0; max-width: 60% }',
     '#roundsDrawer .rdBacklog { margin: 10px; font: 14px system-ui; overflow-wrap: anywhere } #roundsDrawer .rdBacklog summary { cursor:pointer } #roundsDrawer .rdBacklog > summary { font-weight:600 }',
       '#roundsDrawer .rdIssue { display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:8px; border-top:1px solid #ddd; padding:10px 0 } #roundsDrawer .rdIssue p { white-space:pre-wrap; font-size:13px } #roundsDrawer .rdIssue button { white-space:nowrap }',
       '#roundsDrawer .rdCard { margin: 8px; padding: 8px 10px; border: 1px solid #e3e3e3; border-left: 4px solid #999; border-radius: 4px }',
@@ -1134,7 +1134,9 @@ const rounds = (function () {
       drawer.setAttribute('role', 'region')
       drawer.setAttribute('aria-label', 'Rounds of the agent')
       drawer.innerHTML = '<div class="rdHead"><span>Rounds</span><select aria-label="Show the rounds of" hidden></select><button type="button" aria-label="close">×</button></div><div class="rdBody"></div>'
-      drawer.querySelector('button').onclick = function () { drawer.hidden = true }
+      const close = drawer.querySelector('button')
+      close.onclick = function () { drawer.hidden = true }
+      close.before(document.querySelector('#deployHome'))
       drawer.querySelector('select').onchange = function () {
         only = this.value
         showDrawer()
@@ -1269,7 +1271,7 @@ const rounds = (function () {
         if (!drawer || drawer.hidden) toggleDrawer()
         const setup = drawer.querySelector('.rdSetup')?.closest('details')
         if (setup) setup.open = true
-        const target = setup?.querySelector('summary') || drawer.querySelector('.rdHead button')
+        const target = setup?.querySelector('summary') || drawer.querySelector('.rdHead button[aria-label="close"]')
         target.focus()
         target.scrollIntoView({block:'nearest'})
       }

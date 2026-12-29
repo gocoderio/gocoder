@@ -31,9 +31,12 @@ test('the button Deploy shows for a project with such a workflow, says how it is
   t.after(() => projectBar.selectPath(PROJECTS))
   await deploys.refresh()
   t.ok(!document.querySelector('#examplesButton, #examplesMenu, #headLinks #contributeButton, #headLinks #deployButton'))
-  document.querySelector('#roundsButton').click()
-  const deploy = document.querySelector('#filebar #roundButtons #deployButton')
-  t.ok(deploy && !document.querySelector('#roundsDrawer #deployButton'))
+  const drawer = document.querySelector('#roundsDrawer')
+  if (!drawer || drawer.hidden) document.querySelector('#roundsButton').click()
+  const deploy = document.querySelector('#roundsDrawer .rdHead #deployButton')
+  t.ok(deploy && !document.querySelector('#filebar #deployButton'))
+  const close = document.querySelector('#roundsDrawer .rdHead [aria-label="close"]')
+  t.ok(deploy.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING)
   const contribute = document.querySelector('#contributeButton')
   deploy.click()
   t.equal(document.querySelector('#deployPanel #contributeButton'), contribute)
@@ -180,6 +183,20 @@ test('only a successful GoCoder test deployment resets the count', async functio
   t.equal(reset.length, 0)
   await check('gocoderio/gocoder', 'deploy/test')
   t.deepEqual(reset, [at])
+})
+
+test('a failed deployment leaves all commits since the last successful push pending', async t => {
+  const target = { name: 'test', to: 'deploy/test', from: 'test', file: '.github/workflows/deploy.yml' }
+  t.stub(window, 'github', async (_, args) => ({ commit: args.ref === 'test' ? '7754dfd' : 'cc50318' }))
+  t.stub(window, 'fetch', async url => ({ ok: true, json: async () => {
+    if (url.includes('/compare/')) return { ahead_by: url.endsWith('/compare/f5a29de...7754dfd') ? 14 : 9 }
+    if (url.includes('status=success')) return { workflow_runs: [{ head_sha: 'f5a29de' }] }
+    return { workflow_runs: ['cc50318', '6fbcfa9'].map(head_sha => ({ head_sha, status: 'completed', conclusion: 'failure' })) }
+  } }))
+  const state = await deploys.stateOf('gocoderio/gocoder', target)
+  t.equal(state.waiting, 14)
+  t.match(deploys.sayState(target, state), /failed.*14 commits wait/)
+  t.equal(deploys.whyNot(target, state), '')
 })
 
 test('the words for a deploy that runs, that failed, that is the newest, or that GitHub does not tell', function (t) {
@@ -342,11 +359,21 @@ test('the number on Deploy stays when GitHub does not answer, is of the open pro
   }
   let ahead = 3 // or null, when there is no answer
   let asks = 0
-  t.stub(window, 'fetch', async function () { asks++; return ahead === null ? { ok: false, status: 403 } : { ok: true, json: async function () { return { ahead_by: ahead } } } })
+  const urls = []
+  let deployed = 'f5a29de'
+  t.stub(window, 'fetch', async function (url) {
+    asks++
+    urls.push(url)
+    if (ahead === null) return { ok: false, status: 403 }
+    if (url.includes('/actions/')) return { ok: true, json: async () => ({ workflow_runs: deployed ? [{ head_sha: deployed }] : [] }) }
+    return { ok: true, json: async () => ({ ahead_by: ahead }) }
+  })
   const says = function (words) { return t.until(function () { const b = document.querySelector('#deployButton'); return b && b.textContent === words }, 2000, words) }
   const open = function (name) { place.title = '/' + PROJECTS + '/' + name + '/main.go'; return deploys.refresh() }
   await open(names[0])
   await says('Deploy \u00b7 3')
+  t.ok(urls.some(url => url.endsWith('/actions/workflows/d.yml/runs?branch=deploy%2Ftest&event=push&status=success&per_page=1')))
+  t.ok(urls.some(url => url.endsWith('/compare/f5a29de...main')), 'count from the successful commit, even if the deploy branch advanced')
   ahead = null
   await deploys.count(true)
   await says('Deploy \u00b7 3')
@@ -373,9 +400,31 @@ test('the number on Deploy stays when GitHub does not answer, is of the open pro
   await says('Deploy \u00b7 1')
   await deploys.watch({ repo: 'o/' + names[0], to: 'deploy/test', commit: 'aaa2', at: Date.now() })
   await says('Deploying test \u2026')
+  deployed = 'aaa2'
   ahead = 0
   await deploys.watch(null)
   await says('Deploy')
+  t.ok(urls.some(url => url.endsWith('/compare/aaa2...main')))
+  // Only one of two workflows succeeded at the tip. Both last succeeded at aaa2.
+  const workflow = 'on: { push: { branches: [deploy/test] } }'
+  easyfs.writeFile('/' + PROJECTS + '/' + names[0] + '/.github/workflows/e.yml', new TextEncoder().encode(workflow))
+  await deploys.refresh()
+  t.stub(window, 'github', async () => ({ commit: 'bbb3' }))
+  t.stub(window, 'fetch', async url => ({ ok: true, json: async () => {
+    if (url.includes('/compare/')) return { ahead_by: url.includes('/compare/aaa2...') ? 4 : 0 }
+    if (url.includes('/actions/runs')) return { workflow_runs: ['failure', 'success'].map((conclusion, workflow_id) => ({ head_sha: 'bbb3', status: 'completed', workflow_id, conclusion })) }
+    const commits = !deployed ? [] : url.includes('/e.yml/') ? ['bbb3', 'aaa2'] : ['aaa2']
+    return { workflow_runs: commits.map(head_sha => ({ head_sha })) }
+  } }))
+  await deploys.count(true)
+  await says('Deploy · 4')
+  const [target] = deploys.targetsOf(['d.yml', 'e.yml'].map(file => ({ file, text: workflow })), 'main')
+  const state = await deploys.stateOf('o/' + names[0], target)
+  t.equal(state.waiting, 4)
+  t.match(deploys.sayState(target, state), /failed.*4 commits wait/)
+  deployed = ''
+  await deploys.count(true)
+  t.match(document.querySelector('#deployButton').title, /not known/)
 })
 
 test('a deploy to test says when it updates the sign-in page of GoCoder too', async function (t) {

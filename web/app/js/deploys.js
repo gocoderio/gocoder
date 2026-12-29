@@ -40,7 +40,9 @@ const deploys = (function () {
       if (all.length < names.length) all.push.apply(all, said.size > 0 ? Array.from(said.keys()) : ['production']) // deploy/*
       all.forEach(function (name) {
         const more = said.get(name) || {}
-        targets.set(name, { name: name, to: 'deploy/' + name, from: more.from || ref, site: more.site || '', file: one.file || '' })
+        const files = targets.get(name)?.files || []
+        if (one.file && !files.includes(one.file)) files.push(one.file)
+        targets.set(name, { name: name, to: 'deploy/' + name, from: more.from || ref, site: more.site || '', file: one.file || '', files })
       })
     })
     return Array.from(targets.values())
@@ -119,8 +121,10 @@ const deploys = (function () {
   async function stateOf(repo, target) {
     const [live, source, runs] = await Promise.all([commitOf(repo, target.to), sourceOf(repo, target), asked(repo + '/actions/runs?per_page=10&branch=' + encodeURIComponent(target.to))])
     const head = source.commit
-    const between = live && head && live !== head ? await asked(repo + '/compare/' + live + '...' + head) : null
-    return { live: live, head: head, ready: source.ready, waiting: between ? between.ahead_by : null, files: between && between.files ? between.files.map(function (f) { return f.filename }) : [], run: together(runs, live) }
+    const run = together(runs, live)
+    const base = target.file && (!run?.ok || target.files?.length > 1) ? await lastSuccessful(repo, target) : live
+    const between = base && head && base !== head ? await asked(repo + '/compare/' + base + '...' + head) : null
+    return { live, head, ready: source.ready, waiting: between ? between.ahead_by : null, files: between && between.files ? between.files.map(function (f) { return f.filename }) : [], run }
   }
   // together is how a deploy of a commit goes, when more than one workflow has a part in it: it runs while one of
   // them runs, and is good when all are. Of a workflow that ran more than once, the newest run counts.
@@ -196,7 +200,7 @@ const deploys = (function () {
     if (!state.live) return 'Not deployed with this button yet.'
     const run = state.run && state.run.commit === state.live ? state.run : null
     if (run && run.running) return 'It is being deployed, since ' + time(run.at) + '.'
-    if (run && !run.ok) return 'The last deploy failed, ' + time(run.at) + '. What was live before is live still.'
+    if (run && !run.ok) return 'The last deploy failed, ' + time(run.at) + '. What was live before is live still.' + (state.waiting ? ' ' + state.waiting + (state.waiting === 1 ? ' commit waits.' : ' commits wait.') : '')
     const newer = state.live === state.head ? 'That is the newest commit of ' + target.from + '.'
       : state.waiting ? state.waiting + (state.waiting === 1 ? ' commit' : ' commits') + ' of ' + target.from + ' wait.' : 'It is not the newest commit of ' + target.from + '.'
     return (run ? 'Live since ' + time(run.at) : 'Last sent') + ': ' + state.live.slice(0, 7) + '. ' + newer
@@ -210,7 +214,7 @@ const deploys = (function () {
   }
   const css = make('style')
   css.textContent = [
-    '#deployButton { margin-left: 8px; font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
+    '#roundsDrawer #deployButton { font: 12px system-ui, sans-serif; padding: 1px 8px; border-radius: 10px; border: 1px solid #bbb; background: #fff; cursor: pointer }',
     '#deployButton.running { background: #e8f0fe; border-color: #aecbfa; color: #174ea6 }',
     '#deployPanel { position: fixed; top: 48px; right: 8px; z-index: 74; width: min(380px, 92vw); max-height: 70vh; overflow-y: auto; box-sizing: border-box; padding: 10px 12px; background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font: 13px/1.45 system-ui, sans-serif }',
     '#deployPanel .dpHead { display: flex; justify-content: space-between; font-weight: 600 } #deployPanel .dpRepo { margin-top: 8px; color: #555 }',
@@ -386,13 +390,27 @@ const deploys = (function () {
       return target && { repo: g.repo, target: target, key: g.repo + ' ' + target.to + ' ' + target.from }
     }).filter(Boolean)
   }
+  // The deploy branch advances even when the workflow fails. Only a successful push went live.
+  async function lastSuccessful(repo, target) {
+    const files = target.files?.length ? target.files : [target.file]
+    const successes = await Promise.all(files.map(async file => {
+      const workflow = encodeURIComponent(file.split('/').pop())
+      const result = await asked(repo + '/actions/workflows/' + workflow + '/runs?branch=' + encodeURIComponent(target.to) + '&event=push&status=success&per_page=' + (files.length === 1 ? 1 : 100))
+      return result?.workflow_runs?.map(run => run.head_sha)
+    }))
+    if (successes.some(list => !list)) return null
+    return successes[0].find(sha => successes.every(list => list.includes(sha))) || ''
+  }
   async function count(again) {
     await Promise.all(counted().map(async function (one) {
       const had = counts.get(one.key) || { at: 0, commits: null }
       if (!again && Date.now() - had.at < FRESH) return
       const mine = { at: Date.now(), commits: had.commits }
       counts.set(one.key, mine)
-      const found = await asked(one.repo + '/compare/' + encodeURIComponent(one.target.to) + '...' + encodeURIComponent(one.target.from))
+      const base = await lastSuccessful(one.repo, one.target)
+      if (counts.get(one.key) !== mine) return
+      if (base === '') { mine.commits = null; return }
+      const found = base && await asked(one.repo + '/compare/' + encodeURIComponent(base) + '...' + encodeURIComponent(one.target.from))
       if (counts.get(one.key) !== mine) return // asked again meanwhile
       if (found && Number.isFinite(found.ahead_by)) mine.commits = found.ahead_by
       else mine.at = Date.now() - FRESH + AGAIN // the number of before stays
@@ -435,7 +453,7 @@ const deploys = (function () {
     groups = next
     let button = document.querySelector('#deployButton')
     if (!button) {
-      const links = document.querySelector('#roundButtons')
+      const links = document.querySelector('#deployHome')
       if (!links) return
       button = make('button', '', links, { id: 'deployButton', type: 'button', title: 'Put this project live, or see how a deploy goes', onclick: show })
     }
