@@ -205,7 +205,10 @@
 body.needsLogin > :not(#accountGate) { display:none !important }
 #accountGate { top:30%; border:1px solid #ddd; border-radius:12px; padding:28px; text-align:center; font:16px system-ui; max-width:80vw }
 #accountGate button { padding:10px 16px; border:0; border-radius:6px; color:white; background:#198348; font:inherit; cursor:pointer }
-#githubAccount { position:absolute; top:25px; right:12px; font:13px system-ui; display:flex; align-items:center; gap:5px }
+#githubAccount { position:absolute; top:25px; right:12px; font:13px system-ui; display:flex; align-items:center; gap:5px; border:0; background:none; cursor:pointer; padding:2px }
+#accountMenu { inset:50px 12px auto auto; margin:0; padding:4px; border:1px solid #ccc; border-radius:8px; box-shadow:0 3px 14px #0002 }
+#githubSignOut { padding:8px 18px; background:none; border:0; cursor:pointer; font:14px system-ui }
+#githubSignOut:hover { background:#e9f7ef }
 #projectPicker button { font:inherit; cursor:pointer; white-space:nowrap }
 #projectPicker:has(#createRepo:not([hidden])) { max-width:calc(100% - 152px); gap:4px }
 #projectPicker:has(#createRepo:not([hidden])) #activeProject { min-width:95px }
@@ -793,7 +796,8 @@ function lessonOpen(obj){
   <div id="banner" >
      <div id="head" itemprop="name" style="background-color:white;background-image: url('img/yeti-gopher-trees.png');background-size: 130px;background-repeat:no-repeat;height:70px">
       <div id="projectPicker"><a id="repositoryLink" target="_blank" rel="noopener noreferrer"></a><button id="createRepo" hidden>Create repository</button><button id="openRepo" hidden>Open existing repository</button><input type="search" id="repoSearch" aria-label="Search GitHub and GitLab or enter a repository URL" placeholder="GitHub or GitLab URL or search" list="repoMatches"><datalist id="repoMatches"></datalist><select id="activeProject" aria-label="Active project"><option value="">Select project</option></select></div>
-      <div id="githubAccount"><img alt="GitHub" width="16" height="16" referrerpolicy="no-referrer"><span></span></div>
+      <button type="button" id="githubAccount" popovertarget="accountMenu" title="Account"><img alt="GitHub" width="16" height="16" referrerpolicy="no-referrer"><span></span> ▾</button>
+      <div id="accountMenu" popover><button type="button" id="githubSignOut">Sign out</button></div>
       <div id="headLinks"></div>
       <div hidden><span id="deployHome"></span><div id="roundActions"></div><div id="contributionHome">
         <button type="button" id="contributeButton" title="Prepare GoCoder for a public GitHub pull request">Contribute</button>

@@ -397,6 +397,50 @@ test('sign-out hides the editor and repository picker until GitHub verifies the 
   t.ok(!checkout.locked)
 })
 
+test('account menu signs out and only verified sign-in closes the popup', async t => {
+  const owner = await accountReady, gate = document.querySelector('#accountGate')
+  const menu = document.querySelector('#accountMenu'), signOut = document.querySelector('#githubSignOut')
+  const valid = { signedIn:true, verified:true, login:owner, expires:Date.now()+600000 }
+  let status = valid, closes = 0, signOuts = 0, release
+  const check = () => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))
+  t.stub(window, 'open', () => ({ closed:false, close() { closes++ } }))
+  t.stub(window, 'github', async op => {
+    if (op === 'signOut') {
+      signOuts++
+      window.dispatchEvent(new Event('githubSignedOut'))
+      return { signedIn:false }
+    }
+    return status
+  })
+  try {
+    status = new Promise(resolve => { release = resolve })
+    check()
+    document.querySelector('#githubAccount').click()
+    t.ok(menu.matches(':popover-open'))
+    signOut.click()
+    release(valid)
+    await t.wait(0)
+    t.equal(signOuts, 1)
+    t.ok(gate.open && !menu.matches(':popover-open'), 'stale check cannot undo sign-out')
+    gate.querySelector('button').click()
+    for (const bad of [{ signedIn:false }, {...valid,login:owner+'-other'}, {...valid,verified:false}]) {
+      status = bad
+      check()
+      await t.wait(0)
+      t.ok(gate.open)
+      t.equal(closes,0)
+    }
+  } finally {
+    status = valid
+    check()
+    await t.until(() => !gate.open,2000)
+  }
+  t.equal(closes,1)
+  check()
+  await t.wait(0)
+  t.equal(closes,1,'later checks leave the popup alone')
+})
+
 test('GitHub gate requires a verified current session for the same user', function(t) {
   const valid = {signedIn:true, verified:true, login:'me', expires:Date.now()+60000}
   t.ok(verifiedAccount(valid))

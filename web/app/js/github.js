@@ -247,8 +247,18 @@ function verifiedAccount(status, owner) {
 function requireGitHub() {
   const gate = document.querySelector('#accountGate'), button = gate.querySelector('button')
   const note = gate.querySelector('p'), account = document.querySelector('#githubAccount')
-  let owner, checking, timer, poll
+  const menu = document.querySelector('#accountMenu'), signOut = document.querySelector('#githubSignOut')
+  let owner, checking, timer, poll, popup, session = 0
+  signOut.onclick = async () => {
+    signOut.disabled = true
+    try {
+      await github('signOut', {}, 20000)
+    } catch (error) {
+      alert('Could not sign out. ' + error.message)
+    } finally { signOut.disabled = false }
+  }
   function lock(message) {
+    menu.hidePopover()
     document.body.classList.add('needsLogin')
     for (const dialog of document.querySelectorAll('dialog:modal')) dialog.close('cancel')
     gate.open = true
@@ -260,10 +270,14 @@ function requireGitHub() {
       if (checking) return
       checking = true
       try {
+        const started = session
         const status = await github('status', {verify:true}, 20000)
+        if (started !== session) return
         if (!verifiedAccount(status, owner)) return lock(owner ? 'Sign in again as @' + owner + '.' : 'Sign in to use GoCoder.')
         if (!checkout.verifyOwner(status.login)) return lock('Sign in with the GitHub account that opened this project.')
         clearInterval(poll)
+        try { popup?.close() } catch (_) { /* The sign-in page also explains how to close it. */ }
+        popup = null
         clearTimeout(timer)
         owner = status.login
         account.querySelector('span').textContent = owner
@@ -279,17 +293,21 @@ function requireGitHub() {
       } finally { checking = false }
     }
     button.onclick = () => {
-      const popup = window.open(GITHUB_PAGE + '/signin', 'gocoder-github')
-      if (!popup) return lock('Allow the GitHub sign-in window and try again.')
       clearInterval(poll)
+      popup = window.open(GITHUB_PAGE + '/signin', 'gocoder-github')
+      if (!popup) return lock('Allow the GitHub sign-in window and try again.')
       poll = setInterval(() => {
-        if (popup.closed) clearInterval(poll)
+        if (popup.closed) { clearInterval(poll); popup = null }
         check()
       }, 2000)
     }
     if (window === top) window.addEventListener('focus', check)
     window.addEventListener('pageshow', event => { if (event.persisted) check() })
-    window.addEventListener('githubSignedOut', () => lock('Sign in again to continue.'))
+    window.addEventListener('githubSignedOut', () => {
+      session++
+      clearTimeout(timer)
+      lock('Sign in again to continue.')
+    })
     check()
   })
 }
