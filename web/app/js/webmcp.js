@@ -240,6 +240,12 @@ function registerGoCoderTools(context) {
       execute: function (input) { return gocoder.projects.patch(input.project, input.patch) },
     },
     {
+      name: 'review_pair_seal', title: 'Pair an independent reviewer without the clipboard',
+      description: 'Use only with a user-authorized independent reviewer. Send authenticated developer and reviewer chat IDs and the publicKey from review_pair_offer. Wait for the person to compare fingerprints and confirm in the editor. Poll with ticket alone. Send only the returned encrypted box to that same reviewer for review_pair_accept. Never approve your own review.',
+      inputSchema: {type:'object', additionalProperties:false, properties:{developer:text('Developer chat ID'), reviewer:text('Independent reviewer chat ID'), publicKey:text('One-use public key'), ticket:text('Poll this request instead')}},
+      execute: input => reviewer.pairChat(input),
+    },
+    {
       name: 'start_round', title: 'Start a round of work',
       description: 'Starts a round: the person sees in the page that the agent works on goal, and can take over. Next submit plan_round and wait for approval with round_answer before editing. Finish with review_round.',
       inputSchema: { type: 'object', properties: { goal: text('What this round is to do, in a few words.') }, required: ['goal'] },

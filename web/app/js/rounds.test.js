@@ -90,8 +90,12 @@ function reviewedFixture(t) {
   const verdict = { note: 'Checked this revision.', at: 1 }
   t.stub(reviewer, 'verdict', (round, version) => version === 'fixture' ? verdict : null)
 }
-async function openReview(t, summary, hear, ownGithub) {
-  reviewedFixture(t)
+async function openReview(t, summary, hear, ownGithub, unpaired = false) {
+  if (unpaired) {
+    t.stub(reviewer, 'verdict', () => null)
+    t.stub(reviewer, 'info', () => ({on:false}))
+    t.stub(reviewer, 'whyNot', () => 'Independent review required')
+  } else reviewedFixture(t)
   if (!hear) t.stub(rounds.after, 'chime', function () {}) // a test's review is not for the person to hear
   // The review asks commit.gocoder.io whether its commit would be taken: a test answers for it.
   if (!ownGithub) t.stub(window, 'checkCommit', async function () { return true })
@@ -106,6 +110,32 @@ async function openReview(t, summary, hear, ownGithub) {
   await t.wait(50) // the message box fits its text a moment after the review opens, as before a person reads it
   return document.querySelector('.rvBar')
 }
+
+test('Pair reviewer opens setup directly without closing the review or granting approval', async function (t) {
+  const bar = await openReview(t, '', false, false, true)
+  const pair = [...bar.querySelectorAll('button')].find(b => b.textContent === 'Pair reviewer')
+  t.ok(pair)
+  const old = document.querySelector('#roundsDrawer')
+  if (old) old.hidden = true
+  t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
+  for (let i = 0; i < 2; i++) {
+    pair.click()
+    const drawer = document.querySelector('#roundsDrawer')
+    t.ok(!drawer.hidden)
+    const setup = drawer.querySelector('.rdSetup').closest('details')
+    t.ok(setup.open)
+    const summary = setup.querySelector('summary')
+    t.equal(summary.textContent, 'Connect reviewer')
+    t.ok(setup.querySelectorAll('.rdSetup button').length >= 2)
+    // The test preview can be unfocused. Verify the control that receives focus directly.
+    let focused = false
+    t.stub(summary, 'focus', () => { focused = true })
+    pair.click()
+    t.ok(focused, 'pairing focuses the setup summary')
+    t.ok(bar.isConnected && !bar.querySelector('.rvMain'))
+    t.equal(bar.querySelector('textarea').value, 'The message of a test')
+  }
+})
 
 test('a signed-out review links to GitHub sign-in in a new tab', async function (t) {
   t.stub(window, 'checkCommit', async function () { throw Object.assign(new Error('Signed out'), { kind: 'signin' }) })
@@ -959,6 +989,34 @@ test('a chat does not end the round of another chat, in this tab or in another',
   const states = (await gocoder.rounds.list()).rounds.slice(-2).map(function (r) { return r.state })
   t.deepEqual(states, ['failed', 'working'], 'only its own ended')
   t.equal(rounds.mark('round-other', 'x'), null, 'another tab\'s round is not changed')
+})
+
+test('recovery never flushes pending changes or claims an in-flight save is clean', async function (t) {
+  await fileStore.save()
+  fileStore.changed()
+  t.equal(fileStore.readyForRecovery(), false)
+  const saving = fileStore.save()
+  t.equal(fileStore.readyForRecovery(), false)
+  await saving
+})
+
+test('Rounds offers recovery only on another tab’s working card', function (t) {
+  const key = 'gocoder.rounds', before = localStorage.getItem(key)
+  t.stub(projectBar, 'active', () => 'gocoder')
+  const old = document.querySelector('#roundsDrawer')
+  if (old) old.hidden = true
+  t.after(() => {
+    if (before === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const other = {id:'other', goal:'Resume this', scope:'gocoder', started:Date.now(), state:'working', tab:'other', rev:1}
+  localStorage.setItem(key, JSON.stringify([other, {...other,id:'done',state:'failed'}, {...other,id:'mine',tab:undefined}]))
+  t.click('#roundsButton')
+  const buttons = [...document.querySelectorAll('#roundsDrawer .rdCard button')].filter(b => b.textContent === 'Resume round')
+  t.equal(buttons.length, 1)
+  t.match(buttons[0].closest('.rdCard').textContent, /in another tab/)
+  t.match(buttons[0].closest('.rdCard').textContent, /Reload saved files/)
 })
 
 test('a round that another tab wrote over comes back', async function (t) {

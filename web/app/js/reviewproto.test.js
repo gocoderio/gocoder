@@ -206,6 +206,48 @@ test('without one of its rules the protocol fails: the check above notices', asy
   t.ok((await explore(one.first, one.steps, one.wrong, function (s) { return one.finished(s, 'round-b') })).stuck > 0, 'one for the person keeps the others waiting')
 })
 
+test('a live owner blocks recovery and only one competing tab can resume after reload', async function (t) {
+  const key = 'test-resume-' + Math.random()
+  const source = {name:'gocoder', host:'github.com', repo:'gocoderio/gocoder', ref:'test'}
+  const wanted = {id:'one', rev:2, tab:'old'}
+  const saved = {...wanted, state:'working', scope:'gocoder', history:['first'], issue:{number:7, repo:source.repo}}
+  const claim = me => reviewProto.withClosedOwner(key, () => {
+    const problem = reviewProto.resumeProblem([saved], wanted, me, source)
+    if (problem) return problem
+    saved.tab = me
+    saved.rev++
+    return 'resumed'
+  })
+  await navigator.locks.request(key, async () => t.match(await claim('first'), /still open/))
+  t.equal(saved.tab, 'old')
+  const results = await Promise.all([claim('first'), claim('second')])
+  t.equal(results.filter(s => s === 'resumed').length, 1)
+  t.equal(saved.rev, 3)
+  t.equal(saved.issue.number, 7)
+  t.deepEqual(saved.history, ['first'])
+})
+
+test('resume only the exact abandoned round in its original checkout', function (t) {
+  const source = {name:'gocoder', host:'github.com', repo:'gocoderio/gocoder', ref:'test'}
+  const r = {id:'one', state:'working', tab:'old', rev:3, scope:'gocoder', issue:{repo:source.repo, number:7}, plan:{files:['a']}, history:['kept']}
+  const wanted = {id:r.id, tab:r.tab, rev:r.rev}
+  const problem = (list, identity = source) => reviewProto.resumeProblem(list, wanted, 'new', identity)
+  t.equal(problem([r]), '', 'existing GoCoder round can resume after reload')
+  t.equal(problem([{...r, checkout:source}]), '')
+  const legacy = {...r, scope:undefined}
+  t.equal(problem([legacy]), '')
+  t.match(problem([legacy], {...source, ref:'main'}), /checkout/)
+  t.match(problem([legacy], null), /checkout/)
+  t.match(problem([{...r, tab:'winner', rev:4}]), /changed/)
+  t.match(problem([{...r, rev:4}]), /changed/)
+  t.match(problem([{...r, state:'review'}]), /changed/)
+  t.match(problem([]), /changed/)
+  t.match(problem([r, {...r, id:'other', tab:'new'}]), /Finish/)
+  for (const identity of [null, {...source,ref:'main'}, {...source,repo:'other/repo'}, {...source,name:'copy'}]) t.match(problem([r],identity), /checkout/)
+  t.match(problem([{...r, issue:{repo:'other/repo'}}]), /checkout/)
+  t.equal(r.tab, 'old')
+})
+
 test('a round of before, without a tab, is of every tab; the one that waits the longest comes first', function (t) {
   const p = reviewProto
   const old = { id: 'o', state: 'working' }

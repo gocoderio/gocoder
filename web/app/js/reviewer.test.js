@@ -38,6 +38,79 @@ async function openRound(t, file, more) {
   return o
 }
 
+test('clipboard-free pairing seals only after confirmation, to one reviewer, once', async function (t) {
+  const developer = 'developer-1', other = 'reviewer-2'
+  const context = JSON.stringify(['GoCoder v1', developer, other])
+  let state = null, allow, cancel, time = 0, joined = 0, started = 0
+  const doc = {URL:'https://test.gocoder.io/app/reviewer', defaultView:{}}
+  doc.defaultView.top = doc.defaultView
+  doc.defaultView.document = doc
+  const tools = reviewerPairTools(doc, () => true, code => { joined++; return code === state.code }, () => time)
+  const offer = () => tools.find(x => x.name === 'review_pair_offer').execute({context})
+  const accept = box => tools.find(x => x.name === 'review_pair_accept').execute({box})
+  const seal = reviewer.makeChatHandoff({current:()=>state, now:()=>time,
+    begin(code) { started++; return state = {code} },
+    confirm(p, yes, no) { allow = yes; cancel = no; return document.createElement('dialog') }})
+  t.after(() => seal.cancel())
+  const request = {developer, reviewer:other, publicKey:(await offer()).publicKey}
+  t.ok(!(await seal({...request, reviewer:developer})).ok)
+  t.ok(!(await seal({...request, publicKey:'!'.repeat(392)})).ok)
+  const first = await seal(request)
+  t.ok(first.pending && first.ticket && first.fingerprint)
+  t.ok(!(await seal(request)).ok)
+  t.ok(!(await seal({ticket:'other'})).ok)
+  t.ok((await seal({ticket:first.ticket})).pending)
+  cancel()
+  allow()
+  t.ok(!(await seal({ticket:first.ticket})).ok)
+  const stale = await seal(request)
+  allow()
+  time += 120000
+  t.ok(!(await seal({ticket:stale.ticket})).ok)
+  t.equal(started, 0)
+  request.publicKey = (await offer()).publicKey
+  const next = await seal(request)
+  allow()
+  const [a,b] = await Promise.all([seal({ticket:next.ticket}), seal({ticket:next.ticket})])
+  t.ok(a.ok && a.box && !b.ok)
+  t.ok(!JSON.stringify(a).includes(state.code))
+  t.ok((await accept(a.box)).ok)
+  t.ok(!(await accept(a.box)).ok)
+  t.ok(!(await seal(request)).ok)
+  t.equal(joined, 1)
+  t.equal(started, 1)
+})
+
+test('clipboard-free pairing preserves an existing connection and rejects a mismatched chat', async function (t) {
+  let state, allow, joined = false
+  const doc = {URL:'https://test.gocoder.io/app/reviewer', defaultView:{}}
+  doc.defaultView.top = doc.defaultView
+  doc.defaultView.document = doc
+  const tools = reviewerPairTools(doc, () => true, () => { joined = true; return true })
+  const key = (await tools[0].execute({context:JSON.stringify(['GoCoder v1','dev','right'])})).publicKey
+  const request = {developer:'dev', reviewer:'wrong', publicKey:key}
+  const seal = reviewer.makeChatHandoff({current:()=>state, begin(code) { return state = {code} },
+    confirm(p, yes) { allow = yes }})
+  t.after(() => seal.cancel())
+  const first = await seal(request)
+  state = {code:'local'}
+  allow()
+  t.ok(!(await seal({ticket:first.ticket})).ok)
+  t.equal(state.code, 'local')
+  t.ok(!(await seal(request)).ok)
+  state = null
+  const second = await seal(request)
+  allow()
+  const result = await seal({ticket:second.ticket})
+  t.ok(result.ok)
+  t.ok(!(await tools[1].execute({box:result.box})).ok)
+  t.ok(!joined)
+  let tool
+  registerGoCoderTools({registerTool(entry) { if (entry.name === 'review_pair_seal') tool = entry }})
+  t.ok(tool)
+  t.ok(!(await tool.execute(request)).ok, 'embedded test frame cannot request real pairing')
+})
+
 test('reviewer heartbeat distinguishes queue checks from contact and never approves', async function (t) {
   const o = await openRound(t, 'a.js')
   t.equal(reviewer.info().status, 'Disconnected')
@@ -282,7 +355,7 @@ test('bundled pickup requires every chunk of a long diff before approval', async
   const pickup = await wait.execute({ acknowledge: true, includeDiff: true })
   t.ok(pickup.ready && pickup.round.acknowledgedAt)
   t.equal(pickup.changes.files[0].file, 'a.js')
-  t.equal(pickup.changes.diff, undefined)
+  t.equal(pickup.changes.diff.length, pickup.changes.next)
   const approve = () => window.review.approve('Checked the complete change.')
   t.equal((await approve()).error.kind, 'unread')
   const first = await window.review.diff('a.js')
@@ -291,6 +364,22 @@ test('bundled pickup requires every chunk of a long diff before approval', async
   t.equal(o.commits.length, 0)
   const last = await window.review.diff('a.js', first.next)
   t.equal(first.diff.length + last.diff.length, first.length)
+  t.ok((await approve()).ok)
+  t.equal(o.commits.length, 1)
+})
+
+test('continue a bundled review without per-file requests or credit for gaps', async function (t) {
+  const o = await openRound(t, 'a.js', { line: 'x'.repeat(24000) })
+  t.after(clearNotices)
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const {changes} = await wait.execute({ acknowledge:true, includeDiff:true })
+  const approve = () => window.review.approve('Read both parts.')
+  await window.review.diff(undefined, changes.next + 1)
+  t.equal((await approve()).error.kind, 'unread')
+  await window.review.diff('a.js', changes.next)
+  t.equal((await approve()).error.kind, 'unread')
+  const rest = await window.review.diff(undefined, changes.next)
+  t.equal(changes.diff.length + rest.diff.length, changes.length)
   t.ok((await approve()).ok)
   t.equal(o.commits.length, 1)
 })

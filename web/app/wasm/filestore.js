@@ -20,6 +20,7 @@ const fileStore = (function () {
   let paused = true        // whether changes are ignored
   let timer = null         // set when a save is due
   let saving = Promise.resolve()
+  let pendingSaves = 0
   let failure = null       // why the last save failed
   let openSaved = ''       // the open file, as it is saved
   // The folders that js/projects.js has made, each with its last run, or true when there was none.
@@ -85,7 +86,8 @@ const fileStore = (function () {
   function save() {
     clearTimeout(timer)
     timer = null
-    saving = saving.then(saveNow)
+    pendingSaves++
+    saving = saving.then(saveNow).finally(() => { pendingSaves-- })
     return saving
   }
 
@@ -379,6 +381,20 @@ const fileStore = (function () {
 
     // unsaved reports whether closing the page now would lose something.
     unsaved: function () { return typed || failure !== null },
+    // Recovery must never flush an older tab over a newer checkout. Include
+    // writes queued by the filesystem and saves still waiting for IndexedDB.
+    readyForRecovery: function () {
+      if (!db || paused || failure || typed || timer !== null || pendingSaves) return false
+      if (apiStored.size !== apiFolders.size) return false
+      for (const [path, run] of apiFolders) if (apiStored.get(path) !== run) return false
+      let clean = true, count = 0
+      files(ROOT, (path, stat) => {
+        const was = seen.get(path)
+        count++
+        if (!was || was.size !== stat.size || was.time !== stat.modified.getTime()) clean = false
+      })
+      return clean && count === seen.size
+    },
 
     // backup copies all that is saved to a database of its own, and resolves to how many files.
     backup: async function () {

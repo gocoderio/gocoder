@@ -93,6 +93,53 @@ const rounds = (function () {
     const held = (await navigator.locks.query()).held
     return new Set(held.filter(function (l) { return l.name.startsWith(LOCK) }).map(function (l) { return l.name.slice(LOCK.length) }).concat([me]))
   }
+  const RESUME = 'gocoder.resumeRound'
+  let recoveryNote = ''
+  let holding = false
+  function recoverySource() {
+    const name = projectBar.active()
+    if (!name || !checkout.locked || !checkout.allows(name)) return null
+    return checkoutIdentity(name)
+  }
+  // Hold the former owner's lock through the synchronous read and write, including
+  // when that tab is racing to reopen. Never queue behind a live owner.
+  async function recover(wanted, reload) {
+    if (!holding || !navigator.locks) return 'Cannot check tab ownership. Use a browser with Web Locks.'
+    return reviewProto.withClosedOwner(LOCK + wanted.tab, async () => {
+      const list = load()
+      const problem = reviewProto.resumeProblem(list, wanted, me, recoverySource())
+      if (problem) return problem
+      if (fileStore.problem()) return 'Resolve the file storage error before resuming.'
+      if (reload) {
+        // Do not save this tab over files written by the former owner.
+        if (!fileStore.readyForRecovery()) return 'This tab has pending changes. Resolve them before resuming.'
+        sessionStorage.setItem(RESUME, JSON.stringify(wanted))
+        location.reload()
+        return ''
+      }
+      const round = list.find(r => r.id === wanted.id)
+      round.tab = me
+      round.rev = (round.rev || 0) + 1
+      localStorage.setItem(KEY, JSON.stringify(list))
+      own.set(round.id, round)
+      return ''
+    })
+  }
+  function resumeControl(card, round) {
+    const button = element('button', 'Resume round')
+    const note = element('div', 'Reload saved files and resume if the original tab has closed.', 'rdMeta')
+    note.setAttribute('role', 'status')
+    byPerson(button, async function () {
+      button.disabled = true
+      try {
+        await settled
+        if (current()) { note.textContent = 'Finish this tab’s current round first.'; return }
+        note.textContent = await recover({id:round.id, tab:round.tab, rev:round.rev}, true) || 'Reloading saved files…'
+      } catch { note.textContent = 'Could not verify ownership or saved files. Check browser storage and retry.' }
+      finally { button.disabled = false }
+    })
+    card.append(button, note)
+  }
   // settled is once this tab has its id. A tab that the browser made as a copy of another has the other's id, and takes a new
   // one. A tab that opens goes on with a round whose tab was closed: it has just loaded the files.
   const settled = (async function () {
@@ -100,17 +147,34 @@ const rounds = (function () {
     if (!await hold(me, 1500)) {
       me = Math.random().toString(36).slice(2, 12)
       try { sessionStorage.setItem(TAB, me) } catch (err) {}
-      await hold(me, 1500)
+      if (!await hold(me, 1500)) return
     }
+    holding = true
+    const requested = sessionStorage.getItem(RESUME)
+    if (requested) {
+      sessionStorage.removeItem(RESUME)
+      await engineFirstReady
+      try { recoveryNote = await recover(JSON.parse(requested), false) }
+      catch { recoveryNote = 'Could not resume. Check browser storage and reopen Rounds.' }
+      return
+    }
+    await engineFirstReady
     await navigator.locks.request('gocoder-left', async function () {
-      const round = current() ? null : reviewProto.left(load(), await alive())
-      if (!round) return
+      const live = await alive()
       const list = load()
-      const mine = list.find(function (r) { return r.id === round.id })
-      mine.tab = me
-      mine.rev = (mine.rev || 0) + 1
-      own.set(mine.id, mine)
-      save(list)
+      const mine = current() ? null : reviewProto.left(list, live)
+      if (!mine) return
+      await navigator.locks.request(LOCK + mine.tab, {ifAvailable:true}, lock => {
+        if (!lock || current()) return
+        const fresh = load()
+        const next = fresh.find(r => r.id === mine.id)
+        if (!next || next.tab !== mine.tab || next.rev !== mine.rev || !reviewProto.open(next)) return
+        if (next.state === 'working' && reviewProto.resumeProblem(fresh, mine, me, recoverySource())) return
+        next.tab = me
+        next.rev = (next.rev || 0) + 1
+        localStorage.setItem(KEY, JSON.stringify(fresh))
+        own.set(next.id, next)
+      })
     })
   })().catch(function () {})
   // putBack writes the rounds of this tab again when another tab wrote the list from before them: two tabs that write
@@ -878,6 +942,7 @@ const rounds = (function () {
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
+      if (there && round.state === 'working') resumeControl(card, round)
       const title = round.state === 'committed' && round.message ? round.message.split('\n')[0].trim() : ''
       const heading = element('div', title && title.length < round.goal.length ? title : round.goal, 'rdGoal')
       card.appendChild(heading)
@@ -987,7 +1052,8 @@ const rounds = (function () {
     } else if (name === 'test' && Array.isArray(result.tests)) {
       change.tests = { passed: result.tests.filter(function (t) { return t.result === 'pass' }).length, failed: result.tests.filter(function (t) { return t.result === 'fail' }).length }
     } else if ((name === 'self.diff' || name === 'repo.diff') && Array.isArray(result.files)) {
-      change.files = result.files
+      // A reviewer may ask for one file. Keep the submitted totals on its card.
+      if (round.state !== 'review') change.files = result.files
     }
     if (Object.keys(change).length) update(round.id, change)
   }
@@ -1085,7 +1151,22 @@ const rounds = (function () {
       ruled.prepend(element('div', 'Reviewer recommends committing. ' + bar.verdict.note))
       add('Approve & commit to ' + whereTo(round), 'approved', true)
     }
-    else if (ruled) ruled.prepend(element('div', !reviewer.info().on ? 'Pair a reviewer before you can commit.' : reviewer.whyNot(current(), diff, true) || 'Waiting for independent review and passing tests before you can commit.'))
+    else if (ruled && !reviewer.info().on) {
+      const prompt = element('div', 'Pair a reviewer before you can commit. ')
+      const pair = element('button', 'Pair reviewer')
+      pair.type = 'button'
+      pair.onclick = function () {
+        if (!drawer || drawer.hidden) toggleDrawer()
+        const setup = drawer.querySelector('.rdSetup')?.closest('details')
+        if (setup) setup.open = true
+        const target = setup?.querySelector('summary') || drawer.querySelector('.rdHead button')
+        target.focus()
+        target.scrollIntoView({block:'nearest'})
+      }
+      prompt.appendChild(pair)
+      ruled.prepend(prompt)
+    }
+    else if (ruled) ruled.prepend(element('div', reviewer.whyNot(current(), diff, true) || 'Waiting for independent review and passing tests before you can commit.'))
     // rules: end
     // It was 'Ask for changes', which a person read as a way to see the changes, and clicked.
     add('Send back to the agent', 'changes', false, 'Not approved yet: the agent gets what you wrote in the box, and changes its work. Nothing is committed.')
@@ -1593,6 +1674,7 @@ const rounds = (function () {
   settled.then(function () { // it may have a round now that was left
     showDrawer()
     showStrip()
+    if (recoveryNote) tell('needed', 'Round recovery stopped', recoveryNote)
     restore()
   })
 
@@ -1801,6 +1883,7 @@ const rounds = (function () {
           heard()
           const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
           round.scope = projectBar.active() || 'gocoder'
+          try { round.checkout = checkoutIdentity(round.scope) } catch {}
           if (issue) {
             const source = checkoutIdentity(round.scope)
             if (source.host !== 'github.com' || source.repo !== issue.repo) return fail('changed', 'Repository changed')

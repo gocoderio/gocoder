@@ -566,15 +566,20 @@ const reviewer = (function () {
     if (!diff.ok) return diff
     const names = diff.files.map(function (f) { return f.file })
     if (names.length === 0) return fail('missing', 'that file is not changed')
-    if (!args.file && diff.diff.length > PART) return { ok: true, version: now, files: diff.files, hint: 'The changes are long: read each file with review.diff("file").' }
-    const from = args.file && args.from > 0 ? Math.floor(args.from) : 0
+    const from = Number.isSafeInteger(args.from) && args.from > 0 ? args.from : 0
     const to = Math.min(from + PART, diff.diff.length)
     const result = { ok: true, version: now, files: diff.files, from: from, length: diff.diff.length, diff: diff.diff.slice(from, to) }
     if (to < diff.diff.length) result.next = to
-    names.forEach(function (name) {
+    // Whole-diff offsets and file offsets are different. Never combine them
+    // to credit an unread gap, even when a reviewer switches between modes.
+    if (!args.file) {
+      if (from <= (got.whole || 0)) got.whole = Math.max(got.whole || 0, to)
+      if (got.whole === diff.diff.length && !diff.truncated) names.forEach(name => got.files.set(name, true))
+    } else {
+      const name = args.file
       const at = got.files.get(name) || 0
-      if (at !== true && from <= at) got.files.set(name, to >= diff.diff.length && !diff.truncated ? true : Math.max(at, to))
-    })
+      if (names.includes(name) && at !== true && from <= at) got.files.set(name, to >= diff.diff.length && !diff.truncated ? true : Math.max(at, to))
+    }
     const whole = Array.from(got.files.values()).filter(function (at) { return at === true }).length
     step(round, 'Reading changes' + (args.file ? ' in ' + String(args.file).slice(0, 200) : '') + ' · ' + whole + (whole === 1 ? ' file read.' : ' files read.'))
     return result
@@ -761,8 +766,109 @@ const reviewer = (function () {
     return result || { ok: true, running: true, hint: 'The tests run. review.wait() and review.status() say how it ended, in lastAnswer and round.' }
   }
 
+  // Clipboard-free pairing. The host authenticates the two chat IDs and routes
+  // the offer. A public key by itself is not permission to export a credential.
+  function makeChatHandoff({current, begin, confirm, now = Date.now}) {
+    let pending
+    const error = message => fail('pairing', message)
+    const invalid = () => error('Offer unavailable. Request a fresh offer in the reviewer chat.')
+    function clear(p) {
+      if (!p || pending !== p) return
+      pending = null
+      clearTimeout(p.timer)
+      p.dialog?.remove()
+    }
+    async function handle(input) {
+      const {ticket, developer, reviewer, publicKey} = input
+      if (pending && now() >= pending.expires) clear(pending)
+      if (ticket !== undefined) {
+        const p = pending
+        if (!p || p.ticket !== ticket || Object.keys(input).length !== 1) return invalid()
+        if (current()) { clear(p); return invalid() }
+        if (!p.allowed) return {ok:true, pending:true}
+        clear(p) // consume before any await, including competing polls
+        try {
+          const code = APP_CODE + hex(crypto.getRandomValues(new Uint8Array(16)).buffer)
+          const bytes = new TextEncoder().encode(code)
+          let sealed
+          try { sealed = await crypto.subtle.encrypt({name:'RSA-OAEP', label:p.label}, p.key, bytes) }
+          finally { bytes.fill(0) }
+          if (current() || pending || now() >= p.expires) return invalid()
+          const started = begin(code)
+          if (started?.code !== code || current()?.code !== code) return invalid()
+          return {ok:true, box:btoa(String.fromCharCode(...new Uint8Array(sealed)))}
+        } catch { return invalid() }
+      }
+      if (current()) return error('A reviewer is already configured. Disconnect it in Rounds before changing reviewers.')
+      if (pending) return error('A pairing request is open. Finish or cancel it first.')
+      const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value)
+      if (!id(developer) || !id(reviewer) || developer === reviewer || typeof publicKey !== 'string' || publicKey.length !== 392) return invalid()
+      const p = pending = {ticket:crypto.randomUUID(), reviewer, expires:now()+120000}
+      try {
+        const raw = Uint8Array.from(atob(publicKey), c => c.charCodeAt(0))
+        p.key = await crypto.subtle.importKey('spki', raw, {name:'RSA-OAEP', hash:'SHA-256'}, false, ['encrypt'])
+        if (p.key.algorithm.modulusLength !== 2048 || String(p.key.algorithm.publicExponent) !== '1,0,1') throw Error()
+        p.label = new TextEncoder().encode(JSON.stringify(['GoCoder v1', developer, reviewer]))
+        p.fingerprint = hex(await crypto.subtle.digest('SHA-256', raw)).slice(0,24).match(/.{4}/g).join(' ')
+        if (pending !== p || current() || now() >= p.expires) throw Error()
+        p.timer = setTimeout(() => clear(p), p.expires - now())
+        p.dialog = confirm(p, () => {
+          if (pending !== p || current() || now() >= p.expires) return clear(p)
+          p.allowed = true
+          p.dialog?.remove()
+        }, () => clear(p))
+        return {ok:true, pending:true, ticket:p.ticket, fingerprint:p.fingerprint}
+      } catch { clear(p); return invalid() }
+    }
+    handle.cancel = () => clear(pending)
+    return handle
+  }
+  async function pairChat(input) {
+    const eligible = () => window === top && location.origin === 'https://test.gocoder.io' &&
+      ['/app/', '/preview/app/'].includes(location.pathname) && !document.hidden
+    if (!eligible()) return fail('page', 'Open the GoCoder editor in its own visible tab.')
+    return chatHandoff(input)
+  }
+  const chatHandoff = makeChatHandoff({
+    current: () => SHARED ? read() : state,
+    begin(code) {
+      replies.clear()
+      got = {version:'', files:new Map()}
+      tested = testing = null
+      keep({code, session:'', heard:0})
+      listen()
+      rounds.redraw()
+      return state
+    },
+    confirm(request, allow, cancel) {
+      const dialog = document.createElement('dialog')
+      dialog.style.cssText = 'max-width:min(420px,85vw);padding:22px;border:1px solid #888;border-radius:12px;color:CanvasText;background:Canvas;overflow-wrap:anywhere'
+      const add = (tag, text) => dialog.appendChild(Object.assign(document.createElement(tag), {textContent:text}))
+      const title = add('strong', 'Pair this reviewer chat?')
+      title.id = 'reviewerHandoffTitle'
+      dialog.setAttribute('aria-labelledby', title.id)
+      add('p', 'Compare this fingerprint with the one in your independent reviewer chat. Only continue if they match.')
+      add('code', request.fingerprint)
+      add('p', 'Reviewer chat: ' + request.reviewer)
+      add('p', 'This reviewer can read changes and approve eligible commits. Protected commits stay yours. The connection uses GoCoder’s encrypted relay.')
+      const no = add('button', 'Cancel')
+      no.autofocus = true
+      no.style.marginRight = '12px'
+      const yes = add('button', 'Pair reviewer')
+      no.onclick = cancel
+      dialog.oncancel = cancel
+      dialog.onclose = cancel
+      yes.addEventListener('click', event => {
+        if (event.isTrusted && dialog.open && dialog.isConnected && !document.hidden) allow()
+      })
+      document.body.appendChild(dialog)
+      dialog.showModal()
+      return dialog
+    },
+  })
   // app is for a reviewer in another app: then its code works outside this browser too, so only a click of the person does that.
   function turnOn(name, app) {
+    chatHandoff.cancel()
     keep(null)
     replies.clear()
     got = { version: '', files: new Map() }
@@ -771,6 +877,7 @@ const reviewer = (function () {
     listen(name)
   }
   function turnOff() {
+    chatHandoff.cancel()
     if (channel) channel.close()
     channel = null
     keep(null)
@@ -907,6 +1014,7 @@ const reviewer = (function () {
   }
 
   const self = {
+    pairChat, makeChatHandoff,
     notifyReady: notifyReady, panel: panel, turnOn: turnOn, turnOff: turnOff, text: text, client: reviewClient, handle: handle, signed: signed, verdict: (round, version) => signed(round, version) ? signoff.verdict : null, whyNot: whyNot, version: version, prepare: prepare, runTests: runTests, planTests: planTests, owes: owes,
     // tests gives the result of the tests for the changes now, for gocoder.rounds.finish. The second chat gets the
     // same result while nothing changes, so they do not run twice.

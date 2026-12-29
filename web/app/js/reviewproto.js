@@ -23,6 +23,26 @@ const reviewProto = (function () {
   // left is the last open round whose tab is closed, or null: a tab that opens goes on with it.
   const left = function (list, alive) { return list.filter(function (r) { return open(r) && r.tab !== undefined && !alive.has(r.tab) }).pop() || null }
 
+  // Re-read under the recovery lock. A card can outlive both its revision and its owner.
+  function withClosedOwner(ownerLock, claim) {
+    return navigator.locks.request('gocoder-left', () => navigator.locks.request(ownerLock, {ifAvailable:true}, lock =>
+      lock ? claim() : 'The original tab is still open. Close it and try again.'))
+  }
+  function resumeProblem(list, wanted, me, source) {
+    if (current(list, me)) return 'Finish this tab’s current round first.'
+    const r = list.find(item => item.id === wanted.id)
+    if (!r || r.state !== 'working' || !r.tab || r.tab !== wanted.tab || r.rev !== wanted.rev) return 'The round changed. Reopen Rounds and check its owner.'
+    const name = r.scope || r.project || r.plan?.project || 'gocoder'
+    const saved = r.checkout || (name === 'gocoder' && {name, host:'github.com', repo:'gocoderio/gocoder', ref:'test'})
+    if (!source || !saved || !saved.repo || !saved.ref || name !== source.name ||
+        ['name','host','repo','ref'].some(k => saved[k] !== source[k]) ||
+        (r.issue && (source.host !== 'github.com' || r.issue.repo !== source.repo)) ||
+        (r.repo && r.repo !== source.repo) || (r.project && r.project !== name) || (r.plan?.project && r.plan.project !== name)) {
+      return 'Cannot verify the original checkout. Open the same repository and branch in its original session.'
+    }
+    return ''
+  }
+
   // next is the round that the second chat gets: the review that waits the longest, in a tab that is open. Those that
   // only the person can answer (why, forPerson) come after all others, so that they never keep the others waiting.
   // Without a review it is the last round.
@@ -51,6 +71,6 @@ const reviewProto = (function () {
     return {}
   }
 
-  return { open: open, isOf: isOf, current: current, latest: latest, left: left, next: next, turn: turn, counts: counts }
+  return { open: open, isOf: isOf, current: current, latest: latest, left: left, resumeProblem, withClosedOwner, next: next, turn: turn, counts: counts }
 })()
 // rules: end
