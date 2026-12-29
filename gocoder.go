@@ -293,7 +293,9 @@ func gorunObserved(pathName, buttonName string, userArgs []string, timeout time.
 			return "", err.Error()
 		}
 	}
-	packages, err := fetchImports(stopCtx, dir, isTest, own != "") // before the clock of timeout starts
+	var local localImports
+	defer local.clear()
+	packages, err := fetchImports(stopCtx, dir, isTest, own != "", &local) // before the clock of timeout starts
 	timing.end() // download
 	if err != nil {
 		if text := stoppedText(err, stopCtx.Err() != nil, timeout); text != "" {
@@ -434,6 +436,7 @@ func gorunObserved(pathName, buttonName string, userArgs []string, timeout time.
 		IgnoreTestFiles:   true,
 	}, pkgPath)
 	timing.end() // load
+	local.clear()
 	unhide()
 	unhide = func() {}
 	removeSources()

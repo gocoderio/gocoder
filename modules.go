@@ -66,18 +66,105 @@ type importedPkg struct {
 	via  string // the package of the program's own import that needs it, or ""
 }
 
+// Local replacements belong to this invocation only. Yaegi searches vendor before
+// GOPATH. Stage only imported packages, never overwrite an existing vendor tree.
+type localImports struct {
+	root string
+	paths map[string]string
+	staged bool
+	created []string
+}
+
+func (l *localImports) clear() {
+	if l.staged {
+		for _, file := range l.created {
+			os.Remove(rooted(file))
+			for d := pathpkg.Dir(file); d != l.root && os.Remove(rooted(d)) == nil; d = pathpkg.Dir(d) {}
+		}
+		os.Remove(rooted(l.root + "/vendor"))
+		l.staged = false
+	}
+}
+
+func (l *localImports) resolve(pkg string) (string, error) {
+	var best string
+	for name := range l.paths {
+		if len(name) > len(best) && within(pkg, name) {
+			best = name
+		}
+	}
+	if best == "" { return "", nil }
+	base := pathpkg.Join(l.root, l.paths[best])
+	dir := base + strings.TrimPrefix(pkg, best)
+	if pathpkg.IsAbs(l.paths[best]) || strings.Contains(l.paths[best], "\\") || !within(base, l.root) || within(base, l.root+"/vendor") {
+		return "", fmt.Errorf("local replacement for %s is missing or outside the module: %s", pkg, l.paths[best])
+	}
+	// Walk from the module root before reading anything through a replacement.
+	for d := l.root; ; {
+		info, err := os.Lstat(rooted(d))
+		if err != nil || !info.IsDir() { return "", fmt.Errorf("local replacement for %s: missing or linked directory %s", pkg, d) }
+		info, err = os.Lstat(rooted(d+"/go.mod"))
+		if err == nil && !info.Mode().IsRegular() || err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("local replacement for %s: invalid go.mod at %s", pkg, d)
+		}
+		if d == dir { break }
+		part, _, _ := strings.Cut(strings.TrimPrefix(dir, d+"/"), "/")
+		d += "/" + part
+	}
+	files, err := dfs.ReadDir(dir)
+	if err != nil { return "", err }
+	ctx := buildContext()
+	var sources []string
+	for _, file := range files {
+		name := file.Name()
+		if file.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") { continue }
+		if !file.Type().IsRegular() { return "", fmt.Errorf("local replacement for %s: invalid source %s", pkg, name) }
+		ok, err := ctx.MatchFile(dir, name)
+		if err != nil { return "", err }
+		if ok { sources = append(sources, name) }
+	}
+	if len(sources) == 0 { return "", fmt.Errorf("local replacement for %s has no buildable Go sources", pkg) }
+	if mod, root := nearestGoMod(dir); root != base || mod == nil || mod.Module == nil {
+		return "", fmt.Errorf("local replacement for %s needs a valid go.mod at %s", pkg, base)
+	}
+	if !l.staged {
+		if err := os.Mkdir(rooted(l.root+"/vendor"), 0700); err != nil { return "", fmt.Errorf("cannot stage local replacements: %w", err) }
+		l.staged = true
+	}
+	for _, name := range sources {
+		data, err := dfs.ReadFile(dir+"/"+name)
+		if err != nil { return "", err }
+		target := l.root+"/vendor/"+pkg+"/"+name
+		if err := dfs.WriteFile(target, data, 0600); err != nil { return "", err }
+		l.created = append(l.created, target)
+	}
+	return dir, nil
+}
+
 // fetchImports downloads what the program in the folder dir needs. The error is about a line
 // of the program, like a compile error, or the error of ctx. packages is how many there are in
 // home/src that the program uses. With tests, it is also for the test files in dir. With keep, it
 // is an error to need another version of a module that the user has changed.
-func fetchImports(ctx context.Context, dir string, tests, keep bool) (packages int, err error) {
+func fetchImports(ctx context.Context, dir string, tests, keep bool, local *localImports) (packages int, err error) {
 	f := &fetcher{ctx: ctx, dir: dir, fixed: map[string]string{}, wants: map[string]string{}, have: readModulesFile(), keep: keep}
 	f.own = ownModule(dir)
-	if mod, _ := nearestGoMod(dir); mod != nil {
+	if mod, root := nearestGoMod(dir); mod != nil {
 		for _, r := range mod.Require {
 			f.fixed[r.Mod.Path] = r.Mod.Version
 		}
 		f.want(mod)
+		if mod.Module != nil {
+			data, err := dfs.ReadFile(root+"/go.mod")
+			if err != nil { return 0, err }
+			main, err := modfile.Parse("go.mod", data, nil)
+			if err != nil { return 0, err }
+			local.root, local.paths = root, map[string]string{}
+			for _, r := range main.Replace {
+				if r.New.Version == "" && (r.Old.Version == "" && local.paths[r.Old.Path] == "" || r.Old.Version != "" && r.Old.Version == f.fixed[r.Old.Path]) {
+					local.paths[r.Old.Path] = r.New.Path
+				}
+			}
+		}
 	}
 	defer showProgress("")
 	for mod := range f.have { // those that an earlier GoCoder downloaded do not have them
@@ -91,7 +178,10 @@ func fetchImports(ctx context.Context, dir string, tests, keep bool) (packages i
 	for level := importsOf(dir, importedPkg{}, tests); len(level) > 0; {
 		var next []importedPkg
 		for _, pkg := range level {
-			pkgDir, err := f.fetch(pkg)
+			pkgDir, err := local.resolve(pkg.path)
+			if err == nil && pkgDir == "" {
+				pkgDir, err = f.fetch(pkg)
+			}
 			if ctx.Err() != nil {
 				return 0, ctx.Err()
 			}

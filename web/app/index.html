@@ -2313,8 +2313,11 @@ function runner(buttonName) {
   start = Math.round(performance.now());
   outputTurn++ // what still checks types, or runs tests in TypeScript, no longer writes in the output box
   if (buttonName !== 'test') updateRunReadme(true)
-  if (buttonName !== 'test' && isSelf(currentPath)) { // GoCoder's own source
-    runSelf()
+  if (isSelf(currentPath) && (buttonName !== 'test' || trimSlashes(currentPath) === SELF)) {
+    if (buttonName === 'test') {
+      fileStore.saveEditor()
+      goTestSelf({}).catch(err => { document.querySelector('#output').textContent = err.message })
+    } else runSelf()
     return
   }
   // Text-only lessons, like the "Congratulations" pages, have no program to run.

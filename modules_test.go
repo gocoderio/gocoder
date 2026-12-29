@@ -93,6 +93,49 @@ func TestOriginalFile(t *testing.T) {
 	}
 }
 
+func TestLocalReplacementIsolation(t *testing.T) {
+	writeFiles(t, map[string]string{
+		"isolated/go.mod": "module example.com/app\nrequire example.com/lib v1.0.0\nreplace example.com/lib => ./dep\n",
+		"isolated/dep/go.mod": "module example.com/lib\n",
+		"isolated/dep/only_test.go": "package lib\n",
+		"example.com/lib/cached.go": "package lib\nconst Value = 99\n",
+		"isolated/main.go": "package main\nimport \"example.com/lib\"\nfunc main() { println(lib.Value) }\n",
+		"isolated/main_test.go": "package main\nimport \"testing\"\nfunc TestMainRun(t *testing.T) { main() }\n",
+	})
+	check := func(reason string) {
+		t.Helper()
+		for _, action := range []string{"run", "test"} {
+			out, errs := gorun("home/src/isolated", action, nil, runTimeout)
+			if !strings.Contains(errs, reason) { t.Fatalf("%s: %q %q", action, out, errs) }
+		}
+	}
+	check("no buildable Go sources")
+	link := rooted("home/src/isolated/dep/link.go")
+	if err := os.Symlink("../../example.com/lib/cached.go", link); err == nil {
+		defer os.Remove(link)
+		check("invalid source")
+	}
+}
+
+func TestLocalReplacement(t *testing.T) {
+	for _, target := range []string{"../other", "./missing", "/outside"} {
+		local := localImports{root: "home/src/localcheck", paths: map[string]string{"example.com/lib": target}}
+		if _, err := local.resolve("example.com/lib/sub"); err == nil { t.Fatal(target) }
+	}
+	writeFiles(t, map[string]string{
+		"localcheck/go.mod": "module example.com/app\nrequire example.com/lib v1.0.0\nreplace (\nexample.com/lib v1.0.0 => ./dep\nexample.com/lib => ./missing\n)\n",
+		"localcheck/dep/go.mod": "module example.com/lib\n",
+		"localcheck/dep/sub/value.go": "package sub\nconst Value = 42\n",
+		"localcheck/main.go": "package main\nimport \"example.com/lib/sub\"\nfunc main() { println(sub.Value) }\n",
+		"localcheck/main_test.go": "package main\nimport (\"testing\"; \"example.com/lib/sub\")\nfunc TestLocal(t *testing.T) { if sub.Value != 42 { t.Fatal(sub.Value) } }\n",
+	})
+	for _, action := range []string{"run", "test"} {
+		out, errs := gorun("home/src/localcheck", action, nil, runTimeout)
+		if action == "run" && errs != "42\n" || action == "test" && !strings.Contains(out, "PASS") { t.Fatalf("%s: %q %q", action, out, errs) }
+		if _, err := dfs.Stat("home/src/localcheck/vendor"); err == nil { t.Fatal("left vendor behind") }
+	}
+}
+
 func TestFetchImports(t *testing.T) {
 	asked := fakeProxy(t, map[string]string{
 		"example.com/a":          "v1.0.0",

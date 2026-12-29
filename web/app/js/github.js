@@ -909,7 +909,7 @@ async function newSelfFiles(commit, names) {
 // selfFileMatcher tells whether a path of the repository is one of GoCoder's source, by the patterns of
 // Go's filepath.Glob in config.files, and not a library's. Go files are those in the folder itself.
 function selfFileMatcher(config) {
-  const patterns = config.files.concat('*.go', 'commit/page.html', 'commit/page.test.mjs', 'commit/README.md', 'commit/worker.js', 'commit/relay.js').map(function (pattern) {
+  const patterns = config.files.concat('*.go', 'go.mod', 'go.sum', 'commit/page.html', 'commit/page.test.mjs', 'commit/README.md', 'commit/worker.js', 'commit/relay.js').map(function (pattern) {
     return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*') + '$')
   })
   const libraries = new RegExp(config.libraries)
