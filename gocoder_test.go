@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -337,9 +338,18 @@ func TestTourAnswers(t *testing.T) {
 		"_05_methods/_23_exercise-rot-reader": "cannot use",
 		"_05_methods/_25_exercise-images": "cannot use m",
 	}
+	switchOutput := runtime.GOOS + "."
+	switch runtime.GOOS {
+	case "linux":
+		switchOutput = "Linux."
+	case "darwin":
+		switchOutput = "OS X."
+	case "js":
+		switchOutput = "js !!!"
+	}
 	expected := map[string]string{
 		"main.go": "(?s)^Inception.*Level 3: Hello from inside Level 3",
-		"_03_flowcontrol/_09_switch": "^Go runs on [a-z0-9]+ !!!",
+		"_03_flowcontrol/_09_switch": "^Go runs on " + regexp.QuoteMeta(switchOutput) + "\n$",
 		"_04_moretypes/_23_exercise-maps": "^FAIL\n f",
 		"_05_methods/_18_exercise-stringer": "^loopback: \\[127 0 0 1\\]\ngoogleDNS: \\[8 8 8 8\\]",
 		"_05_methods/_20_exercise-errors": "^0 <nil>\n0 <nil>\n$",
