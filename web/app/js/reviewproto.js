@@ -28,6 +28,10 @@ const reviewProto = (function () {
     return navigator.locks.request('gocoder-left', () => navigator.locks.request(ownerLock, {ifAvailable:true}, lock =>
       lock ? claim() : 'The original tab is still open. Close it and try again.'))
   }
+  function transfer(round, tab) {
+    const revoked = [...new Set([...(round.revoked || []), round.tab])].filter(id => id !== tab)
+    return {...round, tab, revoked, rev:(round.rev || 0) + 1}
+  }
   function resumeProblem(list, wanted, me, source) {
     if (current(list, me)) return 'Finish this tab’s current round first.'
     const r = list.find(item => item.id === wanted.id)
@@ -71,6 +75,6 @@ const reviewProto = (function () {
     return {}
   }
 
-  return { open: open, isOf: isOf, current: current, latest: latest, left: left, resumeProblem, withClosedOwner, next: next, turn: turn, counts: counts }
+  return { open: open, isOf: isOf, current: current, latest: latest, left: left, transfer, resumeProblem, withClosedOwner, next: next, turn: turn, counts: counts }
 })()
 // rules: end

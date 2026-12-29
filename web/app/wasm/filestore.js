@@ -65,6 +65,69 @@ const fileStore = (function () {
     return done(request)
   }
 
+  // A legacy tab can still write ordinary file keys. Keep the authoritative
+  // project copy in state, which those builds never touch during autosave.
+  const generations = 'projectGenerations', protectedFile = 'protected:'
+  let loaded = new Map()
+  const rootOf = path => path.match(/^\/home\/src\/projects\/[^/]+/)?.[0]
+  async function protectProject(database, root, versions, publish) {
+    // A failed publish leaves only an unused snapshot. Replace it on retry.
+    if (!versions.has(root)) {
+      const tx = database.transaction(['files','state'], 'readwrite')
+      const state = tx.objectStore('state'), source = tx.objectStore('files')
+      const range = prefix => IDBKeyRange.bound(prefix + '/', prefix + '0', false, true)
+      const [legacy, paths, values] = await Promise.all([done(state.get(generations)),
+        done(source.getAllKeys(range(root))), done(source.getAll(range(root)))])
+      if (!legacy?.has(root)) {
+        state.delete(range(protectedFile + root))
+        paths.forEach((path,i) => state.put(values[i], protectedFile + path))
+      }
+      await done(tx)
+    }
+    publish((versions.get(root) || 0) + 1)
+  }
+  function savedFiles(records, saved, versions) {
+    if (!versions.size) return records
+    for (const path of records.keys()) if (versions.has(rootOf(path))) records.delete(path)
+    for (const [key, data] of saved) if (key.startsWith(protectedFile) && versions.has(rootOf(key.slice(protectedFile.length)))) records.set(key.slice(protectedFile.length), data)
+    return records
+  }
+  async function writeBatch(db, snapshot, previous, {put,remove,add,drop,now,open}, current = rounds.fileVersions) {
+    const transaction = db.transaction(['files', 'state'], 'readwrite')
+    const finished = done(transaction)
+    const store = transaction.objectStore('files')
+    const state = transaction.objectStore('state')
+    const legacy = await done(state.get(generations))
+    const versions = current()
+    let blocked = null
+    // Only advance the saved baseline for paths this tab may still write.
+    for (const group of [put,remove,add,drop]) for (const path of group.keys()) {
+      const root = rootOf(path)
+      if (versions.get(root) === snapshot.get(root) &&
+          (!(versions.has(root) || legacy?.has(root)) || !rounds.revoked(root.split('/').pop()))) continue
+      group.delete(path)
+      if (previous.has(path)) now.set(path,previous.get(path))
+      else now.delete(path)
+      blocked = Error('Round transferred. This tab has unsaved edits in ' + root + '.')
+    }
+    const protectedPath = path => versions.has(rootOf(path)) || legacy?.has(rootOf(path))
+    put.forEach(function (data, path) {
+      if (protectedPath(path)) state.put(data, protectedFile + path)
+      store.put(data, path)
+      if (data !== null) state.put(now.get(path).time, 'time:' + path)
+    })
+    remove.forEach(function (path) {
+      if (protectedPath(path)) state.delete(protectedFile + path)
+      store.delete(path)
+      state.delete('time:' + path)
+    })
+    add.forEach(function (run, path) { state.put(run, 'api:' + path) })
+    drop.forEach(function (path) { state.delete('api:' + path) })
+    state.put(open, 'open')
+    await finished
+    return blocked
+  }
+
   // files calls fn(path, stat) for each file under dir.
   function files(dir, fn) {
     if (!easyfs.exists(dir)) return
@@ -109,30 +172,16 @@ const fileStore = (function () {
       else if (stored.has(path)) remove.add(path)
     }
     for (const path of apiFolders.keys()) if (!easyfs.exists(path)) apiFolders.delete(path)
-    const add = [...apiFolders].filter(function ([path, run]) { return apiStored.get(path) !== run })
-    const drop = [...apiStored.keys()].filter(function (path) { return !apiFolders.has(path) })
-    const changes = put.size + remove.size + add.length + drop.length
+    const add = new Map([...apiFolders].filter(([path, run]) => apiStored.get(path) !== run))
+    const drop = new Set([...apiStored.keys()].filter(path => !apiFolders.has(path)))
+    const changes = put.size + remove.size + add.size + drop.size
+    let blocked = null
     const place = whatIsOpen()
     const open = place.path === '' && place.folder === '' ? openSaved : JSON.stringify(place) // nothing is open while the page loads
     if (changes > 0 || open !== openSaved) {
       try {
         if (!db) throw new Error('this browser does not let the page save files')
-        const transaction = db.transaction(['files', 'state'], 'readwrite')
-        const finished = done(transaction)
-        const store = transaction.objectStore('files')
-        const state = transaction.objectStore('state')
-        put.forEach(function (data, path) {
-          store.put(data, path)
-          if (data !== null) state.put(now.get(path).time, 'time:' + path)
-        })
-        remove.forEach(function (path) {
-          store.delete(path)
-          state.delete('time:' + path)
-        })
-        add.forEach(function ([path, run]) { state.put(run, 'api:' + path) })
-        drop.forEach(function (path) { state.delete('api:' + path) })
-        state.put(open, 'open')
-        await finished
+        blocked = await writeBatch(db, loaded, seen, {put,remove,add,drop,now,open})
       } catch (err) {
         // seen stays as it was, so the next save tries again.
         if (changes > 0) {
@@ -144,11 +193,11 @@ const fileStore = (function () {
       }
       put.forEach(function (data, path) { stored.add(path) })
       remove.forEach(function (path) { stored.delete(path) })
-      add.forEach(function ([path, run]) { apiStored.set(path, run) })
+      add.forEach(function (run, path) { apiStored.set(path, run) })
       drop.forEach(function (path) { apiStored.delete(path) })
       openSaved = open
     }
-    failure = null
+    failure = blocked
     seen = now
     showState()
   }
@@ -228,7 +277,7 @@ const fileStore = (function () {
   }
 
   // copy puts all that the database from has in the database to, in place of what it had.
-  async function copy(from, to) {
+  async function copy(from, to, restoring = false, versions = rounds.fileVersions()) {
     const read = from.transaction(['files', 'state'])
     const [paths, contents, keys, values] = await Promise.all([done(read.objectStore('files').getAllKeys()), done(read.objectStore('files').getAll()),
       done(read.objectStore('state').getAllKeys()), done(read.objectStore('state').getAll())])
@@ -238,7 +287,20 @@ const fileStore = (function () {
       files.clear()
       states.clear()
       paths.forEach(function (path, i) { files.put(contents[i], path) })
-      keys.forEach(function (key, i) { states.put(values[i], key) })
+      const protectedRoots = values[keys.indexOf(generations)] || new Map()
+      // Ignore unpublished snapshots. A backup made before takeover only has ordinary files.
+      keys.forEach(function (key, i) {
+        if (key.startsWith(protectedFile)) {
+          const root = rootOf(key.slice(protectedFile.length))
+          if (!protectedRoots.has(root) && (restoring || !versions.has(root))) return
+        }
+        states.put(values[i], key)
+      })
+      if (restoring) paths.forEach((path,i) => {
+        const root = rootOf(path)
+        if (versions.has(root) && !protectedRoots.has(root)) states.put(contents[i], protectedFile + path)
+      })
+      states.put(new Map([...protectedRoots, ...versions]), generations)
     } catch (err) {
       write.abort() // or it would clear them all the same
       throw err
@@ -283,16 +345,20 @@ const fileStore = (function () {
       let open = null
       try {
         db = db || await openDatabase()
+        loaded = rounds.fileVersions()
         const transaction = db.transaction(['files', 'state'])
         const files = transaction.objectStore('files'), states = transaction.objectStore('state')
         const [paths, contents, keys, values] = await Promise.all([
           done(files.getAllKeys()), done(files.getAll()), done(states.getAllKeys()), done(states.getAll())])
         const saved = new Map(keys.map(function (key, i) { return [key, values[i]] }))
         const state = saved.get('open')
-        paths.forEach(function (path, i) {
+        // Existing trial workspaces may already have protected copies.
+        const protectedRoots = new Map([...(saved.get(generations) || []), ...loaded])
+        const records = savedFiles(new Map(paths.map((path,i) => [path,contents[i]])), saved, protectedRoots)
+        records.forEach(function (data, path) {
           try {
-            if (contents[i] !== null) {
-              easyfs.writeFile(path, contents[i])
+            if (data !== null) {
+              easyfs.writeFile(path, data)
               const time = saved.get('time:' + path) // not there for a file that an earlier version saved
               if (time) fs.utimes(path, time / 1000, time / 1000, function () {})
             } else if (easyfs.exists(path)) easyfs.remove(path)
@@ -300,7 +366,7 @@ const fileStore = (function () {
             console.error('GoCoder could not put back ' + path + ':', err)
           }
         })
-        stored = new Set(paths)
+        stored = new Set(records.keys())
         for (const key of keys) {
           if (!key.startsWith('api:')) continue
           const path = key.slice('api:'.length)
@@ -383,6 +449,9 @@ const fileStore = (function () {
     unsaved: function () { return typed || failure !== null },
     // Recovery must never flush an older tab over a newer checkout. Include
     // writes queued by the filesystem and saves still waiting for IndexedDB.
+    protectProject: (name, publish) => protectProject(db, '/' + PROJECTS + '/' + name, rounds.fileVersions(), publish),
+    // Exercise the same transaction on disposable databases in preview tests.
+    ...(window !== top ? {testStorage: {openDatabase, copy, protectProject, savedFiles, writeBatch}} : {}),
     readyForRecovery: function () {
       if (!db || paused || failure || typed || timer !== null || pendingSaves) return false
       if (apiStored.size !== apiFolders.size) return false
@@ -409,7 +478,7 @@ const fileStore = (function () {
     restore: async function () {
       await replaceSaved(async function () {
         const other = await openDatabase(BACKUP)
-        try { await copy(other, db || await openDatabase()) } finally { other.close() }
+        try { await copy(other, db || await openDatabase(), true) } finally { other.close() }
       })
     },
 

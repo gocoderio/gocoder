@@ -206,6 +206,29 @@ test('without one of its rules the protocol fails: the check above notices', asy
   t.ok((await explore(one.first, one.steps, one.wrong, function (s) { return one.finished(s, 'round-b') })).stuck > 0, 'one for the person keeps the others waiting')
 })
 
+test('a confirmed takeover keeps the round and rejects a second claimant', async function (t) {
+  const source = {name:'gocoder',host:'github.com',repo:'gocoderio/gocoder',ref:'test'}
+  const wanted = {id:'r',tab:'old',rev:3}
+  const original = {...wanted,state:'working',issue:{repo:source.repo,number:7},history:['started']}
+  const saved = [original]
+  const claim = target => navigator.locks.request('test-claim-' + key, () => {
+    const problem = reviewProto.resumeProblem(saved,wanted,target,source)
+    if (problem) return problem
+    saved[0] = reviewProto.transfer(saved[0],target)
+    return ''
+  })
+  const key = crypto.randomUUID()
+  await navigator.locks.request('test-owner-' + key, async () => {
+    const results = await Promise.all([claim('one'),claim('two')])
+    t.equal(results.filter(x => !x).length,1)
+    t.equal(reviewProto.current(saved,'old'),null)
+    t.equal(saved[0].rev,4)
+    t.equal(saved[0].issue.number,7)
+    t.equal(saved[0].history[0],'started')
+    t.equal(saved[0].revoked[0],'old')
+  })
+})
+
 test('a live owner blocks recovery and only one competing tab can resume after reload', async function (t) {
   const key = 'test-resume-' + Math.random()
   const source = {name:'gocoder', host:'github.com', repo:'gocoderio/gocoder', ref:'test'}

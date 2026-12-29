@@ -125,8 +125,58 @@ const rounds = (function () {
       return ''
     })
   }
+  // The owner and its file generation are published in one localStorage write.
+  function fileVersions(list = load()) {
+    const versions = new Map()
+    for (const r of list) if (r.fileGeneration) {
+      const root = '/' + PROJECTS + '/' + r.fileGeneration.project
+      versions.set(root, Math.max(versions.get(root) || 0, r.fileGeneration.number))
+    }
+    return versions
+  }
+  let taking = false
+  function revoked(name) {
+    return load().some(r => r.tab !== me && reviewProto.open(r) && r.revoked?.includes(me) &&
+      (r.scope || r.project || r.plan?.project || 'gocoder') === name)
+  }
+  async function takeOver(wanted) {
+    if (!holding || taking) return 'Cannot verify this tab’s ownership.'
+    taking = document.body.inert = true
+    try {
+      await navigator.locks.request('gocoder-left', async () => {
+        const validate = () => {
+          const list = load()
+          const problem = reviewProto.resumeProblem(list, wanted, me, recoverySource())
+          if (problem) throw Error(problem)
+          if (!fileStore.readyForRecovery()) throw Error('Resolve this tab’s pending changes first.')
+          return list
+        }
+        validate()
+        const project = recoverySource().name
+        await fileStore.protectProject(project, number => {
+          const list = validate()
+          const i = list.findIndex(r => r.id === wanted.id)
+          list[i] = reviewProto.transfer(list[i], me)
+          list[i].fileGeneration = {project, number}
+          localStorage.setItem(KEY, JSON.stringify(list))
+          own.set(wanted.id, list[i])
+        })
+        location.reload()
+      })
+      return 'Reloading saved files…'
+    } catch (err) {
+      taking = document.body.inert = false
+      return err.message
+    }
+  }
   function resumeControl(card, round) {
     const button = element('button', 'Resume round')
+    if (SHARED && navigator.locks) alive().then(ids => {
+      if (ids.has(round.tab)) {
+        button.textContent = 'Take over round'
+        note.textContent = 'This round is open in another tab.'
+      }
+    })
     const note = element('div', 'Reload saved files and resume if the original tab has closed.', 'rdMeta')
     note.setAttribute('role', 'status')
     byPerson(button, async function () {
@@ -134,7 +184,22 @@ const rounds = (function () {
       try {
         await settled
         if (current()) { note.textContent = 'Finish this tab’s current round first.'; return }
-        note.textContent = await recover({id:round.id, tab:round.tab, rev:round.rev}, true) || 'Reloading saved files…'
+        const wanted = {id:round.id, tab:round.tab, rev:round.rev}
+        if (button.textContent === 'Take over round') {
+          note.textContent = 'Continue from the last saved version? Unsaved changes in the other tab may be lost.'
+          const proceed = element('button', 'Confirm takeover'), cancel = element('button', 'Cancel')
+          button.hidden = true
+          byPerson(cancel, () => {
+            button.hidden = false
+            note.textContent = 'This round is open in another tab.'
+          })
+          byPerson(proceed, async () => {
+            proceed.disabled = cancel.disabled = true
+            note.textContent = await takeOver(wanted)
+            button.hidden = false
+          })
+          note.append(proceed, cancel)
+        } else note.textContent = await recover(wanted, true) || 'Reloading saved files…'
       } catch { note.textContent = 'Could not verify ownership or saved files. Check browser storage and retry.' }
       finally { button.disabled = false }
     })
@@ -1824,7 +1889,9 @@ const rounds = (function () {
     secondHas: function (id) { return theirs === id },
     showNotices: showNotices,
     // gate is in front of each call of gocoder: while the person has the controls, it says so instead.
+    revoked, fileVersions,
     gate: function (name) {
+      if (taking || revoked(projectBar.active())) return {ok:false, error:{kind:'transferred', message:'This round moved to another tab. Continue there.'}}
       if (!paused) return null
       return { ok: false, error: { kind: 'paused', message: 'The person has taken over in the page, so ' + name + ' did not run.',
         hint: 'Wait until gocoder.rounds.status() says paused: false, then go on.' } }

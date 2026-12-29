@@ -991,6 +991,105 @@ test('a chat does not end the round of another chat, in this tab or in another',
   t.equal(rounds.mark('round-other', 'x'), null, 'another tab\'s round is not changed')
 })
 
+test('restore before and after takeover keeps saved edits on reload', async function (t) {
+  const {openDatabase, copy, protectProject, savedFiles} = fileStore.testStorage
+  const name = 'restore-test-' + crypto.randomUUID()
+  const db = await openDatabase(name), backup = await openDatabase(name + '-backup')
+  const root = '/home/src/projects/example', path = root + '/main.go', other = root + '/second.go'
+  const versions = new Map()
+  const done = req => new Promise((resolve,reject) => {
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  const write = (key,value) => done(db.transaction('files','readwrite').objectStore('files').put(value,key))
+  const reload = async () => {
+    const tx = db.transaction(['files','state'])
+    const pairs = async store => {
+      const [keys,values] = await Promise.all([done(store.getAllKeys()),done(store.getAll())])
+      return new Map(keys.map((k,i) => [k,values[i]]))
+    }
+    const [files,state] = await Promise.all([pairs(tx.objectStore('files')),pairs(tx.objectStore('state'))])
+    return savedFiles(files,state,new Map([...(state.get('projectGenerations') || []), ...versions]))
+  }
+  try {
+    await write(path,'saved edit')
+    await write(other,'second edit')
+    await copy(db,backup,false,versions)
+    await protectProject(db,root,versions,n => versions.set(root,n))
+    await write(path,'late write')
+    await copy(backup,db,true,versions)
+    const restored = await reload()
+    t.equal(restored.get(path),'saved edit')
+    t.equal(restored.get(other),'second edit')
+    await write(path,'stale after restore')
+    await write(other + '.old','deleted')
+    await copy(db,backup,false,versions)
+    await copy(backup,db,true,versions)
+    const again = await reload()
+    t.equal(again.get(path),'saved edit')
+    t.equal(again.has(other + '.old'),false)
+  } finally {
+    db.close(); backup.close()
+    indexedDB.deleteDatabase(name); indexedDB.deleteDatabase(name + '-backup')
+  }
+})
+
+test('failed transfers keep the owner writable and mixed saves isolate stale files', async function (t) {
+  const name = 'takeover-test-' + crypto.randomUUID()
+  const root = '/home/src/projects/example', path = root + '/main.go'
+  const done = req => new Promise((resolve,reject) => {
+    req.onsuccess = req.oncomplete = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  const request = indexedDB.open(name,1)
+  request.onupgradeneeded = () => ['files','state'].forEach(k => request.result.createObjectStore(k))
+  const db = await done(request)
+  try {
+    const {protectProject, savedFiles, writeBatch} = fileStore.testStorage
+    const read = (key,store='files') => done(db.transaction(store).objectStore(store).get(key))
+    const other = root + '2/main.go', previous = new Map([[path,{time:1}]])
+    const batch = entries => ({put:new Map(entries), remove:new Set(), add:new Map(), drop:new Set(),
+      now:new Map(entries.map(([p]) => [p,{time:2}])), open:''})
+    let versions = new Map()
+    const original = versions
+    const save = (snapshot,changes) => writeBatch(db,snapshot,previous,changes,() => versions)
+    const publish = number => { versions = new Map([[root,number]]) }
+    await save(original,batch([[path,'saved']]))
+    for (const reason of ['validation failed','storage full']) {
+      let message = ''
+      try { await protectProject(db,root,versions,() => { throw Error(reason) }) }
+      catch (err) { message = err.message }
+      t.equal(message,reason)
+      t.equal(await save(original,batch([[path,reason]])),null)
+      t.equal(await read(path),reason)
+      const staged = new Map([['protected:' + path,await read('protected:' + path,'state')]])
+      t.equal(savedFiles(new Map([[path,reason]]),staged,versions).get(path),reason)
+    }
+    await protectProject(db,root,versions,publish)
+    t.equal(await read('protected:' + path,'state'),'storage full')
+    const first = versions
+    await save(first,batch([[path,'new owner']]))
+    await protectProject(db,root,versions,publish)
+    const mixed = batch([[path,'stale'],[other,'unrelated']])
+    mixed.remove.add(path + '.old')
+    mixed.add.set(root,true)
+    mixed.drop.add(root + '/folder')
+    const blocked = await save(first,mixed)
+    t.equal(blocked.message.includes('unsaved'),true)
+    t.equal(mixed.now.get(path).time,1)
+    t.equal(mixed.put.size,1)
+    t.equal(mixed.remove.size + mixed.add.size + mixed.drop.size,0)
+    t.equal(await read(path),'new owner')
+    t.equal(await read(other),'unrelated')
+    // A pre-takeover build can write ordinary keys but cannot replace the protected copy.
+    await done(db.transaction('files','readwrite').objectStore('files').put('late autosave',path))
+    const saved = new Map([['protected:' + path,await read('protected:' + path,'state')]])
+    const restored = savedFiles(new Map([[path,await read(path)],[path+'.old','late']]),saved,versions)
+    t.equal(restored.get(path),'new owner')
+    t.equal(restored.has(path+'.old'),false)
+  } finally { db.close(); indexedDB.deleteDatabase(name) }
+})
+
 test('recovery never flushes pending changes or claims an in-flight save is clean', async function (t) {
   await fileStore.save()
   fileStore.changed()
