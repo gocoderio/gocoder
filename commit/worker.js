@@ -17,8 +17,8 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/api/check') return check(request, env, url)
     if (request.method === 'GET' && url.pathname.startsWith('/relay/')) return relay(request, { RELAY: env.RELAY, RELAY_LIMIT: env.RELAY_LIMIT }, url, parents(env))
-    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/issue', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
-      return showPage(env, url.pathname === '/issue')
+    if ((request.method === 'GET' || request.method === 'HEAD') && ['/', '/issue', '/create', '/signin', '/callback', '/allow', '/deploy', '/merge'].includes(url.pathname)) {
+      return showPage(env, ['/issue','/create'].includes(url.pathname))
     }
     return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   },

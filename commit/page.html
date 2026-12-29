@@ -277,7 +277,12 @@ async function read(args, progress) {
   const meta = await gh('/repos/' + repo)
   if (meta.private !== false) needAllowed(repo)
   const ref = args.ref || meta.default_branch
-  const commit = await gh('/repos/' + repo + '/commits/' + encodeURIComponent(ref))
+  let commit
+  try { commit = await gh('/repos/' + repo + '/commits/' + encodeURIComponent(ref)) }
+  catch (error) {
+    if (error.kind !== 'conflict' || !/Git Repository is empty/i.test(error.message) || ref !== meta.default_branch || Object.keys(have).length || only) throw error
+    return {repo,ref,commit:null,files:{},shas:{},same:[],skipped:[]}
+  }
   const tree = await gh('/repos/' + repo + '/git/trees/' + commit.commit.tree.sha + '?recursive=1')
   const skipped = tree.truncated ? ['(GitHub left out part of this large repository)'] : []
   const shas = {}
@@ -492,7 +497,18 @@ function issuePage() {
 
 const OPS = {
   issues,
-  status: status,
+  status: async args => {
+    if (!args?.verify || !status().signedIn) return status()
+    const access = await token()
+    if (!access) {
+      if (status().signedIn) throw new Failure('unavailable','Cannot refresh GitHub')
+      return status()
+    }
+    const user = await gh('/user',{issueAccess:access})
+    const current = load()
+    if (!current || current.access !== access || user.login !== current.login) throw new Failure('signin','GitHub account changed')
+    return {...status(),verified:true,expires:current.accessExpires}
+  },
   read: read,
   commit: commit,
   check: check,
@@ -524,6 +540,7 @@ function serve() {
     } catch (err) {
       reply.error = { kind: err.kind || 'internal', message: err.message, hint: err.hint, details: err.details }
     }
+    reply.signedOut = !status().signedIn
     event.source.postMessage(reply, event.origin)
   })
   window.parent.postMessage({ gocoderGithubReady: true }, '*') // it holds nothing
@@ -862,7 +879,50 @@ async function callback() {
   document.getElementById('state').textContent += ' You can close this page and go back to GoCoder.'
 }
 
-if (location.pathname === '/issue') issuePage()
+async function createRepository(owner, draft) {
+  const access = await token()
+  if (!access || !owner || status().login !== owner || (await gh('/user',{issueAccess:access})).login !== owner) throw Error('Account changed. Sign in again.')
+  if (!/^[a-zA-Z0-9_.-]{1,100}$/.test(draft.name) || /^\.{1,2}$/.test(draft.name)) throw Error('Enter a valid repository name.')
+  const result = await gh('/user/repos',{method:'POST',redirect:'error',issueAccess:access,body:{name:draft.name,description:draft.description,private:draft.private,auto_init:draft.readme}})
+  if (status().login !== owner || result.full_name !== owner+'/'+draft.name || result.private !== draft.private || !result.default_branch) throw Error('Check the created repository on GitHub.')
+  return {type:'repoCreated',repo:result.full_name,ref:result.default_branch}
+}
+function createPage() {
+  const query = new URLSearchParams(location.search), origin = query.get('origin'), owner = query.get('owner'), parent = window.opener
+  if (!parent || window.top !== window || !PARENTS.includes(origin) || !owner || owner !== status().login) return
+  const form = document.createElement('form')
+  document.body.replaceChildren(form)
+  form.innerHTML = '<h2>Create a repository on GitHub</h2><p></p><label>Name <input required maxlength="100" name="repoName"></label><br><label>Description <input maxlength="350" name="description"></label><br><label>Visibility <select name="visibility"><option>Private</option><option>Public</option></select></label><br><label>Starter <select name="starter"><option>Empty</option><option>README</option></select></label><p role="status"></p><button type="button">Create repository</button>'
+  form.querySelector('p').textContent = 'Owner @'+owner+' · Open in GoCoder after creation. Private projects require separate access approval.'
+  const button = form.querySelector('button'), note = form.querySelector('[role=status]'), fields = form.elements
+  form.onsubmit = e => e.preventDefault()
+  button.onclick = async e => {
+    if (!e.isTrusted || button.disabled || !form.reportValidity()) return
+    const draft = {name:fields.repoName.value.trim(),description:fields.description.value,private:fields.visibility.value !== 'Public',readme:fields.starter.value === 'README'}
+    for (const control of fields) control.disabled = true
+    note.textContent = 'Creating repository…'
+    try {
+      const data = await createRepository(owner,draft)
+      const finish = () => { parent.postMessage(data,origin); note.textContent = 'Created '+data.repo+'. Return to GoCoder to open it.' }
+      if (!draft.private) return finish()
+      note.textContent = 'Created '+data.repo+'. Allow GoCoder to read this private repository and commit on gocoder/ branches?'
+      button.textContent = 'Allow and open'
+      button.disabled = false
+      button.onclick = click => {
+        if (!click.isTrusted || status().login !== owner || button.disabled) return
+        button.disabled = true
+        setAllowed([...new Set([...allowed(),data.repo.toLowerCase()])],allowed('any'))
+        finish()
+      }
+    } catch (error) {
+      note.textContent = 'Check GitHub for an existing repository and verify your permissions. '+error.message
+      for (const control of fields) control.disabled = false
+    }
+  }
+}
+
+if (location.pathname === '/create') createPage()
+else if (location.pathname === '/issue') issuePage()
 else if (location.pathname === '/signin') signIn()
 else if (location.pathname === '/callback') callback()
 else if (location.pathname === '/allow') allow()

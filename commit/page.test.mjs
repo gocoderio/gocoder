@@ -42,6 +42,25 @@ const signedIn = function (shared, more) {
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+test('only the signed-in owner can create a public or private repository with an optional README', async () => {
+  for (const privateRepo of [true,false]) for (const readme of [true,false]) {
+    const shared = browser(), posts = []
+    signedIn(shared)
+    const t = tab(shared,'/',async (url, opts) => {
+      if (url.endsWith('/user')) return answer(200,{login:'me'})
+      assert.equal(url,'https://api.github.com/user/repos')
+      assert.equal(opts.method,'POST')
+      posts.push(JSON.parse(opts.body))
+      return answer(201,{full_name:'me/demo',private:privateRepo,default_branch:'trunk'})
+    },false)
+    const draft = JSON.stringify({name:'demo',description:'Example',private:privateRepo,readme})
+    await assert.rejects(t.run("createRepository('other',"+draft+")"))
+    assert.equal(posts.length,0)
+    assert.equal((await t.run("createRepository('me',"+draft+")")).ref,'trunk')
+    assert.deepEqual(posts,[{name:'demo',description:'Example',private:privateRepo,auto_init:readme}])
+  }
+})
+
 test('issue confirmation requires known visibility, the opener and a trusted click', async () => {
   for (const visibility of [undefined, 'public', 'private', 'changed', 'account', 'repository']) {
     const shared = browser()
