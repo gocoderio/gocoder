@@ -324,7 +324,8 @@ const reviewer = (function () {
     const files = diff.files.map(function (f) { return f.file })
     const go = files.some(function (f) { return /\.go$/.test(f) }) || !!(pick && pick.go)
     const whole = { only: null, go: go }
-    if (diff.truncated || self.rules(files, diff.rules).length > 0) return whole
+    // Every browser test uses the preview runner.
+    if (files.includes('web/app/js/self.js') || diff.truncated || self.rules(files, diff.rules).length > 0) return whole
     if (files.some(function (f) { return !/^web\/app\/js\/[^/]+\.js$|\.(md|txt)$/.test(f) })) return whole
     let names = pick ? pick.run : []
     if (!pick) {

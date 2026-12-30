@@ -13,6 +13,7 @@ test('Build GoCoder in GoCoder produces a working preview', async t => {
 
 test('only the top-level editor advertises WebMCP tools', t => {
   const context = {}
+  t.equal(previewFrame().getAttribute('allow'), "tools 'none'")
   const editor = { document: { modelContext: context } }
   editor.top = editor
   t.ok(editorToolContext(editor) === context)

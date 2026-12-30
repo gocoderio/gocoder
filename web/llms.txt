@@ -11,11 +11,16 @@ reviewer tab. Check the site and tab before calling any tools.
 With that tab selected as `tab`, discover its WebMCP tools in CUA REPL each turn:
 
     const webmcp = await tab.capabilities.get('webmcp')
-    const tools = await webmcp.fetchTools()
+    let tools = await webmcp.fetchTools()
     nodeRepl.write(tools.description())
 
 Use `await tools.call(name, input)` with the exact name and input schema shown for
-that tab. Names can include a suffix. Fetch again after navigation or a tool change.
+that tab. Names can include a suffix. Reuse the list until navigation, a tool change, or a
+stale handle. While tests run, follow the console. If a read-only status call
+goes stale, refresh once with `tools = await webmcp.fetchTools()` and use the
+new name for `round_answer`. If that fails during a run, wait for the console
+result before reconnecting. Check the round ID before continuing. Verify any
+interrupted edit or submission before retrying.
 Prefer WebMCP for GoCoder actions. For other browser interactions, use CUA REPL to
 inspect the page and operate visible controls within your role. Leave approval
 buttons to the person. Reviewers must not press page buttons.

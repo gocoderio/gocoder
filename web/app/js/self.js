@@ -436,10 +436,17 @@ function notInPreview() {
   }
 }
 
+// Test pages and their descendants must not provide tools to the editor tab.
+function previewFrame() {
+  const frame = document.createElement('iframe')
+  frame.allow = "tools 'none'"
+  return frame
+}
+
 // openPreview resolves to a frame of this page with the preview in it, once its gocoder is there.
 function openPreview(ms) {
   return new Promise(function (resolve, reject) {
-    const frame = document.createElement('iframe')
+    const frame = previewFrame()
     frame.src = '/preview/app/?' + Date.now()
     frame.title = 'the preview that gocoder.self.try checks'
     frame.setAttribute('aria-hidden', 'true')

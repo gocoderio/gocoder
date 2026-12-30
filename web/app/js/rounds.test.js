@@ -325,7 +325,8 @@ test('Backlog starts one round only in the selected repository', async function 
   let listener, sent
   const popup = {postMessage(data, origin) { sent = {origin, data} }}
   const addListener = window.addEventListener.bind(window)
-  t.stub(window, 'addEventListener', (name, fn, opts) => { if (name === 'message') listener = fn; addListener(name, fn, opts) })
+  // Keep the popup receiver even if other features subscribe while the list loads.
+  t.stub(window, 'addEventListener', (name, fn, opts) => { if (name === 'message' && !listener) listener = fn; addListener(name, fn, opts) })
   t.stub(window, 'open', url => { destination = new URL(url); return popup })
   t.equal((await create.execute({title:'A & B', body:'<img>'})).posted, false)
   t.ok(!destination && !document.querySelector('#issueDraft img'))
