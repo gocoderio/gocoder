@@ -698,7 +698,7 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.deepEqual(built, [PROJECTS + '/' + name])
 })
 
-test('Close round keeps the diff and history under More and ignores stale clicks', t => {
+test('Close round and Undo preserve history and ignore stale clicks without a popup', t => {
   withoutDeploymentCutoff(t)
   const key = 'gocoder.rounds', before = localStorage.getItem(key)
   const drawer = document.querySelector('#roundsDrawer')
@@ -712,13 +712,9 @@ test('Close round keeps the diff and history under More and ignores stale clicks
   const active = {id:'active', goal:'Current', state:'working', started:2}
   const original = JSON.stringify([old, active])
   localStorage.setItem(key, original)
-  let yes = false
-  t.stub(window, 'confirm', () => yes)
+  t.stub(window, 'confirm', () => { throw new Error('unexpected popup') })
   t.click('#roundsButton')
   t.equal(document.querySelectorAll('.rdCloseRound').length, 1)
-  t.click('.rdCloseRound')
-  t.equal(localStorage.getItem(key), original)
-  yes = true
   const changed = JSON.stringify([{...old, rev:3}, active])
   localStorage.setItem(key, changed)
   t.click('.rdCloseRound')
@@ -727,9 +723,21 @@ test('Close round keeps the diff and history under More and ignores stale clicks
   t.deepEqual(JSON.parse(localStorage.getItem(key)), [{...old, state:'closed', rev:4}, active])
   t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (1)')
   t.equal(document.querySelectorAll('.rdCard.closed').length, 0)
+  t.click('.rdClosedNotice .rdUndoClose')
+  t.deepEqual(JSON.parse(localStorage.getItem(key)), [{...old, rev:5}, active])
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (2)')
+  t.equal(document.querySelector('.rdClosedNotice'), null)
+  t.click('.rdCloseRound')
+  const newer = JSON.stringify([{...old, state:'closed', rev:7}, active])
+  localStorage.setItem(key, newer)
+  t.click('.rdUndoClose')
+  t.equal(localStorage.getItem(key), newer)
+  t.equal(document.querySelector('.rdClosedNotice'), null)
   t.click('.rdMoreRounds')
   t.equal(document.querySelector('.rdCard.closed .rdGoal').textContent, 'Earlier')
   t.equal(document.querySelectorAll('.rdCloseRound').length, 0)
+  t.click('.rdCard.closed .rdUndoClose')
+  t.deepEqual(JSON.parse(localStorage.getItem(key)), [{...old, rev:8}, active])
 })
 
 test('Rounds shows the counted cards and More reveals older history below them', function (t) {

@@ -1031,6 +1031,7 @@ const rounds = (function () {
     box.ontoggle = () => { if (box.open && !rows.children.length) loadPage(1) }
     return box
   }
+  let lastClosed = null
   let showingOlder = false
   function showDrawer() {
     const button = document.querySelector('#roundsButton')
@@ -1078,6 +1079,31 @@ const rounds = (function () {
     const visible = list.filter(matches)
     visible.reverse().sort((a, b) => priority(b) - priority(a) || (b.ended || b.started) - (a.ended || a.started))
     const older = visible.filter(round => !recent.has(round))
+    const closed = older.find(r => r.state === 'closed' && r.id === lastClosed?.id && r.rev === lastClosed.rev)
+    if (closed && !showingOlder) {
+      const notice = element('div', 'Round closed · ' + closed.goal + ' ', 'rdClosedNotice')
+      notice.setAttribute('role', 'status')
+      notice.append(closeButton(closed))
+      body.append(notice)
+    }
+    function closeButton(round) {
+      const undo = round.state === 'closed'
+      const button = element('button', undo ? 'Undo' : 'Close round', undo ? 'rdUndoClose' : 'rdCloseRound')
+      button.type = 'button'
+      button.onclick = function () {
+        const list = load()
+        const saved = list.find(r => r.id === round.id)
+        if (saved?.state === round.state && saved.rev === round.rev) {
+          saved.state = undo ? 'needs-review' : 'closed'
+          saved.rev = (saved.rev || 0) + 1
+          transferRecord(list, saved)
+          if (!undo) showingOlder = false
+          lastClosed = undo ? null : {id: saved.id, rev: saved.rev}
+        }
+        showDrawer()
+      }
+      return button
+    }
     visible.filter(round => recent.has(round)).forEach(addCard)
     if (showingOlder) older.forEach(addCard)
     else if (older.length) {
@@ -1086,6 +1112,7 @@ const rounds = (function () {
       more.style.cssText = 'background:none;border:0;color:#175aa2;text-decoration:underline;cursor:pointer'
       more.onclick = function () {
         showingOlder = true
+        body.querySelector('.rdClosedNotice')?.remove()
         more.remove()
         older.forEach(addCard)
       }
@@ -1148,23 +1175,7 @@ const rounds = (function () {
       card.append(history)
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
-      if (round.state === 'needs-review') {
-        const close = element('button', 'Close round', 'rdCloseRound')
-        close.type = 'button'
-        close.onclick = function () {
-          if (!confirm('Close “' + round.goal + '”? Files stay unchanged. Find this round and its review history under More.')) return
-          const list = load()
-          const saved = list.find(r => r.id === round.id)
-          if (saved?.state === 'needs-review' && saved.rev === round.rev) {
-            saved.state = 'closed'
-            saved.rev = (saved.rev || 0) + 1
-            transferRecord(list, saved)
-          }
-          showingOlder = false
-          showDrawer()
-        }
-        actions.appendChild(close)
-      }
+      if (round.state === 'needs-review' || round.state === 'closed') actions.append(closeButton(round))
       if (round.diff) {
         const show = element('button', 'Show the changes')
         show.type = 'button'
@@ -1211,6 +1222,7 @@ const rounds = (function () {
 
   window.addEventListener('projectselected', function () { if (drawer) drawer.hidden = true; showStrip() })
   function toggleDrawer() {
+    lastClosed = null
     showingOlder = false
     if (!drawer) {
       drawer = element('div')
