@@ -698,6 +698,40 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.deepEqual(built, [PROJECTS + '/' + name])
 })
 
+test('Close round keeps the diff and history under More and ignores stale clicks', t => {
+  withoutDeploymentCutoff(t)
+  const key = 'gocoder.rounds', before = localStorage.getItem(key)
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.after(() => {
+    if (before === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const old = {id:'old', goal:'Earlier', state:'needs-review', started:1, rev:2, diff:'+saved', reviews:[{note:'Checked'}]}
+  const active = {id:'active', goal:'Current', state:'working', started:2}
+  const original = JSON.stringify([old, active])
+  localStorage.setItem(key, original)
+  let yes = false
+  t.stub(window, 'confirm', () => yes)
+  t.click('#roundsButton')
+  t.equal(document.querySelectorAll('.rdCloseRound').length, 1)
+  t.click('.rdCloseRound')
+  t.equal(localStorage.getItem(key), original)
+  yes = true
+  const changed = JSON.stringify([{...old, rev:3}, active])
+  localStorage.setItem(key, changed)
+  t.click('.rdCloseRound')
+  t.equal(localStorage.getItem(key), changed)
+  t.click('.rdCloseRound')
+  t.deepEqual(JSON.parse(localStorage.getItem(key)), [{...old, state:'closed', rev:4}, active])
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (1)')
+  t.equal(document.querySelectorAll('.rdCard.closed').length, 0)
+  t.click('.rdMoreRounds')
+  t.equal(document.querySelector('.rdCard.closed .rdGoal').textContent, 'Earlier')
+  t.equal(document.querySelectorAll('.rdCloseRound').length, 0)
+})
+
 test('Rounds shows the counted cards and More reveals older history below them', function (t) {
   const key = 'gocoder.rounds', cutoff = key + '.testDeployedAt'
   for (const name of [key, cutoff]) {

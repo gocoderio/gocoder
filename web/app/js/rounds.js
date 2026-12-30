@@ -879,7 +879,8 @@ const rounds = (function () {
   function roundList(selected) {
     const list = load().filter(r => !selected || roundProject(r) === selected)
     const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
-    const counted = since ? list.filter(r => reviewProto.open(r) || (r.state === 'committed' && r.ended || r.started) > since) : list
+    const counted = list.filter(r => r.state !== 'closed' &&
+      (!since || reviewProto.open(r) || (r.state === 'committed' && r.ended || r.started) > since))
     return { list, since, counted }
   }
   let backlog
@@ -1147,6 +1148,23 @@ const rounds = (function () {
       card.append(history)
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
+      if (round.state === 'needs-review') {
+        const close = element('button', 'Close round', 'rdCloseRound')
+        close.type = 'button'
+        close.onclick = function () {
+          if (!confirm('Close “' + round.goal + '”? Files stay unchanged. Find this round and its review history under More.')) return
+          const list = load()
+          const saved = list.find(r => r.id === round.id)
+          if (saved?.state === 'needs-review' && saved.rev === round.rev) {
+            saved.state = 'closed'
+            saved.rev = (saved.rev || 0) + 1
+            transferRecord(list, saved)
+          }
+          showingOlder = false
+          showDrawer()
+        }
+        actions.appendChild(close)
+      }
       if (round.diff) {
         const show = element('button', 'Show the changes')
         show.type = 'button'
