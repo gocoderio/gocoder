@@ -593,7 +593,8 @@ const projectBar = (function () {
   let busy = false
   const heads = new Map() // repo@branch -> { sha, at }: what GitHub has, asked at most once a minute
   const lastTests = new Map() // project folder -> { passed, failed, skipped }, or { error: true }
-  const lastRuns = new Map() // project folder -> { ok }: the last Run here
+  const changes = document.createElement('span')
+  changes.id = 'roundChanges'
 
   const css = document.createElement('style')
   css.textContent = [
@@ -782,6 +783,7 @@ const projectBar = (function () {
   async function refresh(fresh) {
     if (!place() || busy) return
     const project = which()
+    if (!project || project.dir !== shown) changes.replaceChildren()
     if (!project) {
       bar.textContent = ''
       shown = ''
@@ -793,12 +795,10 @@ const projectBar = (function () {
       const branch = project.self ? 'test' : project.meta.ref
       let changed = 0
       let mine = null
-      let needsTests = false
       let wanted = null // the files that the project has, of all those of the repository
       if (project.self) {
         const base = await selfBase()
         const files = selfFiles()
-        try { await localGoTests(files) } catch (err) { needsTests = err.kind === 'missing' }
         changed = changedFrom(base, files).length
         wanted = function (file) { return file in base || file in files }
         try { mine = localStorage.getItem('gocoder.selfCommit') } catch (err) {}
@@ -811,26 +811,14 @@ const projectBar = (function () {
       const parts = []
 
       const tests = lastTests.get(project.dir)
-      const run = lastRuns.get(project.dir) || fileStore.lastRun('/' + project.dir)
       if (tests && tests.error) {
         parts.push(chip('\u2717 tests did not run', 'bad', 'The tests here could not load or run: the output says why'))
       } else if (tests) {
         parts.push(chip((tests.failed ? '✗ ' + tests.failed + ' failed, ' : '✓ ') + tests.passed + ' passed', tests.failed ? 'bad' : 'good', 'The last tests here'))
-      } else if (run) {
-        parts.push(chip(run.ok ? '✓ last run' : '✗ last run', run.ok ? 'good' : 'bad', 'How the last run or tests here ended'))
       }
-      // A local commit invalidates the Go test list even when the branch is current.
       if (head && mine && head !== mine && await newer(repo, mine, head, wanted)) {
         parts.push(chip('newer on GitHub', 'new', branch + ' has commits that are not here yet: Get latest takes them'))
         parts.push(button('Get latest', 'Take what is newer on ' + branch + ', and keep the changes made here', getLatest))
-      } else if (needsTests) {
-        parts.push(button('Sync tests', 'Sync GoCoder with test to verify its Go tests and keep local edits', getLatest))
-      }
-      if (changed > 0) {
-        parts.push(button(changed === 1 ? '1 file changed' : changed + ' files changed', 'Show what is changed here, in the place of the editor', function () {
-          if (project.self) diffSelf({ show: true, max: 2000000 })
-          else repoApi().diff(project.name, { show: true, max: 2000000 })
-        }))
       }
 
       // Secrets from Supabase (js/supasecrets.js): for a project with Supabase functions.
@@ -842,9 +830,19 @@ const projectBar = (function () {
           function () { openSupaSecrets(project.dir) }))
       }
       if (which()?.dir !== project.dir) return
+      changes.replaceChildren()
+      if (changed > 0) {
+        changes.append(button(changed === 1 ? '1 file changed' : changed + ' files changed', 'Show changes in the editor', function () {
+          if (which()?.dir !== project.dir) return
+          document.querySelector('#roundsDrawer').hidden = true
+          if (project.self) diffSelf({ show: true, max: 2000000 })
+          else repoApi().diff(project.name, { show: true, max: 2000000 })
+        }))
+      }
       bar.replaceChildren.apply(bar, parts)
       shown = project.dir
     } catch (err) {
+      changes.replaceChildren()
       bar.textContent = ''
       shown = project.dir
     } finally {
@@ -887,13 +885,13 @@ const projectBar = (function () {
   }, 1500)
 
   return {
-    selectPath, active: () => active,
+    selectPath, changes, active: () => active,
     rulesForSelection() {
       const project = which()
       return project && project.name === active ? rulesButton(project) : null
     },
     refresh: function () { setTimeout(refresh, 0) },
-    // ran notes how a run with the Run or Test button ended in dir, for the bar.
+    // Record test failures even when no tests could load.
     ran: function (dir, button, stdout, stderr) {
       const m = new RegExp('^' + PROJECTS + '/[^/]+').exec(trimSlashes(dir || ''))
       if (!m) return
@@ -904,8 +902,6 @@ const projectBar = (function () {
           if (failed) lastTests.set(m[0], { error: true })
           else lastTests.delete(m[0])
         }
-      } else {
-        lastRuns.set(m[0], { ok: !failed })
       }
       setTimeout(refresh, 0)
     },

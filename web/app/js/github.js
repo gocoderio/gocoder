@@ -1031,8 +1031,8 @@ async function syncSelfFiles(request) {
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const base = await selfBase()
-  const files = selfFiles()
-  const names = Array.from(new Set(Object.keys(base).concat(Object.keys(files), Object.keys(request?.files || {}))))
+  const before = selfFiles()
+  const names = Array.from(new Set(Object.keys(base).concat(Object.keys(before), Object.keys(request?.files || {}))))
   const have = {}
   for (const name of names) if (base[name] !== undefined) have[name] = await blobSha(new TextEncoder().encode(base[name]))
   const got = await github('read', { repo: 'gocoderio/gocoder', ref: 'test', only: names, have: have }, 120000)
@@ -1060,9 +1060,11 @@ async function syncSelfFiles(request) {
       throw new ApiError('github', 'Incomplete Go test download: ' + path, 'Sync again.')
     }
     // An already-present native test can match GitHub despite a stale baseline.
-    if (typeof text === 'string' && !isBrowserGo(text) && files[path] !== text) delete got.files[path]
+    if (typeof text === 'string' && !isBrowserGo(text) && before[path] !== text) delete got.files[path]
   }
   const fromGitHub = performance.now() - began
+  // Include edits made during the download. No awaits between this read and putSelf.
+  const files = selfFiles()
   for (const [name, content] of Object.entries(got.files)) {
     if (content.text === undefined) continue
     const mine = files[name] !== base[name]
@@ -1082,7 +1084,7 @@ async function syncSelfFiles(request) {
     delete base[name]
   }
   putSelf(write, remove)
-  await keepSelfBase(base, got.commit)
+  await keepSelfBase(base, conflicts.length ? undefined : got.commit)
   try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
   const result = { ok: true, error: null, commit: got.commit, updated: updated.sort(), conflicts: conflicts.sort(),
     timing: { github: Math.round(fromGitHub), local: Math.round(performance.now() - began - fromGitHub) } }

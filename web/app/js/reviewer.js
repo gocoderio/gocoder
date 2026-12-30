@@ -337,20 +337,58 @@ const reviewer = (function () {
   }
 
   // runTests runs the tests of a plan of planTests, or all of GoCoder's tests that a browser can run.
+  // Keep one passing result across reloads in this tab. Never persist code or test output.
+  const checkSlot = window === top ? 'gocoder.roundChecks.v1' : 'gocoder.test.roundChecks.v1'
+  const fresh = at => Date.now() >= at && Date.now() - at < 30 * 60 * 1000
+  async function inputsOf(passed) {
+    if (passed.project || !passed.id || !passed.version) return ''
+    try {
+      const files = selfFiles()
+      return await versionOf([passed.id, passed.version, localStorage.getItem('gocoder.selfCommit'),
+        location.pathname, navigator.userAgent, Object.keys(files).sort().map(name => [name, files[name]])])
+    } catch { return '' }
+  }
+
   async function runTests(plan, passed = {}) {
-    const suites = plan?.project ? 'Project' : [!passed.page && 'Browser', (!plan || plan.go) && !passed.go && 'Go'].filter(Boolean).join(' + ') || 'Round'
+    const inputs = plan && !plan.project && (passed.inputs ?? await inputsOf(passed))
+    const key = inputs && await versionOf([inputs, plan.only])
+    if (key) try {
+      const saved = JSON.parse(sessionStorage.getItem(checkSlot))
+      sessionStorage.removeItem(checkSlot)
+      if (saved && saved.key === await versionOf([key, saved.at, saved.page, saved.go, saved.skipped, saved.all]) &&
+          fresh(saved.at) &&
+          Number.isSafeInteger(saved.page) && saved.page > 0 && Number.isSafeInteger(saved.go) && saved.go >= 0 &&
+          Number.isSafeInteger(saved.skipped) && saved.skipped >= 0 && typeof saved.all === 'boolean') {
+        passed.at = saved.at
+        passed.page = { ok: true, passed: saved.page }
+        passed.selection = JSON.stringify(saved.all ? null : plan.only)
+        if (!plan.go || saved.go) {
+          if (plan.go) await localGoTests(selfFiles())
+          sessionStorage.setItem(checkSlot, JSON.stringify(saved))
+          return { ok: true, all: saved.all, page: saved.page, go: plan.go ? saved.go : 0, skipped: plan.go ? saved.skipped : 0, problems: [] }
+        }
+      }
+    } catch {} // Storage or manifest unavailable. Run the missing checks normally.
+    const cachedPage = passed.page && (passed.selection === 'null' || passed.selection === JSON.stringify(plan?.only))
+    const suites = plan?.project ? 'Project' : [!cachedPage && 'Browser', (!plan || plan.go) && !passed.go && 'Go'].filter(Boolean).join(' + ') || 'Round'
     let finish
     try { finish = roundTestOutput(suites) } catch {}
     const stats = { failed: 0, progress: finish?.progress }
     let result, error
     try {
       result = await runSuites(plan, passed, stats)
+      if (key && result.ok && result.page && inputs === await inputsOf(passed)) try {
+        const { page, go, skipped, all } = result
+        const at = passed.at ?? Date.now()
+        const fingerprint = await versionOf([key, at, page, go, skipped, all])
+        sessionStorage.setItem(checkSlot, JSON.stringify({ key: fingerprint, at, page, go, skipped, all }))
+      } catch {}
       return result
     } catch (err) {
       error = err.message
       throw err
     } finally {
-      try { finish?.(result && { ...result, scope: plan?.project ? 'Project checks' : result.all ? 'Full browser suite' : 'Selected checks', goFailures: stats.goFailures, failures: stats.failures, problems: result.problems?.slice() }, stats.failed, error) } catch {}
+      try { finish?.(result && { ...result, page: cachedPage ? 0 : result.page, scope: cachedPage ? 'Go checks' : plan?.project ? 'Project checks' : result.all ? 'Full browser suite' : 'Selected checks', goFailures: stats.goFailures, failures: stats.failures, problems: result.problems?.slice() }, stats.failed, error) } catch {}
     }
   }
 
@@ -459,16 +497,49 @@ const reviewer = (function () {
     if (!session.locked) throw new Error('Select a project before running round tests.')
     session.requireProject(project || 'gocoder')
   }
-  function testsOf(now, pick, project) {
+  // Sync can change the checkout without changing the diff. Both pickup and tests use this guard.
+  function matchingChecks(id, version, project, inputs) {
+    return checks && checks.id === id && checks.version === version && checks.project === project &&
+      (project || (inputs && checks.inputs === inputs && fresh(checks.at)))
+  }
+  async function validGo() {
+    try { await localGoTests(selfFiles()); return true } catch { return false }
+  }
+  async function testsOf(now, pick, project, wait) {
     if (window === top) requireTestCheckout(project)
     project = project || ''
     const submitted = rounds.currentRound()
     const id = submitted && submitted.id
-    if (!checks || checks.id !== id || checks.project !== project || checks.version !== now) {
-      checks = { id, project, version: now }
+    const candidate = { id, project, version: now }
+    const inputs = await inputsOf(candidate)
+    if (!matchingChecks(id, now, project, inputs)) {
+      if (checks?.id === id) reached = null
+      checks = { ...candidate, inputs, at: Date.now() }
       tested = testing = null
     }
     const owner = checks
+    if (!project && (owner.go || tested?.result.go)) {
+      const valid = await validGo()
+      if (owner !== checks) return testsOf(now, pick, project, wait)
+      if (!valid) { delete owner.go; tested = null; pendingTest = null }
+    }
+    if (rounds.currentRound()?.id !== id) return { ok: false, problems: ['The round changed.'] }
+    if (wait === undefined) return runChecks(owner, submitted, pick)
+    // Bind polls only after validation. Deliver a failure once before starting a retry.
+    const job = pendingTest?.owner === owner ? pendingTest : { owner, promise: runChecks(owner, submitted, pick) }
+    pendingTest = job
+    try {
+      const result = await within(job.promise, wait)
+      if (window === top) requireTestCheckout(project)
+      if (result && pendingTest === job) pendingTest = null
+      return result
+    } catch (err) {
+      if (pendingTest === job) pendingTest = null
+      throw err
+    }
+  }
+  function runChecks(owner, submitted, pick) {
+    const { version: now, project, inputs } = owner
     if (!pick && owner.retryPick) pick = owner.retryPick
     const passed = { ...owner }
     if (tested && tested.version === now && tested.project === project && covers(tested, pick)) {
@@ -486,7 +557,10 @@ const reviewer = (function () {
       return self.runTests(mine.plan, passed)
     }).catch(function (err) { return { ok: false, retry: true, page: 0, go: 0, skipped: 0, problems: [err.message] } }).then(async function (result) {
       let current
-      try { current = await self.version(project) } finally { if (testing === mine) testing = null }
+      try {
+        current = await self.version(project)
+        if (inputs && inputs !== await inputsOf(owner)) current = null
+      } finally { if (testing === mine) testing = null }
       if (window === top) requireTestCheckout(project)
       if (current !== now || checks !== owner) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
       Object.assign(owner, passed, { retryPick: result.retry ? pick : null })
@@ -683,7 +757,11 @@ const reviewer = (function () {
         receipt.version = version
         receipt.changes = readDiff(round, project, version, diff, {})
         if (!receipt.changes.ok) return receipt.changes
-        if (checks?.id === round.id && tested?.version === version && tested.project === project && tested.result.ok) receipt.tests = tested.result
+        const prior = tested
+        if (prior?.result.ok && (project || !prior.result.go || await validGo()) &&
+            matchingChecks(round.id, version, project, await inputsOf({id:round.id, version, project})) && prior === tested) {
+          receipt.tests = prior.result
+        }
       }
       return receipt
     }
@@ -1069,20 +1147,7 @@ const reviewer = (function () {
       const version = await self.version(project)
       if (wait === undefined) return testsOf(version, null, project)
       if (rounds.currentRound()?.id !== round?.id) return { ok: false, problems: ['The round changed.'] }
-      // A failed check can finish between polls. Deliver it once before starting a retry.
-      const old = pendingTest
-      const job = old && old.owner === checks && old.id === round.id && old.version === version && old.project === project
-        ? old : { id: round.id, version, project, promise: testsOf(version, null, project), owner: checks }
-      pendingTest = job
-      try {
-        const result = await within(job.promise, wait)
-        if (window === top) requireTestCheckout(project)
-        if (result && pendingTest === job) pendingTest = null
-        return result
-      } catch (err) {
-        if (pendingTest === job) pendingTest = null
-        throw err
-      }
+      return testsOf(version, null, project, wait)
     },
     // info is what gocoder.rounds.status says: never the code.
     info: function () { return state ? { on: true, status: presence(rounds.currentRound()), checkedAt: state.checkedAt || null, heard: state.heard || null, next: state.next || null, app: !!link,

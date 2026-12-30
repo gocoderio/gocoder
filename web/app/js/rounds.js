@@ -306,6 +306,7 @@ const rounds = (function () {
     '#roundActions button { color:#245898; font:inherit; background:none; border:0; padding:0; text-decoration:none; cursor:pointer }',
     '#roundActions :is(a,button):hover { text-decoration:underline } #roundActions [role=status]:empty { display:none }',
     '#roundActions iframe, #roundActions [role=status] { flex:0 0 100%; border:0 } #roundActions iframe { height:340px; width:100% }',
+    '#roundChanges:empty { display:none } #roundChanges button { font:inherit; font-weight:400; cursor:pointer }',
     '#roundsDrawer .rdHead select { font: 12px system-ui, sans-serif; min-width:0; max-width: 60% }',
     '#roundsDrawer .rdBacklog { margin: 10px; font: 14px system-ui; overflow-wrap: anywhere } #roundsDrawer .rdBacklog summary { cursor:pointer } #roundsDrawer .rdBacklog > summary { font-weight:600 }',
       '#roundsDrawer .rdIssue { display:grid; grid-template-columns:auto 1fr auto; align-items:start; gap:8px; border-top:1px solid #ddd; padding:10px 0 } #roundsDrawer .rdIssue p { white-space:pre-wrap; font-size:13px } #roundsDrawer .rdIssue button { white-space:nowrap }',
@@ -1155,7 +1156,7 @@ const rounds = (function () {
       drawer.innerHTML = '<div class="rdHead"><span>Rounds</span><select aria-label="Show the rounds of" hidden></select><button type="button" aria-label="close">×</button></div><div class="rdBody"></div>'
       const close = drawer.querySelector('button')
       close.onclick = function () { drawer.hidden = true }
-      close.before(document.querySelector('#deployHome'))
+      close.before(projectBar.changes, document.querySelector('#deployHome'))
       drawer.querySelector('select').onchange = function () {
         showingOlder = false
         only = this.value

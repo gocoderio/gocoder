@@ -720,6 +720,39 @@ test('Rounds shows the counted cards and More reveals older history below them',
   }
 })
 
+test('Rounds catches up after a missed test deployment and keeps open and newer work', async t => {
+  withoutDeploymentCutoff(t)
+  const key = 'gocoder.rounds', saved = localStorage.getItem(key)
+  t.after(() => saved === null ? localStorage.removeItem(key) : localStorage.setItem(key, saved))
+  localStorage.setItem(key, JSON.stringify([
+    {id:'open', goal:'Unfinished', started:1, state:'working'},
+    {id:'old', goal:'Deployed', started:2, ended:3, state:'committed'},
+    {id:'new', goal:'During build', started:4, ended:6, state:'committed'}
+  ]))
+  const run = {head_branch:'deploy/test', event:'push', conclusion:'success', created_at:new Date(5).toISOString()}
+  let url, online = true
+  t.stub(window, 'fetch', async path => {
+    url = path
+    return {ok:online, json:async () => ({workflow_runs:[run]})}
+  })
+  await deploys.refreshRounds()
+  t.match(url, /deploy\.yml\/runs\?branch=deploy%2Ftest&event=push&status=success&per_page=1$/)
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
+  t.equal(document.querySelector('#roundsButton').textContent, 'Rounds (2)')
+  t.deepEqual(Array.from(document.querySelectorAll('#roundsDrawer .rdCard .rdGoal'), el => el.textContent), ['Unfinished', 'During build'])
+  run.created_at = new Date(2).toISOString()
+  await deploys.refreshRounds()
+  run.created_at = new Date(9).toISOString()
+  run.conclusion = 'failure'
+  await deploys.refreshRounds()
+  online = false
+  await deploys.refreshRounds()
+  t.equal(localStorage.getItem(key + '.testDeployedAt'), '5')
+})
+
 test('the test deployment resets only the displayed count and keeps newer rounds', async function (t) {
   const key = 'gocoder.rounds.testDeployedAt'
   const saved = localStorage.getItem(key)

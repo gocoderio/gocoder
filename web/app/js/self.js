@@ -1012,6 +1012,21 @@ async function localGoTests(files) {
   return Object.fromEntries(Object.entries(files).filter(([name]) => rootTest(name)))
 }
 
+async function goTestSources(showProgress) {
+  const files = selfFiles()
+  try { return { files, tests: await localGoTests(files) } } catch (err) {
+    if (err.kind !== 'missing') throw err
+  }
+  showProgress('Syncing Go tests')
+  const result = await syncSelf()
+  const open = trimSlashes(document.querySelector('#fileName').title)
+  if (result.updated.some(name => SELF + '/' + name === open)) pathOpen(open)
+  projectBar.refresh()
+  if (result.conflicts.length) throw new ApiError('conflict', 'Go tests stopped. Resolve changes in ' + result.conflicts.join(', '))
+  const synced = selfFiles()
+  return { files: synced, tests: await localGoTests(synced) }
+}
+
 // goTestSelf runs GoCoder's own Go tests here in the browser, as go test -v does: it compiles GoCoder
 // with its _test.go files and a main of its own for them, and runs that in a worker, apart from the
 // page. A browser cannot start a web server, so tests that use httptest are left out and listed in
@@ -1023,9 +1038,8 @@ async function runLocalGoChecks(options, showProgress) {
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const timing = {}
-  const files = selfFiles()
   testsNow = { what: 'Go' }
-  const tests = await localGoTests(files)
+  const { files, tests } = await goTestSources(showProgress)
   const testsFrom = 'project'
   timing.local = Math.round(performance.now() - began)
   // The files of GoCoder for the browser: not those for other systems, such as gocoder_native.go.

@@ -82,6 +82,39 @@ test('sync rejects a truncated tree or missing test before publishing a local te
   t.match(stale.message, /revision/)
 })
 
+test('automatic Go sync keeps edits made during remote updates and deletions, including on retry', async t => {
+  const key = 'gocoder.selfCommit', previous = localStorage.getItem(key)
+  t.after(() => previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous))
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  const base = {'main.go':'base', 'old.go':'base', 'a_test.go':'test'}
+  let files = {...base}, stored, reads = 0
+  t.stub(window, 'selfBase', async () => stored ? stored.clone().json() : {...base})
+  t.stub(window, 'selfFiles', () => ({...files}))
+  t.stub(window, 'siteSource', async () => ({}))
+  t.stub(caches, 'open', async () => ({put:async (_, r) => { stored = r }, match:async () => stored?.clone()}))
+  t.stub(window, 'newSelfFiles', async () => ({added:[], tests:[]}))
+  t.stub(window, 'github', async () => {
+    if (++reads === 1) {
+      await Promise.resolve()
+      files['main.go'] = 'typing'
+      files['old.go'] = 'also typing'
+    }
+    return {commit:'new', files:{'main.go':{text:'remote'}}, shas:{'main.go':'a','a_test.go':'b'}, skipped:[]}
+  })
+  t.stub(window, 'putSelf', (write, remove) => {
+    Object.assign(files, write)
+    for (const path of remove) delete files[path]
+  })
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let error
+    try { await goTestSources(() => {}) } catch (err) { error = err }
+    t.equal(error?.kind, 'conflict')
+    t.equal(reads, attempt)
+    t.deepEqual(files, {...base, 'main.go':'typing', 'old.go':'also typing'})
+  }
+})
+
 test('Go tests use local edits and additions without requesting GitHub', async function (t) {
   let reads = 0
   t.stub(window, 'github', () => { reads++; throw new Error('unexpected GitHub read') })
@@ -99,6 +132,33 @@ test('Go tests use local edits and additions without requesting GitHub', async f
   try { await localGoTests({ 'a_test.go': 'base' }) } catch (err) { error = err }
   t.match(error.message, /revision/)
   t.equal(reads, 0)
+})
+
+test('Go checks only sync when needed and recheck the updated files once', async t => {
+  let files = {'main.go':'local edit'}, syncs = 0, conflicts = []
+  t.stub(window, 'selfFiles', () => files)
+  t.stub(window, 'localGoTests', async source => {
+    if (!source['a_test.go']) throw new ApiError('missing', 'Missing tests')
+    return {'a_test.go':source['a_test.go']}
+  })
+  t.stub(window, 'syncSelf', async () => {
+    syncs++
+    if (syncs === 1) files = {...files, 'a_test.go':'new test'}
+    return {updated:[], conflicts}
+  })
+  const check = () => goTestSources(() => {})
+  t.deepEqual(await check(), {files:{'main.go':'local edit','a_test.go':'new test'}, tests:{'a_test.go':'new test'}})
+  await check()
+  t.equal(syncs, 1)
+  files = {}
+  conflicts = ['main.go']
+  let error
+  try { await check() } catch (err) { error = err }
+  t.equal(error.kind, 'conflict')
+  conflicts = []
+  try { await check() } catch (err) { error = err }
+  t.equal(error.kind, 'missing')
+  t.equal(syncs, 3)
 })
 
 test('parallel files register once even when a registration throws', async function (t) {

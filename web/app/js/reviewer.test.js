@@ -386,6 +386,7 @@ test('continue a bundled review without per-file requests or credit for gaps', a
 })
 
 test('review pickup includes only current evidence and never decides', async function (t) {
+  t.stub(window, 'localGoTests', async () => ({}))
   const o = await openRound(t, 'a.js')
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
   const pick = () => wait.execute({ acknowledge: true })
@@ -1451,7 +1452,8 @@ test('round console distinguishes empty, failed, and busy runs', async function 
   await reviewer.runTests({ only: { files: ['missing.js'], names: [] }, go: true }, { selection: 'null', page })
   const latest = document.querySelector('#testActivity')
   t.after(() => latest?.remove())
-  t.match(latest.textContent, /Full browser suite/)
+  t.match(latest.textContent, /Go checks/)
+  t.ok(!latest.textContent.includes('browser'))
   t.equal(latest.querySelector('details').textContent, 'TestExamplewrong value')
 })
 
@@ -1495,12 +1497,96 @@ test('review recovery retries only missing checks on the same revision', async f
   t.deepEqual([pages, go], [3, 3], 'a fresh revision has no passes')
 })
 
+test('round checks survive a reload, run only missing Go checks and reject changed inputs', async t => {
+  let pages = 0, go = 0, output = 0, text = 'first', fail = false
+  t.stub(window, 'selfFiles', () => ({'a.test.js':text}))
+  t.stub(window, 'localGoTests', async () => ({}))
+  t.stub(window, 'roundTestOutput', () => { output++; return () => {} })
+  t.stub(gocoder.self, 'jsTest', async () => { pages++; return {ok:!fail, passed:2} })
+  t.stub(gocoder.self, 'goTest', async () => { go++; return {ok:true, tests:[{result:'pass'}]} })
+  // A fresh owner each time, as after a reload.
+  const id = 'reload-' + Date.now()
+  const run = (go = false, only = null) => reviewer.runTests({only, go}, {id, version:'v'})
+  t.ok((await run()).ok)
+  t.ok((await run()).ok)
+  t.deepEqual([pages, go, output], [1,0,1])
+  t.equal((await run(true)).go, 1)
+  t.ok((await run(true)).ok)
+  t.deepEqual([pages, go, output], [1,1,2])
+  text = 'changed'
+  fail = true
+  t.ok(!(await run()).ok)
+  fail = false
+  t.ok((await run()).ok)
+  t.ok((await run(false, {names:['extra'], files:[]})).ok)
+  t.deepEqual([pages, go, output], [4,1,5])
+})
+
+test('same-tab pickup and review invalidate synced inputs, expired checks and missing Go manifests', async t => {
+  const run = reviewer.runTests
+  let pages = 0, go = 0, source = 'one', now = Date.now(), manifest = true
+  t.stub(Date, 'now', () => now)
+  t.stub(window, 'selfFiles', () => ({'helper.js':source}))
+  t.stub(window, 'localGoTests', async () => { if (!manifest) throw Error('missing') })
+  t.stub(gocoder.self, 'jsTest', async () => ({ok:true, passed:++pages}))
+  t.stub(gocoder.self, 'goTest', async () => { go++; return {ok:true, tests:[{result:'pass'}]} })
+  await openRound(t, 'sample.go')
+  t.after(clearNotices)
+  reviewer.runTests = run
+  const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')
+  const pickup = async () => (await wait.execute({timeout:0, acknowledge:true, includeDiff:true})).tests
+  await window.review.diff()
+  const check = async () => t.ok((await window.review.test()).tests.ok)
+  await check()
+  t.ok((await pickup())?.ok)
+  source = 'two' // the diff version is still v1
+  t.ok(!await pickup())
+  await check()
+  t.deepEqual([pages,go], [2,2])
+  now += 31 * 60 * 1000
+  t.ok(!await pickup())
+  await check()
+  t.deepEqual([pages,go], [3,3])
+  manifest = false
+  t.ok(!await pickup())
+  await check()
+  t.deepEqual([pages,go], [3,4])
+})
+
+test('a timed poll delivers a late failure before retry and drops a stale success', async t => {
+  const o = await openRound(t, 'a.js', {tests:{ok:false, problems:['failed']}})
+  let release, source = 'one'
+  t.stub(window, 'selfFiles', () => ({'helper.js':source}))
+  const failedResult = o.tests
+  let finished = false
+  reviewer.runTests = async () => {
+    if (++o.ran > 1) return {ok:true, page:1, go:0, problems:[]}
+    await new Promise(resolve => { release = resolve })
+    finished = true
+    return failedResult
+  }
+  const poll = wait => reviewer.tests('', wait)
+  t.ok(!await poll(0))
+  await t.until(() => release, 3000, 'first suite started')
+  release()
+  await t.until(() => finished, 3000, 'suite completed')
+  const failed = await poll(3000)
+  t.ok(!failed.ok)
+  t.equal(o.ran, 1)
+  t.ok((await poll(3000)).ok)
+  t.equal(o.ran, 2)
+  source = 'two'
+  t.ok((await poll(3000)).ok)
+  t.equal(o.ran, 3)
+})
+
 test('review reuses developer checks, runs only missing suites and invalidates edits', async function (t) {
   const run = reviewer.runTests
   t.after(clearNotices)
   let pages = 0, go = 0
   t.stub(gocoder.self, 'jsTest', async function () { pages++; return { ok: true, passed: 1 } })
   t.stub(gocoder.self, 'goTest', async function () { go++; return { ok: true, tests: [{ result: 'pass' }] } })
+  t.stub(window, 'localGoTests', async () => ({}))
   const o = await openRound(t, 'web/app/index.html', { beforeReview: async function () {
     reviewer.runTests = run
     let tool
@@ -1651,6 +1737,7 @@ test('the one message has the page, the code and what to do', async function (t)
 })
 
 test('tests that failed can run again on the same changes, and still nothing is committed until all pass', async function (t) {
+  t.stub(window, 'localGoTests', async () => ({}))
   const o = await openRound(t, 'a.js', { tests: { ok: false, page: 2, go: 4, skipped: 0, problems: ['page tests: x: it took more than 10 seconds'] } })
   t.after(clearNotices)
   await window.review.diff()

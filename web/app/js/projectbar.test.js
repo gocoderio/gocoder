@@ -514,27 +514,31 @@ test('the bar refreshes when a call of gocoder ends, such as a commit', async fu
   t.ok(refreshed > 0, 'refreshed after projects.write')
 })
 
-test('Sync tests repairs an unverified GoCoder checkout even at the current commit', async function (t) {
+test('Rounds opens the diff and the top bar has no run, sync or diff controls', async t => {
   const file = document.querySelector('#fileName'), title = file.title
   t.after(() => { file.title = title; projectBar.refresh() })
   file.title = '/' + SELF + '/main.go'
   const revision = localStorage.getItem('gocoder.selfCommit') || 'current'
   t.stub(window, 'isSelf', () => true)
   t.stub(window, 'selfBase', async () => ({}))
-  t.stub(window, 'selfFiles', () => ({}))
+  let files = {'one.go':'edit','two.go':'added'}, shown = false
+  t.stub(window, 'selfFiles', () => files)
   t.stub(window, 'projectFiles', () => []) // the preview need not have the project gocoder
   t.stub(window, 'fetch', async () => new Response(revision))
-  let synced = false
-  t.stub(window, 'localGoTests', async () => {
-    if (!synced) throw new ApiError('missing', 'Unverified test list')
-    return {}
-  })
-  t.stub(window, 'syncSelf', async () => { synced = true; return { ok: true, conflicts: [], updated: [] } })
-  const button = () => Array.from(document.querySelectorAll('#projectBar button')).find(b => b.textContent === 'Sync tests')
+  t.stub(window, 'diffSelf', options => { shown = options.show })
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.click('#roundsButton')
+  t.after(() => { document.querySelector('#roundsDrawer').hidden = true })
+  projectBar.ran(SELF, 'run', '', 'Program compile error=[x]')
+  const diff = () => document.querySelector('#roundsDrawer #roundChanges button')
+  await t.until(() => diff()?.textContent === '2 files changed', 2000)
+  t.ok(!/last run|Sync tests|files? changed/.test(document.querySelector('#projectBar').textContent))
+  diff().click()
+  t.ok(shown)
+  files = {}
   projectBar.refresh()
-  await t.until(button, 2000)
-  button().click()
-  await t.until(() => synced && !document.querySelector('#projectBar button:disabled') && !button(), 2000)
+  await t.until(() => !diff(), 2000)
 })
 
 test('newer is only about commits that change files the project has', async function (t) {

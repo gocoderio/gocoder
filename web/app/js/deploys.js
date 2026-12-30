@@ -442,12 +442,22 @@ const deploys = (function () {
     if (ownTab) try { kept = JSON.parse(sessionStorage.getItem(WATCH)) } catch (err) {}
     if (kept) watch(kept)
     else refresh()
+    if (ownTab) refreshRounds()
   })
+
+  // Recover deployments missed while this tab was closed. Work done during the build still counts.
+  async function refreshRounds() {
+    const result = await asked('gocoderio/gocoder/actions/workflows/deploy.yml/runs?branch=deploy%2Ftest&event=push&status=success&per_page=1')
+    const run = result?.workflow_runs?.[0]
+    if (run?.conclusion === 'success' && run.head_branch === 'deploy/test' && run.event === 'push') {
+      rounds.testDeployed(Date.parse(run.created_at))
+    }
+  }
 
   // Only this public repository is queried. No local round data leaves the browser.
   function history() {
     return asked('gocoderio/gocoder/actions/workflows/deploy.yml/runs?event=push&per_page=100')
   }
-  const self = { history, first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, show: show, watch: watch, look: look, address: address }
+  const self = { history, refreshRounds, first: 15000, targetsOf: targetsOf, stateOf: stateOf, sayState: sayState, whyNot: whyNot, testAll: testAll, runAll: function () { return jsTestSelf({}) }, refresh: refresh, show: show, watch: watch, look: look, address: address }
   return self
 })()
