@@ -561,6 +561,29 @@ test('a folder without tests is not shown as passed', async function (t) {
   t.deepEqual(projectBar.lastTests(dir), { error: true })
 })
 
+test('a verified creation closes the popup and opens once without trusting later retries', async t => {
+  const button = document.querySelector('#createRepo'), field = document.querySelector('#repoSearch')
+  let closed = 0, reads = 0
+  const popup = {close(){ closed++ }}
+  t.stub(window,'github',async () => { reads++; throw Error('Simulated checkout failure') })
+  const remove = repositoryActions('me', chooseCheckout, () => popup)
+  t.after(()=>{ remove(); button.textContent = 'Create repository'; field.setCustomValidity(''); field.hidden = true })
+  button.click()
+  const send = origin => window.dispatchEvent(Object.assign(new Event('message'),{source:popup,origin,data:{type:'repoCreated',repo:'me/demo',ref:'main'}}))
+  send('https://example.org')
+  t.equal(closed,0)
+  send(GITHUB_PAGE)
+  t.equal(closed,1)
+  t.ok(!document.querySelector('dialog:modal'))
+  await t.until(()=>reads && !selectingProject,3000,'checkout attempted without a prompt')
+  button.click()
+  const dialog = document.querySelector('dialog:modal')
+  t.equal(dialog?.querySelector('strong')?.textContent,'github.com/me/demo · main')
+  dialog.querySelector('button').click()
+  await t.until(()=>!selectingProject,3000,'retry cancelled')
+  t.equal(reads,1)
+})
+
 test('repository creation accepts only the trusted popup and retries open without creating twice', function(t) {
   const button = document.querySelector('#createRepo'), popup = {focus() {}}, opened = []
   let launches = 0

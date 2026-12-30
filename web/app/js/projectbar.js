@@ -365,11 +365,12 @@ function repositoryActions(owner, open = chooseCheckout, launch = url => window.
   const receive = event => {
     const repo = createdRepository(event, popup, owner)
     if (!repo || checkout.locked) return
+    try { popup.close() } catch (_) { /* Opening can continue if the browser keeps the tab. */ }
     popup = null
     created = repo
     create.textContent = 'Retry opening ' + repo.repo
     create.title = 'Repository created on GitHub'
-    if (available()) open('', repo)
+    if (available()) open('', repo, fetch, null, true)
   }
   window.addEventListener('message', receive)
   return () => window.removeEventListener('message', receive)
@@ -504,7 +505,7 @@ function selectExample(id, choose = chooseCheckout) {
   if (!item.code && id !== 'self') return choose('', repositoryAddress(item.module))
   return choose(id === 'self' ? 'gocoder' : id, null, fetch, item)
 }
-async function chooseCheckout(name, remote, request = fetch, example = null) {
+async function chooseCheckout(name, remote, request = fetch, example = null, justCreated = false) {
   if (checkout.locked || selectingProject || document.body.classList.contains('needsLogin')) return
   selectingProject = true
   const pick = document.querySelector('#activeProject'), field = document.querySelector('#repoSearch')
@@ -523,10 +524,12 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
       dialog.querySelector('p').append(' Web projects run in a sandbox and may contact other sites.')
       if (state.host === 'gitlab.com') dialog.querySelector('button').insertAdjacentHTML('beforebegin','<label>Private GitLab project <input type="password" autocomplete="off" placeholder="Optional read token"></label><br>')
     }
-    document.body.append(dialog)
-    await new Promise(resolve=>{dialog.onclose=resolve; dialog.showModal()})
-    dialog.remove()
-    if (dialog.returnValue !== 'open' || location.hash !== hash || document.body.classList.contains('needsLogin')) return
+    if (!justCreated) {
+      document.body.append(dialog)
+      await new Promise(resolve=>{dialog.onclose=resolve; dialog.showModal()})
+      dialog.remove()
+      if (dialog.returnValue !== 'open' || location.hash !== hash || document.body.classList.contains('needsLogin')) return
+    }
     if (remote) {
       state.ref ||= dialog.querySelector('[name=branch]').value.trim()
       if (!state.ref) return
@@ -558,7 +561,7 @@ async function chooseCheckout(name, remote, request = fetch, example = null) {
     checkout.bind(name)
     const dir = PROJECTS + '/' + name
     const has = f => easyfs.exists('/' + dir + '/' + f)
-    const web = remote && !has('go.mod') && !has('main.go')
+    const web = remote && !justCreated && !has('go.mod') && !has('main.go')
     const script = web && ['index.js','main.js','app.js','index.mjs','main.mjs'].find(has)
     if (script && !has('index.html')) writeProject(dir, {'index.html':'<!doctype html><body><script type="module" src="./' + script + '"></script>'})
     showCheckout(name, example && has('main.go') ? dir + '/main.go' : web && has('index.html') ? dir + '/index.html' : has('go.mod') || has('main.go') || has('package.json') || hasReadme(dir) ? '' : ccode.mainOf(dir))
