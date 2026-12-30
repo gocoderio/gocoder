@@ -1881,6 +1881,33 @@ test('the person reads in Rounds what the second chat says, and gets a notice wh
   t.equal(o.commits.length, 0)
 })
 
+test('a message about a round of another project shows only in the tab of that project', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const body = document.body.appendChild(document.createElement('div'))
+  t.after(function () { body.remove() })
+  const shown = function () { body.textContent = ''; reviewer.panel(body, function () {}); return body.textContent }
+  // the rounds of all projects are in one list, and two can have the same goal
+  const key = 'gocoder.rounds'
+  const other = { id: 'jstest-shop', started: Date.now() + 1000, state: 'review', rev: 1, tab: 'another', project: 'shop', goal: 'A round of a test' }
+  localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key) || '[]').concat([other])))
+  t.after(function () { localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key) || '[]').filter(function (r) { return r.id !== other.id }))) })
+  const say = function (id, text, about) { return reviewer.handle('say', { text: text, needed: true, about: about }, { id: id, asked: false }) }
+  await say('m1', 'About nothing.')
+  await say('m2', 'About the shop.', other.id)
+  await say('m3', 'About GoCoder.', rounds.currentRound().id)
+  await say('m4', 'About a lost one.', 'jstest-lost')
+  let project = ''
+  t.stub(projectBar, 'active', function () { return project })
+  const texts = function () { shown(); return Array.from(body.querySelectorAll('.rdSaid > div'), function (e) { return e.lastChild.textContent + (e.className ? ' !' : '') }) }
+  t.deepEqual(texts(), ['About a lost one. !', 'About GoCoder. !', 'About nothing. !'])
+  project = 'shop'
+  t.deepEqual(texts(), ['About a lost one. !', 'About the shop. !', 'About nothing. !'])
+  localStorage.setItem(key, JSON.stringify(JSON.parse(localStorage.getItem(key)).map(function (r) { return r.id === other.id ? Object.assign(r, { state: 'committed' }) : r })))
+  t.deepEqual(texts(), ['About a lost one. !', 'About the shop.', 'About nothing. !'], 'its round is over')
+  t.ok(rounds.isHere({ goal: other.goal }) && rounds.isOver({ goal: other.goal }), 'an older message has only the goal')
+})
+
 test('the messages stay open when the panel is made again, and need nobody once the round is over', async function (t) {
   await openRound(t, 'a.js')
   t.after(clearNotices)

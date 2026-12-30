@@ -789,7 +789,7 @@ const reviewer = (function () {
       if (id && (state.said || []).some(function (m) { return m.id === id })) return { ok: true } // it came before this tab loaded
       const subject = args.about && (await gocoder.rounds.list()).rounds.find(function (r) { return r.id === args.about })
       if (!state) return fail('off', 'the review was turned off')
-      keep({ said: (state.said || []).concat([{ id: id, at: Date.now(), text: words, needed: args.needed === true, goal: subject ? subject.goal : '' }]).slice(-SAID.most) })
+      keep({ said: (state.said || []).concat([{ id: id, at: Date.now(), text: words, needed: args.needed === true, round: args.about || '', goal: subject ? subject.goal : '' }]).slice(-SAID.most) })
       if (args.needed === true) rounds.tell('needed', 'The reviewer chat needs you. Answer in that chat.', words)
       rounds.redraw()
       return { ok: true }
@@ -1053,7 +1053,7 @@ const reviewer = (function () {
     details.addEventListener('toggle', function () { opened[name] = details.open })
   }
   // needsYou is whether a message still waits for the person: not once its round is over.
-  const needsYou = function (m) { return m.needed && !(m.goal && rounds.isOver(m.goal)) }
+  const needsYou = function (m) { return m.needed && !rounds.isOver(m) }
 
   // panel puts the part of the reviewer at the top of the drawer of Rounds. again draws it once more.
   function panel(body, again) {
@@ -1132,7 +1132,7 @@ const reviewer = (function () {
     })
     menu.appendChild(rounds.soundButton())
     button('Disconnect reviewer', function () { turnOff(); again() })
-    const said = (state.said || []).slice().reverse()
+    const said = (state.said || []).filter(rounds.isHere).reverse() // all tabs share them, also those of other projects
     if (said.length > 0) {
       target = box
       const history = add('details', '')

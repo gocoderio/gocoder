@@ -882,6 +882,13 @@ const rounds = (function () {
   function roundProject(r) {
     return r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'
   }
+  // roundOfMessage finds the round that a message of the second chat is about. One from before messages had its id has
+  // only the goal: then it is the last round with that.
+  function roundOfMessage(message) {
+    const list = load()
+    if (message.round) return list.find(r => r.id === message.round)
+    return message.goal ? list.filter(r => r.goal === message.goal).sort((a, b) => b.started - a.started)[0] : undefined
+  }
   function roundList(selected) {
     const list = load().filter(r => !selected || roundProject(r) === selected)
     const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
@@ -2182,10 +2189,15 @@ const rounds = (function () {
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
     draftIssue,
     currentRound: function () { return current() },
-    // isOver is whether the last round with this goal has ended: see needsYou in js/reviewer.js.
-    isOver: function (goal) {
-      const last = load().filter(function (r) { return r.goal === goal }).sort(function (a, b) { return b.started - a.started })[0]
-      return !!last && !reviewProto.open(last)
+    // isOver and isHere are about the round of a message of the second chat, { round, goal }: whether it has ended, and
+    // whether it is of the project of this tab. A message whose round is not kept any more is here, so that none is lost.
+    isOver: function (message) {
+      const round = roundOfMessage(message)
+      return !!round && !reviewProto.open(round)
+    },
+    isHere: function (message) {
+      const round = roundOfMessage(message)
+      return !round || roundProject(round) === (projectBar.active() || 'gocoder')
     },
     // turn says which round a question of the second chat is about, and whether this tab answers it: see js/reviewproto.js.
     turn: async function (id) {

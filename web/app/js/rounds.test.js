@@ -714,6 +714,7 @@ test('Only clean rounds pause and resume with the original goal', async t => {
   save([r])
   let dirty = true
   t.stub(gocoder.self, 'diff', async () => ({ ok:true, files:dirty ? [{file:'a'}] : [], diff:'' }))
+  t.stub(window, 'checkoutIdentity', name => ({ name })) // the real one asks Go, which may not be there in a test
   const plan = await gocoder.rounds.plan({ goal:'Other work', files:['a'], changes:'Change a' })
   t.equal(plan.error.kind, 'objective')
   t.click('#roundsButton')

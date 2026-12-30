@@ -244,6 +244,19 @@ test('K&R functions give no warnings, and other mistakes do', async function (t)
   t.ok(wrong.diagnostics.some(function (d) { return d.severity === 'warning' && d.line === 12 }))
 })
 
+test('a project that uses long hears once that it is smaller here', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\n#include "sum.h"\nint main(void) {\n  printf("%zu long\\n", sizeof(sum));\n}\n', 'sum.h': '/* long */\nstatic long sum = 1;\n' }, 'jstest-long-' + crypto.randomUUID())
+  const got = await ccRun(project)
+  t.equal(got.stdout, '4 long\n')
+  t.match(got.note, /32 bits here.*int64_t.*sum\.h:2$/)
+  t.equal((await ccRun(project)).note, undefined, 'once')
+  const page = await ccProject(t, { 'web/a.c': '__attribute__((export_name("f"))) long f(void) { return 1; }\n' }, 'jstest-long-' + crypto.randomUUID())
+  t.deepEqual((await ccode.forPage('/' + PROJECTS + '/' + page + '/web/a.c')).problems.map(function (p) { return [p.severity, p.file, p.line] }), [['warning', 'web/a.c', 1]])
+  const none = await ccProject(t, { 'main.c': 'int main(void) {\n  long long a = 1; /* a long one */\n  return a == 1 ? 0 : 1;\n}\n' }, 'jstest-long-' + crypto.randomUUID())
+  t.equal((await ccRun(none)).note, undefined)
+  t.deepEqual(['long a;', 'long long a;\nlong double b;', 'x;\n\nunsigned long c;', '// long\n"long" /*\nlong */ belong', 'int64_t a;\nlong int b;'].map(ccode.parts.longIn), [1, 0, 3, 0, 2])
+})
+
 test('a command line is split as in a terminal', function (t) {
   t.deepEqual(ccode.parts.argsOf('a "b c" \'d "e\' f\\ g --x="y z" ""'), ['a', 'b c', 'd "e', 'f g', '--x=y z', ''])
 })

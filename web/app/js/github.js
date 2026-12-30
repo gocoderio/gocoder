@@ -89,7 +89,7 @@ async function github(op, args, ms) {
   await githubReady
   const id = ++githubLast
   // Getting files can take minutes: the person sees how far it is.
-  const activity = op === 'read' && args && args.repo ? githubActivity(args.repo, 800) : null
+  const activity = getsFiles(op, args) ? githubActivity(args.repo, 3000) : null
   if (activity) githubProgress.set(id, activity.progress)
   const reply = await new Promise(function (resolve) {
     githubWaiting.set(id, resolve)
@@ -107,6 +107,10 @@ async function github(op, args, ms) {
   if (reply.error) throw new ApiError(reply.error.kind, reply.error.message, reply.error.hint, reply.error.details)
   return reply.result
 }
+
+// getsFiles is whether a question to the commit page is for files, and not just for the newest commit or one small file,
+// as looks at deploys are, which come again and again.
+function getsFiles(op, args) { return op === 'read' && Boolean(args && args.repo) && !(Array.isArray(args.only) && args.only.length < 2) }
 
 // githubActivity shows, after a moment (after, in milliseconds), that files of repo come from GitHub,
 // for how long, and how far it is once the commit page says so: { progress({ done, total }), done() }.
@@ -223,6 +227,16 @@ async function checkCommit(repo, branch) {
   } catch (err) {
     if (err && err.kind === 'input' && /^there is no "check"/.test(err.message)) return false
     throw err
+  }
+}
+
+// noWorkflows refuses a commit that GitHub would: it lets no app without a permission of its own, which GoCoder's has
+// not, change the files that run with the rights of the repository. Its answer would not say so.
+function noWorkflows(files) {
+  const found = files.filter(function (file) { return /^\.github\/workflows\//.test(file) })
+  if (found.length > 0) {
+    throw new ApiError('refused', 'GitHub does not let GoCoder change workflows, and this changes ' + found.join(', '),
+      'Put ' + (found.length > 1 ? 'those files' : 'that file') + ' back as before, and commit the rest. Workflows are changed on github.com, or with git.')
   }
 }
 
@@ -775,6 +789,8 @@ function repoApi() {
       if (!meta || !meta.repo) throw new ApiError('input', 'gocoder.repo.check: ' + name + ' is not a project from GitHub', 'gocoder.repo.open makes one.')
       const branch = options.branch || (String(meta.ref).startsWith('gocoder/') ? meta.ref : null)
       if (!branch) throw new ApiError('input', 'gocoder.repo.check: give the branch to commit to, such as "gocoder/fix-tests"', 'The project was opened at "' + meta.ref + '".')
+      const c = await repoChanges(name)
+      noWorkflows(c.changed.concat(c.added, c.deleted))
       const checked = await checkCommit(meta.repo, branch)
       return { ok: true, error: null, project: name, repo: meta.repo, branch: branch, checked: checked }
     }),
@@ -793,6 +809,7 @@ function repoApi() {
       }
       const version = await repoVersion(c)
       asShown(options.version, version)
+      noWorkflows(c.changed.concat(c.added, c.deleted))
       const files = {}
       const base = {}
       for (const file of c.changed.concat(c.added)) {

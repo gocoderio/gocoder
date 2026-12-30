@@ -53,9 +53,8 @@ const ccode = (function () {
     if (HOLDER.test(root)) return easyfs.readdir('/' + root).filter(function (name) { return !easyfs.stat('/' + root + '/' + name).isDirectory })
     return projectFiles(root).filter(function (name) { return !LEFT_OUT.test(name) })
   }
-  const plain = function (text) { // without comments, and what is in quotes
-    return text.replace(/\/\/[^\n]*|\/\*[^]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, ' ')
-  }
+  const QUIET = /\/\/[^\n]*|\/\*[^]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g // comments, and what is in quotes
+  const plain = function (text) { return text.replace(QUIET, ' ') }
   const MAIN = /(?:^|[\n;}])[ \t\w]{0,80}?\bmain\s*\([^)]*\)\s*(?:noexcept\s*)?(?:->\s*int\s*)?(?:\w[\w\s*,\[\]]{0,80};\s*){0,4}\{/ // also main(argc, argv) int argc; char **argv; {
   const isTest = function (name) { return /(^|\/)tests?\//i.test(name) || /(^|[_.-])tests?([_.-]|$)/i.test(name.split('/').pop().replace(/\.\w+$/, '')) }
 
@@ -97,6 +96,27 @@ const ccode = (function () {
     // One that is not sure counts only when no other program, a test aside, is.
     if (Object.keys(code).some(function (name) { return code[name].sure && !isTest(name) })) Object.keys(code).forEach(function (name) { code[name].main = code[name].sure })
     return { names: names, code: code }
+  }
+
+  // longIn gives the line of the first long of a text, or 0. long long and long double are as large here as elsewhere.
+  function longIn(text) {
+    const bare = text.replace(QUIET, function (part) { return part.replace(/[^\n]/g, ' ') })
+    const at = bare.search(/(?<!\blong\s+)\blong\b(?!\s+(long|double)\b)/)
+    return at < 0 ? 0 : bare.slice(0, at).split('\n').length
+  }
+  // longNote says, once for each project until the page loads again, that long is smaller here: { file, line, message }, or null. A program that is
+  // right on a Mac or Linux can be wrong here without any warning of the compiler.
+  const longTold = new Set()
+  function longNote(root, target) {
+    if (longTold.has(root)) return null
+    const project = look(root)
+    if (!project.code[target.name]) return null
+    const files = Array.from(new Set(target.sources.concat(Array.from(sourcesOf(target.name, project).reads)))).sort()
+    const file = files.find(function (name) { return project.code[name] && longIn(project.code[name].text) > 0 })
+    if (!file) return null
+    longTold.add(root)
+    const line = longIn(project.code[file].text)
+    return { file: file, line: line, message: 'long has 32 bits here, and 64 on a Mac or Linux, so numbers above 2147483647 go wrong only here. Use int64_t for those. The first long is in ' + file + ':' + line }
   }
 
   // foldersOf gives the folders in which the compiler looks for headers.
@@ -440,6 +460,9 @@ const ccode = (function () {
         if (hint) result.hint = hint
         return
       }
+      const long = longNote(root, target)
+      if (long) result.note = long.message
+      run.long = long
       if (on && on.built) on.built(result)
       progress('')
       if (options.page) { run.wasm = made.wasm; result.ok = true; return }
@@ -537,6 +560,7 @@ const ccode = (function () {
       jobs.delete(run.id) // nobody asks for its output
       const problems = result.diagnostics.filter(function (p) { return p.severity === 'error' || p.severity === 'warning' })
       if (result.error) throw Object.assign(new ApiError(result.error.kind, result.error.message, result.hint), { problems: problems.filter(function (p) { return p.severity === 'error' }) })
+      if (run.long) problems.push({ severity: 'warning', file: run.long.file, line: run.long.line, column: 1, message: run.long.message })
       return { wasm: run.wasm, problems: problems }
     })
     pages = mine.catch(function () {})
@@ -681,6 +705,7 @@ const ccode = (function () {
       built: function (result) {
         if (!line.current()) return
         if (result.log) showLog(result.log, line, root, box)
+        if (result.note) { line(result.note, '#8a6100'); box.before(output.lastElementChild) }
         if (result.added.length > 0) { line('Also compiled ' + result.added.join(', ') + ', as the linker missed what it has.', '#666'); box.before(output.lastElementChild) }
       },
       print: function (text, fd) {
@@ -862,7 +887,7 @@ const ccode = (function () {
   }
 
   return { api: api, any: anyProject, starter: starter, run: runFolder, forPage: forPage, stop: stop, busy: function () { return current !== null }, runs: function () { return runs }, folderFor: folderFor, testsIn: testsIn, mainOf: mainOf, end: endCompiler,
-    parts: { definedIn: definedIn, targetsOf: targetsOf, argsOf: argsOf, problemsOf: problemsOf, pick: pick, snapshot: snapshot, remember: remember, rootOf: rootOf, compiler: function () { return compiler } } } // for its tests
+    parts: { longIn: longIn, definedIn: definedIn, targetsOf: targetsOf, argsOf: argsOf, problemsOf: problemsOf, pick: pick, snapshot: snapshot, remember: remember, rootOf: rootOf, compiler: function () { return compiler } } } // for its tests
 })()
 
 const CC_EXAMPLES = {

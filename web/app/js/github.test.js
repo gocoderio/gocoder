@@ -138,6 +138,27 @@ test('githubActivity shows how far a download is, with a bar, and goes when it i
   t.ok(!document.querySelector('#githubActivity'), 'gone')
 })
 
+test('only a question for files shows that they come', function (t) {
+  t.deepEqual([['read', { repo: 'o/r' }], ['read', { repo: 'o/r', only: ['a', 'b'] }], ['read', { repo: 'o/r', only: ['.none'] }], ['read', {}], ['check', { repo: 'o/r' }]].map(function (q) { return getsFiles(q[0], q[1]) }),
+    [true, true, false, false, false])
+})
+
+test('a change of a workflow is refused with the reason, and nothing is asked', async function (t) {
+  const name = 'jstest-workflow-' + crypto.randomUUID()
+  t.ok((await gocoder.projects.create(name, { 'a.txt': 'a\n', '.github/workflows/tests.yml': 'on: push\n' })).ok, 'create')
+  t.after(function () { easyfs.remove('/' + PROJECTS + '/' + name) })
+  easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify({ repo: 'o/r', ref: 'gocoder/x', commit: 'c', base: {} }))
+  const sent = []
+  t.stub(window, 'github', async function (op) { sent.push(op); return {} })
+  const no = await gocoder.repo.check(name)
+  t.deepEqual([no.ok, no.error.kind, sent], [false, 'refused', []])
+  t.match(no.error.message, /workflows.*\.github\/workflows\/tests\.yml/)
+  t.match(no.hint, /back as before/)
+  easyfs.remove('/' + PROJECTS + '/' + name + '/.github')
+  t.ok((await gocoder.repo.check(name)).ok)
+  t.deepEqual(sent, ['check'])
+})
+
 test('a short download shows nothing', async function (t) {
   const pending = new Map(), schedule = window.setTimeout, cancel = window.clearTimeout
   t.stub(window, 'setTimeout', (fn, ms, ...args) => {
