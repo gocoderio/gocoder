@@ -78,13 +78,13 @@ test('sync rejects a truncated tree or missing test before publishing a local te
   t.stub(window, 'github', async (action, args) => ({ commit: 'new', files: args.only.length ? { 'a_test.go': { text }, ...(omit ? {} : { 'b_test.go': { text } }) } : {}, shas: {}, skipped: [] }))
   for (const pattern of [/Incomplete GitHub tree/, /b_test.go/]) {
     let failure
-    try { await syncSelf() } catch (err) { failure = err }
+    try { await syncSelfFiles() } catch (err) { failure = err }
     t.match(failure.message, pattern)
     t.equal(stored, null)
     truncated = false
   }
   omit = false
-  await syncSelf()
+  await syncSelfFiles()
   t.deepEqual(Object.keys(await localGoTests(files)).sort(), ['a_test.go','b_test.go'])
   // A concurrent remote addition is absent from the local base of a disjoint commit.
   tree.push({ path: 'remote_test.go', type: 'blob', sha })

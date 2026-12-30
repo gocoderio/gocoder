@@ -393,6 +393,7 @@ test('review pickup includes only current evidence and never decides', async fun
   const pick = () => wait.execute({ acknowledge: true })
   const first = await pick()
   t.ok(first.ready && first.round.acknowledgedAt && !first.tests)
+  t.match(first.round.note, /review_approve to commit without another prompt/)
   t.match(first.changes.diff, /\+b/)
   t.equal(first.changes.version, o.version)
   t.ok((await window.review.test()).tests.ok)
@@ -623,6 +624,7 @@ test('a second chat sends a round back with what is wrong, and after 3 times the
   }
   const status = await window.review.status()
   t.ok(status.ready && status.round.requiresHumanCommit)
+  t.match(status.round.note, /Only the person can commit/)
   await window.review.diff()
   t.equal((await window.review.approve('Checked the corrected version.')).answer, 'reviewed')
   t.equal(o.commits.length, 0)
@@ -1900,9 +1902,11 @@ test('the messages stay open when the panel is made again, and need nobody once 
   const moved = new Promise(function (resolve) { box.addEventListener('scroll', resolve, { once: true }) })
   box.scrollTop = 40
   await moved
+  const position = box.scrollTop
+  t.ok(position > 0)
   again()
   t.equal(list().open, true)
-  t.equal(body.querySelector('.rdSaid').scrollTop, 40)
+  t.equal(body.querySelector('.rdSaid').scrollTop, position)
   await set(list(), false)
   again()
   t.equal(list().open, false, 'the person closed it')

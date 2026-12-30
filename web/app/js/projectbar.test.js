@@ -402,6 +402,28 @@ test('a commit may go to a gocoder/ branch of the same repository, and the tab s
   own.commitTo('gocoderio/gocoder', 'test')
   t.ok(refused(() => own.commitTo('gocoderio/gocoder', 'gocoder/x')))
 })
+test('only background tabs waiting for a person blink and keep their project name', function (t) {
+  const before = { ...tabParts }, title = document.title
+  t.after(() => { Object.assign(tabParts, before); document.title = title })
+  let tick
+  t.stub(window, 'setInterval', (fn, ms) => { t.equal(ms, 1000); tick = fn; return 99 })
+  t.stub(window, 'clearInterval', id => { if (id === 99) tick = null })
+  for (const words of ['Plan ready', 'Commit this?', 'You are needed']) {
+    tabTitle({ words, project: 'demo' }, true)
+    tick()
+    t.ok(document.title.startsWith('🔴 ' + words + ' · demo · '))
+    tick()
+    t.ok(document.title.startsWith('⚪ '))
+    tabTitle({}, false)
+    t.ok(!tick && document.title.startsWith('● ' + words))
+  }
+  tabTitle({ words: 'Review required' }, true)
+  for (const words of ['Second chat reviews', 'Committed', '']) {
+    tabTitle({ words }, true)
+    t.ok(!tick)
+  }
+})
+
 test('the title of the tab has the status, then the project, and GoCoder last', function (t) {
   const before = Object.assign({}, tabParts), title = document.title
   t.after(function () { Object.assign(tabParts, before); document.title = title })

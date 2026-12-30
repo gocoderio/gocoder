@@ -325,12 +325,25 @@ function checkoutURL(state, url = new URL(location.href)) {
 // tabTitle changes parts of the title of the browser tab: "● Committed · stockExchange · GoCoder". words is the status,
 // '' for none, and project the name of what is open. GoCoder comes last, as a tab shows only the start of its title.
 const tabParts = { words: '', project: '', site: null }
-function tabTitle(change) {
-  if (tabParts.site === null) tabParts.site = document.title // of the page, or of a trial version: see js/self.js
+let tabBlink
+const tabMotion = matchMedia('(prefers-reduced-motion: reduce)')
+function tabTitle(change, background = window === top && document.hidden && !tabMotion.matches) {
+  if (tabParts.site === null) tabParts.site = document.title
   Object.assign(tabParts, change)
-  const parts = [tabParts.words && '\u25cf ' + tabParts.words, tabParts.project].filter(Boolean)
-  document.title = parts.length ? parts.concat(tabParts.site.replace(/ - .*/, '')).join(' \u00b7 ') : tabParts.site
+  const { words, project, site } = tabParts
+  const draw = mark => {
+    const parts = [words && mark + ' ' + words, project].filter(Boolean)
+    document.title = parts.length ? parts.concat(site.replace(/ - .*/, '')).join(' · ') : site
+  }
+  clearInterval(tabBlink)
+  draw('●')
+  if (background && ['Plan ready', 'Review ready', 'Review required', 'Commit this?', 'You are needed', 'Tell the agent'].includes(words)) {
+    let red = false
+    tabBlink = setInterval(() => { red = !red; draw(red ? '🔴' : '⚪') }, 1000)
+  }
 }
+document.addEventListener('visibilitychange', () => tabTitle({}))
+tabMotion.addEventListener('change', () => tabTitle({}))
 function showCheckout(name, file) {
   const state = checkoutIdentity(name)
   tabTitle({ project: state.repo ? state.repo.split('/').pop() : name })
