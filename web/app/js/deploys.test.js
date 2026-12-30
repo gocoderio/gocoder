@@ -30,7 +30,10 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   let user = 1, push = true, race = false, source = details.sha, target = details.previous
   let failure = '', installs = 0, tokens = 0
   service.transport(async (u,o) => {
+    // The Worker compatibility date predates support for redirect: 'error'.
+    if (o.redirect !== 'manual') throw Error('Expected manual redirects')
     const path = new URL(u).pathname
+    if (path === '/user' && failure === 'redirect') return Response.redirect('https://example.org/',302)
     if (path === '/repos/o/r/installation' || path === '/app/installations/42/access_tokens') {
       const [header,payload,signature] = o.headers.Authorization.slice(7).split('.')
       const decode = s => atob(s.replaceAll('-','+').replaceAll('_','/'))
@@ -77,6 +80,8 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   t.equal((await send('/challenge',details)).status,403)
   const policy = env.DEPLOY_KEYS
   t.ok((await (await send('/key',{status:true},'null')).json()).error.includes('origin'))
+  failure='redirect'
+  t.equal((await send('/key',{status:true})).status,403)
   failure='signin'
   t.ok((await setup({status:true})).error.includes('GitHub account'))
   failure=''

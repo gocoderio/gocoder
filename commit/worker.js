@@ -184,7 +184,7 @@ async function deployRequest(request, env, url) {
     if (finish && !proof) return deny()
     const at = '/repos/' + repo
     async function github(path, method = 'GET', body, authorization = request.headers.get('Authorization')) {
-      const result = await fetch('https://api.github.com' + path, {method, redirect:'error', body:JSON.stringify(body),
+      const result = await fetch('https://api.github.com' + path, {method, redirect:'manual', body:JSON.stringify(body),
         headers:{Authorization:authorization, 'User-Agent':'GoCoder-deploy', 'Content-Type':'application/json'}})
       if (result.status === 404 && method === 'GET' && path.startsWith(at + '/git/ref/')) return null
       if (!result.ok) throw Error()
