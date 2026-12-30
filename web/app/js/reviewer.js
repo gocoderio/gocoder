@@ -1041,6 +1041,15 @@ const reviewer = (function () {
   document.head.appendChild(css)
   // rules: start
 
+  // The panel is made again whenever something happens. What the person opened in it stays open, and where it was.
+  const opened = { menu: false, messages: false, top: 0 }
+  function stayOpen(details, name) {
+    details.open = opened[name]
+    details.addEventListener('toggle', function () { opened[name] = details.open })
+  }
+  // needsYou is whether a message still waits for the person: not once its round is over.
+  const needsYou = function (m) { return m.needed && !(m.goal && rounds.isOver(m.goal)) }
+
   // panel puts the part of the reviewer at the top of the drawer of Rounds. again draws it once more.
   function panel(body, again) {
     const box = body.appendChild(Object.assign(document.createElement('div'), { className: 'rdReviewer' }))
@@ -1061,6 +1070,7 @@ const reviewer = (function () {
     const status = add('span', '')
     const more = add('details', '')
     more.className = 'rdMore'
+    if (state) stayOpen(more, 'menu')
     target = more
     const toggle = add('summary', '•••')
     toggle.setAttribute('aria-label', 'Reviewer options')
@@ -1122,17 +1132,21 @@ const reviewer = (function () {
       target = box
       const history = add('details', '')
       target = history
-      add('summary', said[0].needed ? 'Reviewer needs you · Messages' : 'Reviewer messages')
-      if (!said[0].needed) menu.appendChild(history)
+      const needed = needsYou(said[0])
+      add('summary', needed ? 'Reviewer needs you · Messages' : 'Reviewer messages')
+      if (!needed) menu.appendChild(history)
+      stayOpen(history, 'messages')
       const messages = add('div', '')
       messages.className = 'rdSaid'
       messages.setAttribute('aria-label', 'The messages of the second chat')
       said.forEach(function (m) {
         const one = messages.appendChild(document.createElement('div'))
-        if (m.needed) one.className = 'rdNeeds'
-        one.appendChild(Object.assign(document.createElement('div'), { className: 'rdMeta', textContent: clock(m.at) + (m.goal ? ' \u00b7 ' + m.goal : '') + (m.needed ? ' \u00b7 it needs you, in its chat' : '') }))
+        if (needsYou(m)) one.className = 'rdNeeds'
+        one.appendChild(Object.assign(document.createElement('div'), { className: 'rdMeta', textContent: clock(m.at) + (m.goal ? ' \u00b7 ' + m.goal : '') + (needsYou(m) ? ' \u00b7 it needs you, in its chat' : '') }))
         one.appendChild(document.createTextNode(m.text))
       })
+      messages.scrollTop = opened.top
+      messages.addEventListener('scroll', function () { if (messages.isConnected) opened.top = messages.scrollTop })
     }
   }
 

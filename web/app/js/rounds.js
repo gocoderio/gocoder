@@ -2103,6 +2103,11 @@ const rounds = (function () {
     // currentRound is the round that is working or in review, or null: see withRoundHint in projects.js.
     draftIssue,
     currentRound: function () { return current() },
+    // isOver is whether the last round with this goal has ended: see needsYou in js/reviewer.js.
+    isOver: function (goal) {
+      const last = load().filter(function (r) { return r.goal === goal }).sort(function (a, b) { return b.started - a.started })[0]
+      return !!last && !reviewProto.open(last)
+    },
     // turn says which round a question of the second chat is about, and whether this tab answers it: see js/reviewproto.js.
     turn: async function (id) {
       await settled

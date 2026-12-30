@@ -1861,7 +1861,8 @@ test('the person reads in Rounds what the second chat says, and gets a notice wh
   t.ok((await say.execute({ text: 'I am connected.' })).ok, 'also before it looked at a round')
   t.ok(!/Waiting for the reviewer to connect/.test(shown()), 'it has come')
   t.match(shown(), /I am connected\./)
-  t.ok(!/needs you/.test(document.body.textContent), 'no notice')
+  // only there: the goal of a round, which the page shows too, may have these words
+  t.ok(!/needs you/.test(document.querySelector('#roundNotices')?.textContent), 'no notice')
   await window.review.status()
   t.ok((await say.execute({ text: '<b>May</b> I open the page?', needsMe: true })).ok)
   t.match(shown(), /A round of a test · it needs you, in its chat<b>May<\/b> I open the page\?.*I am connected\./s, 'the newest first, and as text')
@@ -1871,6 +1872,50 @@ test('the person reads in Rounds what the second chat says, and gets a notice wh
   t.deepEqual(said.map(function (m) { return [m.text, m.needed] }), [['I am connected.', false], ['<b>May</b> I open the page?', true]])
   t.equal((await gocoder.rounds.status()).round.state, 'review', 'a message answers nothing')
   t.equal(o.commits.length, 0)
+})
+
+test('the messages stay open when the panel is made again, and need nobody once the round is over', async function (t) {
+  await openRound(t, 'a.js')
+  t.after(clearNotices)
+  const body = document.body.appendChild(document.createElement('div'))
+  t.after(function () { body.remove() })
+  const again = function () { body.textContent = ''; reviewer.panel(body, function () {}) }
+  const list = function () { return body.querySelector('.rdSaid').closest('details') }
+  // set opens or closes, as a click does, and waits until the page has heard of it.
+  const set = async function (details, open) {
+    if (details.open === open) return
+    const heard = new Promise(function (resolve) { details.addEventListener('toggle', resolve, { once: true }) })
+    details.open = open
+    await heard
+  }
+  t.after(async function () { if (body.querySelector('.rdSaid')) await set(list(), false) })
+  await window.review.status()
+  for (let i = 0; i < 12; i++) await reviewer.handle('say', { text: 'Line\n'.repeat(5) + i }, { id: 'm' + i, asked: false })
+  await reviewer.handle('say', { text: 'Please press Approve.', needed: true, about: rounds.currentRound().id }, { id: 'last', asked: false })
+  again()
+  t.equal(list().open, false, 'closed at first')
+  t.equal(list().firstChild.textContent, 'Reviewer needs you \u00b7 Messages')
+  await set(list(), true)
+  const box = body.querySelector('.rdSaid')
+  const moved = new Promise(function (resolve) { box.addEventListener('scroll', resolve, { once: true }) })
+  box.scrollTop = 40
+  await moved
+  again()
+  t.equal(list().open, true)
+  t.equal(body.querySelector('.rdSaid').scrollTop, 40)
+  await set(list(), false)
+  again()
+  t.equal(list().open, false, 'the person closed it')
+  const menu = body.querySelector('.rdMore')
+  await set(menu, true)
+  again()
+  t.ok(body.querySelector('.rdMore').open)
+  await set(body.querySelector('.rdMore'), false)
+  await gocoder.rounds.end({ state: 'committed' })
+  again()
+  t.equal(list().firstChild.textContent, 'Reviewer messages')
+  t.match(body.textContent, /Please press Approve\./, 'it is still there to read')
+  t.ok(!/needs you/.test(body.textContent) && !body.querySelector('.rdNeeds'))
 })
 
 test('a message of the second chat has a limit, never the secret code, and counts once', async function (t) {
