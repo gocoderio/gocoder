@@ -193,7 +193,10 @@ test('test_round shares checks, invalidates edits and delivers a pending failure
     if (runs === 3) throw new Error('interrupted')
     return { ok: true, page: 3, go: 0, problems: [] }
   })
-  t.ok((await tool.execute({})).ok)
+  t.equal(tool.inputSchema.properties.wait.maximum, 90000)
+  t.equal((await tool.execute({ wait: 90001 })).error.kind, 'input')
+  t.equal(runs, 0)
+  t.ok((await tool.execute({ wait: 90000 })).ok)
   t.ok((await tool.execute({})).ok)
   t.equal(runs, 1)
   version = 'second'

@@ -2266,7 +2266,7 @@ const rounds = (function () {
         test: async function ({ wait = 5000 } = {}) {
           const blocked = rounds.gate('test_round')
           if (blocked) return blocked
-          if (!Number.isInteger(wait) || wait < 0 || wait > 20000) return { ok: false, error: { kind: 'input', message: 'wait must be 0 to 20000 milliseconds' } }
+          if (!Number.isInteger(wait) || wait < 0 || wait > 90000) return { ok: false, error: { kind: 'input', message: 'wait must be 0 to 90000 milliseconds' } }
           const round = current()
           const approved = r => r?.state === 'working' && r.plan?.state === 'approved' && !r.plan.small && !r.plan.ahead
           if (!approved(round)) return { ok: false, error: { kind: 'plan', message: 'An approved working plan is required.' } }

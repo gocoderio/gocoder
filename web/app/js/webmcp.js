@@ -327,7 +327,7 @@ function registerGoCoderTools(context) {
     {
       name: 'test_round', title: 'Run the approved round’s tests',
       description: 'On concurrent hosts start the authorized paired reviewer listening during final checks. Run the reviewer-selected tests for the approved working plan. Set timings to true for per-test runtimes. If running, follow the console until completion, then call test_round for the result. If a tool handle expires, refresh tools once and check round_answer before continuing. Never replay an edit. Matching checks share work and passing results. Does not submit, approve or commit.',
-      inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return available browser and Go test durations and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 20000, description: 'Milliseconds to wait, default 5000.' } }, additionalProperties: false },
+      inputSchema: { type: 'object', properties: { timings: { type: 'boolean', description: 'Return available browser and Go test durations and show a sortable table when complete.' }, wait: { type: 'integer', minimum: 0, maximum: 90000, description: 'Milliseconds to wait, default 5000. Use long waits only if the browser supports them. In ChatGPT use wait 0 and follow the console.' } }, additionalProperties: false },
       execute: async function (input) {
         const result = await gocoder.rounds.test(input)
         const info = reviewer.info()

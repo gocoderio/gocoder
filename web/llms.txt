@@ -16,7 +16,12 @@ With that tab selected as `tab`, discover its WebMCP tools in CUA REPL each turn
 
 Use `await tools.call(name, input)` with the exact name and input schema shown for
 that tab. Names can include a suffix. Reuse the list until navigation, a tool change, or a
-stale handle. While tests run, follow the console. If a read-only status call
+stale handle. In ChatGPT, start browser tests with one `test_round` call using
+`{ wait: 0 }`. If the call already returned a result,
+use it. Otherwise follow new progress in the console until completion.
+If no new progress appears, check test_round for a cached result. A longer
+client timeout cannot guarantee a long browser call. Other clients that support long
+calls can wait up to 90000 ms. If a read-only status call
 goes stale, refresh once with `tools = await webmcp.fetchTools()` and use the
 new name for `round_answer`. If that fails during a run, wait for the console
 result before reconnecting. Check the round ID before continuing. Verify any
