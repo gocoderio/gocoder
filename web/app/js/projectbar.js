@@ -322,8 +322,18 @@ function checkoutURL(state, url = new URL(location.href)) {
   url.hash = repoPath(state)
   return url
 }
+// tabTitle changes parts of the title of the browser tab: "● Committed · stockExchange · GoCoder". words is the status,
+// '' for none, and project the name of what is open. GoCoder comes last, as a tab shows only the start of its title.
+const tabParts = { words: '', project: '', site: null }
+function tabTitle(change) {
+  if (tabParts.site === null) tabParts.site = document.title // of the page, or of a trial version: see js/self.js
+  Object.assign(tabParts, change)
+  const parts = [tabParts.words && '\u25cf ' + tabParts.words, tabParts.project].filter(Boolean)
+  document.title = parts.length ? parts.concat(tabParts.site.replace(/ - .*/, '')).join(' \u00b7 ') : tabParts.site
+}
 function showCheckout(name, file) {
   const state = checkoutIdentity(name)
+  tabTitle({ project: state.repo ? state.repo.split('/').pop() : name })
   if (window === top && checkout.locked && checkout.allows(name)) {
     try { checkout.remember() } catch (_) { /* Session lock still applies. */ }
     history.replaceState(history.state, '', checkoutURL(state))

@@ -404,7 +404,7 @@ const rounds = (function () {
   document.head.appendChild(css)
 
   // titled puts words in front of the title of the tab, or takes them away with ''.
-  const titled = function (words) { document.title = (words ? '\u25cf ' + words + ' \u2014 ' : '') + document.title.replace(/^\u25cf .*? \u2014 /, '') }
+  const titled = function (words) { tabTitle({ words: words }) }
 
   // The notices (Doug 2026-12-23): what a second chat did, and when the person is needed. The latest survives
   // a reload, such as that of each commit to GoCoder. The browser

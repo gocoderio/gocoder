@@ -184,6 +184,7 @@ test('test_round shares checks, invalidates edits and delivers a pending failure
     }
   } finally { localStorage.setItem('gocoder.rounds', saved) }
   let version = 'first', runs = 0, finish
+  t.stub(window, 'selfFiles', function () { return {} }) // this page may have no copy of GoCoder
   t.stub(reviewer, 'version', async function () { return version })
   t.stub(gocoder.self, 'diff', async function () { return { ok: true, files: [{ file: 'web/app/index.html' }], version, rules: [] } })
   t.stub(reviewer, 'runTests', async function () {

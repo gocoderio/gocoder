@@ -7,6 +7,7 @@ async function openRound(t, file, more) {
   t.stub(rounds.after, 'chime', function () {})
   t.stub(rounds.after, 'useNewBuild', async function () {})
   t.stub(window, 'checkCommit', async function () { return true })
+  t.stub(window, 'selfFiles', o.selfFiles || function () { return {} }) // this page may have no copy of GoCoder
   t.stub(gocoder.self, 'diff', async function () {
     return { ok: true, error: null, files: [{ file: file, status: 'changed', added: 1, removed: 1 }], diff: '--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-a\n+' + o.line + '\n', version: o.version, truncated: false, rules: o.rules || [] }
   })
@@ -1526,11 +1527,10 @@ test('same-tab pickup and review invalidate synced inputs, expired checks and mi
   const run = reviewer.runTests
   let pages = 0, go = 0, source = 'one', now = Date.now(), manifest = true
   t.stub(Date, 'now', () => now)
-  t.stub(window, 'selfFiles', () => ({'helper.js':source}))
   t.stub(window, 'localGoTests', async () => { if (!manifest) throw Error('missing') })
   t.stub(gocoder.self, 'jsTest', async () => ({ok:true, passed:++pages}))
   t.stub(gocoder.self, 'goTest', async () => { go++; return {ok:true, tests:[{result:'pass'}]} })
-  await openRound(t, 'sample.go')
+  await openRound(t, 'sample.go', {selfFiles: () => ({'helper.js':source})})
   t.after(clearNotices)
   reviewer.runTests = run
   const wait = reviewerTools(() => window.review).find(tool => tool.name === 'review_wait')

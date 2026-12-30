@@ -402,6 +402,41 @@ test('a commit may go to a gocoder/ branch of the same repository, and the tab s
   own.commitTo('gocoderio/gocoder', 'test')
   t.ok(refused(() => own.commitTo('gocoderio/gocoder', 'gocoder/x')))
 })
+test('the title of the tab has the status, then the project, and GoCoder last', function (t) {
+  const before = Object.assign({}, tabParts), title = document.title
+  t.after(function () { Object.assign(tabParts, before); document.title = title })
+  const whole = 'GoCoder - Go web assembly development in your web browser'
+  Object.assign(tabParts, { words: '', project: '', site: null })
+  document.title = whole
+  tabTitle({})
+  t.equal(document.title, whole, 'nothing is open')
+  tabTitle({ words: 'Committed' })
+  t.equal(document.title, '\u25cf Committed \u00b7 GoCoder')
+  tabTitle({ project: 'stockExchange' })
+  t.equal(document.title, '\u25cf Committed \u00b7 stockExchange \u00b7 GoCoder')
+  tabTitle({ words: 'Plan ready' })
+  t.equal(document.title, '\u25cf Plan ready \u00b7 stockExchange \u00b7 GoCoder', 'a new status takes the place of the old one')
+  tabTitle({ words: '' })
+  t.equal(document.title, 'stockExchange \u00b7 GoCoder')
+  tabTitle({ project: '' })
+  t.equal(document.title, whole)
+  Object.assign(tabParts, { site: null })
+  document.title = 'GoCoder: trial version'
+  tabTitle({ project: 'a - b' })
+  t.equal(document.title, 'a - b \u00b7 GoCoder: trial version')
+})
+test('a project that opens gives the tab the name of its repository, or its own', async function (t) {
+  const before = Object.assign({}, tabParts), title = document.title
+  t.after(function () { Object.assign(tabParts, before); document.title = title })
+  tabTitle({ words: '' })
+  for (const [name, meta, want] of [['jstest-title-a', { repo: 'example/stockExchange', ref: 'main', commit: 'c', base: {} }, 'stockExchange'], ['jstest-title-b', null, 'jstest-title-b']]) {
+    await gocoder.projects.create(name, { 'a.txt': 'a\n' })
+    t.after(function () { easyfs.remove('/' + PROJECTS + '/' + name) })
+    if (meta) easyfs.writeFile('/' + PROJECTS + '/' + name + '/.gocoder/repo.json', JSON.stringify(meta))
+    showCheckout(name)
+    t.ok(document.title.startsWith(want + ' \u00b7 '), document.title)
+  }
+})
 test('project search accepts only supported hosts and pins GitLab downloads', async function(t) {
   t.equal(repositoryAddress('https://gitlab.com/org/group/demo.git').repo,'org/group/demo')
   for (const url of ['github.com/../x','https://user@github.com/x/y','gitlab.com.evil/x/y','github.com/a/b?token=x']) t.ok(!repositoryAddress(url))

@@ -32,6 +32,7 @@ test('test_round keeps every cached timing out of ordinary results', async funct
   t.after(() => gocoder.rounds.end())
   await gocoder.rounds.plan({ files: ['web/app/index.html'], changes: 'Test timings.' })
   press(document.querySelector('#planPanel .rvMain'))
+  t.stub(window, 'selfFiles', () => ({})) // this page may have no copy of GoCoder
   t.stub(reviewer, 'version', async () => 'timing')
   t.stub(gocoder.self, 'diff', async () => ({ ok: true, files: [{ file: 'web/app/index.html' }], version: 'timing', rules: [] }))
   const rows = [2, 5, 4, 1, 3, 6].map(ms => ({ ms, name: String(ms), file: 'x.test.js' }))
