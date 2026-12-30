@@ -33,7 +33,7 @@ async function openRound(t, file, more) {
   press(document.querySelector('#planPanel .rvMain'))
   if (o.beforeReview) await o.beforeReview()
   const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.', forPerson: o.forPerson })
-  t.ok(shown.ok, JSON.stringify(shown.error))
+  if (!o.blocked) t.ok(shown.ok, JSON.stringify(shown.error))
   o.shown = shown
   return o
 }
@@ -1113,6 +1113,7 @@ test('a plan for another project needs approval before a second chat reviews and
   const done = await window.review.approve('It does what the plan says.')
   t.ok(done.ok, JSON.stringify(done))
   t.deepEqual([o.sent.length, o.sent[0].branch, o.sent[0].repo, o.commits.length], [1, 'test', 'o/r', 0])
+  t.deepEqual([Object.keys(o.sent[0].files), o.sent[0].deletes], [['a.js'], []])
   t.match(o.sent[0].message, /Approved by a second chat[^]*Tests: 2 of Go passed here\.$/)
 })
 
@@ -1264,11 +1265,56 @@ test('the tests of another project are those of its Go folders and of Vitest', a
   t.deepEqual([result.ok, result.words], [true, 'none ran, as this project has none that GoCoder can run'])
 })
 
-test('a review that is the person\'s for another reason says which', async function (t) {
-  await openRound(t, 'b.js', { files: ['a.js'] })
+test('changes outside the approved plan stay editable without a reviewer notification', async function (t) {
   t.after(clearNotices)
-  t.match(document.querySelector('.rvSecond').textContent, /not in the plan: b\.js/s)
-  t.equal(document.querySelector('.rvRules'), null)
+  const o = await openRound(t, 'b.js', { files: ['a.js'], blocked: true })
+  t.match(o.shown.error.message, /outside this plan: b\.js/)
+  t.equal((await gocoder.rounds.status()).round.state, 'working')
+  t.equal(o.notifications.length, 0)
+})
+
+test('a second tab cannot submit inherited work or overlapping changes', async function (t) {
+  t.stub(rounds, 'SHARED', true)
+  t.after(clearNotices)
+  const o = await openRound(t, 'shared.js', { blocked: true, files: ['local.js'], beforeReview() {
+    otherTab({ scope: 'alias', checkout: { host: 'github.com', repo: 'GoCoderIO/gocoder' }, plan: { project: 'alias', files: ['shared.js'] } })
+  } })
+  t.match(o.shown.error.message, /shared\.js.*That of another chat/)
+  t.equal((await gocoder.rounds.status()).round.state, 'working')
+  t.equal(o.notifications.length, 0)
+  t.equal(o.commits.length, 0)
+})
+
+test('a separate tab with different files leaves the reviewed change eligible to commit', async function (t) {
+  t.stub(rounds, 'SHARED', true)
+  t.after(clearNotices)
+  const o = await openRound(t, 'local.js', { beforeReview() {
+    otherTab({ plan: { files: ['other.js'] } })
+  } })
+  t.ok((await window.review.status()).ready)
+  const diff = await window.review.diff()
+  t.match(diff.diff, /local\.js/)
+  t.ok(!diff.diff.includes('other.js'))
+  t.ok((await window.review.approve('Checked the local change.')).ok)
+  t.equal(o.commits.length, 1)
+  t.ok((await gocoder.rounds.list()).rounds.some(r => r.id === 'round-other' && r.state === 'working'))
+})
+
+test('a separate review proceeds but a new overlap blocks the commit', async function (t) {
+  t.stub(rounds, 'SHARED', true)
+  t.after(clearNotices)
+  const o = await openRound(t, 'local.js', { beforeReview() {
+    otherTab({ plan: { files: ['other.js'] } })
+  } })
+  t.ok((await window.review.status()).ready)
+  await window.review.diff()
+  t.stub(window, 'withSelfLock', async work => {
+    otherTab({ id: 'round-later', plan: { files: ['local.js'] } })
+    return work()
+  })
+  const result = await window.review.approve('Checked the local change.')
+  t.ok(!result.ok)
+  t.equal(o.commits.length, 0)
 })
 
 test('only notices needing attention make a sound, which the person can turn off', async function (t) {

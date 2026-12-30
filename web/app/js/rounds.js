@@ -1227,10 +1227,10 @@ const rounds = (function () {
   }
 
   // The review: the diff, with the person's three answers under its head.
-  async function showReview(round) {
+  async function showReview(round, prepared) {
     const self = !round.project
     // All of the diff for the person to read, not the first 20000 characters that a script gets.
-    const diff = self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 })
+    const diff = prepared || (self ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(round.project, { max: 2000000 }))
     if (!diff.ok) return diff
     // What the commit leaves to deploy, such as Supabase functions (js/github.js): said here, where the
     // person decides, and kept with the round.
@@ -1407,6 +1407,21 @@ const rounds = (function () {
   }
 
   // rules: start
+  // A tab can inherit another round's unsaved changes. Never guess which edits to split.
+  function reviewConflict(round, paths) {
+    const repoOf = r => (r.repo || (roundProject(r) === 'gocoder' ? 'gocoderio/gocoder' :
+      r.scope === roundProject(r) && r.checkout?.host === 'github.com' && r.checkout.repo) || '').toLowerCase()
+    const repo = repoOf(round)
+    for (const other of rounds.SHARED ? load() : []) {
+      if (other.id === round.id || !reviewProto.open(other)) continue
+      if (roundProject(other) !== roundProject(round) && (!repo || repoOf(other) !== repo)) continue
+      const file = paths.find(path => other.plan?.files?.includes(path) || other.files?.some(f => f.file === path))
+      if (file) return file + ' is also in “' + other.goal + '”. Resolve that round or separate the plans, then sync and retry.'
+    }
+    const outside = round.plan && paths.filter(path => !round.plan.files.includes(path))
+    if (outside?.length) return 'Files outside this plan: ' + outside.join(', ') + '. Keep unrelated edits separate or update the plan before retrying.'
+  }
+
   // answerReview carries out an answer. review is that of a second chat (js/reviewer.js), when it is not the
   // person's: { answer, note, at }.
   async function answerReview(round, answer, text, bar, button, review, version, phoneValid) {
@@ -1415,9 +1430,11 @@ const rounds = (function () {
     try { return await carryOut(round, answer, text, bar, button, review, version, phoneValid) } finally { answering = false }
   }
   // Release the caller after local persistence. Hold the cross-tab lock through confirmation.
-  function checkpointRound(round, text, pass, version) {
+  function checkpointRound(round, text, pass, version, paths) {
     return new Promise(resolve => {
       withSelfLock(async () => {
+        const conflict = reviewConflict(round, paths)
+        if (conflict) return resolve(fail('plan', conflict))
         const made = await gocoder.self.commit({ message: text, pass, version, round: round.id })
         resolve(made)
         if (!made.ok || !made.checkpoint) return
@@ -1445,10 +1462,18 @@ const rounds = (function () {
     if ((answer === 'submitted' && (!round.contribution || review)) || (round.contribution && answer === 'approved')) {
       return { ok: false, error: { kind: 'refused', message: 'A contribution can only be submitted as a public pull request.' } }
     }
+    let paths
     if (answer === 'approved') {
       const diff = round.project ? await gocoder.repo.diff(round.project, { max: 2000000 }) : await gocoder.self.diff({ max: 2000000 })
       const live = current()
       const seen = review ? version : bar.shownVersion
+      paths = diff.ok && diff.files.map(f => f.file)
+      const conflict = paths && reviewConflict(round, paths)
+      if (conflict) {
+        bar.querySelector('.rvNote').textContent = conflict
+        tell('needed', 'Commit blocked', conflict)
+        return fail('plan', conflict)
+      }
       if (phoneValid && (!phoneValid(live) || diff.version !== seen || diff.truncated)) {
         return { ok: false, error: { kind: 'changed', message: 'Refresh the phone before deciding.' } }
       }
@@ -1486,7 +1511,7 @@ const rounds = (function () {
       try {
         made = round.project
           ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch, pass: pass, version: seen })
-          : await checkpointRound(round, text, pass, seen)
+          : await checkpointRound(round, text, pass, seen, paths)
       } finally {
         approving = null
       }
@@ -2116,18 +2141,22 @@ const rounds = (function () {
             try { repo = JSON.parse(easyfs.readTextFile('/' + PROJECTS + '/' + options.project + '/.gocoder/repo.json')).repo || null } catch (err) {}
           }
           if (round.plan && (round.plan.small || round.plan.ahead || round.plan.state !== 'approved' || (round.plan.project || null) !== (options.project || null))) return { ok: false, error: { kind: 'plan', message: 'Get approval for this project and goal before review.' } }
-          if (options.project && round.plan) {
-            const now = await gocoder.repo.status(options.project)
-            if (!now.ok) return now
-            const outside = now.changed.concat(now.added, now.deleted).filter(function (f) { return !round.plan.files.includes(f) })
-            if (outside.length > 0) return { ok: false, error: { kind: 'plan', message: 'these changed files are not in the plan: ' + outside.join(', '), hint: 'Put back what you did not mean to change, or give the plan again with all files: gocoder.rounds.plan({ project, files, changes }). Then open the review.' } }
-          }
+
           if (round.issue) {
             if (!round.plan) return fail('plan', 'Approve the issue plan before review.')
             const problem = await checkRoundIssue(round.issue, round.scope)
             const active = current()
             if (problem) return fail('issue', problem)
             if (active?.id !== round.id || active.rev !== round.rev || active.state !== 'working') return fail('changed', 'Round changed during issue check.')
+          }
+          const changes = options.project ? await gocoder.repo.diff(options.project, { max: 2000000 }) : await gocoder.self.diff({ max: 2000000 })
+          if (!changes.ok) return changes
+          const live = current()
+          if (!live || live.id !== round.id || live.tab !== round.tab || live.state !== round.state || live.plan?.at !== round.plan?.at || live.plan?.state !== round.plan?.state) return fail('changed', 'Round changed. Retry review.')
+          const conflict = reviewConflict({ ...round, project: options.project, repo }, changes.files.map(f => f.file))
+          if (conflict) {
+            tell('needed', 'Review blocked', conflict)
+            return fail('plan', conflict)
           }
           const submitted = update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
@@ -2140,7 +2169,7 @@ const rounds = (function () {
           if (!submitted || !stored || stored.id !== submitted.id || stored.shownAt !== submitted.shownAt || stored.state !== 'review') {
             return { ok: false, error: { kind: 'storage', message: 'Could not confirm the pending review in browser storage. Check available space and round status before retrying.' } }
           }
-          const shown = await showReview(stored)
+          const shown = await showReview(stored, changes)
           if (!shown.ok) return shown
           // Not when the page shows it again after a load. A second chat that has it tells the person itself.
           if (shown.ruled && !shown.theirs) tell('needed', 'Independent review required. ' + round.goal, shown.why || 'Pair a reviewer to continue.', 'Review required')

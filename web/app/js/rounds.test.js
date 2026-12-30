@@ -1241,6 +1241,11 @@ test('the buttons of a review, and of a plan, can be reached in a low window', a
   bar.querySelector('textarea').value = 'A line of the message\n'.repeat(60)
   bar.querySelector('textarea').dispatchEvent(new Event('input'))
   const view = document.querySelector('#diffView')
+  // Size the editor too, so a saved splitter position cannot put the console over the test view.
+  const editor = document.querySelector('#second .CodeMirror')
+  const height = editor.style.height
+  t.after(() => { editor.style.height = height })
+  editor.style.height = '260px'
   view.style.height = '260px'
   view.style.bottom = 'auto'
   // ResizeObserver may run later than a fixed timer in a background tab.
