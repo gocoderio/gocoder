@@ -636,13 +636,16 @@ function allow() {
 const packPasskey = value => btoa(String.fromCharCode(...new Uint8Array(value))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '')
 const unpackPasskey = value => Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
 
+class DeploymentError extends Error {}
 async function deployPost() {
   const access = await token()
   return async function post(path, body) {
-    if (!access || load()?.access !== access) throw Error('Sign in again')
-    const response = await fetch(path, {method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer ' + access},body:JSON.stringify(body)})
+    if (!access || load()?.access !== access) throw new DeploymentError('Sign in again')
+    // Send only the origin on these same-site POSTs, never the deployment URL.
+    const response = await fetch(path, {method:'POST',mode:'same-origin',referrerPolicy:'origin',redirect:'error',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer ' + access},body:JSON.stringify(body)})
     const result = await response.json()
-    if (!response.ok) throw Error(result.error || 'Could not verify the deployment')
+    if (!response.ok) throw new DeploymentError(result.error || 'Could not verify the deployment')
     return result
   }
 }
@@ -680,8 +683,8 @@ async function prepareKey() {
     button.hidden = true
     output.textContent = 'Your deployment passkey is ready. Nothing was deployed.'
     return true
-  } catch {
-    output.textContent = 'Setup did not finish. Try again with your device or phone.'
+  } catch (err) {
+    output.textContent = err instanceof DeploymentError ? err.message : 'Passkey setup did not finish. Please try again.'
     button.disabled = false
     return false
   }

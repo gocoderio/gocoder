@@ -171,7 +171,8 @@ async function deploymentToken(env, github, at, repoId) {
 
 async function deployRequest(request, env, url) {
   const deny = (error = 'Could not verify deployment. Please try again.') => answer({error},403)
-  if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin || !request.headers.get('Authorization')?.startsWith('Bearer ')) return deny()
+  if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin) return deny('Open the deployment page directly on commit.gocoder.io. The request origin could not be verified.')
+  if (!request.headers.get('Authorization')?.startsWith('Bearer ')) return deny('Sign in to GitHub again.')
   try {
     const body = await request.json()
     const {repo, from, to, sha, previous, force, proof} = body
@@ -189,12 +190,21 @@ async function deployRequest(request, env, url) {
       if (!result.ok) throw Error()
       return result.json()
     }
-    const user = await github('/user')
-    if (!Number.isSafeInteger(user.id) || user.id <= 0) return deny()
-    const store = env.RELAY.get(env.RELAY.idFromName('deploy:' + user.id))
-    const once = async data => (await store.fetch('https://internal/deploy', {method:'POST',body:JSON.stringify(data)})).json()
-    const policies = JSON.parse(env.DEPLOY_KEYS || '{}')
-    let key = await once({readKey:true})
+    const user = await github('/user').catch(() => null)
+    if (!Number.isSafeInteger(user?.id) || user.id <= 0) return deny('Could not verify your GitHub account. Sign in again and retry.')
+    let policies
+    try { policies = JSON.parse(env.DEPLOY_KEYS || '{}') }
+    catch { return deny('The deployment policy is invalid. Ask the administrator to check DEPLOY_KEYS.') }
+    let store, key
+    const once = async data => {
+      const response = await store.fetch('https://internal/deploy', {method:'POST',body:JSON.stringify(data)})
+      if (!response.ok) throw Error()
+      return response.json()
+    }
+    try {
+      store = env.RELAY.get(env.RELAY.idFromName('deploy:' + user.id))
+      key = await once({readKey:true})
+    } catch { return deny('Could not read your deployment passkey. Try again or contact support.') }
     for (const policy of Object.values(policies)) {
       const prior = policy.users?.[user.id]
       if (prior === undefined) continue
@@ -207,7 +217,9 @@ async function deployRequest(request, env, url) {
       if (key || body.status) return answer({registered:!!key},200)
       if (!body.key) {
         const challenge = encode64(crypto.getRandomValues(new Uint8Array(32)))
-        await once({binding:'enroll',challenge,until:Date.now()+180000})
+        try {
+          if (await once({binding:'enroll',challenge,until:Date.now()+180000}) !== true) throw Error()
+        } catch { return deny('Could not save the passkey challenge. Try again or contact support.') }
         return answer({challenge,user:{id:user.id,login:user.login}},200)
       }
       const {id,spki} = body.key

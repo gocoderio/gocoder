@@ -420,7 +420,10 @@ async function deployPage(o = {}) {
   const wrote = []
   const fetch = async (url, options = {}) => {
     if (url === '/api/check') return o.check(JSON.parse(options.body))
-    if (url === '/api/deploy/key') return answer(200,{registered:!o.needsKey})
+    if (url === '/api/deploy/key') {
+      if (o.keyRequest) return o.keyRequest(options)
+      return answer(200,{registered:!o.needsKey})
+    }
     if (url === '/api/deploy/challenge') return answer(200,{id:'AQ',challenge:'Ag'})
     if (url === '/api/deploy') {
       const body = JSON.parse(options.body)
@@ -451,6 +454,23 @@ test('passkey setup works without a pending deployment and never writes a ref', 
   const p = await deployPage({address:'/deploy?setup',needsKey:true})
   assert.equal(p.t.elements.keySetup.hidden,false)
   assert.equal(p.shows(),false)
+  assert.deepEqual(p.wrote,[])
+})
+
+test('standalone setup reports challenge storage failure before asking for a device', async () => {
+  let prompts = 0
+  const requests = []
+  const p = await deployPage({address:'/deploy?setup', more:{navigator:{credentials:{create(){ prompts++ }}}},
+    keyRequest(options) {
+      requests.push([JSON.parse(options.body),options.mode,options.referrerPolicy])
+      return requests.length === 1 ? answer(200,{registered:false}) : answer(403,{error:'Could not save the passkey challenge.'})
+    }})
+  const {makeKey} = p.t.elements
+  await makeKey.onclick()
+  assert.deepEqual(requests,[[{status:true},'same-origin','origin'],[{},'same-origin','origin']])
+  assert.match(p.t.elements.publicKeyInfo.textContent,/save the passkey challenge/)
+  assert.equal(prompts,0)
+  assert.equal(makeKey.disabled,false)
   assert.deepEqual(p.wrote,[])
 })
 

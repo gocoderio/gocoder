@@ -57,7 +57,7 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
       writes.push([path,o.headers.Authorization,input])
       return Response.json({data:{updateRefs:{clientMutationId:null}}})
     }
-    if (path === '/user') return Response.json({id:user})
+    if (path === '/user') return failure === 'signin' ? new Response(null,{status:401}) : Response.json({id:user})
     if (path === '/repos/o/r') return Response.json({id:7,node_id:'repo7',full_name:'o/r',permissions:{push}})
     if (path === '/repos/o/second') return Response.json({id:8,node_id:'repo8',full_name:'o/second',permissions:{push}})
     return Response.json({object:{sha:path.endsWith('/heads/test') ? source : target}})
@@ -72,10 +72,26 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
     async ()=>'test-user',()=>({access:'test-user'}),{credentials:{get:async ({publicKey})=>{
       t.equal(publicKey.userVerification,'required')
       throw new DOMException('Canceled','NotAllowedError')
-    }}},(path,init)=>{ calls.push(path); return send(path.slice('/api/deploy'.length),JSON.parse(init.body)) })
+    }}},(path,init)=>{ t.equal(init.mode,'same-origin'); t.equal(init.referrerPolicy,'origin'); calls.push(path); return send(path.slice('/api/deploy'.length),JSON.parse(init.body)) })
   const setup = async body => (await send('/key',body)).json()
   t.equal((await send('/challenge',details)).status,403)
   const policy = env.DEPLOY_KEYS
+  t.ok((await (await send('/key',{status:true},'null')).json()).error.includes('origin'))
+  failure='signin'
+  t.ok((await setup({status:true})).error.includes('GitHub account'))
+  failure=''
+  env.DEPLOY_KEYS='bad json'
+  t.ok((await setup({status:true})).error.includes('deployment policy'))
+  env.DEPLOY_KEYS=policy
+  const relay=env.RELAY
+  env.RELAY=undefined
+  t.ok((await setup({status:true})).error.includes('read your deployment passkey'))
+  env.RELAY={...relay,get:()=>({fetch:async (url,init)=>JSON.parse(init.body).readKey ? Response.json(null) : new Response(null,{status:500})})}
+  t.deepEqual(await setup({status:true}),{registered:false})
+  t.ok((await setup({})).error.includes('save the passkey challenge'))
+  env.RELAY=relay
+  t.deepEqual(await setup({status:true}),{registered:false})
+  t.equal(records.size,0)
   const legacy = {...config,users:{1:key}}
   const different = {...config,users:{1:{...key,id:'Ag'}}}
   env.DEPLOY_KEYS=JSON.stringify({'o/r':legacy})
