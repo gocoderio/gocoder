@@ -889,7 +889,8 @@ function lockFits(range, version) {
 // buildPage makes one HTML text of the files of a page, by their names: each a text, or a Uint8Array. It
 // starts at index.html. It resolves to { html, packages, warnings, find }, where find(text) puts the
 // names and lines of the files in an error of the page. first is a script that runs before the page's own.
-async function buildPage(files, env, bundled, path, remote, first, app) {
+// program(file) gives a C or C++ file of the page compiled: see ccode.forPage.
+async function buildPage(files, env, bundled, path, remote, first, app, program) {
   path = path || '/'
   let router = false // whether the page has React Router, which then runs in memory
   if (files['index.html'] === undefined) {
@@ -944,7 +945,8 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
         if (/^https?:/.test(args.path)) return outside(args.path)
         // Vite's endings of an import of a file of the project: ?raw is its text, ?url and ?inline its
         // address, here a data: one, and ?inline of a stylesheet its text.
-        const ending = (/\?(raw|url|inline)$/.exec(args.path) || [])[1]
+        // ?wasm of a C or C++ file is what it compiles to, as a Uint8Array.
+        const ending = (/\?(raw|url|inline|wasm)$/.exec(args.path) || [])[1]
         const wanted = ending ? args.path.slice(0, -ending.length - 1) : args.path
         const alias = aliases.find(function (a) { return wanted.startsWith(a.start) })
         const local = alias || /^[./]/.test(wanted)
@@ -968,6 +970,10 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
           return outside(address)
         }
         const path = alias ? joinPath(alias.folder, wanted.slice(alias.start.length)) : joinPath(getPath(args.importer), wanted)
+        if (ending === 'wasm') {
+          if (path === null || !/\.(c|cc|cpp|cxx)$/.test(path)) return { errors: [{ text: '?wasm is for a C or C++ file of the project, and "' + args.path + '" is not one' }] }
+          return { path: path, namespace: 'program' }
+        }
         const found = findModule(files, path)
         if (found === null) return { errors: [{ text: 'there is no file "' + args.path + '"' + (path ? ' (' + path + ')' : '') }] }
         if (ending === 'raw' || ending === 'inline' && found.endsWith('.css')) return { path: found, namespace: 'raw' }
@@ -985,6 +991,17 @@ async function buildPage(files, env, bundled, path, remote, first, app) {
       })
       build.onLoad({ filter: /.*/, namespace: 'package-css' }, function (args) {
         return { contents: 'const link = document.createElement("link")\nlink.rel = "stylesheet"\nlink.href = ' + JSON.stringify(args.path) + '\ndocument.head.append(link)\n', loader: 'js' }
+      })
+      build.onLoad({ filter: /.*/, namespace: 'program' }, async function (args) {
+        const said = function (p) { return { text: p.message, location: p.file && p.line ? { file: p.file, line: p.line, column: Math.max(0, (p.column || 1) - 1) } : null } }
+        try {
+          if (!program) throw new ApiError('input', 'a C or C++ file works only in a page of the project')
+          const made = await program(args.path)
+          return { contents: made.wasm, loader: 'binary', warnings: made.problems.map(said) }
+        } catch (err) {
+          const problems = (err.problems || []).map(said)
+          return { errors: problems.length > 0 ? problems : [{ text: args.path + ': ' + err.message + (err.hint ? '. ' + err.hint : '') }] }
+        }
       })
       build.onLoad({ filter: /.*/, namespace: 'asset' }, function (args) { return { contents: files[args.path], loader: 'dataurl' } })
       build.onLoad({ filter: /.*/, namespace: 'project' }, function (args) {
@@ -1820,6 +1837,9 @@ const webPage = (function () {
     return files
   }
 
+  // programOf compiles the C and C++ files that the page of the folder dir imports.
+  const programOf = function (dir) { return function (file) { return ccode.forPage(dir + '/' + file) } }
+
   // Packages that need require as esm.sh gives them, which it then gives bundled, by the folder of the page.
   const bundledPackages = new Map()
 
@@ -1834,7 +1854,7 @@ const webPage = (function () {
     const win = windows.get(dir)
     // The project's Secrets from Supabase setting, when it has one: asked once while this page is open.
     const remote = typeof supaSecretsOf === 'function' ? await supaSecretsOf(dir, !!options.freshSecrets) : null
-    const built = await buildPage(files, options.env, bundled, options.path, remote, win && win.script) // when it fails, the page of the last good build stays
+    const built = await buildPage(files, options.env, bundled, options.path, remote, win && win.script, false, programOf(dir)) // when it fails, the page of the last good build stays
     const timing = { build: Math.round(performance.now() - began) }
     await windowGone(win)
     if (win && windows.get(dir) !== win) throw new ApiError('stopped', 'the program ended before its page was built')
@@ -1947,7 +1967,7 @@ const webPage = (function () {
 
   // forApp builds the page of the folder dir for an app: { files, warnings }. What is in its folder public goes along.
   async function forApp(dir) {
-    const built = await buildPage(readFiles(dir), {}, bundledPackages.get(dir) || new Set(), '/', null, null, true)
+    const built = await buildPage(readFiles(dir), {}, bundledPackages.get(dir) || new Set(), '/', null, null, true, programOf(dir))
     projectFiles(dir).forEach(function (name) { if (name.startsWith('public/')) built.files[name.slice('public/'.length)] = easyfs.readFile('/' + dir + '/' + name) })
     return { files: built.files, warnings: built.warnings }
   }

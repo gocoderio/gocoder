@@ -405,7 +405,7 @@ const ccode = (function () {
       const own = target.sources
       try {
         for (let round = 0; ; round++) {
-        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: LINK, units: target.sources.map(function (name) {
+        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: options.page ? LINK.concat('-mexec-model=reactor') : LINK, units: target.sources.map(function (name) {
           const cpp = !name.endsWith('.c')
           return { file: name, cpp: cpp, flags: FLAGS[cpp ? 'cpp' : 'c'].concat(FLAGS.both, folders) }
         }) } }, [], progress)])
@@ -442,6 +442,7 @@ const ccode = (function () {
       }
       if (on && on.built) on.built(result)
       progress('')
+      if (options.page) { run.wasm = made.wasm; result.ok = true; return }
       await execute(made.wasm, files)
     }
 
@@ -517,6 +518,29 @@ const ccode = (function () {
       return result
     })
     return run
+  }
+
+  // forPage compiles a C or C++ file for a page that imports it with ?wasm: { wasm, problems }. path is that of the file.
+  // It is a library, not a program: it needs no main, and gives the functions with an export_name. One at a time, as
+  // esbuild asks for several at once.
+  let pages = Promise.resolve()
+  function forPage(path) {
+    const mine = pages.then(async function () {
+      const root = rootOf(path)
+      const name = trimSlashes(path).slice(root.length + 1)
+      const project = look(root)
+      if (!SOURCE.test(name) || !project.code[name]) throw new ApiError('missing', 'there is no C or C++ file ' + name)
+      stop('a page of the project took its place')
+      const status = document.querySelector('#status')
+      const run = start(root, { target: { name: name, kind: 'program', sources: sourcesOf(name, project).sources } }, { page: true }, { progress: function (text) { status.textContent = text } })
+      const result = await run.promise
+      jobs.delete(run.id) // nobody asks for its output
+      const problems = result.diagnostics.filter(function (p) { return p.severity === 'error' || p.severity === 'warning' })
+      if (result.error) throw Object.assign(new ApiError(result.error.kind, result.error.message, result.hint), { problems: problems.filter(function (p) { return p.severity === 'error' }) })
+      return { wasm: run.wasm, problems: problems }
+    })
+    pages = mine.catch(function () {})
+    return mine
   }
 
   // argsOf splits a command line as a terminal does, with quotes.
@@ -837,7 +861,7 @@ const ccode = (function () {
     return made.ok ? name : ''
   }
 
-  return { api: api, any: anyProject, starter: starter, run: runFolder, stop: stop, busy: function () { return current !== null }, runs: function () { return runs }, folderFor: folderFor, testsIn: testsIn, mainOf: mainOf, end: endCompiler,
+  return { api: api, any: anyProject, starter: starter, run: runFolder, forPage: forPage, stop: stop, busy: function () { return current !== null }, runs: function () { return runs }, folderFor: folderFor, testsIn: testsIn, mainOf: mainOf, end: endCompiler,
     parts: { definedIn: definedIn, targetsOf: targetsOf, argsOf: argsOf, problemsOf: problemsOf, pick: pick, snapshot: snapshot, remember: remember, rootOf: rootOf, compiler: function () { return compiler } } } // for its tests
 })()
 

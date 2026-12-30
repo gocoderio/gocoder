@@ -211,6 +211,33 @@ test("a page imports files as Vite does, with ?raw, ?url and ?inline", async fun
   t.equal(got.text.trim(), '# Help | data:image/svg+xml | true')
 })
 
+test('a page runs C and C++ of its project, which it imports with ?wasm', async function (t) {
+  const files = pageWith('import sum from "./lib/sum.c?wasm"\nimport twice from "./src/twice.cpp?wasm"\n' +
+    'const start = async (bytes: Uint8Array) => (await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: new Proxy({}, { get: () => () => 52 }) as any })).instance.exports as any\n' +
+    'const a = await start(sum), b = await start(twice)\na._initialize?.()\ndocument.querySelector("#p")!.textContent = a.sum(40, 1) + " " + a.sum(1, 1) + " " + b.twice(21)\n',
+    { 'lib/sum.c': '#include "count.h"\n__attribute__((export_name("sum"))) int sum(int a, int b) { return a + b + count(); }\n', 'lib/count.h': 'int count(void);\n', 'lib/count.c': '#include "count.h"\nstatic int calls;\nint count(void) { return ++calls; }\n',
+      'src/twice.cpp': '#include <vector>\nextern "C" __attribute__((export_name("twice"))) int twice(int n) { std::vector<int> v(2, n); return v[0] + v[1]; }\n',
+      'main.c': '#include <stdio.h>\nint main(void) { puts("a program"); }\n' })
+  const project = await webProject(t, files)
+  const got = await gocoder.web.show({ project: project })
+  t.equal(got.error, null, JSON.stringify(got.error))
+  t.equal(got.text.trim(), '42 4 42', 'what is in its memory stays')
+  t.equal((await gocoder.cc.run({ project: project, target: 'main.c', wait: 120000 })).stdout, 'a program\n', 'a program beside it runs as before')
+})
+
+test('a mistake in the C of a page has its file and line, and a warning does not stop the page', async function (t) {
+  const project = await webProject(t, pageWith('import c from "./src/a.c?wasm"\ndocument.querySelector("#p")!.textContent = String(c instanceof Uint8Array)\n', { 'src/a.c': 'int f(void) {\n  return x;\n}\n' }))
+  const wrong = await gocoder.web.show({ project: project })
+  t.equal(wrong.error.kind, 'compile')
+  t.match(wrong.error.message, /^src\/a\.c:2:10: use of undeclared identifier 'x'/)
+  const good = await gocoder.web.show({ project: project, files: { 'src/a.c': '#warning careful\n__attribute__((export_name("f"))) int f(void) { return 1; }\n' } })
+  t.equal(good.error, null, JSON.stringify(good.error))
+  t.equal(good.text.trim(), 'true')
+  t.match(good.warnings[0].message, /careful/)
+  const none = await gocoder.web.show({ project: project, files: { 'main.ts': 'import c from "./b.c?wasm"\nconsole.log(c)\n' } })
+  t.match(none.error.message, /no C or C\+\+ file/)
+})
+
 test('a stylesheet of a package becomes a stylesheet of the page', async function (t) {
   const project = await webProject(t, Object.assign(pageWith('import "katex/dist/katex.min.css"\ndocument.querySelector("#p")!.textContent = "ok"\n'), { 'package.json': '{ "dependencies": { "katex": "^0.16.11" } }' }))
   const got = await gocoder.web.show({ project: project, check: function () { return Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(function (l) { return l.href }).join(' ') } })

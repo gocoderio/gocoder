@@ -286,6 +286,7 @@ GoCoder compiles C17 and C++17 (GNU dialects) with Clang 22, and runs the progra
 - Not there: C++ exceptions (try, throw, catch), setjmp, threads, processes, the network, graphics, and libraries other than libc and libc++.
 - gocoder.cc.wait(id) waits for a run that is running, and gocoder.cc.stop() ends it. gocoder.cc.example({ kind: "c", project: "name" }) makes a project to start from: c, cpp or mixed.
 - gocoder.runProject({ project }) and gocoder.testProject({ project }) do the same in the language of the project: Go, C, C++ or a web page.
+- A page can use C and C++ of its project: import program from "./engine.c?wasm" gives the compiled WebAssembly as a Uint8Array, for WebAssembly.instantiate. It is made as a library, without main, of the file and the sources that it needs, and gives the functions that have __attribute__((export_name("name"))). Call its _initialize, when it is there, first. Much of the standard library, such as stdio and std::vector, asks for functions of wasi_snapshot_preview1, such as fd_write: the page gives those as imports, and one that does nothing can return 52 (not there). A mistake shows as one of the page, with file and line. TypeScript needs declare module "*?wasm" { const bytes: Uint8Array; export default bytes }.
 - gocoder.code.uses does not know C and C++: search their text with gocoder.projects.grep.
 
 ## gocoder.self: change GoCoder itself
