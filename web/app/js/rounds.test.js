@@ -1108,6 +1108,61 @@ test('each round starts with the rules for the agent', async function (t) {
   t.ok(got.rules.some(function (rule) { return /gocoder\.code\.uses/.test(rule) }))
 })
 
+test('a stale update between locked starts preserves both repositories', function (t) {
+  const storage = {
+    getItem(k) { return this[k] || null },
+    setItem(k, v) { this[k] = v },
+    removeItem(k) { delete this[k] },
+  }
+  const a = rounds.records(storage), b = rounds.records(storage), c = rounds.records(storage)
+  storage['gocoder.rounds'] = JSON.stringify([{id: 'b', tab: 'B', scope: 'other', started: 1, state: 'working'}])
+  const stale = b.read()[0]
+  const first = {id: 'a', tab: 'A', scope: 'gocoder', started: 2, state: 'working'}
+  t.equal(a.start(first), null)
+  b.write({...stale, goal: 'saved while A started'})
+  const second = {...first, id: 'c', tab: 'C', started: 3}
+  t.equal(c.start(second).id, 'a')
+  a.write({...first, state: 'review', rev: 2})
+  const legacy = JSON.parse(storage.getItem('gocoder.rounds'))
+  t.equal(legacy.find(r => r.id === 'a').state, 'review')
+  t.equal(c.start(second).id, 'a')
+  t.deepEqual(c.read().map(r => r.id), ['b', 'a'])
+  t.equal(a.read()[0].goal, 'saved while A started')
+  const beforeTransfer = JSON.stringify(legacy)
+  const olderTab = legacy.find(r => r.id === 'a')
+  Object.assign(olderTab, {tab: 'D', state: 'working', rev: 3})
+  storage.setItem('gocoder.rounds', JSON.stringify(legacy))
+  c.reconcile()
+  t.equal(JSON.parse(storage.getItem('gocoder.rounds')).find(r => r.id === 'a').tab, 'D')
+  storage.setItem('gocoder.rounds', beforeTransfer)
+  c.reconcile()
+  const kept = JSON.parse(storage.getItem('gocoder.rounds')).find(r => r.id === 'a')
+  t.deepEqual([kept.tab, kept.rev], ['D', 3])
+  const transferred = c.read().find(r => r.id === 'a')
+  t.deepEqual([transferred.tab, transferred.state], ['D', 'working'])
+  t.equal(c.start(second).id, 'a')
+  a.write({...transferred, state: 'committed', rev: 4})
+  storage.setItem = function (k, v) {
+    if (k === 'gocoder.rounds') throw Error('mirror full')
+    this[k] = v
+  }
+  t.equal(c.start(second), null)
+  t.equal(a.start({...second, id: 'another'}).id, 'c')
+})
+
+test('open rounds match the repository across tabs, aliases and pending reviews', function (t) {
+  const here = {scope: 'gocoder'}
+  const alias = {tab: 'another', scope: 'alias', checkout: {host: 'github.com', repo: 'GoCoderIO/GoCoder'}}
+  const different = {scope: 'elsewhere', repo: 'owner/other', state: 'working'}
+  const closed = {...alias, state: 'committed'}
+  t.ok(!rounds.openForRepository([closed, different], here))
+  for (const state of ['working', 'review']) {
+    const other = {...alias, state}
+    t.ok(rounds.openForRepository([closed, different, other], here) === other)
+    t.ok(rounds.openForRepository([other], {...different, repo: 'gocoderio/gocoder'}) === other)
+  }
+})
+
 test('a chat does not end the round of another chat, in this tab or in another', async function (t) {
   const before = localStorage.getItem('gocoder.rounds')
   t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
@@ -1115,7 +1170,7 @@ test('a chat does not end the round of another chat, in this tab or in another',
   t.after(function () { return gocoder.rounds.end() })
   const second = await gocoder.rounds.start('The second')
   t.equal(second.error.kind, 'busy')
-  t.match(second.hint, /in a tab of your own/)
+  t.match(second.hint, /different repository/)
   t.equal((await gocoder.rounds.status()).round.id, first.id)
 
   const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
@@ -1249,21 +1304,31 @@ test('Rounds offers recovery only on another tab’s working card', function (t)
   const other = {id:'other', goal:'Resume this', scope:'gocoder', started:Date.now(), state:'working', tab:'other', rev:1}
   localStorage.setItem(key, JSON.stringify([other, {...other,id:'done',state:'failed'}, {...other,id:'mine',tab:undefined}]))
   t.click('#roundsButton')
-  const buttons = [...document.querySelectorAll('#roundsDrawer .rdCard button')].filter(b => b.textContent === 'Resume round')
+  const recovery = () => [...document.querySelectorAll('#roundsDrawer .rdCard button')].filter(b => /^(Resume|Take over) round$/.test(b.textContent))
+  t.equal(recovery().length, 0, 'no takeover while this tab owns work')
+  localStorage.setItem(key, JSON.stringify([other]))
+  rounds.redraw()
+  const buttons = recovery()
   t.equal(buttons.length, 1)
   t.match(buttons[0].closest('.rdCard').textContent, /in another tab/)
   t.match(buttons[0].closest('.rdCard').textContent, /Reload saved files/)
 })
 
-test('a round that another tab wrote over comes back', async function (t) {
-  const before = localStorage.getItem('gocoder.rounds')
-  t.after(function () { if (before === null) localStorage.removeItem('gocoder.rounds'); else localStorage.setItem('gocoder.rounds', before) })
-  const mine = await gocoder.rounds.start('Mine')
-  t.after(function () { return gocoder.rounds.end() })
-  const other = { id: 'round-other', goal: 'Theirs', started: Date.now() + 5, state: 'working', tab: 'another', rev: 4 }
-  localStorage.setItem('gocoder.rounds', JSON.stringify([other])) // written from a list without mine
-  window.dispatchEvent(new StorageEvent('storage', { key: 'gocoder.rounds' }))
-  const list = JSON.parse(localStorage.getItem('gocoder.rounds'))
+test('a round survives an older tab overwriting the legacy list', function (t) {
+  const storage = {
+    getItem(k) { return this[k] || null },
+    setItem(k, v) { this[k] = v },
+    removeItem(k) { delete this[k] },
+  }
+  const store = rounds.records(storage)
+  const mine = { id: 'round-mine', goal: 'Mine', started: 1, state: 'working', tab: 'here', rev: 1 }
+  t.equal(store.start(mine), null)
+  const other = { id: 'round-other', goal: 'Theirs', started: 2, state: 'working', tab: 'another', rev: 4 }
+  storage.setItem('gocoder.rounds', JSON.stringify([other]))
+  const refreshed = rounds.records(storage)
+  t.equal(refreshed.reconcile(), true)
+  t.equal(refreshed.reconcile(), false, 'does not echo a storage event')
+  const list = JSON.parse(storage.getItem('gocoder.rounds'))
   t.deepEqual([list.some(function (r) { return r.id === mine.id && r.state === 'working' }), list.find(function (r) { return r.id === 'round-other' }).rev], [true, 4])
 })
 

@@ -61,8 +61,69 @@ const rounds = (function () {
   let theirs = '' // the id of the round whose review a second chat has: see showSecond
   let planPanel = null // the plan that waits for the person's yes: see showPlan
 
+  // A tab updates only its round. A stale snapshot of a different round cannot erase a start.
+  // Older workspaces keep their history in KEY. Individual records take precedence.
+  const prefix = KEY + '.record.'
+  function records(storage) {
+    function read() {
+      const list = JSON.parse(storage.getItem(KEY) || '[]')
+      const byID = new Map(list.map(r => [r.id, r]))
+      for (const key of Object.keys(storage)) {
+        if (!key.startsWith(prefix)) continue
+        const r = JSON.parse(storage.getItem(key))
+        if (r && (!byID.has(r.id) || (byID.get(r.id).rev || 0) <= (r.rev || 0))) byID.set(r.id, r)
+      }
+      return [...byID.values()].sort((a, b) => a.started - b.started)
+    }
+    // Revision keys prevent a delayed legacy update from replacing a later takeover.
+    function persist(r) {
+      const root = prefix + r.id
+      const rev = r.rev || 0
+      storage.setItem(root + ':' + rev, JSON.stringify(r))
+      for (const k of Object.keys(storage)) {
+        if (k.startsWith(root + ':') && Number(k.slice(root.length + 1)) < rev) storage.removeItem(k)
+      }
+    }
+    function write(r) {
+      persist(r)
+      reconcile()
+    }
+    function reconcile() {
+      // The original list routes reviews in older editors. Its write is best effort.
+      try {
+        const tracked = new Set(Object.keys(storage).filter(k => k.startsWith(prefix)).map(k => k.split(':')[0]))
+        const next = JSON.stringify(read().map(item => {
+          const root = prefix + item.id
+          const saved = storage.getItem(root + ':' + (item.rev || 0))
+          if (!tracked.has(root) && !reviewProto.open(item)) return item
+          if (!saved) persist(item)
+          return withoutDiff(item)
+        }))
+        if (storage.getItem(KEY) === next) return false
+        storage.setItem(KEY, next)
+        return true
+      } catch { return false }
+    }
+    function start(r, prepare) {
+      const list = read()
+      const other = openForRepository(list, r)
+      if (other) return other
+      for (const old of list.slice(0, 1 - MAX_WITH_DIFF)) {
+        if (old.diff && !reviewProto.open(old) && storage.getItem(prefix + old.id + ':' + (old.rev || 0))) persist(withoutDiff(old))
+      }
+      if (prepare) prepare()
+      write(r)
+      return null
+    }
+    return { read, write, start, reconcile }
+  }
   const load = function () {
+    if (SHARED) return records(localStorage).read()
     try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch (err) { return [] }
+  }
+  function transferRecord(list, round) {
+    if (SHARED) records(localStorage).write(round)
+    else localStorage.setItem(KEY, JSON.stringify(list))
   }
   const withoutDiff = function (round) { const copy = Object.assign({}, round); delete copy.diff; return copy }
   // The tab (Doug 2026-12-25). Each tab with GoCoder open has its own copy of the files, so a round belongs to the tab that
@@ -74,7 +135,6 @@ const rounds = (function () {
   const LOCK = 'gocoder-tab-'
   let me = Math.random().toString(36).slice(2, 12)
   if (SHARED) try { me = sessionStorage.getItem(TAB) || me; sessionStorage.setItem(TAB, me) } catch (err) {}
-  const own = new Map() // the rounds of this tab, as it last wrote them
   // hold takes the lock of a tab, and resolves to whether it got it within ms.
   function hold(id, ms) {
     return new Promise(function (resolve) {
@@ -120,8 +180,7 @@ const rounds = (function () {
       const round = list.find(r => r.id === wanted.id)
       round.tab = me
       round.rev = (round.rev || 0) + 1
-      localStorage.setItem(KEY, JSON.stringify(list))
-      own.set(round.id, round)
+      transferRecord(list, round)
       return ''
     })
   }
@@ -158,8 +217,7 @@ const rounds = (function () {
           const i = list.findIndex(r => r.id === wanted.id)
           list[i] = reviewProto.transfer(list[i], me)
           list[i].fileGeneration = {project, number}
-          localStorage.setItem(KEY, JSON.stringify(list))
-          own.set(wanted.id, list[i])
+          transferRecord(list, list[i])
         })
         location.reload()
       })
@@ -237,25 +295,10 @@ const rounds = (function () {
         if (next.state === 'working' && reviewProto.resumeProblem(fresh, mine, me, recoverySource())) return
         next.tab = me
         next.rev = (next.rev || 0) + 1
-        localStorage.setItem(KEY, JSON.stringify(fresh))
-        own.set(next.id, next)
+        transferRecord(fresh, next)
       })
     })
   })().catch(function () {})
-  // putBack writes the rounds of this tab again when another tab wrote the list from before them: two tabs that write
-  // at the same moment do not see each other. Each round has one writer, so the newest is that writer's.
-  function putBack() {
-    const list = load()
-    let changed = false
-    own.forEach(function (mine, id) {
-      const i = list.findIndex(function (r) { return r.id === id })
-      if (i !== -1 && (list[i].rev || 0) >= mine.rev) return
-      if (i !== -1) list[i] = mine
-      else list.splice(list.filter(function (r) { return r.started <= mine.started }).length, 0, mine)
-      changed = true
-    })
-    if (changed) save(list)
-  }
   const save = function (list) {
     const kept = list.map(function (round, i) { return i < list.length - MAX_WITH_DIFF && 'diff' in round ? withoutDiff(round) : round })
     try { localStorage.setItem(KEY, JSON.stringify(kept)) } catch (err) {
@@ -272,8 +315,11 @@ const rounds = (function () {
     const round = list.find(function (r) { return r.id === id })
     if (!round || !reviewProto.isOf(round, me)) return null // that of another tab is not for this one to change
     Object.assign(round, change, { rev: (round.rev || 0) + 1 })
-    own.set(id, round)
-    save(list)
+    if (SHARED) {
+      records(localStorage).write(round)
+      showDrawer()
+      showStrip()
+    } else save(list)
     return round
   }
   const seconds = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s' }
@@ -1049,7 +1095,7 @@ const rounds = (function () {
       const there = reviewProto.open(round) && !reviewProto.isOf(round, me) ? ', in another tab' : ''
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
-      if (there && round.state === 'working') resumeControl(card, round)
+      if (!active && there && round.state === 'working') resumeControl(card, round)
       const title = round.state === 'committed' && round.message ? round.message.split('\n')[0].trim() : ''
       const heading = element('div', title && title.length < round.goal.length ? title : round.goal, 'rdGoal')
       card.appendChild(heading)
@@ -1407,15 +1453,56 @@ const rounds = (function () {
     }
   }
 
+  function beginRound(goal, issue) {
+    const open = current()
+    if (open) return { ok: false, error: { kind: 'busy', message: 'A round is already open in this tab: ' + open.goal },
+      hint: 'Continue the existing round or finish it first. Use another tab for a different repository.' }
+    const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+    round.scope = projectBar.active() || 'gocoder'
+    try { round.checkout = checkoutIdentity(round.scope) } catch {}
+    if (issue) {
+      const source = checkoutIdentity(round.scope)
+      if (source.host !== 'github.com' || source.repo !== issue.repo) return fail('changed', 'Repository changed')
+      round.issue = issue
+    }
+    function prepare() {
+      heard()
+      if (contributionMode.consume()) {
+        round.contribution = true
+        document.querySelector('#contributeButton').textContent = 'Contribute'
+      }
+    }
+    if (SHARED) {
+      try {
+        const other = records(localStorage).start(round, prepare)
+        if (other) return fail('busy', 'This repository already has an active round. Open Rounds to resume or take it over: ' + other.goal)
+      } catch { return fail('storage', 'Unable to save the round. Check browser storage and try again.') }
+      showDrawer()
+    } else {
+      prepare()
+      save(load().concat([round]))
+    }
+    if (current()?.id !== round.id) return fail('storage', 'Unable to save the round. Check browser storage and try again.')
+    paused = false
+    pending = null
+    showStrip()
+    return { ok: true, error: null, id: round.id, rules: AGENT_RULES } // each time: an agent forgets them (Doug 2026-12-24)
+  }
+
   // rules: start
-  // A tab can inherit another round's unsaved changes. Never guess which edits to split.
-  function reviewConflict(round, paths) {
+  function openForRepository(list, round) {
+    return list.find(r => reviewProto.open(r) && sameRepository(r, round))
+  }
+  function sameRepository(a, b) {
     const repoOf = r => (r.repo || (roundProject(r) === 'gocoder' ? 'gocoderio/gocoder' :
       r.scope === roundProject(r) && r.checkout?.host === 'github.com' && r.checkout.repo) || '').toLowerCase()
-    const repo = repoOf(round)
+    const repo = repoOf(a)
+    return roundProject(a) === roundProject(b) || !!repo && repo === repoOf(b)
+  }
+  // A tab can inherit another round's unsaved changes. Never guess which edits to split.
+  function reviewConflict(round, paths) {
     for (const other of rounds.SHARED ? load() : []) {
-      if (other.id === round.id || !reviewProto.open(other)) continue
-      if (roundProject(other) !== roundProject(round) && (!repo || repoOf(other) !== repo)) continue
+      if (other.id === round.id || !reviewProto.open(other) || !sameRepository(round, other)) continue
       const file = paths.find(path => other.plan?.files?.includes(path) || other.files?.some(f => f.file === path))
       if (file) return file + ' is also in “' + other.goal + '”. Resolve that round or separate the plans, then sync and retry.'
     }
@@ -1832,8 +1919,8 @@ const rounds = (function () {
       showingOlder = false
       return showDrawer()
     }
-    if (event.key !== KEY) return
-    putBack()
+    if (event.key !== KEY && !event.key?.startsWith(prefix)) return
+    if (SHARED && event.key === KEY && event.newValue) records(localStorage).reconcile()
     fromElsewhere()
   })
   settled.then(function () { // it may have a round now that was left
@@ -2035,6 +2122,7 @@ const rounds = (function () {
     // answered keeps the result of an answer of the second chat, for when it asks again: { id, result }.
     answered: function (id, answer) { return update(id, { answer: answer }) },
     SHARED: SHARED,
+    openForRepository, records,
     lookAgain: lookAgain,
     redraw: showDrawer,
     projectMap: () => new Map(load().map(r => [r.id, r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'])),
@@ -2043,30 +2131,10 @@ const rounds = (function () {
         start: async function (goal, issue) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
           await settled
-          const open = current()
-          if (open) { // it may be that of another chat that uses this tab (Doug 2026-12-25)
-            return { ok: false, error: { kind: 'busy', message: 'gocoder.rounds.start: a round is open in this tab, so nothing was started: ' + open.goal },
-              hint: 'If it is yours, go on with it, or end it first with gocoder.rounds.end({ note }). If another chat works on it, leave it, and open GoCoder in a tab of your own: each tab has its own round.' }
-          }
-          heard()
-          const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
-          round.scope = projectBar.active() || 'gocoder'
-          try { round.checkout = checkoutIdentity(round.scope) } catch {}
-          if (issue) {
-            const source = checkoutIdentity(round.scope)
-            if (source.host !== 'github.com' || source.repo !== issue.repo) return fail('changed', 'Repository changed')
-            round.issue = issue
-          }
-          if (contributionMode.consume()) {
-            round.contribution = true
-            document.querySelector('#contributeButton').textContent = 'Contribute'
-          }
-          own.set(round.id, round)
-          save(load().concat([round]))
-          paused = false
-          pending = null
-          showStrip()
-          return { ok: true, error: null, id: round.id, rules: AGENT_RULES } // each time: an agent forgets them (Doug 2026-12-24)
+          if (!SHARED) return beginRound(goal, issue)
+          if (!navigator.locks) return fail('busy', 'Cannot check other tabs. Use a browser with Web Locks.')
+          // Check and create under the same lock as recovery.
+          return navigator.locks.request('gocoder-left', () => beginRound(goal, issue))
         },
         // rules: start
         // plan shows the person which files the round will change, and how, for their yes before any
