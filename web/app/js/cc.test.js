@@ -257,6 +257,97 @@ test('a project that uses long hears once that it is smaller here', async functi
   t.deepEqual(['long a;', 'long long a;\nlong double b;', 'x;\n\nunsigned long c;', '// long\n"long" /*\nlong */ belong', 'int64_t a;\nlong int b;'].map(ccode.parts.longIn), [1, 0, 3, 0, 2])
 })
 
+// One program with a mistake for each number that it gets.
+const MISTAKES = '#include <climits>\n#include <cstdio>\n#include <cstdlib>\n#include <optional>\n#include <vector>\n#include "less.h"\nstruct P { int x; };\nnamespace {\nclass Box {\npublic:\n  int at(const std::vector<int> &v, int i) const;\n};\nint Box::at(const std::vector<int> &v, int i) const\n{\n  return v[i];\n}\n}\n' +
+  '__attribute__((noinline)) int none(int a) { if (a > 50) return 1; }\nint main(int argc, char **argv) {\n  int c = std::atoi(argv[1]), n = argc + 2, a[4] = {1, 2, 3, 4};\n  std::printf("began");\n' +
+  '  if (c == 1) a[0] = INT_MAX + n;\n  if (c == 2) a[1] = a[n];\n  if (c == 3) { P *p = n > 50 ? (P *)a : nullptr; a[0] = p->x; }\n  if (c == 4) a[0] = 7 / (n - 4);\n  if (c == 5) a[0] = 1 << (n + 40);\n  if (c == 6) a[0] = none(n);\n' +
+  '  if (c == 7) { long long most = LLONG_MAX; a[0] = (most + n) > 0; }\n  if (c == 8) a[0] = Box().at({1, 2, 3}, 3);\n  if (c == 9) { std::optional<int> o; a[0] = *o + n; }\n  if (c == 10) a[0] = less(n);\n  if (c == 11) { __int128 wide = n; a[0] = (int)(wide / (n - 4)); }\n  if (c == 12) { long long wide = n; a[0] = (int)(wide % (n - 4)); }\n  if (c == 13) { __int128 wide = 1; wide <<= 126; a[0] = wide * n > 0; }\n  std::printf("%d\\n", a[0]);\n}\n'
+const LESS = '// less than INT_MIN\ninline int less(int n) {\n  return -2147483647 - n;\n}\n'
+
+test('with checks a program stops at its first mistake, and says what and where', async function (t) {
+  const project = await ccProject(t, { 'src/main.cpp': MISTAKES, 'src/less.h': LESS })
+  const want = [[1, 22, /^src\/main\.cpp:22: overflow: 2147483647 \+ 4 does not fit in 'int' \(in main\)$/], [2, 23, /: index 4 is outside of 'int\[4\]'/], [3, 24, /: a null pointer is used as '.*P'/], [4, 25, /: division by zero/],
+    [5, 26, /: wrong shift: 1 by 44 bits, of 'int'/], [6, 18, /: a function that gives a value ended without return/], [7, 28, /: overflow: 9223372036854775807 \+ 4 does not fit in 'long long'/],
+    [8, 13, /^src\/main\.cpp:13: vector\[\] index out of bounds \(in Box::at, called by main\)$/], [9, 19, /: optional operator\* called on a disengaged value/],
+    [11, 32, /: division by zero/], [12, 33, /: division by zero/], [13, 34, /: overflow: a value \* a value does not fit in '__int128'/]]
+  for (const [mistake, line, message] of want) {
+    const got = await ccRun(project, { args: String(mistake), checks: true })
+    t.deepEqual([mistake, got.ok, got.checks, got.error.kind, got.error.file, got.error.line, got.stdout], [mistake, false, true, 'trap', 'src/main.cpp', line, 'began'])
+    t.match(got.error.message, message)
+    t.ok(got.timing.steps.every(function (s) { return !s.name.includes('checks.c') }) && !got.sources.join().includes('checks.c'))
+  }
+  const header = await ccRun(project, { args: '10', checks: true })
+  t.deepEqual([header.error.file, header.error.line], ['src/less.h', 3])
+  const fine = await ccRun(project, { args: '0', checks: true })
+  t.deepEqual([fine.ok, fine.stdout], [true, 'began1\n'])
+})
+
+test('the body of a function is found, and not where it is called', function (t) {
+  const bodiesIn = ccode.parts.bodiesIn
+  t.deepEqual(bodiesIn('int f(int);\nvoid g() {\n  if (f(1)) {}\n  while (a && f((2))) { }\n}\nint f(int a) {\n}\n', 'f'), [6])
+  t.deepEqual(bodiesIn('__attribute__((noinline)) char *f(p, q)\nint *p;\nint q;\n{\n}\n', 'f'), [1])
+  t.deepEqual(bodiesIn('// f() {\nint Box::Lid::f(int (*g)(int),\n  int b) const noexcept\n{\n}\nint &f() { }', 'f'), [2, 6])
+  t.deepEqual(bodiesIn('int f(', 'f'), [])
+  // thousands of lines with no ; or { in them: each use looks only so far
+  const began = performance.now()
+  t.deepEqual(bodiesIn('X(f(1), 2)\n'.repeat(16000) + 'int f(int a) {}\n', 'f'), [16001])
+  t.ok(performance.now() - began < 2000)
+})
+
+test('a test has checks, and a run only when it is asked', async function (t) {
+  const project = await ccProject(t, { 'sum_test.c': '#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n  int big = 2147483647;\n  big += atoi("1");\n  printf("%d\\n", big);\n  return 0;\n}\n' })
+  const run = await ccRun(project, { target: 'sum_test.c' })
+  t.deepEqual([run.ok, run.checks, run.stdout], [true, false, '-2147483648\n'])
+  const got = await gocoder.cc.test({ project: project, wait: 120000 })
+  t.deepEqual([got.error.kind, got.error.line], ['trap', 5])
+  t.ok((await gocoder.cc.test({ project: project, wait: 120000, checks: false })).ok)
+  t.equal((await gocoder.testProject({ project: project, checks: true })).error.line, 5)
+  t.equal((await gocoder.cc.run({ project: project, checks: 'yes' })).error.kind, 'input')
+})
+
+test('a crash without checks names the function and its place, and offers the checks', async function (t) {
+  const project = await ccProject(t, { 'main.c': '__attribute__((noinline)) int deref(p)\nint *p;\n{\n  return *p;\n}\nint main(int argc, char **argv) {\n  return deref((int *)(argc * 2000000000L)) == 3 ? 4 : 5;\n}\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.error.kind, got.error.file, got.error.line], ['trap', 'main.c', 1])
+  t.match(got.error.message, /memory that is not its own.*\(in deref, called by main\)/)
+  t.match(got.hint, /checks: true/)
+  // the same in the page, with a link that does it
+  const root = PROJECTS + '/' + project
+  t.after(function () { document.querySelector('#output').textContent = '' })
+  await gocoder.projects.write(project, { 'main.c': 'int main(int argc, char **argv) {\n  int *p = argc > 5 ? &argc : 0;\n  int a[2] = {1, 2};\n  if (a[argc + 1]) __builtin_trap();\n  return *p;\n}\n' })
+  const first = await ccode.run(root, 'program')
+  t.deepEqual([first.checks, first.error.kind], [false, 'trap'])
+  const output = document.querySelector('#output')
+  const said = new Promise(function (resolve) {
+    const look = new MutationObserver(function () { if (/runtime error.*main\.c:4: index/s.test(output.textContent)) { look.disconnect(); resolve() } })
+    look.observe(output, { childList: true, subtree: true, characterData: true })
+  })
+  output.querySelector('.ccAgain').click()
+  await said
+  t.match(output.textContent, /main\.c:4: index 2 is outside of 'int\[2\]' \(in main\)/)
+  t.ok(!document.querySelector('#output .ccAgain'))
+})
+
+test('usual warnings are on, and do not hide the output', async function (t) {
+  const many = Array.from({ length: 30 }, function (_, i) { return '  int unused' + i + ';\n' }).join('')
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\nint main(int argc, char **argv) {\n  int x;\n  if (argc > 5) x = 1;\n' + many + '  puts("fine");\n  return x == 12345;\n}\n' })
+  const got = await ccRun(project)
+  t.deepEqual([got.ok, got.stdout], [true, 'fine\n'])
+  t.ok(got.diagnostics.some(function (d) { return d.severity === 'warning' && /used uninitialized/.test(d.message) }))
+  t.ok(got.diagnostics.some(function (d) { return /unused variable/.test(d.message) }) && !got.diagnostics.some(function (d) { return /unused parameter/.test(d.message) }))
+  t.after(function () { document.querySelector('#output').textContent = '' })
+  await ccode.run(PROJECTS + '/' + project, 'program')
+  t.match(document.querySelector('#output').textContent, /And \d+ more lines of warnings\.\s*fine/)
+})
+
+test('the functions of a crash are read from the stack of each browser', async function (t) {
+  const text = await fetch('js/ccrun.worker.js').then(function (r) { return r.text() })
+  const insideOf = new Function(text.slice(text.indexOf('function insideOf'), text.indexOf('\n}\n', text.indexOf('function insideOf')) + 2) + '; return insideOf')()
+  t.deepEqual(insideOf('RuntimeError: unreachable\n    at p.wasm.abort (wasm://wasm/p.wasm-1:wasm-function[67]:0x21d6)\n    at p.wasm.std::__2::vector<int, std::__2::allocator<int>>::operator[][abi:den220106](unsigned long) const (wasm://wasm/p.wasm-1:wasm-function[10]:0x394)\n    at p.wasm.(anonymous namespace)::Box::at(std::__2::vector<int> const&, int) const (wasm://wasm/p.wasm-1:wasm-function[9]:0x29b)\n    at p.wasm.int most<int>(int, int) (wasm://wasm/p.wasm-1:wasm-function[3]:0x1)\n    at p.wasm.main (wasm://wasm/p.wasm-1:wasm-function[12]:0x6de)\n    at self.onmessage (https://x/js/ccrun.worker.js:1:2)'), ['Box::at', 'most', 'main'])
+  t.deepEqual(insideOf('p.wasm.sum(int)@https://x/js/ccrun.worker.js line 9 > WebAssembly.instantiate:wasm-function[3]:0x1\n@https://x/a.js:1:2'), ['sum'])
+  t.deepEqual(insideOf('<?>.wasm-function[sum(int)]@[wasm code]\n<?>.wasm-function[12]@[wasm code]\nwasm-stub@[native code]'), ['sum'])
+})
+
 test('a command line is split as in a terminal', function (t) {
   t.deepEqual(ccode.parts.argsOf('a "b c" \'d "e\' f\\ g --x="y z" ""'), ['a', 'b c', 'd "e', 'f g', '--x=y z', ''])
 })

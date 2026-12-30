@@ -13,6 +13,26 @@ const decoder = new TextDecoder()
 
 class Ended extends Error {}
 
+// insideOf gives the functions of the program that a crash was in, innermost first, from the stack as the browser writes
+// it: sum, Book::cancel. Those of the C++ library and of what starts and ends a program are left out.
+function insideOf(stack) {
+  return stack.split('\n').map(function (line) {
+    const m = /^\s*at (.+) \(\S*wasm\S*\)$/.exec(line) || /^(.+?)@.*wasm/.exec(line)
+    if (!m) return ''
+    const full = m[1].replace(/^\S*wasm-function\[(.*)\]$/, '$1').replace(/^[\w-]+\.wasm\./, '').replaceAll('(anonymous namespace)::', '').replace(/\[abi:\w+\]/g, '')
+    // without what stands in < > and the parameters
+    let name = ''
+    let deep = 0
+    for (const c of full) {
+      if (c === '(' && deep === 0 && !name.endsWith('operator')) break
+      if (c === '<') deep++
+      if (deep === 0) name += c
+      if (c === '>' && deep > 0) deep--
+    }
+    return name.trim().split(' ').pop() // a template has its type before it
+  }).filter(function (name) { return name && !/^(std::|__|gocoder_|\d+$|wasm-function|(_start|abort|undefined)$)/.test(name) }).slice(0, 8)
+}
+
 // disk is the copy of the project. A path is as in the project, without a / at its start; '' is the project itself.
 function disk(files, most) {
   const nodes = new Map([['', { dir: true }]]) // path -> { dir } or { data, size }
@@ -517,11 +537,7 @@ self.onmessage = async function (event) {
     } else {
       ended.exitCode = null
       ended.trap = String(err && err.message || err)
-      // The functions that it was in, innermost first, as the browser names them. Those of libc are left in.
-      ended.inside = String(err && err.stack || '').split('\n').map(function (line) {
-        const m = /^\s*at ([\w$.:~<>]+)(?:\[[^\]]*\])? \(.*wasm/.exec(line) || /^([\w$.:~<>]+)@.*wasm/.exec(line)
-        return m ? m[1].replace(/^.*?\.(?=\w+$)/, '') : ''
-      }).filter(function (name) { return name && !/^(wasm-function|_start|__main_void|__original_main|undefined)$/.test(name) }).slice(0, 8)
+      ended.inside = insideOf(String(err && err.stack || ''))
     }
   }
   flush()

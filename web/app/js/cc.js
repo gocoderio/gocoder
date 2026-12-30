@@ -19,6 +19,103 @@ const CC_HEADERS = {
     '  } else if (cmd == F_SETFD || cmd == F_SETFL) {\n    result = fcntl(fd, cmd, va_arg(more, int));\n  } else {\n    result = fcntl(fd, cmd);\n  }\n  va_end(more);\n  return result;\n}\n#define fcntl gocoder_fcntl\n#endif\n',
 }
 
+// CC_CHECKS is what a program with checks calls when it does something wrong: see CHECKED. Clang puts the calls in, and has
+// no such functions for WebAssembly. Each says where and what, in the last line of stderr, and ends the program. What
+// Clang gives them is laid out as in compiler-rt/lib/ubsan/ubsan_handlers.h.
+const CC_CHECKS = String.raw`#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define EACH(name) __attribute__((noreturn, used)) void __ubsan_handle_##name
+struct at { const char *file; uint32_t line, column; };
+struct type { uint16_t kind, info; char name[]; };
+struct typed { struct at at; const struct type *type, *other; };
+static _Noreturn void gocoder_stop(const struct at *at, const char *what) {
+  fflush(stdout);
+  fprintf(stderr, "%s:%u:%u: runtime error: %s\n", at->file ? at->file : "?", at->line, at->column, what);
+  abort();
+}
+static const char *gocoder_value(char *to, const struct type *t, uintptr_t v) {
+  int bits = t->kind == 0 ? 1 << (t->info >> 1) : 0;
+  if (!bits || bits > 64) return "a value";
+  uint64_t n = bits > 32 ? *(uint64_t *)v : v;
+  if (t->info & 1) snprintf(to, 24, "%lld", bits > 32 ? (long long)n : (long long)((int64_t)(n << (64 - bits)) >> (64 - bits)));
+  else snprintf(to, 24, "%llu", (unsigned long long)n);
+  return to;
+}
+static _Noreturn void gocoder_overflow(const struct typed *d, uintptr_t a, const char *sign, uintptr_t b) {
+  char x[24], y[24], s[300];
+  snprintf(s, sizeof s, "overflow: %s %s %s does not fit in %s", gocoder_value(x, d->type, a), sign, gocoder_value(y, d->type, b), d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(add_overflow_abort)(struct typed *d, uintptr_t a, uintptr_t b) { gocoder_overflow(d, a, "+", b); }
+EACH(sub_overflow_abort)(struct typed *d, uintptr_t a, uintptr_t b) { gocoder_overflow(d, a, "-", b); }
+EACH(mul_overflow_abort)(struct typed *d, uintptr_t a, uintptr_t b) { gocoder_overflow(d, a, "*", b); }
+EACH(negate_overflow_abort)(struct typed *d, uintptr_t a) {
+  char x[24], s[300];
+  snprintf(s, sizeof s, "overflow: -(%s) does not fit in %s", gocoder_value(x, d->type, a), d->type->name);
+  gocoder_stop(&d->at, s);
+}
+static int gocoder_is_zero(const struct type *t, uintptr_t v) {
+  int bits = t->kind == 0 ? 1 << (t->info >> 1) : 0;
+  if (bits <= 32) return bits && !v;
+  for (int i = 0; i < bits / 8; i++) if (((const char *)v)[i]) return 0;
+  return 1;
+}
+EACH(divrem_overflow_abort)(struct typed *d, uintptr_t a, uintptr_t b) {
+  char x[24], y[24], s[300];
+  if (gocoder_is_zero(d->type, b)) gocoder_stop(&d->at, "division by zero");
+  snprintf(s, sizeof s, "overflow: %s / %s does not fit in %s", gocoder_value(x, d->type, a), gocoder_value(y, d->type, b), d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(shift_out_of_bounds_abort)(struct typed *d, uintptr_t a, uintptr_t b) {
+  char x[24], y[24], s[300];
+  snprintf(s, sizeof s, "wrong shift: %s by %s bits, of %s", gocoder_value(x, d->type, a), gocoder_value(y, d->other, b), d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(out_of_bounds_abort)(struct typed *d, uintptr_t i) {
+  char x[24], s[300];
+  snprintf(s, sizeof s, "index %s is outside of %s", gocoder_value(x, d->other, i), d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(type_mismatch_v1_abort)(struct { struct at at; const struct type *type; unsigned char align, kind; } *d, uintptr_t p) {
+  char s[300];
+  if (!p) snprintf(s, sizeof s, "a null pointer is used as %s", d->type->name);
+  else if (p & (((uintptr_t)1 << d->align) - 1)) snprintf(s, sizeof s, "a pointer to an address that %s cannot have, as it is not aligned", d->type->name);
+  else snprintf(s, sizeof s, "there is no room for %s at this address", d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(alignment_assumption_abort)(struct at *at, uintptr_t p, uintptr_t a, uintptr_t o) { gocoder_stop(at, "a pointer is not aligned as the code says"); }
+EACH(pointer_overflow_abort)(struct at *at, uintptr_t p, uintptr_t q) { gocoder_stop(at, p ? "a pointer moved past the end of memory" : "a null pointer was moved"); }
+EACH(builtin_unreachable)(struct at *at) { gocoder_stop(at, "it came to a place that the code says it never comes to"); }
+EACH(missing_return)(struct at *at) { gocoder_stop(at, "a function that gives a value ended without return"); }
+EACH(vla_bound_not_positive_abort)(struct typed *d, uintptr_t n) { gocoder_stop(&d->at, "an array with a size below 1"); }
+EACH(float_cast_overflow_abort)(struct typed *d, uintptr_t v) {
+  char s[300];
+  snprintf(s, sizeof s, "a value of %s does not fit in %s", d->type->name, d->other->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(load_invalid_value_abort)(struct typed *d, uintptr_t v) {
+  char s[300];
+  snprintf(s, sizeof s, "a value that %s cannot have: it may never have been set", d->type->name);
+  gocoder_stop(&d->at, s);
+}
+EACH(invalid_builtin_abort)(struct at *at) { gocoder_stop(at, "zero was given to a function that counts its bits"); }
+EACH(nonnull_arg_abort)(struct at *at) { gocoder_stop(at, "a null pointer was given to a function that takes none"); }
+EACH(nullability_arg_abort)(struct at *at) { gocoder_stop(at, "a null pointer was given to a function that takes none"); }
+EACH(nonnull_return_v1_abort)(struct at *d, struct at *at) { gocoder_stop(at, "a function that never gives null gave it"); }
+EACH(nullability_return_v1_abort)(struct at *d, struct at *at) { gocoder_stop(at, "a function that never gives null gave it"); }
+// The library of C++ calls this one, std::__libcpp_verbose_abort. Its own does not write what the program printed.
+_Noreturn void gocoder_library(const char *format, ...) __asm__("_ZNSt3__222__libcpp_verbose_abortEPKcz");
+_Noreturn void gocoder_library(const char *format, ...) {
+  va_list more;
+  fflush(stdout);
+  va_start(more, format);
+  vfprintf(stderr, format, more);
+  abort();
+}
+`
+
 const ccode = (function () {
   const SOURCE = /\.(c|cc|cpp|cxx)$/
   const CODE = /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/
@@ -28,7 +125,11 @@ const ccode = (function () {
   const HEADERS = '.gocoder/cc' // a project has no files of its own there
   // A K&R function, int f(a) int a; { }, is still C17: a warning for each would hide the others.
   const FLAGS = { c: ['-std=gnu17', '-Wno-deprecated-non-prototype'], cpp: ['-std=gnu++17', '-fno-exceptions'],
-    both: ['-O1', '-isystem', HEADERS, '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_MMAN'] }
+    both: ['-O1', '-Wall', '-Wextra', '-Wno-unused-parameter', '-isystem', HEADERS, '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_MMAN'] }
+  // With checks a program ends at the first overflow, wrong index, null pointer and so on, and C++ also at wrong use of
+  // its library. Left out are two: vptr needs what is not there, and function would stop old C without prototypes. They do
+  // not see memory of malloc and new. Without inlining each function is in the stack of a crash, for some 12% of the time.
+  const CHECKED = { both: ['-fno-inline', '-fsanitize=undefined', '-fno-sanitize=vptr,function', '-fno-sanitize-recover=all'], cpp: ['-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG'] }
   // The stack is 8 MB, as on a desktop, and stands first, so that a program that uses more stops instead of writing
   // over its own data. A program gets at most 512 MB.
   const LINK = ['-lwasi-emulated-signal', '-lwasi-emulated-process-clocks', '-lwasi-emulated-getpid', '-lwasi-emulated-mman',
@@ -55,6 +156,7 @@ const ccode = (function () {
   }
   const QUIET = /\/\/[^\n]*|\/\*[^]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g // comments, and what is in quotes
   const plain = function (text) { return text.replace(QUIET, ' ') }
+  const quiet = function (text) { return text.replace(QUIET, function (part) { return part.replace(/[^\n]/g, ' ') }) } // with every line where it was
   const MAIN = /(?:^|[\n;}])[ \t\w]{0,80}?\bmain\s*\([^)]*\)\s*(?:noexcept\s*)?(?:->\s*int\s*)?(?:\w[\w\s*,\[\]]{0,80};\s*){0,4}\{/ // also main(argc, argv) int argc; char **argv; {
   const isTest = function (name) { return /(^|\/)tests?\//i.test(name) || /(^|[_.-])tests?([_.-]|$)/i.test(name.split('/').pop().replace(/\.\w+$/, '')) }
 
@@ -100,7 +202,7 @@ const ccode = (function () {
 
   // longIn gives the line of the first long of a text, or 0. long long and long double are as large here as elsewhere.
   function longIn(text) {
-    const bare = text.replace(QUIET, function (part) { return part.replace(/[^\n]/g, ' ') })
+    const bare = quiet(text)
     const at = bare.search(/(?<!\blong\s+)\blong\b(?!\s+(long|double)\b)/)
     return at < 0 ? 0 : bare.slice(0, at).split('\n').length
   }
@@ -110,13 +212,53 @@ const ccode = (function () {
   function longNote(root, target) {
     if (longTold.has(root)) return null
     const project = look(root)
-    if (!project.code[target.name]) return null
-    const files = Array.from(new Set(target.sources.concat(Array.from(sourcesOf(target.name, project).reads)))).sort()
-    const file = files.find(function (name) { return project.code[name] && longIn(project.code[name].text) > 0 })
+    const file = filesOf(project, target).find(function (name) { return longIn(project.code[name].text) > 0 })
     if (!file) return null
     longTold.add(root)
     const line = longIn(project.code[file].text)
     return { file: file, line: line, message: 'long has 32 bits here, and 64 on a Mac or Linux, so numbers above 2147483647 go wrong only here. Use int64_t for those. The first long is in ' + file + ':' + line }
+  }
+
+  // filesOf gives the files of the project that a program is made of, with the headers.
+  function filesOf(project, target) {
+    if (!project.code[target.name]) return []
+    return Array.from(new Set(target.sources.concat(Array.from(sourcesOf(target.name, project).reads)))).filter(function (name) { return project.code[name] }).sort()
+  }
+  // placeOf finds where the first of some functions, such as Book::cancel, is written: { file, line }, or null. One that
+  // could be in two places is left out.
+  function placeOf(root, target, names) {
+    const project = look(root)
+    const files = filesOf(project, target)
+    for (const name of names) {
+      const last = name.split('::').pop()
+      if (!/^[A-Za-z_]\w*$/.test(last)) continue
+      const found = []
+      files.forEach(function (file) { bodiesIn(project.code[file].text, last).forEach(function (line) { found.push({ file: file, line: line }) }) })
+      if (found.length === 1) return found[0]
+    }
+    return null
+  }
+  // bodiesIn gives the lines of a text where the function name has its body. It looks only so far after each use of the
+  // name, as a file can have thousands of them.
+  const LONGEST_HEAD = 2000 // characters of the parameters, and of what stands between them and the {
+  function bodiesIn(text, name) {
+    const bare = quiet(text)
+    const lines = []
+    for (const at of bare.matchAll(new RegExp('\\b' + name + '[ \\t]*\\(', 'g'))) {
+      let end = at.index + at[0].length
+      const most = end + LONGEST_HEAD
+      for (let deep = 1; deep > 0 && end < most && end < bare.length; end++) {
+        if (bare[end] === '(') deep++
+        else if (bare[end] === ')') deep--
+        else if (/[;{}]/.test(bare[end])) break
+      }
+      if (bare[end - 1] !== ')') continue
+      if (!/^(?:[^;{}()]*|\s*\n(?:[^;{}()]*;)+\s*)\{/.test(bare.slice(end, end + LONGEST_HEAD))) continue // also old C, with its types before the {
+      const before = bare.slice(Math.max(bare.lastIndexOf('\n', at.index - 1) + 1, at.index - 200), at.index).replace(/(\w+::)+$/, '')
+      if (/([=(!|?,<+\-/.:]|&&|\b(if|while|for|switch|return|else|do))\s*$/.test(before)) continue // it is called there
+      lines.push(bare.slice(0, at.index).split('\n').length)
+    }
+    return lines
   }
 
   // foldersOf gives the folders in which the compiler looks for headers.
@@ -264,9 +406,9 @@ const ccode = (function () {
       { details: { targets: list.map(shown) } })
   }
 
-  // withHeaders adds CC_HEADERS, for the compiler only: the program does not see them.
+  // withHeaders adds CC_HEADERS and CC_CHECKS, for the compiler only: the program does not see them.
   function withHeaders(files) {
-    const all = Object.assign({}, files)
+    const all = Object.assign({}, files, { [HEADERS + '/checks.c']: CC_CHECKS })
     Object.keys(CC_HEADERS).forEach(function (name) { all[HEADERS + '/' + name] = CC_HEADERS[name] })
     return all
   }
@@ -404,7 +546,8 @@ const ccode = (function () {
       else run.stderr += text
       if (!run.over && on && on.print) on.print(text, fd)
     }
-    const result = { id: run.id, ok: false, running: false, target: target.name, sources: null, stdout: '', stderr: '', exitCode: null, error: null, diagnostics: [], files: [], timing: {} }
+    const checks = Boolean(options.checks) && !options.page
+    const result = { id: run.id, ok: false, running: false, target: target.name, checks: checks, sources: null, stdout: '', stderr: '', exitCode: null, error: null, diagnostics: [], files: [], timing: {} }
 
     const work = async function () {
       const files = snapshot(root) // before anything else: what is run is what was there at the click
@@ -427,8 +570,8 @@ const ccode = (function () {
         for (let round = 0; ; round++) {
         made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: options.page ? LINK.concat('-mexec-model=reactor') : LINK, units: target.sources.map(function (name) {
           const cpp = !name.endsWith('.c')
-          return { file: name, cpp: cpp, flags: FLAGS[cpp ? 'cpp' : 'c'].concat(FLAGS.both, folders) }
-        }) } }, [], progress)])
+          return { file: name, cpp: cpp, flags: FLAGS[cpp ? 'cpp' : 'c'].concat(FLAGS.both, checks ? CHECKED.both.concat(cpp ? CHECKED.cpp : []) : [], folders) }
+        }).concat(checks ? [{ file: HEADERS + '/checks.c', cpp: false, flags: ['-std=gnu17', '-O1'] }] : []) } }, [], progress)])
         if (run.over) return
         // What is missing may be in a source whose name says nothing, such as core/run.c for app.h.
         const more = made.failed && made.failed.kind === 'link' && round < 10 && !options.fixed ? definers(root, target, problems()) : []
@@ -447,7 +590,7 @@ const ccode = (function () {
       }
       if (run.over) return
       result.timing.build = Math.round(performance.now() - began)
-      result.timing.steps = made.steps || []
+      result.timing.steps = (made.steps || []).filter(function (step) { return !step.name.startsWith(HEADERS) })
       const log = (made.log || '').replace(/gocoder-(\d+)\.o/g, function (all, i) { return target.sources[Number(i)] || all })
       result.diagnostics = problemsOf(log)
       result.log = log
@@ -512,11 +655,19 @@ const ccode = (function () {
         result.error = { kind: 'limit', message: 'the program was stopped, as it printed more than ' + LIMITS.output + ' bytes' }
       } else if (ended.trap) {
         const deep = /call stack|too much recursion/i.test(ended.trap)
-        const inside = (ended.inside || []).filter(function (name) { return !/^_Z/.test(name) }).filter(function (name, i, list) { return name !== list[i - 1] }).slice(0, 4)
+        const inside = (ended.inside || []).filter(function (name, i, list) { return name !== list[i - 1] }).slice(0, 4)
+        // What a check said is the end of stderr. That of the library names its own file, so then, and without checks, the
+        // place is that of the innermost function of the project.
+        const wrong = checks && /(?:^|\n)([^\n]+?):(\d+):\d+: runtime error: ([^\n]*)\n$/.exec(run.stderr)
+        const library = checks && /libc\+\+ Hardening assertion [^\n]* failed: ([^\n]*)\n$/.exec(run.stderr)
+        const own = wrong && joinPath('', wrong[1])
+        const place = own && files[own] ? { file: own, line: Number(wrong[2]) } : placeOf(root, target, inside)
         const what = deep ? 'the stack is full: too many calls inside each other' : ended.trap === 'unreachable' ? 'it stopped itself, as abort, a failed assert or undefined behavior does'
           : /out of bounds/.test(ended.trap) ? 'it used memory that is not its own, such as through a wrong pointer or index' : ended.trap
-        result.error = { kind: 'trap', message: 'the program crashed: ' + what + (inside.length > 0 ? ' (in ' + inside.join(', called by ') + ')' : '') }
+        const said = wrong ? wrong[3] : library ? library[1] : ''
+        result.error = Object.assign({ kind: 'trap', message: (said && place ? place.file + ':' + place.line + ': ' : '') + (said || 'the program crashed: ' + what) + (inside.length > 0 ? ' (in ' + inside.join(', called by ') + ')' : '') }, place)
         if (/thread constructor failed/.test(run.stderr)) result.hint = 'Threads do not work in GoCoder yet.'
+        else if (!checks && !deep && !/Assertion failed/.test(run.stderr)) result.hint = 'With checks (checks: true) it stops at the first mistake, and says what is wrong and in which line.'
       } else if (ended.exitCode !== 0) {
         result.error = { kind: target.kind === 'test' ? 'test' : 'exit', message: (target.kind === 'test' ? 'the test failed: ' : '') + 'exit status ' + ended.exitCode }
       }
@@ -638,8 +789,8 @@ const ccode = (function () {
     if (first) first.focus()
   }
 
-  // runFolder is what Run and Test do.
-  async function runFolder(root, kind, name) {
+  // runFolder is what Run and Test do. checks is whether Run does it with checks: Test always does.
+  async function runFolder(root, kind, name, checks) {
     stop('a newer run took its place')
     runs++
     fileStore.saveEditor()
@@ -700,7 +851,7 @@ const ccode = (function () {
       draw()
       status.textContent = doing || (run && run.started ? ((performance.now() - run.started) / 1000).toFixed(1) + ' s' : '')
     }, 100)
-    run = start(root, picked, { args: argsOf(document.querySelector('#argString').value), stdin: document.querySelector('#stdinText').value, timeout: timeout }, {
+    run = start(root, picked, { args: argsOf(document.querySelector('#argString').value), stdin: document.querySelector('#stdinText').value, timeout: timeout, checks: checks === true || kind === 'test' }, {
       progress: function (text) { doing = text; if (line.current()) status.textContent = text },
       built: function (result) {
         if (!line.current()) return
@@ -726,13 +877,22 @@ const ccode = (function () {
       showLog(result.log, line, root, null)
       markLine(result.error, root)
     } else if (result.error) {
-      line((kind === 'test' && kindOf === 'test' ? '✗ ' : '') + result.error.message.replace(/^\w/, function (c) { return c.toUpperCase() }), kindOf === 'exit' || kindOf === 'stopped' ? '#8a6100' : '#b00020')
+      line((kind === 'test' && kindOf === 'test' ? '✗ ' : '') + result.error.message.replace(/^\w(?!\S*:\d)/, function (c) { return c.toUpperCase() }), kindOf === 'exit' || kindOf === 'stopped' ? '#8a6100' : '#b00020')
+      if (kindOf === 'trap') markLine(result.error, root)
     } else if (kind === 'test') {
       line('✓ ' + result.target + ' passed', '#0a7a2f')
     } else if (result.stdout === '' && result.stderr === '') {
       line('The program ended, and printed nothing.', '#666')
     }
-    if (result.hint && kindOf !== 'timeout') line(result.hint, '#666')
+    if (kindOf === 'trap' && !result.checks) {
+      line('')
+      const again = document.createElement('a')
+      again.href = '#'
+      again.className = 'ccAgain'
+      again.textContent = 'Run it with checks, to see what is wrong and in which line'
+      again.onclick = function (event) { event.preventDefault(); runFolder(root, kind, result.target, true) }
+      output.lastElementChild.appendChild(again)
+    } else if (result.hint && kindOf !== 'timeout') line(result.hint, '#666')
     if (result.files.length > 0) line('It wrote ' + result.files.map(function (f) { return f.path + ' (' + f.bytes + ' bytes)' }).join(', ') + ' in its own copy of the project. These are not saved.', '#666')
     if (kindOf === 'timeout' && result.exitCode === null && run.started) offerLongerRun(timeout, kind === 'test' ? 'test' : 'run')
     if (kindOf === 'compile' || kindOf === 'link') output.scrollTop = 0 // the first error matters most
@@ -746,7 +906,9 @@ const ccode = (function () {
 
   // showLog writes what the compiler said, each file:line a link, with its errors in red.
   function showLog(log, line, root, before) {
-    log.trimEnd().split('\n').slice(0, 300).forEach(function (text) {
+    const rows = log.trimEnd().split('\n')
+    const most = before ? 40 : 300 // before is the output of a program that runs: its warnings must not hide that
+    rows.slice(0, most).forEach(function (text) {
       if (/^\d+ (warning|error)s?( and \d+ errors?)? generated\.$/.test(text)) return
       line(text, /(^|: )(fatal )?error: /.test(text) ? '#b00020' : /: warning: /.test(text) ? '#8a6100' : '')
       const added = document.querySelector('#output').lastElementChild
@@ -763,6 +925,7 @@ const ccode = (function () {
       }
       if (before) before.before(added)
     })
+    if (before && rows.length > most) { line('And ' + (rows.length - most) + ' more lines of warnings.', '#666'); before.before(document.querySelector('#output').lastElementChild) }
   }
   function markLine(error, root) {
     const open = trimSlashes(document.getElementById('fileName').getAttribute('title') || '')
@@ -771,7 +934,7 @@ const ccode = (function () {
 
   // ---- For scripts ----
 
-  const KNOWN = ['project', 'target', 'sources', 'args', 'stdin', 'timeout', 'files', 'edits', 'output', 'wait', 'replace']
+  const KNOWN = ['project', 'target', 'sources', 'args', 'stdin', 'timeout', 'files', 'edits', 'output', 'wait', 'replace', 'checks']
   const cut = function (text, most) {
     if (text.length <= most) return text
     const head = Math.floor(most / 4)
@@ -805,6 +968,7 @@ const ccode = (function () {
       if (options.timeout !== undefined && !isNumber(options.timeout, 1, MAX_TIMEOUT)) throw new ApiError('input', call + ': timeout is a number of milliseconds, at most ' + MAX_TIMEOUT)
       if (options.wait !== undefined && !isNumber(options.wait, 0, MAX_TIMEOUT)) throw new ApiError('input', call + ': wait is a number of milliseconds')
       if (options.output !== undefined && options.output !== 'all' && !isNumber(options.output, 1, 1e9)) throw new ApiError('input', call + ': output is a number of characters, or "all"')
+      if (options.checks !== undefined && typeof options.checks !== 'boolean') throw new ApiError('input', call + ': checks is true or false')
       if (options.stdin !== undefined && typeof options.stdin !== 'string') throw new ApiError('input', call + ': stdin is a text')
       const changed = await changeProject(options)
       if (changed) return changed
@@ -813,7 +977,7 @@ const ccode = (function () {
       const picked = pick(root, kind, options)
       if (current && !options.replace) throw new ApiError('busy', 'another C or C++ program is at work', 'gocoder.cc.wait("' + current.id + '") waits for it. Pass replace: true to stop it.')
       stop('a newer run took its place')
-      const run = start(root, picked, { args: argsOf(options.args), stdin: options.stdin || '', timeout: options.timeout || DEFAULT_TIMEOUT, fixed: options.sources !== undefined })
+      const run = start(root, picked, { args: argsOf(options.args), stdin: options.stdin || '', timeout: options.timeout || DEFAULT_TIMEOUT, fixed: options.sources !== undefined, checks: options.checks === undefined ? kind === 'test' : options.checks })
       run.project = options.project
       buttonIs(true)
       run.promise.then(function () { if (!current && running === 0) buttonIs(false) })
@@ -835,6 +999,7 @@ const ccode = (function () {
     const c = targetsOf(root).filter(function (t) { return kind === 'program' || t.kind === 'test' })
     if (options.target !== undefined || options.sources !== undefined) return caller(kind)(rest)
     delete rest.output
+    delete rest.checks // they are for C and C++
     if (has(kind === 'test' ? /_test\.go$/ : /\.go$/) && Array.isArray(rest.args)) rest.args = rest.args.map(function (arg) { return /^[\w./=:@%+,-]+$/.test(arg) ? arg : '"' + String(arg).replace(/(["\\])/g, '\\$1') + '"' }).join(' ')
     if (has(kind === 'test' ? /_test\.go$/ : /\.go$/)) return gocoder[kind === 'test' ? 'test' : 'run'](options.output === undefined ? rest : Object.assign(rest, { output: options.output }))
     if (has(kind === 'test' ? /\.(test|spec)\.[cm]?[jt]sx?$/ : /^index\.html$/)) {
@@ -843,7 +1008,7 @@ const ccode = (function () {
       if (options.timeout !== undefined) web.timeout = options.timeout
       return kind === 'test' ? gocoder.web.test(web) : gocoder.web.show(web)
     }
-    if (c.length > 0) return caller(kind)(options.output === undefined ? rest : Object.assign(rest, { output: options.output }))
+    if (c.length > 0) return caller(kind)(Object.assign(rest, options.output === undefined ? {} : { output: options.output }, options.checks === undefined ? {} : { checks: options.checks }))
     throw new ApiError('missing', 'the project has nothing to ' + (kind === 'test' ? 'test' : 'run') + ' that GoCoder knows: Go, C, C++, or a web page')
   }
 
@@ -887,7 +1052,7 @@ const ccode = (function () {
   }
 
   return { api: api, any: anyProject, starter: starter, run: runFolder, forPage: forPage, stop: stop, busy: function () { return current !== null }, runs: function () { return runs }, folderFor: folderFor, testsIn: testsIn, mainOf: mainOf, end: endCompiler,
-    parts: { longIn: longIn, definedIn: definedIn, targetsOf: targetsOf, argsOf: argsOf, problemsOf: problemsOf, pick: pick, snapshot: snapshot, remember: remember, rootOf: rootOf, compiler: function () { return compiler } } } // for its tests
+    parts: { longIn: longIn, bodiesIn: bodiesIn, definedIn: definedIn, targetsOf: targetsOf, argsOf: argsOf, problemsOf: problemsOf, pick: pick, snapshot: snapshot, remember: remember, rootOf: rootOf, compiler: function () { return compiler } } } // for its tests
 })()
 
 const CC_EXAMPLES = {
