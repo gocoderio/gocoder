@@ -220,11 +220,11 @@ test('a plan waits for the person: Approve plan answers the agent, and Send back
   let tool
   registerGoCoderTools({ registerTool: function (entry) { if (entry.name === 'plan_round') tool = entry } })
   t.ok(tool, 'plan_round registered')
-  t.deepEqual(tool.inputSchema.required, ['files', 'changes'])
+  t.deepEqual(tool.inputSchema.required, ['goal', 'files', 'changes'])
   const plan = gocoder.rounds.plan
   let forwarded
   t.stub(gocoder.rounds, 'plan', function (input) { forwarded = input; return plan(input) })
-  const input = { files: ['a.js'], changes: 'Change a to b.', project: 'gocoder', wake: 'Check this test round' }
+  const input = { goal: 'A round of a test', files: ['a.js'], changes: 'Change a to b.', project: 'gocoder', wake: 'Check this test round' }
   const submitted = await tool.execute(input)
   t.deepEqual(forwarded, input)
   t.equal(submitted.state, 'plan')
@@ -696,6 +696,62 @@ test('after a commit, the page of the project is built and shown when it is not 
   t.equal((await asked).answer, 'approved')
   await t.until(function () { return built.length > 0 }, 2000, 'the page is built')
   t.deepEqual(built, [PROJECTS + '/' + name])
+})
+
+test('Only clean rounds pause and resume with the original goal', async t => {
+  withoutDeploymentCutoff(t)
+  const key = 'gocoder.rounds', before = localStorage.getItem(key)
+  const drawer = document.querySelector('#roundsDrawer')
+  if (drawer) drawer.hidden = true
+  t.after(() => {
+    if (before === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, before)
+    document.querySelector('#roundsDrawer').hidden = true
+  })
+  const goal = 'Work through backlog'
+  const r = { id:'task', started:1, state:'working', rev:1, goal, objective:goal, plan:{ state:'approved', files:['a'], changes:'Original work' } }
+  const save = rows => localStorage.setItem(key, JSON.stringify(rows))
+  save([r])
+  let dirty = true
+  t.stub(gocoder.self, 'diff', async () => ({ ok:true, files:dirty ? [{file:'a'}] : [], diff:'' }))
+  const plan = await gocoder.rounds.plan({ goal:'Other work', files:['a'], changes:'Change a' })
+  t.equal(plan.error.kind, 'objective')
+  t.click('#roundsButton')
+  const pause = document.querySelector('.rdPauseRound')
+  await pause.onclick()
+  t.equal(rounds.currentRound().goal, goal)
+  dirty = false
+  await pause.onclick()
+  const saved = JSON.parse(localStorage.getItem(key))[0]
+  t.equal(saved.state, 'paused')
+  t.equal(rounds.currentRound(), null)
+  const resume = document.querySelector('.rdResumeRound')
+  save([saved, {...r, id:'elsewhere', tab:'other'}])
+  await resume.onclick()
+  t.equal(JSON.parse(localStorage.getItem(key))[0].state, 'paused')
+  const other = { ...r, id:'later', started:2, state:'committed', commit:'other' }
+  const recover = () => window.dispatchEvent(new StorageEvent('storage', { key }))
+  save([saved, other])
+  recover()
+  t.equal(rounds.saved().commit, 'other')
+  await resume.onclick()
+  t.equal(rounds.currentRound().plan.state, 'draft')
+  t.equal(rounds.currentRound().plan.changes, 'Original work')
+  t.equal(rounds.currentRound().goal, goal)
+  t.equal(rounds.currentRound().state, 'working')
+  t.equal(rounds.saved(), null)
+  const resumed = rounds.currentRound()
+  resumed.plan = { ...resumed.plan, state:'waiting', at:Date.now() }
+  save([resumed, other])
+  recover()
+  t.equal(rounds.saved(), null)
+  t.equal((await gocoder.rounds.answer({ wait:1 })).answered, false)
+  save([{...resumed, state:'committed', commit:'own'}, other])
+  recover()
+  t.equal(rounds.saved().commit, 'own')
+  t.equal((await gocoder.rounds.answer({ wait:1 })).id, resumed.id)
+  save([])
+  recover()
 })
 
 test('Close round and Undo preserve history and ignore stale clicks without a popup', t => {

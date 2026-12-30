@@ -309,11 +309,17 @@ const rounds = (function () {
     showStrip()
   }
   const current = function () { return reviewProto.current(load(), me) }
-  const latest = function () { return reviewProto.latest(load(), me) }
+  // An older round can become current again. Keep its original start time for history.
+  function latest() {
+    const list = load()
+    return reviewProto.current(list, me) || reviewProto.latest(list.sort((a, b) =>
+      (a.resumedAt || a.started) - (b.resumedAt || b.started)), me)
+  }
   const update = function (id, change) {
     const list = load()
     const round = list.find(function (r) { return r.id === id })
     if (!round || !reviewProto.isOf(round, me)) return null // that of another tab is not for this one to change
+    if (round.state === 'paused' || 'goal' in change || 'objective' in change) return null
     Object.assign(round, change, { rev: (round.rev || 0) + 1 })
     if (SHARED) {
       records(localStorage).write(round)
@@ -880,7 +886,7 @@ const rounds = (function () {
     const list = load().filter(r => !selected || roundProject(r) === selected)
     const since = selected && selected !== 'gocoder' ? 0 : sinceTest()
     const counted = list.filter(r => r.state !== 'closed' &&
-      (!since || reviewProto.open(r) || (r.state === 'committed' && r.ended || r.started) > since))
+      (!since || reviewProto.open(r) || r.state === 'paused' || (r.state === 'committed' && r.ended || r.started) > since))
     return { list, since, counted }
   }
   let backlog
@@ -1031,6 +1037,36 @@ const rounds = (function () {
     box.ontoggle = () => { if (box.open && !rows.children.length) loadPage(1) }
     return box
   }
+  async function switchRound(round) {
+    const resume = round.state === 'paused'
+    const name = roundProject(round)
+    const change = async () => {
+      const diff = name === 'gocoder' ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(name, { max: 2000000 })
+      if (!diff.ok || diff.truncated || diff.files?.length !== 0 || diff.diff || fileStore.problem() || (SHARED && !fileStore.readyForRecovery()))
+        return 'Resolve pending file changes before switching rounds.'
+      const list = load(), saved = list.find(r => r.id === round.id)
+      if (!saved || saved.rev !== round.rev || saved.state !== round.state || saved.tab !== round.tab ||
+          answering || taking || paused || (finishing && !finishing.result) || saved.plan?.state === 'waiting' ||
+          (resume ? current() : saved.state !== 'working' || current()?.id !== saved.id) ||
+          openForRepository(list.filter(r => r.id !== saved.id), saved)) return 'Check the active round before switching.'
+      const source = checkoutIdentity(name)
+      if ((projectBar.active() || 'gocoder') !== name || (SHARED && !saved.checkout) ||
+          (saved.checkout && ['name','host','repo','ref'].some(k => source[k] !== saved.checkout[k])))
+        return 'Open the original project and branch first.'
+      saved.state = resume ? 'working' : 'paused'
+      saved.tab = me
+      saved.rev = (saved.rev || 0) + 1
+      if (resume) saved.resumedAt = Date.now()
+      if (resume && saved.plan) saved.plan.state = 'draft' // Keep the plan, renew approval after intervening work.
+      transferRecord(list, saved)
+      pending = null
+      showDrawer()
+      showStrip()
+      return ''
+    }
+    try { return SHARED ? await navigator.locks.request('gocoder-left', change) : await change() }
+    catch { return 'Could not verify the checkout or save the round. Check storage and retry.' }
+  }
   let lastClosed = null
   let showingOlder = false
   function showDrawer() {
@@ -1075,7 +1111,7 @@ const rounds = (function () {
     pick.value = only
 
     const active = reviewProto.current(list, me)
-    const priority = round => round === active ? 2 : reviewProto.open(round) ? 1 : 0
+    const priority = round => round === active ? 2 : reviewProto.open(round) || round.state === 'paused' ? 1 : 0
     const visible = list.filter(matches)
     visible.reverse().sort((a, b) => priority(b) - priority(a) || (b.ended || b.started) - (a.ended || a.started))
     const older = visible.filter(round => !recent.has(round))
@@ -1124,8 +1160,7 @@ const rounds = (function () {
       if (round.state === 'checkpoint') card.appendChild(element('div', round.pushError || 'Saved locally. Check GitHub and sync if the push was interrupted.', 'rdMeta'))
       card.appendChild(element('span', (round.state === 'review' ? 'waits for you' : round.state) + there, 'rdState'))
       if (!active && there && round.state === 'working') resumeControl(card, round)
-      const title = round.state === 'committed' && round.message ? round.message.split('\n')[0].trim() : ''
-      const heading = element('div', title && title.length < round.goal.length ? title : round.goal, 'rdGoal')
+      const heading = element('div', round.objective || round.goal, 'rdGoal')
       card.appendChild(heading)
       if (round.issue) {
         showIssueLabel(heading, round.issue)
@@ -1175,6 +1210,18 @@ const rounds = (function () {
       card.append(history)
       if (round.toDeploy) card.appendChild(Object.assign(element('div', round.toDeploy, 'rdMeta rdDeploy'), { title: round.allToDeploy || '' }))
       const actions = element('div')
+      if ((round === active && round.state === 'working' && round.plan?.state !== 'waiting') ||
+          (round.state === 'paused' && !current() && !openForRepository(list, round))) {
+        const resume = round.state === 'paused'
+        const button = element('button', resume ? 'Resume' : 'Pause', resume ? 'rdResumeRound' : 'rdPauseRound')
+        button.onclick = async () => {
+          button.disabled = true
+          const problem = await switchRound(round)
+          if (problem) tell('needed', 'Round unchanged', problem)
+          button.disabled = false
+        }
+        actions.append(button)
+      }
       if (round.state === 'needs-review' || round.state === 'closed') actions.append(closeButton(round))
       if (round.diff) {
         const show = element('button', 'Show the changes')
@@ -1488,6 +1535,7 @@ const rounds = (function () {
     if (open) return { ok: false, error: { kind: 'busy', message: 'A round is already open in this tab: ' + open.goal },
       hint: 'Continue the existing round or finish it first. Use another tab for a different repository.' }
     const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+    round.objective = round.goal
     round.scope = projectBar.active() || 'gocoder'
     try { round.checkout = checkoutIdentity(round.scope) } catch {}
     if (issue) {
@@ -1531,6 +1579,7 @@ const rounds = (function () {
   }
   // A tab can inherit another round's unsaved changes. Never guess which edits to split.
   function reviewConflict(round, paths) {
+    if (round.objective && round.goal !== round.objective) return 'The original round goal has changed. Start a separate round.'
     for (const other of rounds.SHARED ? load() : []) {
       if (other.id === round.id || !reviewProto.open(other) || !sameRepository(round, other)) continue
       const file = paths.find(path => other.plan?.files?.includes(path) || other.files?.some(f => f.file === path))
@@ -1699,7 +1748,7 @@ const rounds = (function () {
     showStrip()
     if (!review && waiting.length === 0) alone(round.id)
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true, id: round.id }, result)) })
-    pending = result
+    pending = { ...result, id: round.id }
     if (result.checkpoint) {
       tell('info', 'Saved locally · pushing to test', round.goal)
     } else if (review) {
@@ -2180,6 +2229,8 @@ const rounds = (function () {
           options = options || {}
           const round = current()
           if (!round || round.state !== 'working') return { ok: false, error: { kind: 'missing', message: 'there is no round at work', hint: 'gocoder.rounds.start(goal) starts one.' } }
+          if ((round.objective && round.objective !== round.goal) || ('goal' in options && options.goal !== round.goal))
+            return fail('objective', 'Keep the original goal: ' + round.goal + '. Pause this round before starting unrelated work.')
           const files = Array.isArray(options.files) ? options.files.filter(function (f) { return typeof f === 'string' && f.trim() !== '' }).map(function (f) { return f.trim() }) : []
           const changes = typeof options.changes === 'string' ? options.changes.trim() : ''
           if (files.length === 0 || files.length > 200 || !changes) {
@@ -2336,7 +2387,7 @@ const rounds = (function () {
           if (late) update(last.id, { late: Math.max(last.late || 0, late) })
           const give = function (got) { return Promise.resolve(Object.assign({ ok: true, error: null, answered: true }, got, told ? { hint: told } : {})) }
           heard()
-          if (pending) return give(pending)
+          if (pending && pending.id === last?.id && !waits(last)) return give(pending)
           const round = current()
           const before = waits(round) ? null : saved()
           if (before) return give(before)

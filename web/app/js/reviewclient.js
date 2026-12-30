@@ -153,11 +153,11 @@ function reviewClient(code, name, onReady) {
     next: function (minutes) { return ask('next', { minutes: minutes }) },
     // say posts words for the person in GoCoder. With { needsMe: true } they also get a notice.
     say: function (text, options) { return ask('say', { text: text, needed: !!(options && options.needsMe), about: round ? round.id : '' }) },
-    signOff: function (id, shownAt, note) {
+    signOff: function (id, shownAt, note, confirmedGoal) {
       if (!round || round.id !== id || round.shownAt !== shownAt) return { ok: false, error: { kind: 'changed', message: 'Read the current submission first.' } }
-      return ask('answer', { answer: 'sign_off', note, version })
+      return ask('answer', { answer: 'sign_off', note, version, confirmedGoal })
     },
-    approve: function (note) { return ask('answer', { answer: 'approve', note: note, version: version }) },
+    approve: function (note, confirmedGoal) { return ask('answer', { answer: 'approve', confirmedGoal, note: note, version: version }) },
     async sendBack(note) {
       const result = await ask('answer', { answer: 'send_back', note, version })
       if (result.ok && !result.running && window.review === client) listenForCorrections()
@@ -220,11 +220,12 @@ function reviewerTools(client) {
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
   add('test', 'Reuse sufficient passing checks from review_wait. Request missing checks here. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
   add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', feedback, ['note'], (r, i) => r.sendBack(message(i)))
-  add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { round: str, shownAt: num, ...feedback }, ['round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, message(i)))
-  add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { ...feedback, round: str }, ['note','round'], async (r, i) => {
+  const confirmedGoal = { ...str, description: 'Only if the changes fulfill the original goal, repeat round.goal exactly. Send unrelated work back even if the plan was approved.' }
+  add('sign_off', 'Record a recommendation only when requiresHumanCommit is true. Requires the complete diff and passing checks. Cannot commit. Use round.id and round.shownAt.', { confirmedGoal, round: str, shownAt: num, ...feedback }, ['confirmedGoal', 'round', 'shownAt', 'note'], (r, i) => r.signOff(i.round, i.shownAt, message(i), i.confirmedGoal))
+  add('approve', 'Use review_sign_off for human decisions. For eligible rounds approve and COMMIT the reviewed changes to the displayed branch after reading the complete diff and checking tests. Provide a reason.', { confirmedGoal, ...feedback, round: str }, ['confirmedGoal', 'note','round'], async (r, i) => {
     const s = await r.status()
     if (!s.ok || !s.ready || !s.round || s.round.id !== i.round) return { ok: false, error: { kind: 'changed', message: 'Check review_status and read the current changes again.' } }
-    return r.approve(message(i))
+    return r.approve(message(i), i.confirmedGoal)
   })
   return tools
 }

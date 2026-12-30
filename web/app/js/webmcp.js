@@ -318,11 +318,12 @@ function registerGoCoderTools(context) {
       description: 'After start_round, submit the files and proposed changes. Omit project for GoCoder. Wait for plan_approved with round_answer before editing. This tool cannot approve a plan.',
       inputSchema: { type: 'object', properties: {
         project: project,
+        goal: text('Repeat the original round goal exactly. For unrelated work, pause this round and start another.'),
         files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Paths to change, relative to the repository root.' },
         changes: text('What will change in these files and why.'),
           wake: text('Optional. Defaults to none. Existing wake names are accepted.'),
-      }, required: ['files', 'changes'] },
-      execute: function ({ files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ files, changes, project, wake }) },
+      }, required: ['goal', 'files', 'changes'] },
+      execute: function ({ goal, files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ goal, files, changes, project, wake }) },
     },
     {
       name: 'test_round', title: 'Run the approved round’s tests',
