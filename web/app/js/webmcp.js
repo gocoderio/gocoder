@@ -572,4 +572,10 @@ function registerGoCoderTools(context) {
   })
 }
 
-if (document.modelContext) accountReady.then(() => registerGoCoderTools(document.modelContext))
+// A hidden test preview shares the editor tab's WebMCP tool budget.
+function editorToolContext(win) {
+  return win === win.top ? win.document.modelContext : undefined
+}
+
+const editorContext = editorToolContext(window)
+if (editorContext) accountReady.then(() => registerGoCoderTools(editorContext))

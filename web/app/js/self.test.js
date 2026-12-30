@@ -11,6 +11,17 @@ test('Build GoCoder in GoCoder produces a working preview', async t => {
 })
 
 
+test('only the top-level editor advertises WebMCP tools', t => {
+  const context = {}
+  const editor = { document: { modelContext: context } }
+  editor.top = editor
+  t.ok(editorToolContext(editor) === context)
+  t.ok(!editorToolContext({ top: editor, document: editor.document }))
+  t.ok(editorContext === (window === window.top ? document.modelContext : undefined))
+  editor.document = {}
+  t.ok(!editorToolContext(editor))
+})
+
 test('the commit Worker parses as a module without executing it', async function (t) {
   const module = "import page from './page.html'; export default {page}"
   t.equal((await scriptErrors({'commit/worker.js':module,'commit/relay.js':'export class Relay {}'})).length, 0)
