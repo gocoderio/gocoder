@@ -1,7 +1,7 @@
 // commit.gocoder.io: the page through which GoCoder reads from and commits to GitHub (page.html), and
 // the one thing that page cannot do itself: swap the code of a GitHub sign-in, or a refresh token, for
 // tokens, which needs the GitHub App's client secret. It also asks Cloudflare whether the check "are you a
-// person?" of a deploy was passed (check). Only a pending passkey challenge is stored. No logs of tokens,
+// person?" of a deploy was passed (check). Deployment storage holds a public key and a short-lived challenge per account. No logs of tokens,
 // codes, no addresses. See README.md.
 
 import page from './page.html'
@@ -11,7 +11,7 @@ export { Relay } from './relay.js' // the way to a reviewer in another app: apar
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
-    if (request.method === 'POST' && ['/api/deploy/challenge','/api/deploy'].includes(url.pathname)) return deployRequest(request, env, url)
+    if (request.method === 'POST' && ['/api/deploy/key','/api/deploy/challenge','/api/deploy'].includes(url.pathname)) return deployRequest(request, env, url)
 
     if (request.method === 'POST' && (url.pathname === '/api/token' || url.pathname === '/api/refresh')) {
       return swap(request, env, url)
@@ -173,11 +173,12 @@ async function deployRequest(request, env, url) {
   const deny = (error = 'Could not verify deployment. Please try again.') => answer({error},403)
   if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin || !request.headers.get('Authorization')?.startsWith('Bearer ')) return deny()
   try {
-    const {repo, from, to, sha, previous, force, proof} = await request.json()
-    if (![repo,to,sha,previous ?? ''].every(v => typeof v === 'string') || !/^[\w.-]+\/[\w.-]+$/.test(repo) || repo.split('/').some(p => /^\.+$/.test(p)) ||
+    const body = await request.json()
+    const {repo, from, to, sha, previous, force, proof} = body
+    if (url.pathname !== '/api/deploy/key' && (![repo,to,sha,previous ?? ''].every(v => typeof v === 'string') || !/^[\w.-]+\/[\w.-]+$/.test(repo) || repo.split('/').some(p => /^\.+$/.test(p)) ||
         typeof from !== 'string' || !/^[\w][\w./#+-]*$/.test(from) || from.split('/').some(p => !p || p.startsWith('.')) ||
         !/^deploy\/[A-Za-z0-9][\w-]{0,60}$/.test(to) || !/^[0-9a-f]{40}$/.test(sha) ||
-        (previous !== null && !/^[0-9a-f]{40}$/.test(previous)) || typeof force !== 'boolean') return deny()
+        (previous !== null && !/^[0-9a-f]{40}$/.test(previous)) || typeof force !== 'boolean')) return deny()
     const finish = url.pathname === '/api/deploy'
     if (finish && !proof) return deny()
     const at = '/repos/' + repo
@@ -189,13 +190,39 @@ async function deployRequest(request, env, url) {
       return result.json()
     }
     const user = await github('/user')
-    const config = JSON.parse(env.DEPLOY_KEYS || '{}')[repo.toLowerCase()]
-    const key = config?.users?.[user.id]
-    if (!env.DEPLOY_APP_CLIENT_ID || env.DEPLOY_APP_CLIENT_ID === env.GITHUB_CLIENT_ID || !env.DEPLOY_APP_PRIVATE_KEY) return deny('Ask the administrator to configure a separate deployment App.')
-    if (!key?.id || !key.spki || config.sources?.[to] !== from) return deny('Ask the administrator to enable this deployment and register your passkey.')
-    const binding = JSON.stringify([user.id, repo, from, to, sha, previous, force, key.id, key.spki])
+    if (!Number.isSafeInteger(user.id) || user.id <= 0) return deny()
     const store = env.RELAY.get(env.RELAY.idFromName('deploy:' + user.id))
     const once = async data => (await store.fetch('https://internal/deploy', {method:'POST',body:JSON.stringify(data)})).json()
+    const policies = JSON.parse(env.DEPLOY_KEYS || '{}')
+    let key = await once({readKey:true})
+    for (const policy of Object.values(policies)) {
+      const prior = policy.users?.[user.id]
+      if (prior === undefined) continue
+      if (!prior?.id || !prior.spki || (key && (key.id !== prior.id || key.spki !== prior.spki)))
+        return deny('Conflicting passkeys. Contact support for verified recovery.')
+      key = prior
+    }
+    if (url.pathname === '/api/deploy/key') {
+      if (key && body.key) return deny('Another passkey is already registered. Reload to see the current status.')
+      if (key || body.status) return answer({registered:!!key},200)
+      if (!body.key) {
+        const challenge = encode64(crypto.getRandomValues(new Uint8Array(32)))
+        await once({binding:'enroll',challenge,until:Date.now()+180000})
+        return answer({challenge,user:{id:user.id,login:user.login}},200)
+      }
+      const {id,spki} = body.key
+      const pending = await once({take:true})
+      if (pending?.binding !== 'enroll' || pending.until <= Date.now() || body.user !== user.id ||
+          typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,1364}$/.test(id) || typeof spki !== 'string' || spki.length > 256 ||
+          !await verifiedPasskey({id,spki}, proof, pending.challenge)) return deny()
+      if (!await once({saveKey:{id,spki}})) return deny('A passkey already exists for this account.')
+      return answer({registered:true},200)
+    }
+    const config = policies[repo.toLowerCase()]
+    if (!env.DEPLOY_APP_CLIENT_ID || env.DEPLOY_APP_CLIENT_ID === env.GITHUB_CLIENT_ID || !env.DEPLOY_APP_PRIVATE_KEY) return deny('Ask the administrator to configure a separate deployment App.')
+    if (config?.sources?.[to] !== from) return deny('This deployment target is not enabled.')
+    if (!key) return answer({setup:true,error:'Set up your deployment passkey first.'},403)
+    const binding = JSON.stringify([user.id, repo, from, to, sha, previous, force, key.id, key.spki])
     let saved
     if (finish) {
       saved = await once({take:true})

@@ -74,14 +74,17 @@ The standalone page shows the repository, destination and full source SHA. A pas
 
 1. Create a separate GitHub App for deployments. Disable webhooks, grant only repository Contents read and write (plus automatic Metadata read), and install on selected repositories only. Keep the sign-in App separate.
 2. In the commit Worker's Settings → Variables and Secrets, set DEPLOY_APP_CLIENT_ID to the deployment App's Client ID. Generate a private key for that App and store the entire downloaded RSA PEM as the secret DEPLOY_APP_PRIVATE_KEY. Keep it out of source, chat and logs. The Worker finds the installation and requests a temporary token for just the verified repository after each passkey check.
-3. On the standalone deployment page, choose Set up or replace a deployment passkey. Verify the person's numeric GitHub ID and displayed public record through an independent channel before adding or replacing a key. Keep an independent administrator recovery path.
-4. Set the Worker secret DEPLOY_KEYS using numeric GitHub IDs, lower-case repository names and approved branch mappings. Remove the old writer field and revoke the old token once migrated. Missing App configuration blocks deployment.
+3. Configure DEPLOY_KEYS once per repository in the Worker. Keep the numeric repository ID and allowed branch mappings. New accounts need no user list. Keep existing users entries in place. Their approved keys remain authoritative across enabled repositories. Conflicting keys block setup and deployment until the operator verifies identity and reconciles the records. Include legacy entries when resetting a lost key.
 
-    {"owner/repo":{"repoId":123,"sources":{"deploy/test":"test","deploy/production":"main"},"users":{"456":{"id":"<credential ID>","spki":"<P-256 public key>"}}}}
+    {"owner/repo":{"repoId":123,"sources":{"deploy/test":"test","deploy/production":"main"}}}
+
+4. In GoCoder open Deploy and choose Set up deployment passkey. Sign in with GitHub, create the passkey and confirm it on your device. This works even with no changes waiting. The same passkey works across enabled repositories where GitHub grants you push permission. For each deployment, review the destination and commit, then confirm with your device. Canceling never deploys.
+
+   Recovery: use your synced passkey on another device if possible. There is no replacement through a signed-in session. For a lost key, secure the GitHub account and revoke old sessions first. After independent identity verification, a service operator can clear the passkey and pending challenge together in the deploy:<numeric GitHub ID> Durable Object. Enroll again before deploying.
 
 5. Restrict creation, updates, force pushes and deletion of deploy/* in GitHub. Allow only the dedicated deployment App to bypass the ruleset. Protect workflow changes and reruns separately. Verify ordinary users cannot push deployment refs and confirm a test deployment with a passkey before enabling production.
 
-The existing Durable Object binding uses a separate deploy: namespace inaccessible through public relay URLs. It holds at most one pending challenge per user and no GitHub credentials. Only the standalone commit.gocoder.io page requests WebAuthn. After cancellation or branch movement, review again for a fresh prompt.
+The existing Durable Object binding uses a separate deploy: namespace inaccessible through public relay URLs. It holds one public credential and at most one pending challenge per user, with no GitHub credentials. Only the standalone commit.gocoder.io page requests WebAuthn. After cancellation or branch movement, review again for a fresh prompt.
 
 
 With a Cloudflare Turnstile widget the page also asks Cloudflare whether the visitor is a person, before the

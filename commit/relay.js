@@ -28,6 +28,12 @@ export class Relay {
   async deployment(request) {
     const entry = await request.json()
     const result = await this.ctx.storage.transaction(async tx => {
+      if (entry.readKey) return (await tx.get('passkey')) || null
+      if (entry.saveKey) {
+        if (await tx.get('passkey')) return false
+        await tx.put('passkey', entry.saveKey)
+        return true
+      }
       if (!entry.take) { await tx.put('pending', entry); return true }
       const pending = await tx.get('pending')
       await tx.delete('pending')

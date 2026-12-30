@@ -420,6 +420,7 @@ async function deployPage(o = {}) {
   const wrote = []
   const fetch = async (url, options = {}) => {
     if (url === '/api/check') return o.check(JSON.parse(options.body))
+    if (url === '/api/deploy/key') return answer(200,{registered:!o.needsKey})
     if (url === '/api/deploy/challenge') return answer(200,{id:'AQ',challenge:'Ag'})
     if (url === '/api/deploy') {
       const body = JSON.parse(options.body)
@@ -445,6 +446,13 @@ async function deployPage(o = {}) {
   await settle()
   return { t, wrote, says: () => t.elements.state.textContent, shows: () => t.elements.deploy?.hidden === false }
 }
+
+test('passkey setup works without a pending deployment and never writes a ref', async () => {
+  const p = await deployPage({address:'/deploy?setup',needsKey:true})
+  assert.equal(p.t.elements.keySetup.hidden,false)
+  assert.equal(p.shows(),false)
+  assert.deepEqual(p.wrote,[])
+})
 
 test('canceling passkey verification never writes a ref', async () => {
   const p = await deployPage({cancel:true})

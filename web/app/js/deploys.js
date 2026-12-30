@@ -322,6 +322,7 @@ const deploys = (function () {
     const contribution = make('div', '', panel, { className: 'dpRepo' })
     contribution.appendChild(document.querySelector('#contributeButton'))
     contribution.append(' to GoCoder on GitHub')
+    make('a', 'Set up deployment passkey', panel, { href: GITHUB_PAGE + '/deploy?setup', target: '_blank', rel: 'noopener noreferrer' })
     const opened = panel
     const groups = await groupsNow().catch(() => [])
     if (panel !== opened) return

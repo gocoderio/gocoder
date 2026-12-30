@@ -13,11 +13,14 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   const pair = await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify'])
   const key = {id:'AQ',spki:pack(await crypto.subtle.exportKey('spki',pair.publicKey))}
   const details = {repo:'o/r',from:'test',to:'deploy/test',sha:'a'.repeat(40),previous:'b'.repeat(40),force:false}
-  const config = {repoId:7,users:{1:key,2:key},sources:{'deploy/test':'test','deploy/production':'test'}}
-  const records = new Map(), writes = []
-  const object = Object.create(service.Relay.prototype)
-  object.ctx = {storage:{transaction:async fn => fn({put:(k,v)=>records.set(k,v),get:k=>records.get(k),delete:k=>records.delete(k)})}}
-  const env = {DEPLOY_KEYS:JSON.stringify({'o/r':config}),RELAY:{idFromName:s=>s,get:()=>({fetch:(u,o)=>object.fetch(new Request(u,o))})}}
+  const config = {repoId:7,sources:{'deploy/test':'test','deploy/production':'test'}}
+  const records = new Map(), writes = [], accounts = new Map([['deploy:1',records]])
+  const env = {DEPLOY_KEYS:JSON.stringify({'o/r':config,'o/second':{...config,repoId:8}}),RELAY:{idFromName:s=>s,get:name=>{
+    if (!accounts.has(name)) accounts.set(name,new Map())
+    const data=accounts.get(name), object=Object.create(service.Relay.prototype)
+    object.ctx={storage:{transaction:async fn => fn({put:(k,v)=>data.set(k,v),get:k=>data.get(k),delete:k=>data.delete(k)})}}
+    return {fetch:(u,o)=>object.fetch(new Request(u,o))}
+  }}}
   const alg = 'RSASSA-PKCS1-v1_5'
   const app = await crypto.subtle.generateKey({name:alg,modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
   // Strip the 26-byte PKCS#8 envelope for this 2048-bit test key to model GitHub's download.
@@ -56,6 +59,7 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
     }
     if (path === '/user') return Response.json({id:user})
     if (path === '/repos/o/r') return Response.json({id:7,node_id:'repo7',full_name:'o/r',permissions:{push}})
+    if (path === '/repos/o/second') return Response.json({id:8,node_id:'repo8',full_name:'o/second',permissions:{push}})
     return Response.json({object:{sha:path.endsWith('/heads/test') ? source : target}})
   })
   // A browser strips Origin from constructed Requests. Model the incoming Worker request.
@@ -69,6 +73,41 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
       t.equal(publicKey.userVerification,'required')
       throw new DOMException('Canceled','NotAllowedError')
     }}},(path,init)=>{ calls.push(path); return send(path.slice('/api/deploy'.length),JSON.parse(init.body)) })
+  const setup = async body => (await send('/key',body)).json()
+  t.equal((await send('/challenge',details)).status,403)
+  const policy = env.DEPLOY_KEYS
+  const legacy = {...config,users:{1:key}}
+  const different = {...config,users:{1:{...key,id:'Ag'}}}
+  env.DEPLOY_KEYS=JSON.stringify({'o/r':legacy})
+  t.ok((await setup({})).registered)
+  t.equal((await send('/key',{key,user})).status,403)
+  t.equal((await send('/challenge',details)).status,200)
+  env.DEPLOY_KEYS=JSON.stringify({'o/r':legacy,'o/second':different})
+  t.equal((await send('/key',{})).status,403)
+  t.equal((await send('/challenge',details)).status,403)
+  env.DEPLOY_KEYS=policy
+  const first = await setup({})
+  t.equal(first.user.id,1)
+  t.equal((await send('/key',await signed(first.challenge,1,{}, {key,user}))).status,403)
+  t.equal((await setup({status:true})).registered,false)
+  const earlier = await setup({})
+  const losing = await signed(earlier.challenge,5,{}, {key:{...key,id:'Ag'},user})
+  losing.proof.id = 'Ag'
+  const next = await setup({})
+  const registration = await signed(next.challenge,5,{}, {key,user})
+  user=2
+  t.equal((await send('/key',registration)).status,403)
+  user=1
+  t.ok((await setup(registration)).registered)
+  t.deepEqual(records.get('passkey'),key)
+  t.equal((await send('/key',losing)).status,403)
+  env.DEPLOY_KEYS=JSON.stringify({'o/r':different})
+  t.equal((await send('/key',{})).status,403)
+  env.DEPLOY_KEYS=policy
+  t.deepEqual(records.get('passkey'),key)
+  t.equal((await send('/challenge',{...details,repo:'o/second'})).status,200)
+  t.equal((await send('/challenge',{...details,from:'unapproved'})).status,403)
+  t.equal(writes.length,0)
   let canceled
   try { await confirm(details) } catch (e) { canceled=e.name }
   t.equal(canceled,'NotAllowedError')
@@ -76,7 +115,9 @@ test('deploy requires a fresh verified passkey for the exact GitHub user, target
   async function sign(flags=5, overrides={}, values=details) {
     const response = await send('/challenge',values)
     t.equal(response.status,200, 'challenge: '+await response.clone().text())
-    const {challenge} = await response.json()
+    return signed((await response.json()).challenge,flags,overrides,values)
+  }
+  async function signed(challenge,flags,overrides,values) {
     const client = bytes(JSON.stringify({type:'webauthn.get',origin,challenge,...overrides}))
     const auth = new Uint8Array([...await hash(bytes('commit.gocoder.io')),flags,0,0,0,1])
     const sig = new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,new Uint8Array([...auth,...await hash(client)])))
