@@ -282,6 +282,212 @@ test('with checks a program stops at its first mistake, and says what and where'
   t.deepEqual([fine.ok, fine.stdout], [true, 'began1\n'])
 })
 
+// One program with a wrong use of memory for each number that it gets.
+const MEMORY = String.raw`#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+struct Node { int v; Node *next; };
+struct Pair { double a, b; };
+int g;
+void fill(int *a, int n) {
+  for (int i = 0; i <= n; i++) a[i] = i;
+}
+int main(int argc, char **argv) {
+  int c = atoi(argv[1]), n = argc + 2;
+  int *a = new int[n]();
+  char *s = (char *)malloc(5);
+  std::vector<int> v(n, 1);
+  Node *x = new Node{1, nullptr};
+  printf("began");
+  switch (c) {
+  case 1: fill(a, n); break;
+  case 2: g = a[-1]; break;
+  case 3: delete[] a; g = a[1]; break;
+  case 4: delete x; delete x; break;
+  case 5: free(&c); break;
+  case 6: free(s + 1); break;
+  case 7: strcpy(s, "hello"); break;
+  case 8: sprintf(s, "%d", 123456789); free(s); break;
+  case 9: memset(s, 0, n + 3); break;
+  case 10: { int *p = &v[0]; for (int i = 0; i < 100; i++) v.push_back(i); g = *p; break; }
+  case 11: { auto it = v.begin(); v.reserve(1000); g = *it; break; }
+  case 12: { std::string t(n * 10, 'x'); const char *p = t.c_str(); t += std::string(100, 'y'); g = p[3]; break; }
+  case 13: { std::map<int, int> m{{1, 2}, {3, 4}}; for (auto it = m.begin(); it != m.end(); ++it) m.erase(it->first); break; }
+  case 14: { auto u = std::make_unique<int[]>(n); g = u[n + 2]; break; }
+  case 15: a = (int *)realloc(malloc(16), 8); g = a[2]; break;
+  case 16: memcpy(a, "0123456789abcdefXYZ", n * 4 + 1); break;
+  case 17: memcpy(s, "abcde", 5); g = strlen(s); break;
+  case 18: *(double *)(a + n - 1) = 1; break;
+  case 19: { Pair p{1, 2}; *(Pair *)(void *)new double(1) = p; break; }
+  case 20: free(s); s = (char *)realloc(s, 9); break;
+  case 21: { char *big = (char *)malloc(20 << 20); free(big); g = big[19 << 20]; break; }
+  }
+  printf(" ended %d\n", g);
+}
+`
+
+test('with checks a program stops at a wrong use of memory of malloc and new', async function (t) {
+  const project = await ccProject(t, { 'main.cpp': MEMORY })
+  const want = [[1, /^main\.cpp:11: it writes right past the end of a block of 16 bytes \(in fill, called by main\)$/], [2, /^main\.cpp:14: it reads 4 bytes before a block of 16 bytes \(in main\)$/],
+    [3, /: it reads memory after it was freed: byte 4 of a block of 16 bytes/], [4, /: free of a block of 8 bytes that was freed already \(in main\)$/], [5, /: free of a pointer that is not the start of a block/], [6, /: free of a pointer that is not the start of a block/],
+    [7, /: it writes right past the end of a block of 5 bytes \(in main\)$/], [8, /: something wrote past the end of a block of 5 bytes before this free, such as sprintf/], [9, /: it writes right past the end of a block of 5 bytes/],
+    [10, /: it reads memory after it was freed: byte 0 of a block of 16 bytes/], [11, /: it reads memory after it was freed: byte 0 of a block of 16 bytes/], [12, /: it reads memory after it was freed: byte 3 of a block/], [13, /: it reads memory after it was freed/],
+    [14, /: it reads 8 bytes past the end of a block of 16 bytes/], [15, /: (it reads right past the end of a block of 8 bytes|there is no room for)/], [16, /: it writes right past the end of a block of 16 bytes/], [17, /: it reads right past the end of a block of 5 bytes/],
+    [18, /: (it writes right past the end of a block of 16 bytes|a pointer to an address that)/], [19, /: (it writes right past the end of a block of 8 bytes|a pointer to an address that)/], [20, /: realloc of a block of 5 bytes that was freed already/], [21, /: it reads memory after it was freed: byte 19922944 of a block of 20971520 bytes/]]
+  for (const [mistake, message] of want) {
+    const got = await ccRun(project, { args: String(mistake), checks: true })
+    t.deepEqual([mistake, got.error && got.error.kind, got.error && got.error.file, got.stdout], [mistake, 'trap', 'main.cpp', 'began'])
+    t.match(got.error.message, message)
+    t.ok(!/gocoder_|asan|wrap/.test(got.error.message))
+  }
+  const fine = await ccRun(project, { args: '0', checks: true })
+  t.deepEqual([fine.error, fine.stdout], [null, 'began ended 0\n'])
+  // without checks nothing is different
+  const free = await ccRun(project, { args: '1' })
+  t.deepEqual([free.checks, free.stdout.startsWith('began')], [false, true])
+})
+
+test('a crash is not blamed on another function, and its reason is found after other output', async function (t) {
+  const project = await ccProject(t, {
+    'main.c': '#include <stdio.h>\n#include <stdlib.h>\n#include "a/b.h"\nstruct node { struct node *next; };\nstatic void delete(struct node *n, int twice) {\n  free(n);\n  if (twice) free(n);\n}\nint main(int argc, char **argv) {\n  int c = atoi(argv[1]), a[2] = {1, 2};\n  if (c == 1) delete(malloc(8), argc);\n  fprintf(stderr, "loading...");\n  if (c == 2) delete(malloc(8), argc);\n  if (c == 3) return a[argc + 1];\n  if (c == 4) return big(argc);\n  if (c == 5) delete((struct node *)&c, 0);\n  return 0;\n}\n',
+    'a/b.h': 'static int big(int n) {\n  return 2147483647 + n;\n}\n', 'b.h': '',
+  })
+  const crash = async function (c, checks) { const got = await ccRun(project, { args: String(c), checks: checks }); return got.error && [got.error.file, got.error.line, got.error.message] }
+  t.deepEqual(await crash(1, true), ['main.c', 5, 'main.c:5: free of a block of 8 bytes that was freed already (in delete, called by main)'])
+  t.deepEqual(await crash(2, true), ['main.c', 5, 'main.c:5: free of a block of 8 bytes that was freed already (in delete, called by main)'])
+  t.deepEqual(await crash(3, true), ['main.c', 14, "main.c:14: index 3 is outside of 'int[2]' (in main)"])
+  t.deepEqual((await crash(4, true)).slice(0, 2), ['a/b.h', 2])
+  t.deepEqual((await crash(5, true)).slice(0, 2), ['main.c', 5])
+  t.equal(await crash(0, true), null)
+})
+
+test('checks of the C++ library do not take a hundred times as long', async function (t) {
+  const project = await ccProject(t, { 'main.cpp': '#include <cstdio>\n#include <map>\n#include <string>\nint main(int argc, char **argv) {\n  std::map<int, std::string> m;\n  unsigned s = 1;\n  for (int i = 0; i < 60000; i++) {\n    s = s * 1103515245u + 12345u;\n    if (i % 4 == 0) m.erase((s >> 16) % 30000);\n    else m[(s >> 16) % 30000] = "text";\n  }\n  auto end = m.end();\n  if (argc > 1) printf("%d", end->first);\n  printf("%d\\n", (int)m.size() > 1000);\n}\n' })
+  const got = await ccRun(project, { checks: true })
+  t.deepEqual([got.error, got.stdout], [null, '1\n'])
+  t.ok(got.timing.run < 3000, 'it took ' + got.timing.run + ' ms') // with the mode DEBUG it is above 10 s
+})
+
+test('right programs do not stop with checks, whatever they do with memory', async function (t) {
+  const project = await ccProject(t, {
+    'right.c': String.raw`#include <dirent.h>
+#include <malloc.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+struct list { struct list *next; char name[]; };
+static int by(const void *a, const void *b) { return strcmp(*(char **)a, *(char **)b); }
+int main(void) {
+  unsigned seed = 1;
+  char *kept[500] = {0};
+  size_t sizes[500] = {0};
+  for (int i = 0; i < 60000; i++) { // blocks of all sizes, that are filled, grown and freed
+    seed = seed * 1103515245u + 12345u;
+    int k = (seed >> 16) % 500;
+    size_t n = (seed >> 8) % (i % 50 == 0 ? 200000 : 90);
+    for (size_t j = 0; j < sizes[k] && j < 40; j++) if (kept[k][j] != (char)k) return 1;
+    if (i % 3 == 0) { kept[k] = realloc(kept[k], n); }
+    else { free(kept[k]); kept[k] = i % 3 == 1 ? malloc(n) : calloc(n, 1); }
+    if (!kept[k]) return 2;
+    if (malloc_usable_size(kept[k]) != n) return 3;
+    memset(kept[k], k, n);
+    sizes[k] = n;
+  }
+  for (int k = 0; k < 500; k++) free(kept[k]);
+  for (size_t a = 8; a <= 65536; a *= 2) {
+    void *p, *q = aligned_alloc(a, a * 3);
+    if (posix_memalign(&p, a, 7) || (uintptr_t)p % a || (uintptr_t)q % a) return 4;
+    memset(p, 1, 7); memset(q, 1, a * 3);
+    free(p); free(q);
+  }
+  char *line = NULL, *names[3] = { strdup("c"), strdup("a"), strdup("b") };
+  size_t room = 0;
+  FILE *f = fopen("lines.txt", "w+");
+  for (int i = 0; i < 300; i++) fprintf(f, "%*d\n", i * 3, i);
+  rewind(f);
+  int lines = 0;
+  while (getline(&line, &room, f) > 0) lines += atoi(line) == lines;
+  fclose(f); free(line);
+  DIR *d = opendir(".");
+  while (readdir(d)) {}
+  closedir(d);
+  qsort(names, 3, sizeof *names, by);
+  struct list *l = malloc(sizeof *l + 6);
+  strcpy(l->name, "hello");
+  char text[40] = "";
+  strcat(strcat(strcat(text, names[0]), names[1]), l->name);
+  time_t now = 0;
+  void *volatile most = malloc((size_t)3 << 30);
+  printf("%d %s %d %d %s", lines, text, (int)strlen(text), most == NULL, asctime(gmtime(&now)));
+  for (int i = 0; i < 3; i++) free(names[i]);
+  free(l); free(malloc(0)); free(NULL);
+  return 0;
+}
+`,
+    'right.cpp': String.raw`#include <algorithm>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <list>
+#include <map>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+struct alignas(64) Wide { double d[8]; };
+struct Shape { virtual ~Shape() {} virtual int size() const = 0; };
+struct Square : Shape { int n; std::string name; Square(int n) : n(n), name(n, 's') {} int size() const override { return n * n + (int)name.size(); } };
+int main() {
+  std::vector<std::unique_ptr<Shape>> shapes;
+  for (int i = 0; i < 100; i++) shapes.push_back(std::make_unique<Square>(i));
+  int sum = 0;
+  for (auto &s : shapes) sum += s->size();
+  shapes.erase(shapes.begin() + 5, shapes.begin() + 50);
+  std::vector<int> v;
+  v.reserve(100);
+  for (int i = 0; i < 1000; i++) v.push_back((i * 7919) % 1000); // grows within its room, and past it
+  std::sort(v.begin(), v.end());
+  std::deque<std::string> q;
+  for (int i = 0; i < 1000; i++) { q.push_back(std::to_string(i) + std::string(i % 40, '.')); if (i % 3 == 0) q.pop_front(); }
+  std::list<int> l(v.begin(), v.end());
+  l.remove_if([](int i) { return i % 2 == 0; });
+  std::map<std::string, std::vector<int>> m;
+  for (int i : l) m[std::to_string(i % 10)].push_back(i);
+  std::unordered_map<int, std::string> u;
+  for (int i = 0; i < 500; i++) u[i] = q[i % q.size()];
+  for (auto it = u.begin(); it != u.end();) it = it->first % 2 ? u.erase(it) : std::next(it);
+  std::set<std::shared_ptr<int>> shared;
+  for (int i = 0; i < 10; i++) shared.insert(std::make_shared<int>(i));
+  auto wide = std::make_unique<Wide[]>(3);
+  wide[2].d[7] = 5;
+  std::function<int(int)> f = [text = std::string(100, 'x'), sum](int i) { return (int)text.size() + sum + i; };
+  std::stringstream out;
+  out << sum << ' ' << v[999] << ' ' << q.size() << ' ' << l.size() << ' ' << m["1"].size() << ' ' << u.size() << ' ' << shared.size() << ' ' << wide[2].d[7] << ' ' << f(1);
+  std::cout << out.str() << std::endl;
+}
+`,
+  })
+  const c = await ccRun(project, { target: 'right.c', checks: true })
+  t.deepEqual([c.error, c.stdout], [null, '300 abhello 7 1 Thu Jan  1 00:00:00 1970\n'])
+  const cpp = await ccRun(project, { target: 'right.cpp', checks: true })
+  t.deepEqual([cpp.error, cpp.stdout], [null, '333300 999 666 500 100 250 10 5 333401\n'])
+  t.equal((await ccRun(project, { target: 'right.cpp' })).stdout, cpp.stdout)
+})
+
+test('with checks a program can use up its memory, and get back what it freed', async function (t) {
+  const project = await ccProject(t, { 'main.c': '#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n  int n = 0;\n  void *p[600];\n  while (n < 600 && (p[n] = malloc(1 << 20))) n++;\n  for (int i = 0; i < n; i++) free(p[i]);\n  int again = 0;\n  for (int i = 0; i < 2000; i++) { char *q = malloc(1 << 20); if (q) { again++; q[5] = 1; free(q); } }\n  printf("%d %d\\n", n > 400 && n < 512, again);\n}\n' })
+  const got = await ccRun(project, { checks: true })
+  t.deepEqual([got.error, got.stdout], [null, '1 2000\n'])
+})
+
 test('the body of a function is found, and not where it is called', function (t) {
   const bodiesIn = ccode.parts.bodiesIn
   t.deepEqual(bodiesIn('int f(int);\nvoid g() {\n  if (f(1)) {}\n  while (a && f((2))) { }\n}\nint f(int a) {\n}\n', 'f'), [6])
@@ -345,6 +551,7 @@ test('the functions of a crash are read from the stack of each browser', async f
   const insideOf = new Function(text.slice(text.indexOf('function insideOf'), text.indexOf('\n}\n', text.indexOf('function insideOf')) + 2) + '; return insideOf')()
   t.deepEqual(insideOf('RuntimeError: unreachable\n    at p.wasm.abort (wasm://wasm/p.wasm-1:wasm-function[67]:0x21d6)\n    at p.wasm.std::__2::vector<int, std::__2::allocator<int>>::operator[][abi:den220106](unsigned long) const (wasm://wasm/p.wasm-1:wasm-function[10]:0x394)\n    at p.wasm.(anonymous namespace)::Box::at(std::__2::vector<int> const&, int) const (wasm://wasm/p.wasm-1:wasm-function[9]:0x29b)\n    at p.wasm.int most<int>(int, int) (wasm://wasm/p.wasm-1:wasm-function[3]:0x1)\n    at p.wasm.main (wasm://wasm/p.wasm-1:wasm-function[12]:0x6de)\n    at self.onmessage (https://x/js/ccrun.worker.js:1:2)'), ['Box::at', 'most', 'main'])
   t.deepEqual(insideOf('p.wasm.sum(int)@https://x/js/ccrun.worker.js line 9 > WebAssembly.instantiate:wasm-function[3]:0x1\n@https://x/a.js:1:2'), ['sum'])
+  t.deepEqual(insideOf('RuntimeError: unreachable\n    at p.wasm.gocoder_wrong (wasm://wasm/p.wasm-1:wasm-function[5]:0x1)\n    at p.wasm.__wrap_free (wasm://wasm/p.wasm-1:wasm-function[6]:0x1)\n    at p.wasm.operator delete[](void*) (wasm://wasm/p.wasm-1:wasm-function[7]:0x1)\n    at p.wasm.main (wasm://wasm/p.wasm-1:wasm-function[12]:0x6de)'), ['main'])
   t.deepEqual(insideOf('<?>.wasm-function[sum(int)]@[wasm code]\n<?>.wasm-function[12]@[wasm code]\nwasm-stub@[native code]'), ['sum'])
 })
 

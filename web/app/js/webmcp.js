@@ -94,7 +94,7 @@ function registerGoCoderTools(context) {
         args: text('A command line for the program.'),
         stdin: text('What the program reads as its input.'),
         timeout: { type: 'number', description: 'Milliseconds it may run before it is stopped: 5000 when not given, at most 600000. Compiling does not count.' },
-        checks: { type: 'boolean', description: 'For C and C++: stop at the first overflow, wrong index, null pointer or other mistake, and say what and where. About half as fast. ' + (tests ? 'True when not given.' : 'False when not given: pass true when the program crashes or prints something strange.') },
+        checks: { type: 'boolean', description: 'For C and C++: stop at the first overflow, wrong index, null pointer, use of memory past its end or after free, or other mistake, and say what and where. Three to four times slower. ' + (tests ? 'True when not given.' : 'False when not given: pass true when the program crashes or prints something strange.') },
         files: { type: 'object', additionalProperties: { type: 'string' }, description: 'Files to write into the project first.' },
         edits: edits,
       },

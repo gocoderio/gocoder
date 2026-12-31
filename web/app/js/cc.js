@@ -17,15 +17,19 @@ const CC_HEADERS = {
     'static __inline__ int gocoder_fcntl(int fd, int cmd, ...) {\n  va_list more;\n  int result;\n  va_start(more, cmd);\n' +
     '  if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {\n    struct flock *lock = va_arg(more, struct flock *);\n    result = fcntl(fd, F_GETFL) < 0 ? -1 : 0;\n    if (cmd == F_GETLK && result == 0) lock->l_type = F_UNLCK;\n' +
     '  } else if (cmd == F_SETFD || cmd == F_SETFL) {\n    result = fcntl(fd, cmd, va_arg(more, int));\n  } else {\n    result = fcntl(fd, cmd);\n  }\n  va_end(more);\n  return result;\n}\n#define fcntl gocoder_fcntl\n#endif\n',
+  // What the library of C++ does when one of its checks fails: say why. Its own does not, but for the mode DEBUG.
+  '__assertion_handler': '#include <__config>\n#include <__verbose_abort>\n#define _LIBCPP_ASSERTION_HANDLER(message) _LIBCPP_VERBOSE_ABORT("%s", message)\n',
 }
 
 // CC_CHECKS is what a program with checks calls when it does something wrong: see CHECKED. Clang puts the calls in, and has
 // no such functions for WebAssembly. Each says where and what, in the last line of stderr, and ends the program. What
 // Clang gives them is laid out as in compiler-rt/lib/ubsan/ubsan_handlers.h.
-const CC_CHECKS = String.raw`#include <stdarg.h>
+const CC_CHECKS = String.raw`#include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #define EACH(name) __attribute__((noreturn, used)) void __ubsan_handle_##name
 struct at { const char *file; uint32_t line, column; };
 struct type { uint16_t kind, info; char name[]; };
@@ -114,6 +118,188 @@ _Noreturn void gocoder_library(const char *format, ...) {
   vfprintf(stderr, format, more);
   abort();
 }
+
+// Memory of malloc and new. With -fsanitize=address Clang calls __asan_load4 and so on before each use of memory, and
+// the linker gives the calls of malloc, free and some others to the __wrap_ functions here: see WRAPPED.
+void *__real_malloc(size_t);
+void __real_free(void *);
+// One byte says how many of 8 bytes of memory may be used: 0 all, 1 to 7 only the first ones, below 0 none. Only pieces
+// of 64 KB with something of malloc in them have such bytes, so all other memory may be used.
+enum { PIECE = 16, EDGE = 16, OUTSIDE = -1, FREED = -2, FILL = 0xa5, UNSET = 0xbe, LIVE = 0x4c495645, GONE = 0x474f4e45 };
+static const size_t KEEP = 32 << 20; // bytes of freed blocks that are kept, so that a use of them is seen
+static signed char *gocoder_shadow[1 << (32 - PIECE)];
+// A block has at least EDGE bytes that are not to be used at both ends. This stands right before what the program gets.
+struct block { uint32_t size, state, back; struct block *next; }; // back is how far before that the memory of __real_malloc begins
+static struct block *gocoder_first, *gocoder_last; // of the freed ones
+static size_t gocoder_kept;
+
+static _Noreturn void gocoder_wrong(const char *what) {
+  fflush(stdout);
+  fprintf(stderr, "runtime error: %s\n", what);
+  abort();
+}
+// gocoder_mark says for size bytes from at, a multiple of 8, whether they may be used.
+static void gocoder_mark(uintptr_t at, size_t size, int how) {
+  while (size > 0) {
+    size_t in = at & ((1 << PIECE) - 1), n = (1 << PIECE) - in;
+    if (n > size) n = size;
+    signed char *s = gocoder_shadow[at >> PIECE];
+    if (!s) {
+      s = __real_malloc(1 << (PIECE - 3));
+      if (!s) return; // there is no room to look after it
+      gocoder_shadow[at >> PIECE] = memset(s, 0, 1 << (PIECE - 3));
+    }
+    memset(s + (in >> 3), how, (n + 7) >> 3);
+    if (how == 0 && (n & 7)) s[(in + n) >> 3] = n & 7;
+    at += n;
+    size -= n;
+  }
+}
+static inline int gocoder_bad(uintptr_t at) {
+  const signed char *s = gocoder_shadow[at >> PIECE];
+  if (!s) return 0;
+  int how = s[(at & ((1 << PIECE) - 1)) >> 3];
+  return how && (int)(at & 7) >= how;
+}
+static __attribute__((noinline)) _Noreturn void gocoder_report(uintptr_t at, size_t size, int writes) {
+  const char *does = writes ? "writes" : "reads";
+  char s[200];
+  for (; size > 1 && !gocoder_bad(at); size--) at++;
+  int freed = gocoder_shadow[at >> PIECE][(at & ((1 << PIECE) - 1)) >> 3] == FREED;
+  const struct block *b = NULL;
+  for (uintptr_t p = at & ~(uintptr_t)7; !b && p > 1024; p -= 8) {
+    const struct block *c = (const struct block *)p;
+    if ((c->state == LIVE || c->state == GONE) && c->back >= EDGE + sizeof *c && c->back <= p) b = c;
+  }
+  if (!b) gocoder_wrong(writes ? "it writes memory that is not its own" : "it reads memory that is not its own");
+  uintptr_t start = (uintptr_t)(b + 1), end = start + b->size;
+  if (freed) snprintf(s, sizeof s, "it %s memory after it was freed: byte %u of a block of %u bytes", does, (unsigned)(at - start), (unsigned)b->size);
+  else if (at == end) snprintf(s, sizeof s, "it %s right past the end of a block of %u bytes", does, (unsigned)b->size);
+  else if (at > end) snprintf(s, sizeof s, "it %s %u bytes past the end of a block of %u bytes", does, (unsigned)(at - end), (unsigned)b->size);
+  else snprintf(s, sizeof s, "it %s %u bytes before a block of %u bytes", does, (unsigned)(start - at), (unsigned)b->size);
+  gocoder_wrong(s);
+}
+static inline void gocoder_check(uintptr_t at, size_t size, int writes) {
+  if (__builtin_expect(gocoder_bad(at) || gocoder_bad(at + size - 1), 0)) gocoder_report(at, size, writes);
+}
+static void gocoder_range(const void *from, size_t size, int writes) {
+  uintptr_t at = (uintptr_t)from;
+  if (size == 0) return;
+  gocoder_check(at, size, writes);
+  for (uintptr_t p = (at | 7) + 1; p < at + size; p += 8) if (gocoder_bad(p)) gocoder_report(at, size, writes);
+}
+#define USE(n) void __asan_load##n(uintptr_t at) { gocoder_check(at, n, 0); } void __asan_store##n(uintptr_t at) { gocoder_check(at, n, 1); }
+USE(1) USE(2) USE(4) USE(8) USE(16)
+void __asan_loadN(uintptr_t at, size_t n) { gocoder_range((void *)at, n, 0); }
+void __asan_storeN(uintptr_t at, size_t n) { gocoder_range((void *)at, n, 1); }
+void *__asan_memmove(void *to, const void *from, size_t n) { gocoder_range(from, n, 0); gocoder_range(to, n, 1); return memmove(to, from, n); }
+void *__asan_memcpy(void *to, const void *from, size_t n) { return __asan_memmove(to, from, n); }
+void *__asan_memset(void *to, int c, size_t n) { gocoder_range(to, n, 1); return memset(to, c, n); }
+void __asan_init(void) {}
+void __asan_version_mismatch_check_v8(void) {}
+void __asan_handle_no_return(void) {}
+// The library of C++ would say here which part of a vector is in use. operator[] and iterators see that already.
+void __sanitizer_annotate_contiguous_container(const void *a, const void *b, const void *c, const void *d) {}
+void __sanitizer_annotate_double_ended_contiguous_container(const void *a, const void *b, const void *c, const void *d, const void *e, const void *f) {}
+
+static size_t gocoder_whole(const struct block *b) { return b->back + ((b->size + 7) & ~(size_t)7) + EDGE; }
+// gocoder_forget gives the oldest freed blocks back, until not more than most bytes of them are left.
+static void gocoder_forget(size_t most) {
+  while (gocoder_kept > most) {
+    struct block *b = gocoder_first;
+    gocoder_first = b->next;
+    if (!gocoder_first) gocoder_last = NULL;
+    size_t whole = gocoder_whole(b);
+    char *base = (char *)(b + 1) - b->back;
+    gocoder_kept -= whole;
+    gocoder_mark((uintptr_t)base, whole, 0);
+    b->state = 0;
+    __real_free(base);
+  }
+}
+static void *gocoder_take(size_t size, size_t align) {
+  if (align < 16) align = 16;
+  size_t front = (EDGE + sizeof(struct block) + align - 1) & ~(align - 1);
+  if (align > 1 << 24 || size > (1u << 30)) { errno = ENOMEM; return NULL; }
+  size_t used = (size + 7) & ~(size_t)7, all = front + align + used + EDGE;
+  char *base = __real_malloc(all);
+  if (!base) { gocoder_forget(0); base = __real_malloc(all); }
+  if (!base) return NULL;
+  char *p = (char *)(((uintptr_t)base + front + align - 1) & ~(uintptr_t)(align - 1));
+  struct block *b = (struct block *)p - 1;
+  *b = (struct block){ size, LIVE, p - base, NULL };
+  gocoder_mark((uintptr_t)base, gocoder_whole(b), OUTSIDE);
+  gocoder_mark((uintptr_t)p, size, 0);
+  memset(p + size, FILL, used - size + EDGE);
+  return p;
+}
+// gocoder_block gives the block of a pointer that is to be freed.
+static struct block *gocoder_block(void *p, const char *does) {
+  struct block *b = (struct block *)p - 1;
+  char s[200];
+  if (((uintptr_t)p & 15) || (uintptr_t)p < 1024 || (b->state != LIVE && b->state != GONE)) {
+    snprintf(s, sizeof s, "%s of a pointer that is not the start of a block of malloc or new", does);
+    gocoder_wrong(s);
+  }
+  if (b->state == GONE) {
+    snprintf(s, sizeof s, "%s of a block of %u bytes that was freed already", does, (unsigned)b->size);
+    gocoder_wrong(s);
+  }
+  // The functions of the C library do not call __asan_store4, but what they write stays.
+  const unsigned char *end = (unsigned char *)p + ((b->size + 7) & ~(size_t)7) + EDGE;
+  for (const unsigned char *e = (unsigned char *)p + b->size; e < end; e++) if (*e != FILL) {
+    snprintf(s, sizeof s, "something wrote past the end of a block of %u bytes before this %s, such as sprintf", (unsigned)b->size, does);
+    gocoder_wrong(s);
+  }
+  return b;
+}
+void *__wrap_malloc(size_t n) {
+  void *p = gocoder_take(n, 16);
+  return p ? memset(p, UNSET, n) : NULL; // not 0, which would hide that nothing was set
+}
+void *__wrap_calloc(size_t n, size_t each) {
+  size_t all;
+  if (__builtin_mul_overflow(n, each, &all)) { errno = ENOMEM; return NULL; }
+  void *p = gocoder_take(all, 16);
+  return p ? memset(p, 0, all) : NULL;
+}
+void __wrap_free(void *p) {
+  if (!p) return;
+  struct block *b = gocoder_block(p, "free");
+  gocoder_mark((uintptr_t)p, (b->size + 7) & ~(size_t)7, FREED);
+  b->state = GONE;
+  if (gocoder_last) gocoder_last->next = b;
+  else gocoder_first = b;
+  gocoder_last = b;
+  gocoder_kept += gocoder_whole(b);
+  gocoder_forget(KEEP);
+}
+void *__wrap_realloc(void *p, size_t n) {
+  if (!p) return __wrap_malloc(n);
+  struct block *b = gocoder_block(p, "realloc");
+  void *to = __wrap_malloc(n);
+  if (!to) return NULL;
+  memcpy(to, p, b->size < n ? b->size : n);
+  __wrap_free(p);
+  return to;
+}
+void *__wrap_aligned_alloc(size_t align, size_t n) { return gocoder_take(n, align); }
+void *__wrap_memalign(size_t align, size_t n) { return gocoder_take(n, align); }
+int __wrap_posix_memalign(void **to, size_t align, size_t n) {
+  void *p = gocoder_take(n, align);
+  if (!p) return ENOMEM;
+  *to = p;
+  return 0;
+}
+size_t __wrap_malloc_usable_size(void *p) { return p ? ((struct block *)p - 1)->size : 0; }
+size_t __wrap_strlen(const char *s) {
+  for (size_t n = 0;; n++) {
+    gocoder_check((uintptr_t)s + n, 1, 0);
+    if (!s[n]) return n;
+  }
+}
+char *__wrap_strcpy(char *to, const char *from) { return __asan_memmove(to, from, __wrap_strlen(from) + 1); }
+char *__wrap_strcat(char *to, const char *from) { __wrap_strcpy(to + __wrap_strlen(to), from); return to; }
 `
 
 const ccode = (function () {
@@ -127,13 +313,19 @@ const ccode = (function () {
   const FLAGS = { c: ['-std=gnu17', '-Wno-deprecated-non-prototype'], cpp: ['-std=gnu++17', '-fno-exceptions'],
     both: ['-O1', '-Wall', '-Wextra', '-Wno-unused-parameter', '-isystem', HEADERS, '-D_WASI_EMULATED_SIGNAL', '-D_WASI_EMULATED_PROCESS_CLOCKS', '-D_WASI_EMULATED_GETPID', '-D_WASI_EMULATED_MMAN'] }
   // With checks a program ends at the first overflow, wrong index, null pointer and so on, and C++ also at wrong use of
-  // its library. Left out are two: vptr needs what is not there, and function would stop old C without prototypes. They do
-  // not see memory of malloc and new. Without inlining each function is in the stack of a crash, for some 12% of the time.
-  const CHECKED = { both: ['-fno-inline', '-fsanitize=undefined', '-fno-sanitize=vptr,function', '-fno-sanitize-recover=all'], cpp: ['-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG'] }
+  // its library. Left out are two: vptr needs what is not there, and function would stop old C without prototypes.
+  // The mode DEBUG of the library goes through a whole std::map at each change, and can take a hundred times as long.
+  // Without inlining each function is in the stack of a crash, for some 12% of the time. The driver has no address
+  // sanitizer for WebAssembly, but the compiler does. It calls a function for each use of memory, as what it would put in
+  // the program itself, also for the stack and for global variables, needs memory at a fixed place.
+  const CHECKED = { both: ['-fno-inline', '-fsanitize=undefined', '-fno-sanitize=vptr,function', '-fno-sanitize-recover=all',
+    '-Xclang', '-fsanitize=address'].concat(['-asan-instrumentation-with-call-threshold=0', '-asan-stack=0', '-asan-globals=0'].flatMap(function (flag) { return ['-mllvm', flag] })), cpp: ['-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE'] }
   // The stack is 8 MB, as on a desktop, and stands first, so that a program that uses more stops instead of writing
   // over its own data. A program gets at most 512 MB.
   const LINK = ['-lwasi-emulated-signal', '-lwasi-emulated-process-clocks', '-lwasi-emulated-getpid', '-lwasi-emulated-mman',
     '-Wl,-z,stack-size=8388608,--stack-first,--max-memory=536870912']
+  // With checks these are those of CC_CHECKS, in the program and in the libraries.
+  const WRAPPED = ['malloc', 'calloc', 'realloc', 'free', 'aligned_alloc', 'memalign', 'posix_memalign', 'malloc_usable_size', 'strlen', 'strcpy', 'strcat'].map(function (name) { return '-Wl,--wrap=' + name })
   const LIMITS = { output: 1000000, files: 64 << 20 }      // bytes that a program may print, and that its files may take
   const SNAPSHOT = 64 << 20                                // bytes of a project that it gets
   const COMPILE_MS = 120000
@@ -568,10 +760,10 @@ const ccode = (function () {
       const own = target.sources
       try {
         for (let round = 0; ; round++) {
-        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: options.page ? LINK.concat('-mexec-model=reactor') : LINK, units: target.sources.map(function (name) {
+        made = await Promise.race([late, send(worker, { build: { project: root, version: CC_CLANG.version, files: withHeaders(files), link: options.page ? LINK.concat('-mexec-model=reactor') : checks ? LINK.concat(WRAPPED) : LINK, units: target.sources.map(function (name) {
           const cpp = !name.endsWith('.c')
           return { file: name, cpp: cpp, flags: FLAGS[cpp ? 'cpp' : 'c'].concat(FLAGS.both, checks ? CHECKED.both.concat(cpp ? CHECKED.cpp : []) : [], folders) }
-        }).concat(checks ? [{ file: HEADERS + '/checks.c', cpp: false, flags: ['-std=gnu17', '-O1'] }] : []) } }, [], progress)])
+        }).concat(checks ? [{ file: HEADERS + '/checks.c', cpp: false, flags: ['-std=gnu17', '-O2', '-fno-builtin'] }] : []) } }, [], progress)])
         if (run.over) return
         // What is missing may be in a source whose name says nothing, such as core/run.c for app.h.
         const more = made.failed && made.failed.kind === 'link' && round < 10 && !options.fixed ? definers(root, target, problems()) : []
@@ -656,11 +848,13 @@ const ccode = (function () {
       } else if (ended.trap) {
         const deep = /call stack|too much recursion/i.test(ended.trap)
         const inside = (ended.inside || []).filter(function (name, i, list) { return name !== list[i - 1] }).slice(0, 4)
-        // What a check said is the end of stderr. That of the library names its own file, so then, and without checks, the
-        // place is that of the innermost function of the project.
-        const wrong = checks && /(?:^|\n)([^\n]+?):(\d+):\d+: runtime error: ([^\n]*)\n$/.exec(run.stderr)
-        const library = checks && /libc\+\+ Hardening assertion [^\n]* failed: ([^\n]*)\n$/.exec(run.stderr)
-        const own = wrong && joinPath('', wrong[1])
+        // What a check said is the end of stderr. That of the library names its own file, and
+        // that of malloc and new none, so then, and without checks, the place is that of the innermost function of the project.
+        const wrong = checks && /([^\n]+?):(\d+):\d+: runtime error: ([^\n]*)\n$/.exec(run.stderr)
+        const library = checks && /libc\+\+ Hardening assertion [^\n]* failed: ([^\n]*)\n$/.exec(run.stderr) || checks && /runtime error: ([^\n]*)\n$/.exec(run.stderr)
+        // The program may have printed something before it on the same line, so then it is the longest name at the end.
+        const named = wrong && joinPath('', wrong[1])
+        const own = !wrong || files[named] ? named : Object.keys(files).filter(function (name) { return wrong[1].endsWith(name) }).sort(function (a, b) { return b.length - a.length })[0]
         const place = own && files[own] ? { file: own, line: Number(wrong[2]) } : placeOf(root, target, inside)
         const what = deep ? 'the stack is full: too many calls inside each other' : ended.trap === 'unreachable' ? 'it stopped itself, as abort, a failed assert or undefined behavior does'
           : /out of bounds/.test(ended.trap) ? 'it used memory that is not its own, such as through a wrong pointer or index' : ended.trap

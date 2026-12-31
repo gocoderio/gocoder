@@ -29,7 +29,9 @@ function insideOf(stack) {
       if (deep === 0) name += c
       if (c === '>' && deep > 0) deep--
     }
-    return name.trim().split(' ').pop() // a template has its type before it
+    name = name.trim()
+    if (/(^| )operator (new|delete)(\[\])?$/.test(name)) return '' // that of the library; in C a function may be called delete
+    return name.split(' ').pop() // a template has its type before it
   }).filter(function (name) { return name && !/^(std::|__|gocoder_|\d+$|wasm-function|(_start|abort|undefined)$)/.test(name) }).slice(0, 8)
 }
 
