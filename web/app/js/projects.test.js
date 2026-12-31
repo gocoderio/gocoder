@@ -51,6 +51,34 @@ test('grep limits results but preserves the total count and context', async func
   t.deepEqual(r.matches[0].after, ['after'])
 })
 
+test('Repeated reads warn only for unchanged files and keep range reads quiet', async function (t) {
+  const project = 'jstest-reread-' + Date.now(), file = 'a.txt', tools = {}
+  registerGoCoderTools({ registerTool: tool => { tools[tool.name] = tool } })
+  const read = options => tools.read_go_lines.execute({ project, file, ...options })
+  for (const name of [project, project + '-other']) {
+    t.ok((await gocoder.projects.create(name, { [file]: 'one\ntwo', 'long.txt': 'x\n'.repeat(205) })).ok)
+    t.after(() => gocoder.projects.remove(name))
+  }
+  const first = await read()
+  t.ok(first.ok && !first.hint)
+  const again = await read()
+  t.equal(again.text, first.text)
+  t.ok(again.hint.includes('read_go_lines'))
+  t.ok(!(await read({ lines: [1, 1] })).hint)
+  t.ok(!(await gocoder.projects.read(project + '-other', file)).hint)
+  const batch = await gocoder.projects.read(project, [file, 'long.txt'])
+  t.ok(batch.files[0].hint && !batch.files[1].hint.includes('unchanged'))
+  const preview = await gocoder.projects.read(project, 'long.txt')
+  t.ok(preview.hint.includes('unchanged') && preview.hint.includes('201'))
+  const full = await gocoder.projects.read(project, 'long.txt', { lines: [1, 206] })
+  t.ok(full.ok && !full.hint)
+  t.ok((await gocoder.projects.edit(project, [{ file, old: 'one', new: 'six' }])).ok)
+  t.ok(!(await read()).hint)
+  const all = await tools.read_go_project.execute({ project })
+  t.equal(all.files[file], 'six\ntwo')
+  t.ok(all.hint.includes('2 unchanged'))
+})
+
 test('gocoder.projects.read reads several files in one call, and names one it cannot read', async function (t) {
   const name = 'jstest-readmany'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)

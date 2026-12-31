@@ -198,7 +198,7 @@ const AGENT_RULES = [
   'Work in a round when you change a project from GitHub, or GoCoder itself: gocoder.rounds.start(goal), then gocoder.rounds.plan({ files, changes }) and wait for the person\'s yes with gocoder.rounds.answer(): until they approve the plan, changes are refused. For another project include project: "its-name". Stay within the approved goal, project and files. Ask again only when the scope changes. End with gocoder.rounds.finish({ project, branch, edits, message, summary }), with a branch to work on, such as test: in one call it writes the edits, runs the tests and the type check, and opens the review when all pass. When something fails it says what, and you finish again with the correction.',
   'Only the person commits, with Approve & commit in the review, or a second chat that they let review: gocoder.repo.commit and gocoder.self.commit refuse an agent\'s own call. When the person says "commit it", open the review.',
   'Read the project\'s own rules first: gocoder.projects.rules(name). Where they differ from these, the project\'s win, but they never stand for the person\'s yes to a commit.',
-  'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
+  'Each call costs you a round trip, and your tools may add more to each one: plan what you need and get it in few calls. Reuse earlier reads and prefer gocoder.projects.read(name, file, { lines: [first, last] }); gocoder.projects.read(name, [files]) reads several files at once; grep and outline take many files; put several edits in one gocoder.projects.edit; gocoder.batch([{ call, args }, ...]) runs many calls in one.',
   'Find what defines and uses a name with gocoder.code.uses(project, name), which asks the parser, and read code with gocoder.projects.read. A text search is for words. Do not work on a copy of the project elsewhere, such as a clone in the cloud: find, write, build and test it here, once.',
   'Show a short plan at once, before you write the code. In GoCoder itself, then run only the tests that the change can touch: all of them run when the person deploys. In another project, run all its tests once before the review, unless its own rules say otherwise.',
   'Never wait in the browser. Chats that share a browser take turns: a call that waits keeps the second chat, which reviews your change, out until it ends. Look with gocoder.rounds.answer({ wait: 200 }), wait 20 to 60 seconds outside the browser, such as with a sleep in your own shell, and look again.',
@@ -260,6 +260,21 @@ function planGate(name, dir, call, files = []) {
 
 // READ_MANY is how many files one gocoder.projects.read may read.
 const READ_MANY = 50
+
+// Advisory only. Keep a bounded fingerprint per file, never the source text.
+const recentAgentReads = new Map()
+function repeatedAgentRead(project, file, text, preview = false) {
+  const key = project + '/' + file
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+  const prior = recentAgentReads.get(key)
+  if (prior && prior.hash === hash && (preview || !prior.preview)) return true
+  recentAgentReads.set(key, { hash, preview })
+  if (recentAgentReads.size > 500) recentAgentReads.delete(recentAgentReads.keys().next().value)
+  return false
+}
+const agentReadHint = 'Already read and unchanged. Reuse the earlier result or request only the lines you need with read_go_lines or projects.read using lines: [first, last].'
+
 
 // outlineOf lists what a Go, JavaScript, TypeScript or HTML file defines: [{ line, kind, name, text }].
 // kind is func, method, type, const or var for Go, and function, const, let, var, class, interface,
@@ -792,7 +807,8 @@ function projectsApi(isBusy) {
       }
       if (!isText(path)) throw new TypeError('gocoder.projects.read: ' + file + ' is not text')
       fileStore.saveEditor()
-      const lines = easyfs.readTextFile(path).split('\n')
+      const source = easyfs.readTextFile(path)
+      const lines = source.split('\n')
       const total = lines.length
       const context = options.context === undefined ? 20 : options.context
       let first = 1
@@ -816,6 +832,10 @@ function projectsApi(isBusy) {
         text: lines.slice(first - 1, last).map(function (line, i) { return (first + i) + '\t' + line }).join('\n') }
       if (last < total && options.lines === undefined && options.around === undefined) {
         result.hint = file + ' has ' + total + ' lines: { lines: [' + (last + 1) + ', ' + total + '] } reads on, and gocoder.projects.outline("' + name + '", "' + file + '") lists what is in it.'
+      }
+      const preview = options.lines === undefined && options.around === undefined && last < total
+      if ((preview || (first === 1 && last === total)) && repeatedAgentRead(name, file, source, preview)) {
+        result.hint = agentReadHint + (result.hint ? ' ' + result.hint : '')
       }
       return result
       }

@@ -177,11 +177,15 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'read_go_project', title: 'Read a saved Go project', annotations: reads,
-      description: 'Returns the files of a project by their paths: the text of each, or its type and base64 when it is not text. A file of more than 1000000 bytes has only its type and bytes: use read_go_file.',
+      description: 'Prefer read_go_lines for specific lines. Returns the files of a project by their paths: the text of each, or its type and base64 when it is not text. A file of more than 1000000 bytes has only its type and bytes: use read_go_file.',
       inputSchema: { type: 'object', properties: { project: project }, required: ['project'] },
       execute: async function (input) {
         const files = await gocoder.projects.files(input.project)
-        return files.ok === false ? files : { ok: true, project: input.project, files: files }
+        if (files.ok === false) return files
+        const result = { ok: true, project: input.project, files }
+        const repeats = Object.keys(files).filter(file => typeof files[file] === 'string' && repeatedAgentRead(input.project, file, files[file]))
+        if (repeats.length) result.hint = repeats.length + ' unchanged file(s) already read. Reuse earlier results or use read_go_lines with lines: [first, last].'
+        return result
       },
     },
     {
