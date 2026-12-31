@@ -148,6 +148,7 @@ function reviewClient(code, name, onReady) {
     read: function (file, options) { return ask('read', { file: file, options: options }) },
     grep: function (pattern, options) { return ask('grep', { pattern: pattern, options: options }) },
     touched: function () { return ask('touched') },
+    limits: function (from) { return ask('limits', { from: from }) },
     uses: function (name, options) { return ask('uses', { name: name, options: options }) },
     test: function (pick) { return ask('test', pick) },
     next: function (minutes) { return ask('next', { minutes: minutes }) },
@@ -210,7 +211,7 @@ function reviewerTools(client) {
     const receipt = await receipts.get(key)
     if (client() !== r) throw new Error('Reviewer connection changed. Check again.')
     if (!receipt.ok) return receipt
-    return { ...result, ...(receipt.changes ? { changes: receipt.changes, tests: receipt.tests } : {}), round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
+    return { ...result, ...(receipt.changes ? { changes: receipt.changes, tests: receipt.tests, limits: receipt.limits } : {}), round: { ...result.round, acknowledgedAt: receipt.acknowledgedAt } }
   })
   add('ack', 'Record receipt only. Use round.id and round.shownAt from a ready result. This does not approve or remove the review.', { round: str, shownAt: num }, ['round', 'shownAt'], (r, i) => r.ack(i.round, i.shownAt))
   add('diff', 'Fetch missing changes only. Continue a partial pickup diff using next as from.', { file: str, from: num }, [], (r, i) => r.diff(i.file, i.from))
@@ -218,6 +219,7 @@ function reviewerTools(client) {
   add('grep', 'Search the project under review by regular expression.', { pattern: str }, ['pattern'], (r, i) => r.grep(i.pattern))
   add('uses', 'Find uses of a symbol.', { name: str }, ['name'], (r, i) => r.uses(i.name))
   add('touched', 'Find code and tests affected by GoCoder changes.', {}, [], r => r.touched())
+  add('limits', 'List the limits of the whole program under review: what it cuts, keeps only so many of, or gives up after a time. Those that the round adds or changes are in round.limits. Continue with next as from.', { from: num }, [], (r, i) => r.limits(i.from))
   add('test', 'Reuse sufficient passing checks from review_wait. Request missing checks here. Repeat with the same arguments while running.', { run: { type: 'array', items: str }, go: { type: 'boolean' } }, [], (r, i) => r.test(i))
   add('send_back', 'Return the round with specific objections, including when only the person can commit. On success immediately restart review_wait in the same browser operation before reporting. Monitor for corrections for 10 minutes.', feedback, ['note'], (r, i) => r.sendBack(message(i)))
   const confirmedGoal = { ...str, description: 'Only if the changes fulfill the original goal, repeat round.goal exactly. Send unrelated work back even if the plan was approved.' }

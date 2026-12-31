@@ -787,6 +787,7 @@ const rounds = (function () {
     }
     if (!ruled && typeof reviewer !== 'undefined' && paths.some(function (f) { return f.startsWith('web/') }) && reviewer.rules(paths).length > 0) planPanel.appendChild(element('div', 'Some of these files have rules of who approves in them. If one of those changes, the review is red, and only you can answer it.', 'rvNote'))
     planPanel.appendChild(plan.series ? listView(plan.series) : element('div', plan.changes, 'plChanges'))
+    planPanel.appendChild(element('div', 'How the program is used: ' + (plan.use || 'the agent did not say.') + ' The reviewer measures its limits against this. If it is wrong, send the plan back.', 'plChanges plUse'))
     const text = element('textarea')
     text.placeholder = 'What to change in the plan, for Send back'
     text.setAttribute('aria-label', 'What to change in the plan')
@@ -1482,6 +1483,15 @@ const rounds = (function () {
     bar.roundId = round.id // see fromElsewhere
     bar.setAttribute('aria-label', 'Your answer to this round')
     bar.appendChild(element('div', 'Review this round. ' + (round.summary || ''), 'rvNote'))
+    if (round.limits?.length || round.limitsRemoved?.length || round.limitsNotRead?.length) {
+      const more = bar.appendChild(element('details', undefined, 'rvLimits'))
+      const count = round.limits?.length || 0
+      more.appendChild(element('summary', (count === 0 ? 'No limit found that this adds or changes' : count === 1 ? '1 limit that this adds or changes' : count + ' limits that this adds or changes') +
+        (round.limitsNotRead?.length ? ', ' + round.limitsNotRead.length + ' not looked at' : '')))
+      ;(round.limits || []).forEach(function (limit) { more.appendChild(element('div', limits.story(limit))) })
+      ;(round.limitsRemoved || []).forEach(function (limit) { more.appendChild(element('div', 'Taken away: ' + limits.story(limit))) })
+      ;(round.limitsNotRead || []).forEach(function (one) { more.appendChild(element('div', 'Not looked at: ' + one.file + ', ' + one.why)) })
+    }
     if (toDeploy) bar.appendChild(Object.assign(element('div', toDeploy, 'rvDeploy'), { title: allToDeploy }))
     const text = element('textarea')
     // The message's paragraphs as single lines, so that they wrap to the width of the box, which
@@ -1688,7 +1698,7 @@ const rounds = (function () {
     if (!item) return fail('plan', 'The list is complete.')
     if (item.issue && !issue) return {lookup:[series.repo, item.issue, prior.scope]}
     if (issue?.number !== item.issue || (issue && issue.repo !== series.repo)) return fail('issue', 'List changed.')
-    const plan = {project:prior.plan.project, files:item.files, changes:item.changes, series:{...series,index},
+    const plan = {project:prior.plan.project, files:item.files, changes:item.changes, ...(prior.plan.use ? {use:prior.plan.use} : {}), series:{...series,index},
       at:Date.now(), answered:prior.plan.answered, state:'approved'}
     const result = beginRound(item.goal, issue, {previousRound:id, plan})
     return result.ok ? {...result, state:'approved', item, branch:series.branch, index:index+1, total:series.items.length} : result
@@ -2090,6 +2100,22 @@ const rounds = (function () {
     if (paused) tell('needed',retry.reason,'Correct the files or choose Retry checks in Rounds.')
     return {tests,blocked:retryBlock({retry},version)}
   }
+  // Nothing that an agent writes for the person or the reviewer is cut: they would not know that something is missing. The
+  // summary was cut after 500 characters, and what a program does not do stood at its end (Alexander 2026-12-31).
+  const MOST_SUMMARY = 6000, MOST_CHANGES = 6000, MOST_USE = 600 // characters
+  function tooLong(text, name, most) {
+    const length = typeof text === 'string' ? text.trim().length : 0
+    return length > most ? fail('input', name + ' has ' + length + ' characters, and may have ' + most + ', so nothing was done', 'Make it shorter. It is not cut, as the reviewer would not know what is missing.') : null
+  }
+  // limitsOf gives the limits that the changes add or change, with what the agent says of each: see js/limits.js.
+  function limitsOf(round, diff, told) {
+    const found = limits.inDiff(diff.diff || '')
+    if (diff.truncated) found.notRead.push({ file: 'the end of the changes', why: 'they are too long to look at all' })
+    const made = limits.said(found.changed, told, round.limits)
+    if (made.missing.length === 0) return { limits: made.limits, removed: found.removed, notRead: found.notRead }
+    return { problem: fail('limits', made.missing.length + (made.missing.length === 1 ? ' limit has' : ' limits have') + ' nothing said about what happens when it is reached, so no review was opened: ' + made.missing.slice(0, 10).map(function (one) { return one.name + ' = ' + one.value }).join(', '),
+      'Give limits: [{ name, reached, lost, seen, why }] with the same call. name is that of the limit or its place, or a list of them, and when two have the same name only the place. missing gives what to write. reached: what happens then. lost: what is lost, or nothing. seen: whether the person notices, and how. why: why this value fits the way that the program is used. For a number that is no limit give { name, not: "why" }.', { missing: made.missing }) }
+  }
   async function finishRound(options) {
     const round = current()
     if (!round || round.state !== 'working' || !round.plan || round.plan.state !== 'approved') {
@@ -2099,6 +2125,8 @@ const rounds = (function () {
     const planned = round.plan.project || ''
     if (project !== planned) return fail('input', 'gocoder.rounds.finish: the plan is for ' + (planned || 'GoCoder itself') + ', not for ' + (project || 'GoCoder itself') + ', so nothing was changed', planned ? 'Give project: "' + planned + '".' : 'Leave project out.')
     if (typeof options.message !== 'string' || !options.message.trim()) return fail('input', 'gocoder.rounds.finish: give message, the commit message, so nothing was changed')
+    const long = tooLong(options.summary, 'summary', MOST_SUMMARY - 200) // the tests are added to it
+    if (long) return long
     const budget = usageCheck(round,options.usage)
     if (budget) return budget
     const name = project || 'gocoder'
@@ -2121,7 +2149,7 @@ const rounds = (function () {
     if (paused || !still || still.id !== round.id || still.state !== 'working') return fail('changed', 'the round changed while the tests ran, so no review was opened', 'gocoder.rounds.status() says how it is now.')
     const words = tests.words || [tests.page ? tests.page + ' tests of the page' : '', tests.go ? tests.go + ' of Go' : ''].filter(Boolean).join(' and ') + ' passed'
     const summary = typeof options.summary === 'string' ? options.summary.trim() : ''
-    const shown = await gocoder.rounds.review(Object.assign({ usage:options.usage, wake: options.wake, message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
+    const shown = await gocoder.rounds.review(Object.assign({ usage:options.usage, wake: options.wake, message: options.message, limits: options.limits, summary: (summary + ' Tests: ' + words.slice(0, 100) + '.').trim() },
       project ? { project: project, branch: options.branch || 'test' } : {}))
     return Object.assign({ tests: words }, shown)
   }
@@ -2559,6 +2587,9 @@ const rounds = (function () {
             return fail('objective', 'Keep the original goal: ' + round.goal + '. Pause this round before starting unrelated work.')
           const files = Array.isArray(options.files) ? options.files.filter(function (f) { return typeof f === 'string' && f.trim() !== '' }).map(function (f) { return f.trim() }) : []
           const changes = typeof options.changes === 'string' ? options.changes.trim() : ''
+          const long = tooLong(changes, 'changes', MOST_CHANGES) || tooLong(options.use, 'use', MOST_USE)
+          if (long) return long
+          const use = typeof options.use === 'string' ? options.use.trim() : round.plan?.use || ''
           if (files.length === 0 || files.length > 200 || !changes) {
             return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.plan: give files, the files that you will change (1 to 200), and changes, in a few lines what you will change in them' } }
           }
@@ -2592,19 +2623,19 @@ const rounds = (function () {
               (plan.originalChanges || plan.changes).replace(/\s+/g, ' ') === changes.replace(/\s+/g, ' ') &&
               plan.files.length + added.length <= 200 && added.every(file => reviewer.routineFile(file, plan.files))) {
             if (added.length || changes !== plan.changes) update(round.id, { plan: { ...plan,
-              originalFiles: plan.originalFiles || plan.files, originalChanges: plan.originalChanges || plan.changes, changes: changes.slice(0, 4000), files: plan.files.concat(added) } })
+              originalFiles: plan.originalFiles || plan.files, originalChanges: plan.originalChanges || plan.changes, changes: changes, files: plan.files.concat(added) } })
             pending = { id: round.id, answer: 'plan_approved' }
             return { ok: true, error: null, id: round.id, state: 'approved', hint: 'Already covered by this round’s approved plan.' }
           }
           const not = noWake('plan', options)
           if (not) return not
-          update(round.id, { wake: wakeOf(options), listControl:null, plan: Object.assign(project ? { project: project } : {}, { ...(series ? {series} : {}), files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
+          update(round.id, { wake: wakeOf(options), listControl:null, plan: Object.assign(project ? { project: project } : {}, { ...(series ? {series} : {}), ...(use ? { use } : {}), files: files, changes: changes, state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
           document.querySelectorAll('#output [data-round-tests], #testActivity[data-round-tests]').forEach(line => line.remove())
           pending = null
           showStrip()
           after.chime()
           return { ok: true, error: null, id: round.id, state: 'plan', hint: 'The person answers in the page: gocoder.rounds.answer({ wait }) waits for it. Until they approve the plan, changes to the project are refused.' +
-            fresh.hint }
+            (use ? '' : ' The plan does not say how the program is used, such as how long, with how much, and whether anybody watches. Give it again with use, as the reviewer measures its limits against that.') + fresh.hint }
         },
         // rules: end
         // review shows the round's changes to the person with their three answers. For a project
@@ -2644,6 +2675,10 @@ const rounds = (function () {
           if (!changes.ok) return changes
           const live = current()
           if (!live || live.id !== round.id || live.tab !== round.tab || live.state !== round.state || live.plan?.at !== round.plan?.at || live.plan?.state !== round.plan?.state) return fail('changed', 'Round changed. Retry review.')
+          const long = tooLong(options.summary, 'summary', MOST_SUMMARY)
+          if (long) return long
+          const bounds = limitsOf(live, changes, options.limits)
+          if (bounds.problem) return bounds.problem
           const conflict = reviewConflict({ ...round, project: options.project, repo, branch:options.project ? options.branch : 'test' }, changes.files.map(f => f.file))
           if (conflict) {
             tell('needed', 'Review blocked', conflict)
@@ -2658,7 +2693,7 @@ const rounds = (function () {
             estimate.partial = true
           }
           const submitted = update(round.id, { state: 'review', estimate, retry:null, revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
-            message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
+            message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')), limits: bounds.limits, limitsRemoved: bounds.removed, limitsNotRead: bounds.notRead, shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
             forPerson: round.contribution ? 'Public pull requests require the contributor to submit.' : round.forPerson === true || (typeof options.forPerson === 'string' && options.forPerson.trim() ? options.forPerson.trim().slice(0, 300) : false) })

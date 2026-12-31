@@ -2117,3 +2117,94 @@ test('the person sees that the second chat is called, and for how long', async f
   t.stub(Date, 'now', () => checked + 60000)
   t.equal(reviewer.info().status, 'Idle')
 })
+
+// The page of a program kept 20 of something and threw away the rest, and what its agent wrote for the reviewer was cut.
+const LIMITED = '--- a/web/app/js/links.js\n+++ b/web/app/js/links.js\n@@ -1,2 +1,3 @@\n a\n+const MOST_SHOWN = 20 // of the links\n b\n'
+async function openLimited(t, more) {
+  const o = await openRound(t, 'web/app/js/links.js', Object.assign({ beforeReview: async function () {
+    t.stub(gocoder.self, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'web/app/js/links.js', status: 'changed', added: 1, removed: 0 }], diff: LIMITED, version: 'v1', truncated: false, rules: [] } })
+    t.stub(gocoder.projects, 'files', async function () { return { 'web/app/js/links.js': 'a\nconst MOST_SHOWN = 20 // of the links\nconst WAIT = 5000\n', 'web/app/js/other.js': 'list.slice(-60)\n' } })
+  }, blocked: true }, more))
+  return o
+}
+const SAID_OF = { name: 'MOST_SHOWN', reached: 'The oldest is thrown away.', lost: 'Its history.', seen: 'No.', why: 'A short list.' }
+
+test('no review opens while a limit has nothing said about it, and the agent hears which', async function (t) {
+  const o = await openLimited(t)
+  t.equal(o.shown.error.kind, 'limits')
+  t.match(o.shown.error.message, /MOST_SHOWN = 20/)
+  t.match(o.shown.hint || o.shown.error.hint, /reached, lost, seen, why/)
+  t.equal(rounds.currentRound().state, 'working')
+  t.equal((await gocoder.rounds.review({ message: 'M', summary: 'S', limits: [Object.assign({}, SAID_OF, { lost: '' })] })).error.kind, 'limits')
+  t.ok((await gocoder.rounds.review({ message: 'M', summary: 'S', limits: [SAID_OF] })).ok)
+  t.match(document.querySelector('.rvLimits').textContent, /1 limit that this adds or changes.*MOST_SHOWN = 20.*Lost: Its history\./)
+})
+
+test('the reviewer gets the limits of the round, those nearby, and those of the program', async function (t) {
+  await openLimited(t)
+  t.ok((await gocoder.rounds.review({ message: 'M', summary: 'S', limits: [SAID_OF] })).ok)
+  const s = await review.status()
+  t.deepEqual(s.round.limits.map(function (one) { return [one.name, one.value, one.lost] }), [['MOST_SHOWN', '20', 'Its history.']])
+  const got = await review.ack(s.round.id, s.round.shownAt, true)
+  t.deepEqual([got.limits.nearby.map(function (one) { return one.name }), got.limits.more], [['WAIT'], 0])
+  const all = await review.limits()
+  t.deepEqual([all.count, all.next, all.limits.map(function (one) { return one.file + ':' + one.line })], [3, undefined, ['web/app/js/links.js:2', 'web/app/js/links.js:3', 'web/app/js/other.js:1']])
+  t.deepEqual((await review.limits(2)).limits.length, 1)
+})
+
+test('a long summary reaches the reviewer whole, and one that is too long is refused', async function (t) {
+  await openLimited(t)
+  const words = 'What it does. ' + 'x'.repeat(3000) + ' Not done: the end.'
+  t.ok((await gocoder.rounds.review({ message: 'M', summary: words, limits: [SAID_OF] })).ok)
+  t.equal((await review.status()).round.summary, words)
+  await review.diff()
+  t.ok((await review.sendBack('Say what the end is.')).ok)
+  const long = await gocoder.rounds.review({ message: 'M', summary: 'x'.repeat(6001) })
+  t.deepEqual([long.error.kind, rounds.currentRound().state], ['input', 'working'])
+  t.match(long.error.message, /6001 characters, and may have 6000/)
+  // what was said of the limit holds
+  t.ok((await gocoder.rounds.review({ message: 'M', summary: 'S' })).ok)
+  t.equal((await review.status()).round.limits[0].lost, 'Its history.')
+})
+
+test('the plan says how the program is used, to the person and to the reviewer', async function (t) {
+  t.after(function () { return gocoder.rounds.end() })
+  await gocoder.rounds.start('Use')
+  const without = await gocoder.rounds.plan({ files: ['web/app/js/links.js'], changes: 'A' })
+  t.match(without.hint, /does not say how the program is used/)
+  t.match(document.querySelector('.plUse').textContent, /the agent did not say/)
+  const plan = await gocoder.rounds.plan({ files: ['web/app/js/links.js'], changes: 'B', use: 'A whole night, nobody watching.' })
+  t.ok(!/does not say/.test(plan.hint))
+  t.match(document.querySelector('.plUse').textContent, /A whole night, nobody watching\./)
+  t.equal(rounds.currentRound().plan.use, 'A whole night, nobody watching.')
+  t.equal((await gocoder.rounds.plan({ files: ['a'], changes: 'x'.repeat(6001) })).error.kind, 'input')
+  t.match(reviewer.text.toString() + '', /Object to limits/)
+})
+
+test('what GoCoder did not look at for limits is never an empty list', async function (t) {
+  await openLimited(t)
+  t.ok((await gocoder.rounds.review({ message: 'M', summary: 'S', limits: [SAID_OF] })).ok)
+  t.stub(gocoder.projects, 'files', async function () { return { 'web/app/js/links.js': 'const WAIT = 5000\n', 'run.py': 'MAX = 20', 'a.test.js': 'const MAX = 20' } })
+  t.deepEqual((await review.limits()).notRead, { 'a test': 1, 'a language that GoCoder does not read for limits': 1 })
+  t.stub(gocoder.projects, 'files', async function () { return { ok: false, error: { kind: 'internal', message: 'no such project' } } })
+  const none = await review.limits()
+  t.deepEqual([none.ok, none.count], [false, undefined])
+  t.match(none.error.message, /could not be read, so their limits are not known/)
+  const s = await review.status()
+  const got = await review.ack(s.round.id, s.round.shownAt, true)
+  t.ok(got.ok)
+  t.match(got.limits.notRead[0].why, /could not be read/)
+})
+
+test('the person and the reviewer see what is taken away, and what is too long to look at', async function (t) {
+  await openRound(t, 'web/app/js/links.js', { blocked: true, beforeReview: async function () {
+    t.stub(gocoder.self, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'web/app/js/links.js', status: 'changed', added: 0, removed: 1 }], diff: '--- a/web/app/js/links.js\n+++ b/web/app/js/links.js\n@@ -1,2 +1 @@\n a\n-const MOST_SHOWN = 20\n', version: 'v1', truncated: true, rules: [] } })
+  } })
+  const round = rounds.currentRound()
+  t.deepEqual([round.state, round.limitsRemoved[0].name, round.limitsNotRead[0].file], ['review', 'MOST_SHOWN', 'the end of the changes'])
+  t.match(document.querySelector('.rvLimits').textContent, /No limit found that this adds or changes, 1 not looked at.*Taken away: MOST_SHOWN = 20.*Not looked at: the end of the changes/)
+})
+
+test('a change to what finds the limits is the person\'s to commit', function (t) {
+  t.deepEqual(reviewer.rules(['web/app/js/limits.js', 'web/app/js/links.js'], []), ['web/app/js/limits.js'])
+})

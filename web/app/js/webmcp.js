@@ -338,6 +338,7 @@ function registerGoCoderTools(context) {
         goal: text('Repeat the original round goal exactly. For unrelated work, pause this round and start another.'),
         files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Paths to change, relative to the repository root.' },
         changes: text('What will change in these files and why.'),
+        use: text('How the program is really used: how long it runs, with how much, and whether anybody watches. The reviewer measures its limits against this, and the person corrects it.'),
         listGoal: text('For a list, give its overall goal. Start the first issue from Backlog or use start_round for an unnumbered goal. Include tests and following. After every confirmed commit call next_round until complete.'),
         issue: {type:'integer', minimum:1}, tests:text('Checks required for the first round in a list.'),
         following:{type:'array', minItems:1, maxItems:19, items:{type:'object', additionalProperties:false,
@@ -372,7 +373,9 @@ function registerGoCoderTools(context) {
     {
       name: 'review_round', title: 'Ask the person to review a round',
       description: 'Shows the changes of the round to the person, in the place of the editor, with Approve & commit, Send back to the agent and Discard. Notify the paired reviewer automatically. Check round_answer for receipt and again after six seconds if missing. Send a fallback only if reviewer.wakeRequested and authorized.',
-      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('A line or two on what changed and why.'), wake: text('Optional. Defaults to none. Existing wake names are accepted.') } },
+      inputSchema: { type: 'object', properties: { project: project, branch: text('For a project from GitHub: the branch to commit to, such as gocoder/fix-tests.'), message: text('The commit message to suggest.'), summary: text('What changed and why, and what it does not do. At most 6000 characters. It is not cut.'),
+        limits: { type: 'array', description: 'One for each limit that the round adds or changes, such as MOST = 20, slice(-60) or a time limit. When one is missing, no review opens and missing lists them.', items: { type: 'object', properties: { name: text('The name of the limit, or its place, such as web/main.ts:145.'), reached: text('What happens when it is reached.'), lost: text('What is lost then, or nothing.'), seen: text('Whether the person notices, and how.'), why: text('Why this value fits the way that the program is used.'), not: text('For a number that is no limit: why, in a few words. Then leave the others out.') }, required: ['name'] } },
+        wake: text('Optional. Defaults to none. Existing wake names are accepted.') } },
       execute: async function (input) {
         const result = await gocoder.rounds.review(input)
         if (!result.reviewer) return result
