@@ -1233,6 +1233,14 @@ const rounds = (function () {
       const heading = element('div', round.objective || round.goal, 'rdGoal')
       card.appendChild(heading)
       listControls(card, round, list)
+      if (round.state === 'working' && reviewProto.isOf(round,me) && round.retry?.paused) {
+        const button = element('button','Retry checks')
+        card.append(element('div',round.retry.reason+'. Correct the files or retry checks.'),button)
+        byPerson(button, () => {
+          const live = current()
+          if (live?.id === round.id && live.rev === round.rev) update(round.id,{retry:null})
+        })
+      }
       if (round.issue) {
         showIssueLabel(heading, round.issue)
         const description = element('details')
@@ -1653,7 +1661,7 @@ const rounds = (function () {
   // rules: end
 
   // rules: start
-  function beginRound(goal, issue, continuation) {
+  function beginRound(goal, issue, continuation, limits) {
     const open = current()
     if (open) return { ok: false, error: { kind: 'busy', message: 'A round is already open in this tab: ' + open.goal },
       hint: 'Continue the existing round or finish it first. Use another tab for a different repository.' }
@@ -1661,6 +1669,12 @@ const rounds = (function () {
     if (continuation) {
       if (load().some(r => r.id === round.id)) round.id += '-next-' + continuation.plan.series.index
       Object.assign(round, continuation)
+    }
+    if (limits) {
+      const {tokenCap,costCap,usage} = limits
+      const blocked = usageCheck({tokenCap,costCap},usage)
+      if (blocked) return blocked
+      Object.assign(round,{tokenCap,costCap,usage:usage && {tokens:usage.tokens, spend:usage.spend}})
     }
     round.objective = round.goal
     round.scope = projectBar.active() || 'gocoder'
@@ -1978,6 +1992,69 @@ const rounds = (function () {
 
   let finishing = null // { promise, result } of the last gocoder.rounds.finish
   const fail = function (kind, message, hint, more) { return Object.assign({ ok: false, error: { kind: kind, message: message, hint: hint } }, more) }
+  // Optional third argument to start: {tokenCap, costCap, usage:{tokens, spend}}.
+  // Clients report cumulative round totals on test, finish and review. Never infer cost.
+  function usageCheck(r, usage) {
+    const totals = {...r.usage}
+    for (const [key, cap] of [['tokens',r.tokenCap], ['spend',r.costCap]]) {
+      if (cap === undefined && usage?.[key] === undefined) continue
+      if (cap !== undefined && !(Number.isFinite(cap) && cap > 0)) return fail('input', 'Invalid '+key+' limit.')
+      const value = usage?.[key]
+      if (!Number.isFinite(value) || value < (totals[key] || 0) || (key === 'tokens' && !Number.isSafeInteger(value)))
+        return fail('meter', 'Report cumulative '+key+' before continuing.')
+      totals[key] = value
+    }
+    if (r.id && JSON.stringify(totals) !== JSON.stringify(r.usage || {})) {
+      if (!update(r.id, {usage:totals}) || JSON.stringify(current()?.usage) !== JSON.stringify(totals))
+        return fail('storage','Could not save usage. Check browser storage.')
+    }
+    if (totals.tokens >= r.tokenCap || totals.spend >= r.costCap)
+      return fail('budget','Round limit reached. Stop and review usage before starting another round.')
+  }
+
+  function retryBlock(r, version) {
+    const last = r.retry
+    if (!last || last.version !== version) return
+    if (last.paused) return fail('paused', last.reason, 'Correct the files or choose Retry checks in Rounds.')
+    if (last.after > Date.now()) return fail('backoff',last.reason,'Wait before retrying.',{retryAfterMs:last.after-Date.now()})
+  }
+  async function checkAttempt(r, wait) {
+    const project = r.plan.project || ''
+    const version = await reviewer.version(project)
+    const live = current()
+    if (live?.id !== r.id || live.state !== 'working' || live.plan?.at !== r.plan.at) return {blocked:fail('changed','Round changed.')}
+    const blocked = retryBlock(live,version)
+    if (blocked) return {blocked}
+    let tests
+    try {
+      tests = await reviewer.tests(project,wait)
+      if (tests?.ok && project && easyfs.exists('/' + ownProject(project) + '/tsconfig.json')) {
+        const types = await gocoder.web.check({project})
+        if (!types.ok) {
+          const errors = (types.errors || []).slice(0,20).map(e => typeof e === 'string' ? e : JSON.stringify(e))
+          tests = {...tests,ok:false,problems:['type check: '+(errors.join('; ') || types.error?.message || 'it did not run')]}
+        }
+      }
+    } catch (err) { tests = {ok:false,problems:[err.message]} }
+    const reason = tests?.problems?.[0] || 'Checks failed'
+    if (!tests || (tests.retry && /still running/i.test(reason))) return {tests}
+    const now = current()
+    if (now?.id !== r.id || now.state !== 'working' || now.plan?.at !== r.plan.at) return {blocked:fail('changed','Round changed.')}
+    if (tests.ok) {
+      if (now.retry) update(r.id,{retry:null})
+      return {tests}
+    }
+    const temporary = /timeout|timed out|network|temporar|rate limit|\b(429|502|503|504)\b/i.test(reason)
+    const last = now.retry
+    if (last?.version === version && last.count !== live.retry?.count) return {tests,blocked:retryBlock(now,version)}
+    const count = last && (last.version === version || last.error === reason.slice(0,300)) ? last.count+1 : 1
+    const paused = count >= (temporary || tests.retry ? 3 : 2)
+    const after = temporary && !paused ? Date.now()+1000*2**(count-1) : 0
+    const retry = {version,temporary,count,paused,after,error:reason.slice(0,300),reason:count+' failed checks · '+reason.slice(0,300)}
+    update(r.id,{retry})
+    if (paused) tell('needed',retry.reason,'Correct the files or choose Retry checks in Rounds.')
+    return {tests,blocked:retryBlock({retry},version)}
+  }
   async function finishRound(options) {
     const round = current()
     if (!round || round.state !== 'working' || !round.plan || round.plan.state !== 'approved') {
@@ -1987,6 +2064,8 @@ const rounds = (function () {
     const planned = round.plan.project || ''
     if (project !== planned) return fail('input', 'gocoder.rounds.finish: the plan is for ' + (planned || 'GoCoder itself') + ', not for ' + (project || 'GoCoder itself') + ', so nothing was changed', planned ? 'Give project: "' + planned + '".' : 'Leave project out.')
     if (typeof options.message !== 'string' || !options.message.trim()) return fail('input', 'gocoder.rounds.finish: give message, the commit message, so nothing was changed')
+    const budget = usageCheck(round,options.usage)
+    if (budget) return budget
     const name = project || 'gocoder'
     if (options.files !== undefined) {
       const wrote = await gocoder.projects.write(name, options.files)
@@ -1996,13 +2075,9 @@ const rounds = (function () {
       const edited = await gocoder.projects.edit(name, options.edits)
       if (!edited.ok) return Object.assign({ step: 'edits', wrote: options.files !== undefined }, edited)
     }
-    const tests = await reviewer.tests(project)
+    const {tests,blocked} = await checkAttempt(round)
+    if (blocked) return blocked
     const problems = tests.problems.slice()
-    if (project && easyfs.exists('/' + ownProject(project) + '/tsconfig.json')) {
-      const types = await gocoder.web.check({ project: project })
-      const errors = types.errors || []
-      if (!types.ok) problems.push('type check: ' + (errors.slice(0, 20).map(function (one) { return typeof one === 'string' ? one : JSON.stringify(one) }).join('; ') || types.error && types.error.message || 'it did not run'))
-    }
     if (problems.length > 0) {
       return fail('tests', 'the tests or the type check did not pass, so no review was opened', 'The changes are kept. Call gocoder.rounds.finish again with only the correction in edits.',
         { step: 'tests', problems: problems.map(function (one) { return String(one).slice(0, 4000) }) })
@@ -2011,7 +2086,7 @@ const rounds = (function () {
     if (paused || !still || still.id !== round.id || still.state !== 'working') return fail('changed', 'the round changed while the tests ran, so no review was opened', 'gocoder.rounds.status() says how it is now.')
     const words = tests.words || [tests.page ? tests.page + ' tests of the page' : '', tests.go ? tests.go + ' of Go' : ''].filter(Boolean).join(' and ') + ' passed'
     const summary = typeof options.summary === 'string' ? options.summary.trim() : ''
-    const shown = await gocoder.rounds.review(Object.assign({ wake: options.wake, message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
+    const shown = await gocoder.rounds.review(Object.assign({ usage:options.usage, wake: options.wake, message: options.message, summary: (summary.slice(0, 380) + ' Tests: ' + words.slice(0, 100) + '.').trim() },
       project ? { project: project, branch: options.branch || 'test' } : {}))
     return Object.assign({ tests: words }, shown)
   }
@@ -2196,7 +2271,8 @@ const rounds = (function () {
     const staged = stagedPush(r)
     if (r.state === 'checkpoint' || staged) next = 'verify-push'
     if (r.state === 'committed') next = 'done'
-    return { task:r.id, revision:r.revision, attempt:r.attempt || 0, checkpoint:staged || r.checkpoint,
+    if (next === 'work' && r.retry?.paused) next = 'correct-or-retry'
+    return { usage:r.usage, tokenCap:r.tokenCap, costCap:r.costCap, retry:r.retry, task:r.id, revision:r.revision, attempt:r.attempt || 0, checkpoint:staged || r.checkpoint,
       pending:next === 'verify-push' ? 'push' : null, next, commit:r.commit,
       hint:r.plan?.series && ['recovered','needs-review'].includes(next) ? verifyList : undefined }
   }
@@ -2417,13 +2493,13 @@ const rounds = (function () {
       return {
         pause: id => setPaused(id, false),
         resume: id => setPaused(id, true),
-        start: async function (goal, issue) {
+        start: async function (goal, issue, limits) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
           await settled
-          if (!SHARED) return beginRound(goal, issue)
+          if (!SHARED) return beginRound(goal, issue, null, limits)
           if (!navigator.locks) return fail('busy', 'Cannot check other tabs. Use a browser with Web Locks.')
           // Check and create under the same lock as recovery.
-          return navigator.locks.request('gocoder-left', () => beginRound(goal, issue))
+          return navigator.locks.request('gocoder-left', () => beginRound(goal, issue, null, limits))
         },
         // rules: start
         next: async function (id) {
@@ -2502,8 +2578,11 @@ const rounds = (function () {
           if (typeof checkout !== 'undefined') checkout.requireProject(options?.project || 'gocoder')
           options = options || {}
           heard()
-          const round = current()
+          let round = current()
           if (!round) return { ok: false, error: { kind: 'missing', message: 'there is no round', hint: 'gocoder.rounds.start(goal) starts one.' } }
+          const budget = usageCheck(round,options.usage)
+          if (budget) return budget
+          round = current()
           if (round.contribution && (options.project || round.plan?.state !== 'approved' || round.plan.project)) {
             return { ok: false, error: { kind: 'plan', message: 'Contributions require an approved GoCoder self plan.' } }
           }
@@ -2535,7 +2614,11 @@ const rounds = (function () {
             tell('needed', 'Review blocked', conflict)
             return fail('plan', conflict)
           }
-          const submitted = update(round.id, { state: 'review', revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
+          const limit = usageCheck(live,live.usage)
+          if (limit) return limit
+          const stop = retryBlock(live,changes.version)
+          if (stop) return stop
+          const submitted = update(round.id, { state: 'review', retry:null, revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
@@ -2566,14 +2649,18 @@ const rounds = (function () {
           }
           return result
         },
-        test: async function ({ wait = 5000 } = {}) {
+        test: async function ({ wait = 5000, usage } = {}) {
           const blocked = rounds.gate('test_round')
           if (blocked) return blocked
           if (!Number.isInteger(wait) || wait < 0 || wait > 90000) return { ok: false, error: { kind: 'input', message: 'wait must be 0 to 90000 milliseconds' } }
           const round = current()
           const approved = r => r?.state === 'working' && r.plan?.state === 'approved' && !r.plan.small && !r.plan.ahead
           if (!approved(round)) return { ok: false, error: { kind: 'plan', message: 'An approved working plan is required.' } }
-          const tests = await reviewer.tests(round.plan.project || '', wait)
+          const budget = usageCheck(round,usage)
+          if (budget) return budget
+          const result = await checkAttempt(round,wait)
+          if (result.blocked) return result.blocked
+          const tests = result.tests
           const still = current()
           if (paused || !approved(still) || still.id !== round.id || still.plan.at !== round.plan.at || still.plan.project !== round.plan.project) return { ok: false, error: { kind: 'changed', message: 'The active plan changed.' } }
           if (!tests || tests.retry) return { ok: false, running: true, hint: 'Call test_round again for the result.' }

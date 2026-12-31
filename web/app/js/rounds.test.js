@@ -164,6 +164,87 @@ test('an expired GitHub sign-in leaves one link and keeps the review open', asyn
   t.equal((await gocoder.rounds.status()).round.state, 'review')
 })
 
+test('test retries survive reload, back off only for temporary failures and stop on unchanged work', async function(t) {
+  const api = gocoder.rounds
+  t.stub(rounds.after,'chime',()=>{})
+  await api.start('Check retries')
+  t.after(()=>api.end())
+  await api.plan({files:['a.js'],changes:'Test retries'})
+  press(document.querySelector('#planPanel .rvMain'))
+  let now = Date.now(), version = 'one', calls = 0, error = 'network timeout'
+  t.stub(Date,'now',()=>now)
+  t.stub(reviewer,'version',async()=>version)
+  t.stub(reviewer,'tests',async()=>{ calls++; return error ? {ok:false,problems:[error]} : {ok:true,problems:[]} })
+  t.equal((await api.test()).retryAfterMs,1000)
+  await rounds.restore()
+  t.equal((await api.test()).error.kind,'backoff')
+  t.equal(calls,1)
+  now += 1000
+  t.equal((await api.test()).retryAfterMs,2000)
+  now += 2000
+  t.equal((await api.test()).error.kind,'paused')
+  await rounds.restore()
+  t.equal((await api.finish({message:'no bypass'})).error.kind,'paused')
+  t.equal(calls,3)
+  t.match((await api.status()).session.retry.reason,/network timeout/)
+  version = 'two'; error = 'assertion failed'
+  t.ok(!(await api.test()).ok)
+  error = 'different failure'
+  t.equal((await api.test()).error.kind,'paused')
+  version = 'three'; error = ''
+  t.ok((await api.test()).ok)
+  t.ok(!(await api.status()).session.retry)
+})
+
+test('round budgets require cumulative measurements and cannot reset on restore', async function(t) {
+  const api = gocoder.rounds
+  t.stub(rounds.after,'chime',()=>{})
+  t.equal((await api.start('No meter',null,{costCap:1})).error.kind,'meter')
+  t.ok(!rounds.currentRound())
+  const usage = {tokens:10,spend:0.1}
+  t.ok((await api.start('Meter',null,{tokenCap:100,costCap:1,usage})).ok)
+  t.after(()=>api.end())
+  await api.plan({files:['a.js'],changes:'Test budgets'})
+  press(document.querySelector('#planPanel .rvMain'))
+  t.equal((await api.test()).error.kind,'meter')
+  let release
+  t.stub(gocoder.self,'diff',()=>new Promise(resolve=>{release=resolve}))
+  const reviewing = api.review({usage,message:'Wait for diff'})
+  await t.until(()=>!!release,1000,'diff started')
+  t.equal((await api.test({usage:{tokens:50,spend:1}})).error.kind,'budget')
+  release({ok:true,version:'fixture',files:[{file:'a.js'}]})
+  t.equal((await reviewing).error.kind,'budget')
+  t.equal(rounds.currentRound().state,'working')
+  await rounds.restore()
+  t.equal((await api.test({usage})).error.kind,'meter')
+  t.equal((await api.review({usage:{tokens:100,spend:1}})).error.kind,'budget')
+  t.equal((await api.status()).session.usage.tokens,100)
+  t.equal((await api.status()).session.usage.spend,1)
+})
+
+test('passing tests do not reset repeated type errors in finish', async function(t) {
+  const api = gocoder.rounds
+  t.stub(rounds.after,'chime',()=>{})
+  const {id} = await api.start('Type checks')
+  t.after(()=>api.end())
+  const key = 'gocoder.rounds', list = JSON.parse(localStorage.getItem(key))
+  list.find(r=>r.id===id).plan = {project:'typed',state:'approved',files:['a.ts'],at:1}
+  localStorage.setItem(key,JSON.stringify(list))
+  const exists = easyfs.exists.bind(easyfs)
+  t.stub(window,'ownProject',name=> 'projects/'+name)
+  t.stub(easyfs,'exists',path=>path.endsWith('/typed/tsconfig.json') || exists(path))
+  t.stub(reviewer,'version',async()=> 'typed-v1')
+  t.stub(reviewer,'tests',async()=>({ok:true,problems:[]}))
+  let calls = 0
+  t.stub(gocoder.web,'check',async()=>{calls++; return {ok:false,errors:['unknown identifier']}})
+  const finish = () => api.finish({project:'typed',message:'Check types'})
+  t.equal((await finish()).error.kind,'tests')
+  t.equal((await finish()).error.kind,'paused')
+  t.equal((await finish()).error.kind,'paused')
+  t.equal(calls,2)
+  t.match((await api.status()).session.retry.reason,/unknown identifier/)
+})
+
 test('test_round shares checks, invalidates edits and delivers a pending failure once', async function (t) {
   let tool
   registerGoCoderTools({ registerTool: function (entry) { if (entry.name === 'test_round') tool = entry } })
