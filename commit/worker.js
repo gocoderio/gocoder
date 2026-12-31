@@ -169,6 +169,30 @@ async function deploymentToken(env, github, at, repoId) {
   return 'Bearer ' + token
 }
 
+// Derive a different authenticator seed per account, passkey and enrollment.
+// Only the random salt is persisted. The independent Worker secret stays here.
+async function mac(hash, bytes, data) {
+  const key = await crypto.subtle.importKey('raw', bytes, {name:'HMAC',hash}, false, ['sign'])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, data))
+}
+function setupText(bytes) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = 0, value = 0, text = ''
+  for (const byte of bytes) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) text += alphabet[(value >>> (bits -= 5)) & 31]
+  }
+  return text // exactly 20 bytes
+}
+async function testCode(seed, step) {
+  const counter = new DataView(new ArrayBuffer(8))
+  counter.setBigUint64(0, BigInt(step))
+  const hash = await mac('SHA-1', seed, counter)
+  const number = new DataView(hash.buffer).getUint32(hash[19] & 15) & 0x7fffffff
+  return String(number % 1000000).padStart(6, '0')
+}
+
 async function deployRequest(request, env, url) {
   const deny = (error = 'Could not verify deployment. Please try again.') => answer({error},403)
   if (url.origin !== deployOrigin || request.headers.get('Origin') !== deployOrigin) return deny('Open the deployment page directly on commit.gocoder.io. The request origin could not be verified.')
@@ -212,9 +236,39 @@ async function deployRequest(request, env, url) {
         return deny('Conflicting passkeys. Contact support for verified recovery.')
       key = prior
     }
+    const codes = key && env.DEPLOY_CODE_SECRET?.length >= 32
+    const owner = key && JSON.stringify([user.id,key.id,key.spki])
+    const seed = async salt => (await mac('SHA-256', utf8(env.DEPLOY_CODE_SECRET), utf8(owner + ':' + salt))).slice(0,20)
+    async function checkCode(code, setup) {
+      if (!codes || typeof code !== 'string' || !/^\d{6}$/.test(code)) return false
+      const salt = await once({codeOp:'read', owner, setup})
+      if (!salt) return false
+      const step = Math.floor(Date.now()/30000)
+      const expected = await testCode(await seed(salt), step)
+      let diff = 0
+      for (let i = 0; i < 6; i++) diff |= code.charCodeAt(i) ^ expected.charCodeAt(i)
+      return once({codeOp:'verify', owner, setup, salt, step, match:diff === 0})
+    }
+    const badCode = () => deny('Use a fresh six-digit code. After five failed attempts, wait five minutes or use your passkey.')
     if (url.pathname === '/api/deploy/key') {
+      if (body.action) {
+        if (!codes) return deny()
+        if (body.action === 'confirm') return await checkCode(body.code,true) ? answer({enabled:true},200) : badCode()
+        if (!['setup','disable'].includes(body.action)) return deny()
+        const binding = JSON.stringify([owner,body.action])
+        if (!proof) {
+          const challenge = encode64(crypto.getRandomValues(new Uint8Array(32)))
+          if (await once({binding,challenge,until:Date.now()+90000}) !== true) return deny()
+          return answer({challenge,id:key.id},200)
+        }
+        const pending = await once({take:true})
+        if (pending?.binding !== binding || pending.until <= Date.now() || !await verifiedPasskey(key,proof,pending.challenge)) return deny()
+        const salt = crypto.randomUUID()
+        if (!await once({codeOp:body.action,owner,salt})) return deny()
+        return answer(body.action === 'disable' ? {enabled:false} : {secret:setupText(await seed(salt))},200)
+      }
       if (key && body.key) return deny('Another passkey is already registered. Reload to see the current status.')
-      if (key || body.status) return answer({registered:!!key},200)
+      if (key || body.status) return answer({registered:!!key, ...(codes && body.includeCodes === true && {codes:true,enabled:!!await once({codeOp:'read',owner})})},200)
       if (!body.key) {
         const challenge = encode64(crypto.getRandomValues(new Uint8Array(32)))
         try {
@@ -238,7 +292,10 @@ async function deployRequest(request, env, url) {
     let saved
     if (finish) {
       saved = await once({take:true})
-      if (!saved || saved.binding !== binding || saved.until <= Date.now() || !await verifiedPasskey(key, proof, saved.challenge)) return deny()
+      if (!saved || saved.binding !== binding || saved.until <= Date.now()) return deny()
+      if (proof.code !== undefined) {
+        if (to !== 'deploy/test' || proof.challenge !== saved.challenge || !await checkCode(proof.code,false)) return badCode()
+      } else if (!await verifiedPasskey(key, proof, saved.challenge)) return deny()
     }
     const head = async branch => (await github(at + '/git/ref/heads/' + branch.split('/').map(encodeURIComponent).join('/')))?.object.sha ?? null
     const [repository, source, target] = await Promise.all([github(at),head(from),head(to)])

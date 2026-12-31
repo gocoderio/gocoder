@@ -422,12 +422,12 @@ async function deployPage(o = {}) {
     if (url === '/api/check') return o.check(JSON.parse(options.body))
     if (url === '/api/deploy/key') {
       if (o.keyRequest) return o.keyRequest(options)
-      return answer(200,{registered:!o.needsKey})
+      return answer(200,{registered:!o.needsKey,codes:o.codes,enabled:o.codes})
     }
     if (url === '/api/deploy/challenge') return answer(200,{id:'AQ',challenge:'Ag'})
     if (url === '/api/deploy') {
       const body = JSON.parse(options.body)
-      assert.equal(body.proof.id,'AQ')
+      if (!o.codes) assert.equal(body.proof.id,'AQ')
       wrote.push(body)
       return o.fails ? answer(403,{error:'Update is not a fast forward'}) : answer(200,{ok:true})
     }
@@ -450,6 +450,141 @@ async function deployPage(o = {}) {
   return { t, wrote, says: () => t.elements.state.textContent, shows: () => t.elements.deploy?.hidden === false }
 }
 
+test('verification codes require a passkey for setup and approve test once only', async () => {
+  // Run the Worker and storage transaction with a fake clock, device and GitHub.
+  let now = 59000, account = 1, writes = 0, push = true
+  const clock = {now:() => now}
+  const db = new Map([['passkey',{id:'id',spki:'key'}]])
+  db.put = db.set
+  const ctx = {storage:{transaction:fn => fn(db)}}
+  const relay = readFileSync(new URL('relay.js',import.meta.url),'utf8')
+  const storage = Function('Date', relay.slice(relay.indexOf('class Relay {')).split('\n}')[0] + '\n}\nreturn Relay.prototype.deployment')(clock)
+  const store = {fetch:(url,opts) => storage.call({ctx},new Request(url,opts))}
+  const env = {RELAY:{get:()=>store,idFromName:x=>x},DEPLOY_CODE_SECRET:'x'.repeat(40), DEPLOY_APP_CLIENT_ID:'app', DEPLOY_APP_PRIVATE_KEY:'test',
+    DEPLOY_KEYS:JSON.stringify({'o/r':{repoId:7,sources:{'deploy/test':'test','deploy/production':'test'}}})}
+  const sha = 'a'.repeat(40), previous = 'b'.repeat(40)
+  const github = async url => {
+    if (url.endsWith('/user')) return Response.json({id:account})
+    if (url.endsWith('/graphql')) { writes++; return Response.json({data:{updateRefs:{}}}) }
+    if (url.includes('/git/ref/')) return Response.json({object:{sha:url.endsWith('/heads/test') ? sha : previous}})
+    return Response.json({id:7,full_name:'o/r',permissions:{push}})
+  }
+  const source = readFileSync(new URL('worker.js',import.meta.url),'utf8')
+  const api = Function('fetch','Date','crypto',source.slice(source.indexOf('const deployOrigin')) +
+    '\nverifiedPasskey = async (k,p,c) => p.signed === c; deploymentToken = async () => "writer"; return {deployRequest,testCode,setupText}')(github,clock,webcrypto)
+  const request = async (path,body) => {
+    const origin = 'https://commit.gocoder.io', url = new URL('/api/deploy'+path,origin)
+    const req = {headers:new Headers({Origin:origin,Authorization:'Bearer test'}),json:async()=>body}
+    return (await api.deployRequest(req,env,url)).json()
+  }
+  const key = body => request('/key',body)
+  const manage = async action => key({action,proof:{signed:(await key({action})).challenge}})
+  const vector = new TextEncoder().encode('12345678901234567890')
+  assert.equal(await api.testCode(vector,1),'287082')
+  assert.equal(api.setupText(vector),'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ')
+  assert.ok((await key({action:'setup',proof:{}})).error)
+  const {secret} = await manage('setup')
+  const bits = [...secret].map(c=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5,'0')).join('')
+  const seed = Uint8Array.from(bits.match(/.{8}/g),b=>parseInt(b,2))
+  const code = () => api.testCode(seed,Math.floor(now/30000))
+  assert.ok((await key({action:'confirm',code:await code()})).enabled)
+  assert.equal(writes,0)
+  async function deploy(to = 'deploy/test', value, passkey = false) {
+    const details = {repo:'o/r',from:'test',to,sha,previous,force:false}
+    const {challenge} = await request('/challenge',details)
+    if (!challenge) return false
+    const proof = passkey ? {signed:challenge} : {challenge,code:value ?? await code()}
+    return !!(await request('',{...details,proof})).ok
+  }
+  assert.equal(await deploy(),false) // setup consumed this step
+  now += 30000
+  assert.equal(await deploy('deploy/production'),false)
+  account = 2
+  assert.equal(await deploy(),false)
+  account = 1
+  push = false
+  assert.equal(await deploy(),false)
+  push = true
+  assert.equal(await deploy(),true)
+  assert.equal(await deploy(),false)
+  assert.equal(writes,1)
+  now += 300000
+  const wrong = await code() === '000000' ? '111111' : '000000'
+  for (let i=0;i<5;i++) assert.equal(await deploy('deploy/test',wrong),false)
+  assert.equal(await deploy(),false)
+  assert.equal(await deploy('deploy/test',null,true),true)
+  now += 300000
+  assert.equal(await deploy(),true)
+  await manage('setup')
+  now += 30000
+  assert.equal(await deploy(),true) // unconfirmed replacement
+  assert.equal((await manage('disable')).enabled,false)
+  now += 30000
+  assert.equal(await deploy(),false)
+})
+
+test('test deployment accepts a six-digit code instead of prompting for a passkey', async () => {
+  const p = await deployPage({cancel:true, codes:true})
+  const el = p.t.elements
+  assert.equal(el.codeChoice.hidden,false)
+  el.useCode.checked = true
+  el.useCode.onchange()
+  el.deployCode.value = '012345'
+  await el.deployYes.onclick()
+  assert.deepEqual(p.wrote[0].proof,{code:'012345',challenge:'Ag'})
+  assert.equal(el.deployCode.value,'')
+})
+
+test('code setup verifies the passkey, clears the key and never deploys', async () => {
+  const p = await deployPage({address:'/deploy?setup',keyRequest:opts=>{
+    const body = JSON.parse(opts.body)
+    if (body.status) return answer(200,{registered:true,codes:true,enabled:false})
+    if (body.action === 'confirm') return answer(200,{enabled:body.code === '123456'})
+    if (!body.proof) return answer(200,{challenge:'Ag',id:'AQ'})
+    assert.equal(body.proof.id,'AQ')
+    return answer(200,{secret:'fixture'})
+  }})
+  const el = p.t.elements
+  await el.startCodes.onclick()
+  assert.equal(el.setupSecret.textContent,'fixture')
+  el.setupCode.value = '123456'
+  await el.activateCodes.onclick()
+  assert.equal(el.setupSecret.textContent,'')
+  assert.equal(el.disableCodes.hidden,false)
+  assert.deepEqual(p.wrote,[])
+})
+
+
+test('a rejected code allows retry and a lost activation reply clears the key and refreshes status', async () => {
+  let enabled = false
+  const p = await deployPage({address:'/deploy?setup',keyRequest:opts=>{
+    const body = JSON.parse(opts.body)
+    if (body.status) return answer(200,{registered:true,codes:true,enabled})
+    if (body.action === 'confirm') {
+      if (body.code !== '123456') return answer(403,{error:'Invalid code'})
+      enabled = true
+      throw Error('Reply lost')
+    }
+    if (!body.proof) return answer(200,{challenge:'Ag',id:'AQ'})
+    assert.equal(body.proof.id,'AQ')
+    return answer(200,{secret:'fixture'})
+  }})
+  const el = p.t.elements
+  await el.startCodes.onclick()
+  assert.equal(el.setupSecret.textContent,'fixture')
+  el.setupCode.value = '000000'
+  await el.activateCodes.onclick()
+  assert.equal(el.confirmCodes.hidden,false)
+  el.setupCode.value = '123456'
+  await el.activateCodes.onclick()
+  assert.equal(el.setupSecret.textContent,'')
+  assert.equal(el.setupCode.value,'')
+  assert.equal(el.confirmCodes.hidden,true)
+  assert.equal(el.disableCodes.hidden,false)
+  assert.match(el.codeStatus.textContent,/could not confirm/i)
+  assert.deepEqual(p.wrote,[])
+})
+
 test('passkey setup works without a pending deployment and never writes a ref', async () => {
   const p = await deployPage({address:'/deploy?setup',needsKey:true})
   assert.equal(p.t.elements.keySetup.hidden,false)
@@ -467,7 +602,7 @@ test('standalone setup reports challenge storage failure before asking for a dev
     }})
   const {makeKey} = p.t.elements
   await makeKey.onclick()
-  assert.deepEqual(requests,[[{status:true},'same-origin','origin'],[{},'same-origin','origin']])
+  assert.deepEqual(requests,[[{status:true,includeCodes:true},'same-origin','origin'],[{},'same-origin','origin']])
   assert.match(p.t.elements.publicKeyInfo.textContent,/save the passkey challenge/)
   assert.equal(prompts,0)
   assert.equal(makeKey.disabled,false)

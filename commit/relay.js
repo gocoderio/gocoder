@@ -28,6 +28,32 @@ export class Relay {
   async deployment(request) {
     const entry = await request.json()
     const result = await this.ctx.storage.transaction(async tx => {
+      if (entry.codeOp) {
+        const {codeOp,owner,salt,step,setup} = entry
+        if (codeOp === 'disable') {
+          await tx.delete('candidate')
+          await tx.delete('codes')
+          return true
+        }
+        const now = Date.now()
+        if (codeOp === 'setup') {
+          await tx.put('candidate',{owner,salt,until:now+300000})
+          return true
+        }
+        const record = await tx.get(setup ? 'candidate' : 'codes')
+        if (!record || owner !== record.owner || (setup && record.until <= now)) return false
+        if (codeOp === 'read') return record.salt
+        if (codeOp !== 'verify' || salt !== record.salt || step !== Math.floor(now/30000)) return false
+        const recent = ((await tx.get('failures')) || []).filter(at => at > now-300000)
+        if (recent.length >= 5) return false
+        if (!entry.match || step <= record.last) {
+          await tx.put('failures',[...recent,now])
+          return false
+        }
+        await tx.put('codes',{owner,salt,last:step})
+        if (setup) await tx.delete('candidate')
+        return true
+      }
       if (entry.readKey) return (await tx.get('passkey')) || null
       if (entry.saveKey) {
         if (await tx.get('passkey')) return false

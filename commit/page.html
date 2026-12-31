@@ -33,6 +33,16 @@ the page / only, so that it does not stand between them and the answer. -->
 <div id="keySetup" hidden>
 <p>Set up one passkey for all your GoCoder deployments. Your device will ask you to create it and confirm it.</p>
 <button id="makeKey">Set up deployment passkey</button><p id="publicKeyInfo" role="status"></p></div>
+<section id="codeSetup" hidden>
+<h2>Verification codes for test deployments</h2>
+<p>Use your passkey to manage codes. Anyone who can read a code and access your session could deploy to test.</p>
+<button id="startCodes">Set up verification codes</button> <button id="disableCodes" hidden>Disable codes</button>
+<div id="confirmCodes" hidden>
+<p>In Apple Passwords or your authenticator, add this setup key for commit.gocoder.io. Keep it private. Confirm within five minutes.</p>
+<code class="repo" id="setupSecret"></code>
+<p><label>Six-digit code <input id="setupCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" size="8"></label>
+<button id="activateCodes">Confirm setup</button></p></div>
+<p role="status" id="codeStatus"></p></section>
 <div id="deploy" hidden>
 <h1><span id="deployVerb">Deploy to</span> <span id="deployTo"></span>?</h1>
 <p class="repo" id="deployRepo"></p>
@@ -40,6 +50,9 @@ the page / only, so that it does not stand between them and the answer. -->
 
 <label id="deploySure" hidden><input type="checkbox" id="deploySureBox"> I want to change the live site for everyone</label>
 <div id="deployCheck" hidden></div>
+<p id="codeChoice" hidden><label><input type="checkbox" id="useCode"> Use a verification code instead</label>
+<label id="codeEntry" hidden>Six-digit code <input id="deployCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" size="8"></label></p>
+<a id="setupLink" href="/deploy?setup" target="_blank" rel="noopener" hidden>Set up verification codes for test</a>
 <div class="buttons" id="deployButtons"><button id="deployYes" disabled>Deploy</button><button id="deployNo">Not now</button></div>
 <div id="deployHelp" hidden role="status">
 <p>This browser can’t verify that the buttons are fully visible. Uncover them, scroll them into view or try 100% zoom. You can also review and confirm in a separate tab.</p>
@@ -690,9 +703,68 @@ async function prepareKey() {
   }
 }
 
-async function confirmDeployment(details) {
+function manageCodes(post, enabled) {
+  const el = id => document.getElementById(id)
+  el('codeSetup').hidden = false
+  const start = el('startCodes'), disable = el('disableCodes'), confirm = el('activateCodes')
+  function reset() {
+    el('confirmCodes').hidden = true
+    el('setupSecret').textContent = el('setupCode').value = ''
+    disable.hidden = !enabled
+    start.textContent = enabled ? 'Replace verification codes' : 'Set up verification codes'
+  }
+  reset()
+  window.addEventListener('pagehide', reset)
+  async function change(action) {
+    start.disabled = disable.disabled = confirm.disabled = true
+    const send = data => post('/api/deploy/key',{action,...data})
+    const status = el('codeStatus')
+    status.textContent = ''
+    try {
+      if (action === 'confirm') {
+        const code = el('setupCode').value
+        el('setupSecret').textContent = el('setupCode').value = ''
+        try {
+          if ((await send({code})).enabled !== true) throw Error('Missing confirmation')
+          enabled = true
+        } catch (err) {
+          if (err instanceof DeploymentError) throw err // A rejected code can be retried.
+          reset()
+          status.textContent = 'Could not confirm activation. Reload to check your settings.'
+          const saved = await post('/api/deploy/key',{status:true,includeCodes:true}).catch(() => null)
+          if (typeof saved?.enabled === 'boolean') {
+            enabled = saved.enabled
+            reset()
+            status.textContent = 'Could not confirm activation. ' + (enabled ? 'Codes are enabled. Replace them if unsure which key is active.' : 'Set up codes again.')
+          }
+          return
+        }
+        reset()
+        status.textContent = 'Codes enabled. Use the next code for your first test deployment.'
+        return
+      }
+      reset()
+      const result = await send({proof:await passkeyProof(await send({}))})
+      if (action === 'setup') {
+        el('setupSecret').textContent = result.secret
+        el('confirmCodes').hidden = false
+      } else {
+        enabled = false
+        reset()
+        status.textContent = 'Codes disabled. Your passkey still works.'
+      }
+    } catch (err) { status.textContent = err.message }
+    finally { start.disabled = disable.disabled = confirm.disabled = false }
+  }
+  start.onclick = () => change('setup')
+  disable.onclick = () => change('disable')
+  confirm.onclick = () => change('confirm')
+}
+
+async function confirmDeployment(details, code) {
   const post = await deployPost()
-  const proof = await passkeyProof(await post('/api/deploy/challenge',details))
+  const request = await post('/api/deploy/challenge',details)
+  const proof = code === undefined ? await passkeyProof(request) : {code,challenge:request.challenge}
   if (!(await post('/api/deploy',{...details,proof})).ok) throw Error('Deployment was not confirmed')
 }
 
@@ -716,13 +788,24 @@ async function deploy() {
     sessionStorage.setItem('gocoder-github-then','/deploy?setup')
     return say('Sign in to set up your deployment passkey.')
   }
+  let codeEnabled = false
   async function needsKey() {
     const post = await deployPost()
-    const {registered} = await post('/api/deploy/key',{status:true})
+    const {registered,codes,enabled} = await post('/api/deploy/key',{status:true,includeCodes:setupOnly || to === 'deploy/test'})
+    if (registered && codes) {
+      if (setupOnly) manageCodes(post, enabled)
+      else if (to === 'deploy/test') {
+        codeEnabled = enabled
+        document.getElementById(enabled ? 'codeChoice' : 'setupLink').hidden = false
+      }
+    }
     if (registered) return false
     document.getElementById('keySetup').hidden = false
     document.getElementById('makeKey').onclick = async () => {
-      if (await prepareKey() && !setupOnly) location.reload()
+      if (await prepareKey()) {
+        if (!setupOnly) location.reload()
+        else await needsKey()
+      }
     }
     return true
   }
@@ -790,6 +873,12 @@ async function deploy() {
     const set = function () { yes.disabled = started || !seen || forAll && !sure.checked || CHECK !== '' && !passed }
     if (framed && typeof ResizeObserver === 'function') new ResizeObserver(fits).observe(main)
     if (CHECK) askCloudflare(function (token) { passed = token; set() }, function (why) { say('Cloudflare could not check that you are a person (' + why + ').', location.href, 'Try it in a tab of its own') })
+    const useCode = document.getElementById('useCode'), input = document.getElementById('deployCode')
+    if (codeEnabled) useCode.onchange = () => {
+      document.getElementById('codeEntry').hidden = !useCode.checked
+      yes.textContent = useCode.checked ? 'Deploy with code' : 'Deploy with passkey'
+      input.value = ''
+    }
     sure.onchange = set
     box.hidden = false
     say('')
@@ -820,6 +909,9 @@ async function deploy() {
     else setTimeout(function () { seen = true; set() }, 1000) // not with a click that was for what was here before
     yes.onclick = async function () {
       if (yes.disabled) return
+      const code = codeEnabled && useCode.checked ? input.value : undefined
+      if (code !== undefined && !/^\d{6}$/.test(code)) return say('Enter the six-digit verification code.')
+      input.value = ''
       started = true
       set()
       say(merging ? 'Merging ...' : 'Starting ...')
@@ -850,7 +942,7 @@ async function deploy() {
       }
       try {
         document.getElementById('deployNo').disabled = true
-        await confirmDeployment({repo, from, to, sha, previous:target ? target.object.sha : null, force:back > 0})
+        await confirmDeployment({repo, from, to, sha, previous:target ? target.object.sha : null, force:back > 0}, code)
       } catch (err) {
         document.getElementById('deployNo').disabled = false
         const why = err.name === 'NotAllowedError' ? 'Passkey confirmation canceled or unavailable.' : err.message

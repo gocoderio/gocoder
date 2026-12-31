@@ -84,6 +84,12 @@ The standalone page shows the repository, destination and full source SHA. A pas
 
 5. Restrict creation, updates, force pushes and deletion of deploy/* in GitHub. Allow only the dedicated deployment App to bypass the ruleset. Protect workflow changes and reruns separately. Verify ordinary users cannot push deployment refs and confirm a test deployment with a passkey before enabling production.
 
+Optional test deployment codes
+
+Set DEPLOY_CODE_SECRET as a dedicated Worker secret with at least 32 random bytes encoded as base64. Without it the passkey flow stays available. Rotating it requires setting up codes again. Open /deploy?setup, verify your passkey and enter the setup key in Apple Passwords for commit.gocoder.io. Confirm with the current six digits. Use the next code to deploy. Replace or disable codes here with your passkey. Never share setup keys or codes with a chat.
+
+Only deploy/test accepts codes. Codes are less phishing-resistant than passkeys and do not themselves sign the commit. The Worker checks the exact pending request and GitHub permissions. RFC 6238 uses SHA-1, six digits and the current 30-second interval. Five failures in five minutes block code attempts. Each account stores a random salt and last accepted time step. The Worker derives the seed using its secret, the account and passkey. A pending replacement expires after five minutes and leaves existing codes active until confirmed.
+
 The existing Durable Object binding uses a separate deploy: namespace inaccessible through public relay URLs. It holds one public credential and at most one pending challenge per user, with no GitHub credentials. Only the standalone commit.gocoder.io page requests WebAuthn. After cancellation or branch movement, review again for a fresh prompt.
 
 
