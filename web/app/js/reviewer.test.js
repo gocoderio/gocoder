@@ -30,7 +30,7 @@ async function openRound(t, file, more) {
   o.notifications = []
   reviewer.client(o.code, name, id => o.notifications.push(id))
   await gocoder.rounds.start('A round of a test')
-  await gocoder.rounds.plan({ files: o.files, changes: 'Change a.' })
+  await gocoder.rounds.plan({ files: o.files, changes: 'Change a.', ...o.series })
   press(document.querySelector('#planPanel .rvMain'))
   if (o.beforeReview) await o.beforeReview()
   const shown = await gocoder.rounds.review({ message: 'The message', summary: 'A summary.', forPerson: o.forPerson })
@@ -542,6 +542,65 @@ test('WebMCP reviewer requires pairing and a current review before committing', 
   t.deepEqual(reviewer.ruleFiles(['web/app/reviewer.html'], {}, {}), ['web/app/reviewer.html'])
 })
 
+test('an approved list tests, reviews and commits each item separately and never replays a start', async function (t) {
+  const api = gocoder.rounds
+  let ref = 'test'
+  t.stub(projectBar,'active',() => 'gocoder')
+  t.stub(window,'checkoutIdentity', name => ({name,host:'github.com',repo:'gocoderio/gocoder',ref}))
+  const series = {listGoal:'Two changes',tests:'Check first',following:[{goal:'Second',files:['a.js'],changes:'Edit again',tests:'Check second',issue:24}]}
+  const o = await openRound(t,'a.js',{series})
+  const first = rounds.currentRound().id
+  const approve = async () => {
+    await window.review.status()
+    await window.review.diff()
+    return window.review.approve('Checked the current item.',rounds.currentRound().goal)
+  }
+  t.equal((await window.review.status()).round.list.position,1)
+  t.ok(!(await api.next(first)).ok)
+  await window.review.diff()
+  t.ok((await window.review.sendBack('Please fix the first change.')).ok)
+  t.ok(!(await api.next(first)).ok)
+  o.version = 'fixed'
+  t.ok((await api.review({message:'Fixed first'})).ok)
+  const firstApproval = await approve()
+  t.ok(firstApproval.ok, JSON.stringify(firstApproval))
+  t.equal(o.commits.length,1)
+  ref = 'main'
+  t.ok(!(await api.next(first)).ok)
+  ref = 'test'
+  const again = rounds.api()
+  const latest = {number:24,title:'Second',body:'Original',state:'closed'}
+  t.stub(window,'fetch',async () => new Response(JSON.stringify(latest)))
+  t.equal((await again.next(first)).error.kind,'issue')
+  latest.state = 'open'
+  const results = await Promise.all([again.next(first),again.next(first)])
+  t.equal(results.filter(r => r.ok).length,1)
+  const second = rounds.currentRound()
+  t.ok(second.id !== first && second.plan.state === 'approved' && !second.reviews)
+  t.equal(second.goal,'Second')
+  t.ok(!document.querySelector('#planPanel'))
+  t.equal(second.issue.number,24)
+  latest.body = 'Changed'
+  t.equal((await api.review({message:'Second change'})).error.kind,'issue')
+  latest.body = 'Original'
+  const ran = o.ran
+  o.version = 'second'
+  o.tests = {ok:false,page:1,problems:['broken']}
+  t.ok((await api.review({message:'Second change'})).ok)
+  t.equal((await window.review.status()).round.list.position,2)
+  t.equal((await approve()).error.kind,'tests')
+  t.equal(o.commits.length,1)
+  o.version = 'corrected'
+  o.tests = {ok:true,page:3,go:0,problems:[]}
+  const secondApproval = await approve()
+  t.ok(secondApproval.ok, JSON.stringify(secondApproval))
+  t.ok(o.ran >= ran+2)
+  t.equal(o.commits.length,2)
+  t.match(o.commits[0],/^Fixed first/)
+  t.match(o.commits[1],/^Second change/)
+  t.ok(!(await api.next(first)).ok && !(await api.next(second.id)).ok)
+})
+
 test('a second chat reads a round, and its approval commits once the tests pass, with its note', async function (t) {
   const o = await openRound(t, 'a.js')
   t.ok(document.querySelector('.rvBar').hidden && !document.querySelector('#diffView'))
@@ -912,7 +971,10 @@ test('reviewer edits outside marked lines open the human decision automatically'
 
 test('protected review leaves the final commit to the person after sign-off', async function (t) {
   const file = 'web/app/js/rounds.js'
-  const o = await openRound(t, file, { rules: [file], forPerson: 'Reserved for the person' })
+  t.stub(projectBar,'active',() => 'gocoder')
+  t.stub(window,'checkoutIdentity',name => ({name,host:'github.com',repo:'gocoderio/gocoder',ref:'test'}))
+  const series = {listGoal:'Protected list',tests:'Check rules',following:[{goal:'Second',files:['b.js'],changes:'Edit b',tests:'Check b'}]}
+  const o = await openRound(t, file, { series, rules: [file], forPerson: 'Reserved for the person' })
   t.after(clearNotices)
   const status = await window.review.status()
   t.ok(status.ready && status.round.requiresHumanCommit)
@@ -923,6 +985,7 @@ test('protected review leaves the final commit to the person after sign-off', as
   await window.review.diff()
   t.equal((await window.review.approve('Checked the protected change.', rounds.currentRound()?.goal)).answer, 'reviewed')
   t.equal(o.commits.length, 0)
+  t.ok(!(await gocoder.rounds.next(rounds.currentRound().id)).ok)
   const button = document.querySelector('.rvBar .rvMain')
   t.ok(button && !button.closest('details'))
   const answer = gocoder.rounds.answer({ wait: 3000 })

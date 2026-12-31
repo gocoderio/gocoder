@@ -321,6 +321,12 @@ function registerGoCoderTools(context) {
       },
     },
     {
+      name: 'next_round', title: 'Continue the approved list',
+      description: 'After each confirmed commit in an approved list, call once with the committed round id. Starts only its exact successor with an approved plan. Test, review and commit it separately. Stop on pause or changed scope.',
+      inputSchema: {type:'object', properties:{id:text('Previous committed round id')}, required:['id'], additionalProperties:false},
+      execute: input => gocoder.rounds.next(input.id),
+    },
+    {
       name: 'plan_round', title: 'Submit a round plan for approval',
       description: 'After start_round, submit the files and proposed changes. Omit project for GoCoder. Wait for plan_approved with round_answer before editing. This tool cannot approve a plan.',
       inputSchema: { type: 'object', properties: {
@@ -328,9 +334,14 @@ function registerGoCoderTools(context) {
         goal: text('Repeat the original round goal exactly. For unrelated work, pause this round and start another.'),
         files: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 200, description: 'Paths to change, relative to the repository root.' },
         changes: text('What will change in these files and why.'),
+        listGoal: text('For a list, give its overall goal. Start the first issue from Backlog or use start_round for an unnumbered goal. Include tests and following. After every confirmed commit call next_round until complete.'),
+        issue: {type:'integer', minimum:1}, tests:text('Checks required for the first round in a list.'),
+        following:{type:'array', minItems:1, maxItems:19, items:{type:'object', additionalProperties:false,
+          properties:{goal:text('Goal'), issue:{type:'integer',minimum:1}, files:{type:'array',items:{type:'string'},minItems:1}, changes:text('Scope and limits'), tests:text('Required checks')},
+          required:['goal','files','changes','tests']}},
           wake: text('Optional. Defaults to none. Existing wake names are accepted.'),
       }, required: ['goal', 'files', 'changes'] },
-      execute: function ({ goal, files, changes, project, wake = 'none' }) { return gocoder.rounds.plan({ goal, files, changes, project, wake }) },
+      execute: function (input) { return gocoder.rounds.plan({...input, wake:input.wake ?? 'none'}) },
     },
     {
       name: 'test_round', title: 'Run the approved round’s tests',

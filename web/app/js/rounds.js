@@ -5,7 +5,13 @@
 // While a round runs, a strip says that the agent is working, and Take over stops its calls until the
 // person gives the controls back. Every round is kept in this browser; the newest 30 keep their changes.
 async function checkRoundIssue(issue, scope) {
-  const {repo, number, title, body} = issue
+  const latest = await lookupRoundIssue(issue.repo, issue.number, scope)
+  if (typeof latest === 'string') return latest
+  if (latest.title !== issue.title || latest.body !== issue.body) return 'Issue changed. Recheck the original request with the developer.'
+  return ''
+}
+
+async function lookupRoundIssue(repo, number, scope) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !Number.isSafeInteger(number)) return 'Invalid issue reference.'
   try {
     const response = await fetch('https://api.github.com/repos/' + repo + '/issues/' + number, {credentials:'omit', cache:'no-store', redirect:'error'})
@@ -15,8 +21,7 @@ async function checkRoundIssue(issue, scope) {
       const source = checkoutIdentity(scope)
       if (projectBar.active() !== scope || source?.host !== 'github.com' || source.repo !== repo) return 'Repository changed during issue check.'
       if (latest.number !== number || latest.pull_request || latest.state !== 'open') return 'Issue is closed or no longer available. Reassess before continuing.'
-      if (latest.title !== title || (latest.body || '') !== body) return 'Issue changed. Recheck the original request with the developer.'
-      return ''
+      return {repo, number, title:latest.title, body:latest.body || ''}
     }
   } catch {}
   return 'Cannot verify the GitHub issue. Retry before proceeding.'
@@ -708,6 +713,44 @@ const rounds = (function () {
   // The plan (Doug 2026-12-19): before an agent changes a project from GitHub, or GoCoder, the person
   // sees which files it will change and how, and approves it or sends it back. Until they approve it,
   // those changes are refused (planGate in projects.js).
+  // rules: start
+  function listView(s) {
+    const box = element('div', undefined, 'plChanges')
+    box.append(element('strong', s.goal + ' · ' + s.repo + ' · ' + s.branch))
+    const items = element('ol')
+    s.items.forEach(item => {
+      const row = element('li')
+      row.append(element('strong', (item.issue ? '#' + item.issue + ' · ' : '') + item.goal),
+        element('div', item.changes), element('div', item.files.join(', ')), element('div', 'Tests · ' + item.tests))
+      items.append(row)
+    })
+    box.append(items, element('div', 'Each round needs its own passing checks, independent review and commit.'))
+    return box
+  }
+  function listControls(card, r, list) {
+    const s = r.plan?.series
+    if (!s || r.plan.state !== 'approved') return
+    const details = element('details')
+    details.append(element('summary', 'Round ' + (s.index+1) + ' of ' + s.items.length + ' · ' + s.goal), listView(s))
+    card.append(details)
+    if (s.index+1 === s.items.length || !reviewProto.isOf(r, me) || !['working','review','checkpoint','committed'].includes(r.state) ||
+        list.some(other => other.previousRound === r.id)) return
+    if (r.listControl === 'stopped') return card.append(element('div', 'List stopped. Submit a new plan to change the remaining work.'))
+    const control = (label, value) => {
+      const button = element('button', label)
+      byPerson(button, () => {
+        const saved = load().find(row => row.id === r.id)
+        if (saved?.plan?.at === r.plan.at && saved.listControl === r.listControl && button.isConnected)
+          update(r.id, {listControl:value})
+      })
+      card.append(button)
+    }
+    if (r.listControl) control('Resume list', '')
+    else control('Pause list', 'paused')
+    control('Stop list', 'stopped')
+    card.append(element('div', 'Controls affect future rounds only.', 'rdMeta'))
+  }
+  // rules: end
   function showPlan() {
     const round = current()
     const plan = round && round.plan
@@ -728,23 +771,26 @@ const rounds = (function () {
     planPanel.setAttribute('aria-label', 'The plan of the agent')
     planPanel.appendChild(element('div', 'The agent\u2019s plan: ' + round.goal, 'plGoal'))
     planPanel.appendChild(lookLine(round.id))
-    const ruled = plan.files.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(plan.files, null, true) : null
+    const paths = plan.series ? plan.series.items.flatMap(item => item.files) : plan.files
+    const ruled = paths.some(function (f) { return /^(web|commit)\//.test(f) }) ? rulesBox(paths, null, true) : null
     if (ruled) {
       planPanel.classList.add('rvRuled')
       planPanel.appendChild(ruled)
     }
-    planPanel.appendChild(element('div', 'Nothing in the project changes until you approve it. It will change:', 'rvNote'))
-    const list = element('ul')
-    plan.files.forEach(function (file) { list.appendChild(element('li', file)) })
-    planPanel.appendChild(list)
-    if (!ruled && typeof reviewer !== 'undefined' && plan.files.some(function (f) { return f.startsWith('web/') }) && reviewer.rules(plan.files).length > 0) planPanel.appendChild(element('div', 'Some of these files have rules of who approves in them. If one of those changes, the review is red, and only you can answer it.', 'rvNote'))
-    planPanel.appendChild(element('div', plan.changes, 'plChanges'))
+    if (!plan.series) {
+      planPanel.appendChild(element('div', 'Nothing in the project changes until you approve it. It will change:', 'rvNote'))
+      const list = element('ul')
+      plan.files.forEach(function (file) { list.appendChild(element('li', file)) })
+      planPanel.appendChild(list)
+    }
+    if (!ruled && typeof reviewer !== 'undefined' && paths.some(function (f) { return f.startsWith('web/') }) && reviewer.rules(paths).length > 0) planPanel.appendChild(element('div', 'Some of these files have rules of who approves in them. If one of those changes, the review is red, and only you can answer it.', 'rvNote'))
+    planPanel.appendChild(plan.series ? listView(plan.series) : element('div', plan.changes, 'plChanges'))
     const text = element('textarea')
     text.placeholder = 'What to change in the plan, for Send back'
     text.setAttribute('aria-label', 'What to change in the plan')
     planPanel.appendChild(text)
     const buttons = element('div', undefined, 'rvButtons')
-    const approve = element('button', 'Approve plan', 'rvMain')
+    const approve = element('button', plan.series ? 'Approve list' : 'Approve plan', 'rvMain')
     approve.type = 'button'
     const back = element('button', 'Send back')
     back.type = 'button'
@@ -752,6 +798,7 @@ const rounds = (function () {
     // rules: start
     const answers = function (answer, words) {
       const there = waiting.length > 0
+      if (current()?.plan?.at !== plan.at || current()?.plan?.state !== 'waiting') return
       answerPlan(round.id, answer, words)
       if (!there) alone(round.id)
     }
@@ -770,7 +817,11 @@ const rounds = (function () {
   // rules: start
   function answerPlan(id, answer, text) {
     const round = current()
-    if (!round || round.id !== id || !round.plan) return
+    if (!round || round.id !== id || round.plan?.state !== 'waiting') return
+    if (answer === 'approved' && round.plan.series && !listScope(round)) {
+      tell('needed', 'Open the original checkout before approving this list.', round.goal)
+      return
+    }
     update(id, { plan: Object.assign({}, round.plan, { state: answer === 'approved' ? 'approved' : 'changes', feedback: answer === 'approved' ? '' : text, answered: Date.now() }) })
     pending = answer === 'approved' ? { id: id, answer: 'plan_approved' } : { id: id, answer: 'plan_changes', feedback: text }
     waiting.splice(0).forEach(function (resolve) { resolve(Object.assign({ ok: true, error: null, answered: true }, pending)) })
@@ -1180,6 +1231,7 @@ const rounds = (function () {
       if (!active && there && round.state === 'working') resumeControl(card, round)
       const heading = element('div', round.objective || round.goal, 'rdGoal')
       card.appendChild(heading)
+      listControls(card, round, list)
       if (round.issue) {
         showIssueLabel(heading, round.issue)
         const description = element('details')
@@ -1548,11 +1600,66 @@ const rounds = (function () {
     }
   }
 
-  function beginRound(goal, issue) {
+  // rules: start
+  // The first plan is an ordinary round plus an ordered, closed list of future scopes.
+  function listPlan(round, options, project, files, changes) {
+    const name = project || 'gocoder'
+    const source = checkoutIdentity(name)
+    const {listGoal, following, tests} = options
+    const issue = round.issue?.number
+    if (round.issue && round.issue.repo !== source.repo) return null
+    const items = [{goal:round.goal, files, changes, tests, issue}, ...following]
+    const text = s => typeof s === 'string' && s.trim() && s.length <= 1000
+    if (round.contribution || round.scope !== name || source.host !== 'github.com' || !source.ref || !source.repo ||
+        !text(listGoal) || items.length < 2 || items.length > 20 || items.some(item => !item ||
+          !text(item.goal) || item.goal.length > 200 || item.goal !== item.goal.trim() || !text(item.changes) || !text(item.tests) ||
+          (item.issue !== undefined && !(Number.isSafeInteger(item.issue) && item.issue > 0)) ||
+          !Array.isArray(item.files) || !item.files.length || item.files.some(f => !text(f) || f !== f.trim() ||
+            /[\\*?\x00-\x1f]/.test(f) || f.split('/').some(p => !p || p === '.' || p === '..'))) ||
+        items.flatMap(i => i.files).length > 200) return null
+    return {goal:listGoal, repo:source.repo, branch:source.ref, index:0,
+      items:items.map(({goal,files,changes,tests,issue}) => ({goal, files:[...files], changes, tests, issue}))}
+  }
+  function listScope(r) {
+    const s = r.plan.series, item = s.items[s.index], name = r.plan.project || 'gocoder'
+    try {
+      const source = checkoutIdentity(name)
+      return (projectBar.active() || 'gocoder') === name && r.scope === name && source.host === 'github.com' &&
+        source.repo === s.repo && source.ref === s.branch && (!r.branch || r.branch === s.branch) &&
+        (!r.repo || r.repo === s.repo) && r.goal === item.goal && r.plan.changes === item.changes &&
+        JSON.stringify(r.plan.files) === JSON.stringify(item.files)
+    } catch { return false }
+  }
+  function nextInList(id, issue) {
+    const blocked = rounds.gate('next_round')
+    if (blocked) return blocked
+    const list = load(), prior = list.find(r => r.id === id), series = prior?.plan?.series
+    if (!series || prior.state !== 'committed' || !prior.commit || prior.plan.state !== 'approved' ||
+        !(prior.recommendation || prior.reviews?.at(-1)?.answer === 'approve') || !reviewProto.isOf(prior, me) ||
+        !listScope(prior) || prior.listControl || list.some(r => r.previousRound === id) ||
+        list.slice(list.indexOf(prior)+1).some(r => sameRepository(r, prior)))
+      return fail('plan', 'Check the previous commit, list controls and original checkout before continuing.')
+    const index = series.index + 1, item = series.items[index]
+    if (!item) return fail('plan', 'The list is complete.')
+    if (item.issue && !issue) return {lookup:[series.repo, item.issue, prior.scope]}
+    if (issue?.number !== item.issue || (issue && issue.repo !== series.repo)) return fail('issue', 'List changed.')
+    const plan = {project:prior.plan.project, files:item.files, changes:item.changes, series:{...series,index},
+      at:Date.now(), answered:prior.plan.answered, state:'approved'}
+    const result = beginRound(item.goal, issue, {previousRound:id, plan})
+    return result.ok ? {...result, state:'approved', item, branch:series.branch, index:index+1, total:series.items.length} : result
+  }
+  // rules: end
+
+  // rules: start
+  function beginRound(goal, issue, continuation) {
     const open = current()
     if (open) return { ok: false, error: { kind: 'busy', message: 'A round is already open in this tab: ' + open.goal },
       hint: 'Continue the existing round or finish it first. Use another tab for a different repository.' }
     const round = { id: 'round-' + Date.now().toString(36) + (SHARED ? '-' + me.slice(0, 4) : ''), goal: goal.trim().slice(0, 200), started: Date.now(), state: 'working', tab: me, rev: 1 }
+    if (continuation) {
+      if (load().some(r => r.id === round.id)) round.id += '-next-' + continuation.plan.series.index
+      Object.assign(round, continuation)
+    }
     round.objective = round.goal
     round.scope = projectBar.active() || 'gocoder'
     try { round.checkout = checkoutIdentity(round.scope) } catch {}
@@ -1563,7 +1670,7 @@ const rounds = (function () {
     }
     function prepare() {
       heard()
-      if (contributionMode.consume()) {
+      if (!continuation && contributionMode.consume()) {
         round.contribution = true
         document.querySelector('#contributeButton').textContent = 'Contribute'
       }
@@ -1585,7 +1692,6 @@ const rounds = (function () {
     return { ok: true, error: null, id: round.id, rules: AGENT_RULES } // each time: an agent forgets them (Doug 2026-12-24)
   }
 
-  // rules: start
   function openForRepository(list, round) {
     return list.find(r => reviewProto.open(r) && sameRepository(r, round))
   }
@@ -1597,6 +1703,7 @@ const rounds = (function () {
   }
   // A tab can inherit another round's unsaved changes. Never guess which edits to split.
   function reviewConflict(round, paths) {
+    if (round.plan?.series && (!listScope(round) || !paths.length)) return 'Check the approved list, checkout and nonempty diff before continuing.'
     if (round.objective && round.goal !== round.objective) return 'The original round goal has changed. Start a separate round.'
     for (const other of rounds.SHARED ? load() : []) {
       if (other.id === round.id || !reviewProto.open(other) || !sameRepository(round, other)) continue
@@ -1667,7 +1774,7 @@ const rounds = (function () {
         if (pending?.id === round.id) pending = null
         const number = roundList(projectBar.active() && roundProject(round)).counted.findIndex(r => r.id === round.id) + 1
         tell('commit', '✓ Round ' + number + ' committed · ' + remote.commit.slice(0, 7), round.goal)
-        if (!current()) setTimeout(function () { if (!current()) after.useNewBuild() }, 3000)
+        if (!current() && !round.plan?.series) setTimeout(function () { if (!current()) after.useNewBuild() }, 3000)
       }).then(async merged => {
         if (!merged || current()?.id !== round.id) return
         tell('info', 'Merged changes from test. Checking again.', round.goal)
@@ -1764,7 +1871,7 @@ const rounds = (function () {
       const decision = bar.verdict ? { recommendation: bar.verdict } : {}
       if (made.checkpoint) {
         result = { id: round.id, answer: 'checkpoint', checkpoint: made.checkpoint, committed: false, message: text,
-          hint: 'Start the next requested round now. GitHub is pushing in the background. Verify the remote commit separately.' }
+          hint: round.plan?.series ? 'Wait for GitHub confirmation via round_answer before next_round.' : 'Start the next requested round now. GitHub is pushing in the background. Verify the remote commit separately.' }
         update(round.id, { state: 'checkpoint', checkpoint: made.checkpoint, ...decision })
       } else {
         result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
@@ -1815,7 +1922,7 @@ const rounds = (function () {
       else tell('back', 'The second chat sent this back, to be corrected: ' + round.goal, review.note)
     }
     // A commit to GoCoder itself shows at once, a moment after the agent has its answer.
-    if (answer === 'approved' && !round.project && !result.checkpoint) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300)
+    if (answer === 'approved' && !round.project && !round.plan?.series && !result.checkpoint) setTimeout(function () { after.useNewBuild() }, review ? 3000 : 300)
     return Object.assign({ ok: true, error: null }, result)
   }
 
@@ -2099,7 +2206,7 @@ const rounds = (function () {
       !!bar.querySelector('textarea')?.value.trim() && !!bar.querySelector('button.rvMain:enabled')
   }
   function phoneScope(r) {
-    if (!r || r.contribution) return false
+    if (!r || r.contribution || (r.plan?.series && r.plan.state === 'waiting')) return false
     if (!r.project) return !r.plan?.project
     return r.state === 'review' && r.plan?.state === 'approved' && r.plan.project === r.project &&
       r.repo === 'gocoderio/gocoder' && r.branch === 'test'
@@ -2283,6 +2390,16 @@ const rounds = (function () {
           return navigator.locks.request('gocoder-left', () => beginRound(goal, issue))
         },
         // rules: start
+        next: async function (id) {
+          await settled
+          if (SHARED && !navigator.locks) return fail('busy', 'Cannot check other tabs.')
+          const start = issue => SHARED ? navigator.locks.request('gocoder-left', () => nextInList(id, issue)) : nextInList(id, issue)
+          const result = await start()
+          if (!result.lookup) return result
+          // Release the lock for GitHub, then recheck the list and controls before starting.
+          const issue = await lookupRoundIssue(...result.lookup)
+          return typeof issue === 'string' ? fail('issue', issue) : start(issue)
+        },
         // plan shows the person which files the round will change, and how, for their yes before any
         // change (Doug 2026-12-19). answer() waits for it: plan_approved, or plan_changes with feedback.
         // Reuse the person's approval only within this round and its approved scope.
@@ -2316,8 +2433,15 @@ const rounds = (function () {
           const still = current()
           if (!still || still.id !== round.id || still.state !== 'working' || still.plan && !round.plan) return { ok: false, error: { kind: 'missing', message: 'the round changed while GoCoder got the newest code', hint: 'gocoder.rounds.status() says how it is now.' } }
           const plan = still.plan
+          let series
+          if (options.following !== undefined || options.listGoal !== undefined) {
+            if (options.issue !== undefined && options.issue !== still.issue?.number)
+              return fail('issue', 'Start the first issue from Backlog and keep its number.')
+            try { if (Array.isArray(options.following)) series = listPlan(still, options, project, files, changes) } catch {}
+            if (!series) return fail('input', 'Provide a GitHub checkout, listGoal and 2–20 rounds with exact files, changes and tests.')
+          }
           const added = files.filter(file => !plan?.files.includes(file))
-          if (plan?.state === 'approved' && !plan.small && !plan.ahead && (plan.project || null) === project &&
+          if (!series && !plan?.series && plan?.state === 'approved' && !plan.small && !plan.ahead && (plan.project || null) === project &&
               (plan.originalChanges || plan.changes).replace(/\s+/g, ' ') === changes.replace(/\s+/g, ' ') &&
               plan.files.length + added.length <= 200 && added.every(file => reviewer.routineFile(file, plan.files))) {
             if (added.length || changes !== plan.changes) update(round.id, { plan: { ...plan,
@@ -2327,7 +2451,7 @@ const rounds = (function () {
           }
           const not = noWake('plan', options)
           if (not) return not
-          update(round.id, { wake: wakeOf(options), plan: Object.assign(project ? { project: project } : {}, { files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
+          update(round.id, { wake: wakeOf(options), listControl:null, plan: Object.assign(project ? { project: project } : {}, { ...(series ? {series} : {}), files: files, changes: changes.slice(0, 4000), state: 'waiting', at: Math.max(Date.now(), (round.plan?.at || 0) + 1) }) })
           document.querySelectorAll('#output [data-round-tests], #testActivity[data-round-tests]').forEach(line => line.remove())
           pending = null
           showStrip()
@@ -2370,7 +2494,7 @@ const rounds = (function () {
           if (!changes.ok) return changes
           const live = current()
           if (!live || live.id !== round.id || live.tab !== round.tab || live.state !== round.state || live.plan?.at !== round.plan?.at || live.plan?.state !== round.plan?.state) return fail('changed', 'Round changed. Retry review.')
-          const conflict = reviewConflict({ ...round, project: options.project, repo }, changes.files.map(f => f.file))
+          const conflict = reviewConflict({ ...round, project: options.project, repo, branch:options.project ? options.branch : 'test' }, changes.files.map(f => f.file))
           if (conflict) {
             tell('needed', 'Review blocked', conflict)
             return fail('plan', conflict)

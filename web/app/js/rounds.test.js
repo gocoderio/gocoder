@@ -219,6 +219,50 @@ test('test_round shares checks, invalidates edits and delivers a pending failure
   t.equal(rounds.currentRound().state, 'working')
 })
 
+test('list approval is for the displayed items only and controls never discard the active round', async function (t) {
+  const api = gocoder.rounds, key = 'gocoder.rounds', before = localStorage.getItem(key)
+  t.stub(rounds.after, 'chime', () => {})
+  t.stub(projectBar, 'active', () => 'gocoder')
+  t.stub(window,'checkoutIdentity',name => ({name,host:'github.com',repo:'gocoderio/gocoder',ref:'test'}))
+  t.after(async () => {
+    await api.end()
+    const drawer = document.querySelector('#roundsDrawer')
+    if (drawer) drawer.hidden = true
+    if (before === null) localStorage.removeItem(key); else localStorage.setItem(key,before)
+  })
+  const tools = {}
+  registerGoCoderTools({registerTool:tool => { tools[tool.name] = tool }})
+  const {id} = await api.start('First',{repo:'gocoderio/gocoder',number:23,title:'First',body:''})
+  const first = {goal:'First',files:['a.js'],changes:'One',tests:'Check one',listGoal:'Both'}
+  const second = {goal:'Second',files:['b.js'],changes:'Two',tests:'Check two',issue:24}
+  const submit = item => tools.plan_round.execute({...first, following:[item]})
+  t.equal((await submit({...second,files:['../bad']})).ok,false)
+  t.equal((await api.plan({...first,issue:99,following:[second]})).error.kind,'issue')
+  t.ok((await submit(second)).ok)
+  const panel = () => document.querySelector('#planPanel')
+  t.match(panel().textContent,/Approve list/)
+  t.match(panel().textContent,/#23.*First/)
+  t.match(panel().textContent,/#24.*Second.*b.js.*Check two/)
+  const old = panel().querySelector('.rvMain')
+  t.ok((await submit({...second,changes:'Revised'})).ok)
+  press(old)
+  t.equal(rounds.currentRound().plan.state,'waiting')
+  press(panel().querySelector('.rvMain'))
+  t.deepEqual(rounds.currentRound().plan.files,['a.js'])
+  t.ok(!(await tools.next_round.execute({id})).ok)
+  if (!document.querySelector('#roundsDrawer:not([hidden])')) document.querySelector('#roundsButton').click()
+  const control = label => [...document.querySelectorAll('#roundsDrawer .working button')].find(b => b.textContent === label)
+  press(control('Pause list'))
+  t.equal(rounds.currentRound().listControl,'paused')
+  press(control('Resume list'))
+  t.equal(rounds.currentRound().listControl,'')
+  press(control('Stop list'))
+  t.equal(rounds.currentRound().listControl,'stopped')
+  t.equal(rounds.currentRound().id,id)
+  t.equal((await api.plan({...first,following:[second],files:['a.js','a.test.js']})).state,'plan')
+  press(panel().querySelectorAll('button')[1])
+})
+
 test('a plan waits for the person: Approve plan answers the agent, and Send back says what to change', async function (t) {
   t.stub(rounds.after, 'chime', function () {})
   await gocoder.rounds.start('A round of a test')

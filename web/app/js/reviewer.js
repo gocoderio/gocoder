@@ -719,6 +719,8 @@ const reviewer = (function () {
       const last = about ? list.find(function (r) { return r.id === about.id }) : list[list.length - 1]
       const result = { ok: true, ready: false, round: null }
       if (last) result.round = { id: last.id, goal: last.goal, state: last.state, summary: last.summary, message: last.message, plan: last.plan, reviews: last.reviews || [], commit: last.commit, url: last.url, project: last.project || null, repo: last.repo || null, branch: last.branch, toDeploy: last.toDeploy, shownAt: last.shownAt, acknowledgedAt: last.acknowledgedAt || null }
+      const series = last?.plan?.series
+      if (series) result.round.list = {goal:series.goal, position:series.index+1, total:series.items.length, tests:series.items[series.index].tests}
       const given = state && state.last // the last approval, also when this is the next round
       if (given && last && given.round === last.id) result.lastAnswer = given.result
       else if (given) result.before = given
@@ -858,6 +860,7 @@ const reviewer = (function () {
       try {
         const rejecting = args.answer === 'send_back'
         const tests = rejecting ? null : await testsOf(now, null, project)
+        if (!rejecting && round.plan?.series && !(tests.page || tests.go)) return fail('tests', 'A listed round needs passing tests before approval.')
         if (!rejecting && !tests.ok) return Object.assign(fail('tests', 'nothing was committed, as not all tests pass: ' + tests.problems.join('; ')), { tests: tests })
         // While the tests ran, the person may have answered, or turned this off, and the files may have changed.
         const still = rounds.currentRound()
