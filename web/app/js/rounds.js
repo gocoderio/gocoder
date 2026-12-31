@@ -1614,6 +1614,27 @@ const rounds = (function () {
     answering = true
     try { return await carryOut(round, answer, text, bar, button, review, version, phoneValid) } finally { answering = false }
   }
+  // Only a definite file rejection may start a new review. Never replay the push.
+  async function mergeRejected(round, made, version) {
+    const saved = localStorage.getItem(SELF_PUSH)
+    const packet = JSON.parse(saved)
+    if (packet?.id !== round.id || packet.at !== made.checkpoint || packet.version !== version) throw new Error('Checkpoint identity changed')
+    function valid() {
+      const list = load(), r = list.find(item => item.id === round.id)
+      return r?.state === 'checkpoint' && r.checkpoint === packet.at && reviewProto.isOf(r, me) &&
+        r.plan?.state === 'approved' && r.plan.at === round.plan.at && !current() && (!SHARED || !openForRepository(list, r)) &&
+        localStorage.getItem(SELF_PUSH) === saved && projectBar.active() === 'gocoder'
+    }
+    if (!valid()) throw new Error('The workspace is no longer available for this round.')
+    localStorage.setItem(SELF_PUSH + '.archive.' + round.id, saved)
+    const synced = await syncSelfFiles(null, {version, valid})
+    if (!synced.saved) throw new Error(synced.hint)
+    if (!valid() || !update(round.id, {state:'working', checkpoint:null, pushError:null, recommendation:null, acknowledgedAt:null})) return false
+    localStorage.removeItem(SELF_PUSH)
+    pending = null
+    return true
+  }
+
   // Release the caller after local persistence. Hold the cross-tab lock through confirmation.
   function checkpointRound(round, text, pass, version, paths) {
     return new Promise(resolve => {
@@ -1627,7 +1648,15 @@ const rounds = (function () {
         try {
           remote = await made.push()
         } catch (err) {
-          const pushError = 'Push unconfirmed. Sync before another push. ' + err.message
+          const rejected = err.kind === 'conflict' && err.details?.files?.length && round.plan?.state === 'approved'
+          if (rejected) {
+            pushingBase = null // use the common base, not the pending commit
+            try {
+              const recover = () => mergeRejected(round, made, version)
+              if (await (SHARED ? navigator.locks.request('gocoder-left', {ifAvailable:true}, lock => lock && recover()) : recover())) return true
+            } catch (problem) { err = problem }
+          }
+          const pushError = (rejected ? 'Merge stopped. Sync to resolve. ' : 'Push unconfirmed. Sync before another push. ') + err.message
           update(round.id, { pushError })
           if (pending?.id === round.id) pending = null
           tell('needed', pushError, round.goal)
@@ -1639,7 +1668,15 @@ const rounds = (function () {
         const number = roundList(projectBar.active() && roundProject(round)).counted.findIndex(r => r.id === round.id) + 1
         tell('commit', '✓ Round ' + number + ' committed · ' + remote.commit.slice(0, 7), round.goal)
         if (!current()) setTimeout(function () { if (!current()) after.useNewBuild() }, 3000)
-      }).catch(err => resolve(failure(err)))
+      }).then(async merged => {
+        if (!merged || current()?.id !== round.id) return
+        tell('info', 'Merged changes from test. Checking again.', round.goal)
+        const result = await finishRound({message:round.message, summary:'Merged changes from test. Review the updated diff.'})
+        if (!result.ok) tell('needed', result.error.message, result.problems?.join('\n') || round.goal)
+      }).catch(err => {
+        resolve(failure(err))
+        tell('needed', err.message, round.goal)
+      })
     })
   }
 

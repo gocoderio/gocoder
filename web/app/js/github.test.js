@@ -1,5 +1,15 @@
 // Tests of web/app/js/github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('three-way merge combines separate edits and preserves final newlines', t => {
+  t.equal(mergeSelfText('a\nb\nc\nd\n', 'A\nb\nc\nD\n', 'a\nb\ninsert\nc\nd\n'), 'A\nb\ninsert\nc\nD\n')
+  t.equal(mergeSelfText('a\nb\nc', 'b\nc', 'a\nb\nC'), 'b\nC')
+  t.equal(mergeSelfText('a\nb\nc', 'A\nb\nc', 'A\nb\nC'), 'A\nb\nC')
+  t.equal(mergeSelfText('a\nb', 'A\nb', 'other\nb'), null)
+  t.equal(mergeSelfText('a\nb', 'a\nx\nb', 'a\ny\nb'), null)
+  t.equal(mergeSelfText('a\nb', '', 'a\nB'), null)
+  t.equal(mergeSelfText(undefined, 'added', 'other'), null)
+})
+
 test('Private backlog uses the trusted service for the requested page', async function (t) {
   t.stub(window, 'github', async (op, args) => {
     t.equal(op,'issues')

@@ -1043,12 +1043,44 @@ function checkpointMatches(request, name, remote) {
   return !!request && (remote === undefined ? request.deletes.includes(name) :
     Object.hasOwn(request.files, name) && request.files[name] === remote)
 }
-async function syncSelfFiles(request) {
+// Express both edits in original line coordinates. Keep line endings verbatim.
+function mergeSelfText(base, mine, theirs) {
+  if (![base, mine, theirs].every(text => typeof text === 'string' && !text.includes('\0'))) return null
+  const lines = base.split('\n')
+  function edits(text) {
+    const out = []
+    let at = 0, edit
+    for (const {op, line} of lineDiff(lines, text.split('\n'))) {
+      if (op === ' ') { at++; edit = null; continue }
+      if (!edit) out.push(edit = {start: at, end: at, add: []})
+      if (op === '-') edit.end = ++at
+      else edit.add.push(line)
+    }
+    return out
+  }
+  const result = []
+  let at = 0, last
+  for (const edit of edits(mine).concat(edits(theirs)).sort((a,b) => a.start - b.start)) {
+    if (last && edit.start === last.start) {
+      if (edit.end === last.end && JSON.stringify(edit.add) === JSON.stringify(last.add)) continue
+      return null
+    }
+    if (edit.start < at) return null
+    for (; at < edit.start; at++) result.push(lines[at])
+    for (const line of edit.add) result.push(line)
+    at = edit.end
+    last = edit
+  }
+  return result.concat(lines.slice(at)).join('\n')
+}
+
+async function syncSelfFiles(request, recovery) {
   notInPreview()
   if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const base = await selfBase()
   const before = selfFiles()
+  if (recovery) asShown(recovery.version, await selfVersion(base, before))
   const names = Array.from(new Set(Object.keys(base).concat(Object.keys(before), Object.keys(request?.files || {}))))
   const have = {}
   for (const name of names) if (base[name] !== undefined) have[name] = await blobSha(new TextEncoder().encode(base[name]))
@@ -1066,6 +1098,7 @@ async function syncSelfFiles(request) {
   }
   if (added.length) {
     const more = await github('read', { repo: 'gocoderio/gocoder', ref: got.commit, only: added }, 120000)
+    if (recovery && added.some(name => typeof more.files[name]?.text !== 'string')) throw new ApiError('github', 'Incomplete download of new files.')
     for (const [name, content] of Object.entries(more.files)) {
       if (name.endsWith('.go') && !name.endsWith('_test.go') && !isBrowserGo(content.text || '')) continue // for other systems: not in the source here
       got.files[name] = content
@@ -1082,13 +1115,24 @@ async function syncSelfFiles(request) {
   const fromGitHub = performance.now() - began
   // Include edits made during the download. No awaits between this read and putSelf.
   const files = selfFiles()
+  if (recovery && (!recovery.valid() || changedFrom(before, files).length || got.skipped.length)) {
+    throw new ApiError('changed', 'Workspace changed or download incomplete. Checkpoint kept.')
+  }
   for (const [name, content] of Object.entries(got.files)) {
+    if (recovery && typeof content.text !== 'string') throw new ApiError('conflict', 'Cannot merge non-text file ' + name)
     if (content.text === undefined) continue
     const mine = files[name] !== base[name]
     // A later undo can equal the old base. Advance only the base when GitHub has the checkpoint.
     if (checkpointMatches(request, name, content.text)) { base[name] = content.text; continue }
     if (request && files[name] !== content.text && (Object.hasOwn(request.files, name) || request.deletes.includes(name))) { conflicts.push(name); continue }
-    if (mine && files[name] !== content.text) { conflicts.push(name); continue }
+    if (mine && files[name] !== content.text) {
+      const merged = recovery ? mergeSelfText(base[name], files[name], content.text) : null
+      if (merged === null) { conflicts.push(name); continue }
+      write[name] = merged
+      updated.push(name)
+      base[name] = content.text
+      continue
+    }
     if (files[name] !== content.text) { write[name] = content.text; updated.push(name) }
     base[name] = content.text
   }
@@ -1100,6 +1144,13 @@ async function syncSelfFiles(request) {
     if (files[name] !== undefined) { remove.push(name); updated.push(name) }
     delete base[name]
   }
+  let expected
+  if (recovery) {
+    if (conflicts.length) throw new ApiError('conflict', 'Overlapping changes in ' + conflicts.join(', '))
+    expected = {...files, ...write}
+    for (const name of remove) delete expected[name]
+    if (!changedFrom(base, expected).length) throw new ApiError('conflict', 'No changes left to review.')
+  }
   putSelf(write, remove)
   await keepSelfBase(base, conflicts.length ? undefined : got.commit)
   try { localStorage.setItem('gocoder.selfCommit', got.commit) } catch (err) {}
@@ -1108,5 +1159,7 @@ async function syncSelfFiles(request) {
   if (conflicts.length) result.hint = 'These files changed here and on test, so they stay as they are here: ' + conflicts.join(', ') + '. gocoder.self.diff shows them against test as it is now.'
   else if (updated.length) result.hint = 'gocoder.self.build() makes a preview with them.'
   else result.hint = 'Nothing is newer on test.'
-  return savedTo(result)
+  await savedTo(result)
+  if (expected && changedFrom(expected, selfFiles()).length) throw new ApiError('changed', 'Files changed while saving. Checkpoint kept.')
+  return result
 }

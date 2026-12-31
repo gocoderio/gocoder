@@ -90,7 +90,7 @@ function reviewedFixture(t) {
   const verdict = { note: 'Checked this revision.', at: 1 }
   t.stub(reviewer, 'verdict', (round, version) => version === 'fixture' ? verdict : null)
 }
-async function openReview(t, summary, hear, ownGithub, unpaired = false) {
+async function openReview(t, summary, hear, ownGithub, unpaired = false, withPlan = false) {
   if (unpaired) {
     t.stub(reviewer, 'verdict', () => null)
     t.stub(reviewer, 'info', () => ({on:false}))
@@ -104,6 +104,13 @@ async function openReview(t, summary, hear, ownGithub, unpaired = false) {
   })
   t.after(function () { const view = document.querySelector('#diffView'); if (view) view.remove() })
   await gocoder.rounds.start('A round of a test')
+  if (withPlan) {
+    await gocoder.rounds.plan({files:['a.js'], changes:'Change the first line'})
+    const panel = document.querySelector('#planPanel')
+    t.ok(panel, 'approval panel')
+    press(panel.querySelector('.rvMain'))
+    t.equal(rounds.currentRound().plan.state, 'approved')
+  }
   const shown = await gocoder.rounds.review({ message: 'The message of a test', summary: summary || 'A summary.' })
   t.ok(shown.ok, 'review: ' + JSON.stringify(shown.error))
   t.after(function () { return gocoder.rounds.end() })
@@ -950,6 +957,67 @@ test('a click or key gets sound ready, so that a review after a reload still mak
   rounds.after.chime()
   t.equal(made, 1, 'one sound for all the chimes')
 })
+
+for (const mode of ['separate', 'overlap', 'binary', 'edited during sync', 'failed tests']) {
+  test('recover a rejected push in its approved round: ' + mode, async t => {
+    await openReview(t, '', false, false, false, true)
+    const {id, shownAt, plan} = rounds.currentRound()
+    const original = localStorage.getItem('gocoder.selfCommit')
+    t.after(() => {
+      if (original === null) localStorage.removeItem('gocoder.selfCommit')
+      else localStorage.setItem('gocoder.selfCommit', original)
+      localStorage.removeItem(SELF_PUSH)
+      localStorage.removeItem(SELF_PUSH + '.archive.' + id)
+    })
+    let base = 'a\nb\nc', file = 'A\nb\nc', pushes = 0, checks = 0
+    const remote = mode === 'overlap' ? 'X\nb\nc' : 'a\nb\nC'
+    t.stub(projectBar, 'active', () => 'gocoder')
+    t.stub(window, 'notInPreview', () => {})
+    t.stub(window, 'isSelf', () => true)
+    t.stub(window, 'selfBase', async () => ({'a.js':base}))
+    t.stub(window, 'selfFiles', () => ({'a.js':file}))
+    t.stub(window, 'putSelf', write => { file = write['a.js'] })
+    t.stub(window, 'keepSelfBase', async next => { base = next['a.js'] })
+    t.stub(window, 'selfVersion', async () => 'fixture')
+    t.stub(window, 'newSelfFiles', async () => ({added:[], tests:[]}))
+    t.stub(window, 'github', async op => {
+      if (op === 'commit') {
+        pushes++
+        throw new ApiError('conflict', 'changed', '', {files:['a.js']})
+      }
+      if (mode === 'edited during sync') file = 'newer edit'
+      return {commit:'new', files:{'a.js':mode === 'binary' ? {base64:'AA=='} : {text:remote}}, shas:{'a.js':'remote'}, skipped:[]}
+    })
+    t.stub(reviewer, 'tests', async () => {
+      checks++
+      return {ok:mode !== 'failed tests', problems:mode === 'failed tests' ? ['failure'] : []}
+    })
+    const saved = () => JSON.parse(localStorage.getItem('gocoder.rounds')).find(r => r.id === id)
+    t.stub(reviewer, 'whyNot', () => '')
+    const decision = await rounds.answerFor(id, 'approve', 'Test approval', 'fixture')
+    t.ok(decision.ok, JSON.stringify(decision.error))
+    await t.until(() => saved().pushError || saved().shownAt !== shownAt || (mode === 'failed tests' && checks), 3000, 'merge decision')
+    t.equal(pushes, 1)
+    t.deepEqual(saved().plan, plan)
+    if (mode === 'overlap') t.match(saved().pushError, /Overlapping changes/)
+    if (mode === 'separate' || mode === 'failed tests') t.ok(!saved().pushError, saved().pushError)
+    if (mode === 'separate' || mode === 'failed tests') {
+      t.equal(file, 'A\nb\nC')
+      t.equal(base, remote)
+      t.equal(checks, 1)
+      t.equal(saved().state, mode === 'separate' ? 'review' : 'working')
+      t.equal(localStorage.getItem(SELF_PUSH), null)
+      if (mode === 'separate') t.ok(saved().shownAt > shownAt)
+    } else {
+      if (mode === 'binary') t.match(saved().pushError, /non-text file a.js/)
+      t.equal(file, mode === 'edited during sync' ? 'newer edit' : 'A\nb\nc')
+      t.equal(base, 'a\nb\nc')
+      t.equal(checks, 0)
+      t.equal(saved().state, 'checkpoint')
+      t.ok(localStorage.getItem(SELF_PUSH))
+    }
+  })
+}
 
 test('a lost push reply recovers the same saved round as the clock advances', async function (t) {
   const bar = await openReview(t)
