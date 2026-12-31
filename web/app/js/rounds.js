@@ -730,6 +730,7 @@ const rounds = (function () {
   function listControls(card, r, list) {
     const s = r.plan?.series
     if (!s || r.plan.state !== 'approved') return
+    if (['recovered','needs-review'].includes(r.state)) card.append(element('div', verifyList))
     const details = element('details')
     details.append(element('summary', 'Round ' + (s.index+1) + ' of ' + s.items.length + ' · ' + s.goal), listView(s))
     card.append(details)
@@ -1634,6 +1635,7 @@ const rounds = (function () {
     const blocked = rounds.gate('next_round')
     if (blocked) return blocked
     const list = load(), prior = list.find(r => r.id === id), series = prior?.plan?.series
+    if (series && reviewProto.isOf(prior, me) && ['recovered','needs-review'].includes(prior.state)) return fail('plan', verifyList)
     if (!series || prior.state !== 'committed' || !prior.commit || prior.plan.state !== 'approved' ||
         !(prior.recommendation || prior.reviews?.at(-1)?.answer === 'approve') || !reviewProto.isOf(prior, me) ||
         !listScope(prior) || prior.listControl || list.some(r => r.previousRound === id) ||
@@ -1743,14 +1745,22 @@ const rounds = (function () {
   }
 
   // Release the caller after local persistence. Hold the cross-tab lock through confirmation.
-  function checkpointRound(round, text, pass, version, paths) {
+  function checkpointRound(round, text, pass, version, paths, decision) {
     return new Promise(resolve => {
       withSelfLock(async () => {
         const conflict = reviewConflict(round, paths)
         if (conflict) return resolve(fail('plan', conflict))
         const made = await gocoder.self.commit({ message: text, pass, version, round: round.id })
+        if (!made.ok || !made.checkpoint) return resolve(made)
+        // Publish the decision and checkpoint together before any network write.
+        const live = current()
+        if (live?.id !== round.id || live.state !== 'review' || live.shownAt !== round.shownAt ||
+            !update(round.id, { state:'checkpoint', checkpoint:made.checkpoint, revision:version, ...decision }) ||
+            !load().some(r => r.id === round.id && r.state === 'checkpoint' && r.checkpoint === made.checkpoint && reviewProto.isOf(r, me))) {
+          pushingBase = null
+          return resolve(fail('changed', 'Checkpoint not confirmed. Sync before trying again.'))
+        }
         resolve(made)
-        if (!made.ok || !made.checkpoint) return
         let remote
         try {
           remote = await made.push()
@@ -1835,12 +1845,14 @@ const rounds = (function () {
     } else if (answer === 'approved') {
       note.textContent = 'Committing \u2026'
       let made
+      const decision = bar.verdict ? { recommendation: bar.verdict } : {}
+      if (review) decision.reviews = (round.reviews || []).concat([review])
       const pass = approving = {}
       const seen = review ? version : bar.shownVersion // what the second chat read, or the person saw
       try {
         made = round.project
           ? await gocoder.repo.commit(round.project, { message: text, branch: round.branch, pass: pass, version: seen })
-          : await checkpointRound(round, text, pass, seen, paths)
+          : await checkpointRound(round, text, pass, seen, paths, decision)
       } finally {
         approving = null
       }
@@ -1867,12 +1879,9 @@ const rounds = (function () {
         if (review) tell('needed', 'The second chat approved this, but it could not be committed: ' + round.goal, note.textContent)
         return made
       }
-      if (review) keepReview(round.id, review)
-      const decision = bar.verdict ? { recommendation: bar.verdict } : {}
       if (made.checkpoint) {
         result = { id: round.id, answer: 'checkpoint', checkpoint: made.checkpoint, committed: false, message: text,
           hint: round.plan?.series ? 'Wait for GitHub confirmation via round_answer before next_round.' : 'Start the next requested round now. GitHub is pushing in the background. Verify the remote commit separately.' }
-        update(round.id, { state: 'checkpoint', checkpoint: made.checkpoint, ...decision })
       } else {
         result = { answer: 'approved', commit: made.commit, url: made.url, message: text }
         update(round.id, { state: 'committed', commit: made.commit, url: made.url, ended: Date.now(), ...decision })
@@ -2171,11 +2180,38 @@ const rounds = (function () {
     restore()
   })
 
-  // restore shows the review that waits for the person, as the round is now, when none is shown: an agent
-  // may have shown it again, with another message, since the page loaded.
+  const verifyList = 'Check the commit in GitHub before continuing. The list stopped because the commit ID is unknown. Start a new list with only unfinished items.'
+  function stagedPush(r) {
+    if (r.state !== 'review' || r.project || !r.revision) return null
+    const packet = JSON.parse(localStorage.getItem(SELF_PUSH))
+    return packet?.id === r.id && packet.version === r.revision ? packet.at : null
+  }
+
+  // The round is the journal. Derive the next action from persisted facts, never replay a push.
+  function session(r) {
+    if (!r) return null
+    let next = r.state
+    if (r.state === 'working') next = r.plan?.state === 'approved' ? 'work' : 'plan'
+    if (r.state === 'review') next = 'await-decision'
+    const staged = stagedPush(r)
+    if (r.state === 'checkpoint' || staged) next = 'verify-push'
+    if (r.state === 'committed') next = 'done'
+    return { task:r.id, revision:r.revision, attempt:r.attempt || 0, checkpoint:staged || r.checkpoint,
+      pending:next === 'verify-push' ? 'push' : null, next, commit:r.commit,
+      hint:r.plan?.series && ['recovered','needs-review'].includes(next) ? verifyList : undefined }
+  }
+
   function restore() {
     const round = current()
     if (!round || round.state !== 'review' || document.querySelector('.rvBar')) return Promise.resolve()
+    // A reload can land between packet storage and the checkpoint update.
+    const checkpoint = stagedPush(round)
+    if (checkpoint) {
+      const pushError = 'Push interrupted. Sync before another decision.'
+      update(round.id, {state:'checkpoint', checkpoint, pushError})
+      tell('needed', pushError, round.goal)
+      return Promise.resolve()
+    }
     return showReview(round)
   }
 
@@ -2336,7 +2372,7 @@ const rounds = (function () {
     reconcileCheckpoint: function (id, at, state) {
       const r = load().find(item => item.id === id)
       if (!r || r.state !== 'checkpoint' || r.checkpoint !== at) throw new Error('Checkpoint history does not match. Recovery data retained.')
-      if (!update(id, { state, ended: Date.now(), pushError: null }) || !load().some(item => item.id === id && item.state === state)) throw new Error('Sync from the original tab to update checkpoint history.')
+      if (!update(id, { state, checkpoint:at, ended: Date.now(), pushError: null }) || !load().some(item => item.id === id && item.state === state)) throw new Error('Sync from the original tab to update checkpoint history.')
       if (pending?.id === id) pending = null
     },
     answerFor: answerFor,
@@ -2499,7 +2535,7 @@ const rounds = (function () {
             tell('needed', 'Review blocked', conflict)
             return fail('plan', conflict)
           }
-          const submitted = update(round.id, { state: 'review', wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
+          const submitted = update(round.id, { state: 'review', revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.
@@ -2600,7 +2636,7 @@ const rounds = (function () {
         },
         status: async function () {
           heard()
-          return { ok: true, error: null, paused: paused, round: current(), reviewer: typeof reviewer === 'undefined' ? { on: false } : reviewer.info() }
+          return { ok: true, error: null, paused: paused, round: current(), session: session(latest()), reviewer: typeof reviewer === 'undefined' ? { on: false } : reviewer.info() }
         },
         list: async function () {
           return { ok: true, error: null, rounds: load().map(function (r) { const copy = Object.assign({}, r); delete copy.diff; return copy }) }

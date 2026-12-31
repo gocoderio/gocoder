@@ -1076,16 +1076,32 @@ test('a lost push reply recovers the same saved round as the clock advances', as
   t.stub(window, 'selfBase', async () => ({ 'a.js': synced ? 'b' : 'a' }))
   t.stub(window, 'selfFiles', () => ({ 'a.js': 'b' }))
   t.stub(window, 'selfVersion', async () => 'fixture')
-  t.stub(window, 'github', async () => { throw new Error('lost reply') })
+  let pushes = 0
+  t.stub(window, 'github', async () => { pushes++; throw new Error('lost reply') })
   t.stub(window, 'syncSelfFiles', async () => { synced = true; return { ok: true, conflicts: [] } })
   const answer = gocoder.rounds.answer({ wait: 1500 })
   press(bar.querySelector('.rvMain'))
   const local = await answer
   t.equal(local.answer, 'checkpoint')
   await t.until(() => savedRound().pushError, 1500, 'lost reply')
+  const history = JSON.parse(localStorage.getItem('gocoder.rounds'))
+  const item = {goal:'Work', files:['a.js']}
+  history.find(r => r.id === id).plan = {state:'approved',series:{goal:'List',index:0,items:[item,item]}}
+  localStorage.setItem('gocoder.rounds',JSON.stringify(history))
+  await rounds.restore()
+  const journal = async () => (await gocoder.rounds.status()).session
+  t.equal((await journal()).next, 'verify-push')
+  t.equal((await journal()).pending, 'push')
+  t.equal((await journal()).revision, 'fixture')
+  t.equal((await journal()).task, id)
   t.equal(JSON.parse(localStorage.getItem(SELF_PUSH)).at, local.checkpoint)
   await syncSelf()
   t.equal(savedRound().state, 'recovered')
+  t.equal((await journal()).pending, null)
+  await rounds.restore()
+  t.equal((await journal()).next, 'recovered')
+  t.match((await gocoder.rounds.next(id)).error.message, /only unfinished items/)
+  t.equal(pushes, 1)
   t.equal(localStorage.getItem(SELF_PUSH), null)
   t.equal((await gocoder.rounds.answer({ wait: 1 })).answer, 'recovered')
 })
@@ -1093,19 +1109,27 @@ test('a lost push reply recovers the same saved round as the clock advances', as
 test('a checkpoint releases the next round before GitHub confirms the previous one', async function (t) {
   const bar = await openReview(t)
   const id = rounds.currentRound().id
-  let release
+  let release, pushes = 0, beforePush
   const confirmation = new Promise(resolve => { release = resolve })
   t.after(() => release({ commit: 'fixture' }))
   t.stub(gocoder.self, 'commit', async options => {
     t.ok(rounds.approving(options.pass))
     t.equal(options.version, 'fixture')
-    return { ok: true, checkpoint: Date.now(), push: () => confirmation }
+    return { ok: true, checkpoint: Date.now(), push: () => {
+      pushes++
+      beforePush = JSON.parse(localStorage.getItem('gocoder.rounds')).find(r => r.id === id)
+      return confirmation
+    } }
   })
   const answer = gocoder.rounds.answer({ wait: 1500 })
   press(bar.querySelector('.rvMain'))
   const local = await answer
   t.equal(local.answer, 'checkpoint')
   t.equal(local.committed, false)
+  t.equal(beforePush.state, 'checkpoint')
+  t.equal(beforePush.checkpoint, local.checkpoint)
+  t.equal((await rounds.answerFor(id,'approve','duplicate','fixture')).ok, false)
+  t.equal(pushes, 1)
   t.ok(!local.commit)
   t.match(local.hint, /Start the next requested round now/)
   const history = JSON.parse(localStorage.getItem('gocoder.rounds'))
@@ -1342,6 +1366,45 @@ test('each round starts with the rules for the agent', async function (t) {
   t.after(function () { return gocoder.rounds.end() })
   t.deepEqual(got.rules, AGENT_RULES)
   t.ok(got.rules.some(function (rule) { return /gocoder\.code\.uses/.test(rule) }))
+})
+
+test('two workers racing for a task leave one durable claim', async function (t) {
+  const storage = {getItem(k){return this[k] || null}, setItem(k,v){this[k]=v}, removeItem(k){delete this[k]}}
+  const claim = tab => navigator.locks.request('test-round-claim', () =>
+    rounds.records(storage).start({id:tab, tab, scope:'gocoder', started:1, state:'working'}))
+  const results = await Promise.all([claim('A'), claim('B')])
+  const saved = rounds.records(storage).read()
+  t.equal(saved.length, 1)
+  t.equal(results.filter(Boolean).length, 1)
+  t.equal(results.find(Boolean).id, saved[0].id)
+})
+
+test('sync after interruption between staging and checkpoint only accepts the same revision', async function (t) {
+  await openReview(t)
+  const r = rounds.currentRound()
+  t.equal((await gocoder.rounds.status()).session.next, 'await-decision')
+  t.equal(r.attempt, 1)
+  t.equal(localStorage.getItem(SELF_PUSH), null)
+  t.after(() => localStorage.removeItem(SELF_PUSH))
+  const stage = version => localStorage.setItem(SELF_PUSH, JSON.stringify({id:r.id, at:10, version}))
+  stage('other')
+  let blocked = false
+  try { rounds.reconcileCheckpoint(r.id,10,'needs-review') } catch { blocked = true }
+  t.ok(blocked)
+  document.querySelector('.rvBar').remove()
+  localStorage.setItem(SELF_PUSH, JSON.stringify({id:'other', at:10, version:r.revision}))
+  t.equal((await gocoder.rounds.status()).session.next, 'await-decision')
+  stage(r.revision)
+  t.equal((await gocoder.rounds.status()).session.pending, 'push')
+  await rounds.restore()
+  t.ok(!document.querySelector('.rvBar'))
+  t.equal((await gocoder.rounds.status()).session.next, 'verify-push')
+  t.match(rounds.saved().error, /Sync/)
+  rounds.reconcileCheckpoint(r.id,10,'needs-review')
+  const saved = (await gocoder.rounds.status()).session
+  t.equal(saved.next, 'needs-review')
+  t.equal(saved.checkpoint, 10)
+  t.ok(!(await rounds.answerFor(r.id,'approve','duplicate',r.revision)).ok)
 })
 
 test('a stale update between locked starts preserves both repositories', function (t) {
