@@ -1021,3 +1021,146 @@ test('a log changes neither what a commit has nor the review of a round', async 
   t.deepEqual(after.ignored, ['errors.log'])
   t.deepEqual([after.now, after.added, after.changed], [before.now, before.added, before.changed])
 })
+
+// ---- What a page prints ----
+
+test('pageLog keeps all lines whole, and says how many old ones went', function (t) {
+  const log = pageLog(12000)
+  const long = 'x'.repeat(5000)
+  log.add('log', long)
+  t.equal(log.read({}).lines[0].text, long)
+  for (let i = 2; i <= 60; i++) log.add(i === 3 ? 'error' : 'log', 'line ' + i, i === 4)
+  t.equal(log.read({}).gone, undefined)
+  t.equal(log.count, 60)
+  for (let i = 61; i <= 500; i++) log.add('log', 'line ' + i)
+  const got = log.read({ from: 1 })
+  t.equal(got.count, 500)
+  t.equal(got.gone.lines + got.lines.length, 500, 'each line is there, or counted')
+  t.equal(got.gone.errors, 2)
+  t.match(got.gone.until, /^20\d\d-/)
+  t.equal(got.lines.at(-1).text, 'line 500')
+  t.equal(got.lines[0].n, got.gone.lines + 1)
+  t.equal(log.firstError, 'line 4')
+  // one that is longer than all of it
+  log.add('log', 'y'.repeat(20000))
+  const last = log.read({}).lines
+  t.deepEqual([last.length, last[0].text.length, last[0].cut], [1, 12000, 20000])
+})
+
+test('pageLog reads by line, words and level, and goes on where an answer ended', function (t) {
+  const log = pageLog(1e7)
+  for (let i = 1; i <= 2500; i++) log.add(i % 10 === 0 ? 'warn' : 'log', 'line ' + i)
+  log.add('error', 'said')
+  log.add('error', 'thrown', true)
+  const newest = log.read({})
+  t.deepEqual([newest.lines.length, newest.lines[0].n, newest.lines.at(-1).n, newest.found], [200, 2303, 2502, 2502])
+  t.deepEqual(log.read({ level: 'error' }).lines.map(function (l) { return [l.text, l.thrown || false] }), [['said', false], ['thrown', true]])
+  t.equal(log.read({ level: 'warn' }).found, 250)
+  t.deepEqual(log.read({ grep: /line 1?77$/ }).lines.map(function (l) { return l.n }), [77, 177])
+  const all = []
+  for (let next = { from: 1 }; next; ) { const part = log.read(next); part.lines.forEach(function (l) { all.push(l.n) }); next = part.next }
+  t.deepEqual(all, Array.from({ length: 2502 }, function (_, i) { return i + 1 }))
+  // a line longer than one answer comes in pieces
+  const text = Array.from({ length: 25000 }, function (_, i) { return String(i).padStart(10, '0') }).join('')
+  log.add('log', text)
+  log.add('log', 'after')
+  let got = ''
+  const seen = []
+  for (let next = { from: 2503 }; next; ) { const part = log.read(next); part.lines.forEach(function (l) { seen.push(l.n); if (l.n === 2503) got += l.text }); next = part.next }
+  t.ok(got === text, 'all of it, once')
+  t.deepEqual(seen, [2503, 2503, 2503, 2504])
+  t.equal(log.read({ grep: /^0000000000/ }).next.from, 2503)
+})
+
+test('a page is asked what it printed long after, whole, and so is the one before it', async function (t) {
+  const project = await webProject(t, pageWith('for (let i = 1; i <= 230; i++) console.log("line " + i)\nconsole.debug("x".repeat(50000))\nfor (let i = 1; i <= 60; i++) setTimeout(() => { throw new Error("broke " + i) })\n'))
+  const got = await gocoder.web.show({ project: project, check: 'console.info("last")' })
+  t.equal(got.consoleCount, 232)
+  t.equal(got.console.length, 200)
+  t.equal(got.console.at(-1).text, 'last')
+  t.equal(got.errorCount, 60)
+  t.equal(got.errors.length, 60)
+  t.match(got.error.message, /broke 1\b/)
+  t.match(got.hint, /gocoder\.web\.console/)
+  const first = await gocoder.web.console({ project: project, from: 1 })
+  t.deepEqual([first.ok, first.open, first.project, first.count, first.lines[0].text], [true, true, project, 292, 'line 1'])
+  t.equal((await gocoder.web.console({ level: 'debug' })).lines[0].text.length, 50000)
+  t.equal((await gocoder.web.console({ level: 'error', grep: 'broke 60' })).lines[0].thrown, true)
+  // what comes later, after show has answered
+  const frame = document.querySelector('iframe[title="The page of ' + project + '"]')
+  frame.contentWindow.postMessage({ check: 'console.warn("hours later")', id: 'x' }, '*')
+  let late = null
+  for (let i = 0; i < 100 && !(late && late.found); i++) { await t.wait(0); late = await gocoder.web.console({ grep: 'hours later' }) }
+  t.equal(late.lines[0].level, 'warn')
+  // built again, and closed
+  await gocoder.web.show({ project: project, edits: [{ file: 'main.ts', old: 'i <= 230', new: 'i <= 3' }] })
+  t.equal((await gocoder.web.console({ before: true, grep: 'hours later' })).found, 1)
+  gocoder.web.close()
+  const closed = await gocoder.web.console()
+  t.deepEqual([closed.ok, closed.open, closed.lines[0].text], [true, false, 'line 1'])
+  for (const wrong of [{ from: 0 }, { at: 5 }, { from: 1.5 }, { level: 'loud' }, { grep: '(' }, { grep: 5 }, { lines: 5 }]) t.equal((await gocoder.web.console(wrong)).ok, false, JSON.stringify(wrong))
+  t.equal((await gocoder.web.console({ project: 'another' })).error.kind, 'missing')
+})
+
+test('all that the console prints is kept, and an error without a text', async function (t) {
+  const project = await webProject(t, pageWith('console.table([{ a: 1 }])\nconsole.dir({ b: 2 })\nconsole.group("part", 1)\nconsole.group()\nconsole.groupEnd()\nconsole.assert(true, "holds")\nconsole.assert(false, "is", "wrong")\nconsole.assert(false)\nconsole.count("n")\nconsole.count("n")\nconsole.count()\nconsole.time("t")\nconsole.timeLog("t", "so far")\nconsole.timeEnd("t")\nconsole.timeEnd("t")\nconsole.trace("here")\nPromise.reject("")\n'))
+  await gocoder.web.show({ project: project })
+  const lines = (await gocoder.web.console({ from: 1 })).lines
+  t.deepEqual(lines.map(function (l) { return l.level + ' ' + l.text.split('\n')[0].replace(/[\d.]+ ms/, 'N ms') + (l.thrown ? ' thrown' : '') }), ['log [{"a":1}]', 'log {"b":2}', 'log part 1', 'error Assertion failed: is wrong', 'error Assertion failed',
+    'log n: 1', 'log n: 2', 'log default: 1', 'log t: N ms so far', 'log t: N ms', 'log there is no timer t', 'log Trace: here', 'error an error without a text thrown'])
+  t.match(lines[11].text, /\n.*main\.ts/, 'where trace was called: ' + lines[11].text)
+  // a page that is up to no good sends a level of its own
+  const frame = document.querySelector('iframe[title="The page of ' + project + '"]')
+  frame.contentWindow.postMessage({ check: 'parent.postMessage({ gocoderPage: true, console: { level: "L".repeat(1000000), text: "sly" } }, "*")', id: 'x' }, '*')
+  let sly = null
+  for (let i = 0; i < 200 && !(sly && sly.found); i++) { await t.wait(0); sly = await gocoder.web.console({ grep: '^sly$' }) }
+  t.equal(sly.lines[0].level, 'log')
+})
+
+test('a page that floods GoCoder keeps its newest lines, and the output box stays small', async function (t) {
+  const project = await webProject(t, pageWith('for (let i = 1; i <= 100000; i++) console.log("line " + i + " " + "x".repeat(200))\n'))
+  const start = performance.now()
+  await webPage.run(PROJECTS + '/' + project)
+  t.ok(performance.now() - start < 6000, 'it took ' + Math.round(performance.now() - start) + ' ms')
+  await t.until(function () { return /line 100000 /.test(document.querySelector('#output').textContent) })
+  const box = document.querySelector('#output')
+  t.ok(box.children.length <= 1010, box.children.length + ' lines in the box')
+  t.match(box.textContent, /9\d,\d{3} earlier lines of the page are not shown here/)
+  const got = await gocoder.web.console({ from: 1 })
+  t.equal(got.count, 100000)
+  t.ok(got.gone.lines > 30000 && got.gone.lines < 40000, JSON.stringify(got.gone))
+  t.equal(got.lines[0].n, got.gone.lines + 1)
+})
+
+test('noteLines cuts a long line in the box, and says how long it is', function (t) {
+  const line = outputLines(PROJECTS + '/x')
+  const notes = noteLines(line)
+  notes.add('y'.repeat(3000), 'warn')
+  notes.now()
+  t.match(document.querySelector('#output').textContent, /^y{2000} … \(3000 characters\)$/)
+  notes.add('late', '')
+  outputLines(PROJECTS + '/x') // something else uses the box
+  notes.now()
+  t.equal(document.querySelector('#output').textContent, '')
+})
+
+test('a page is told once when its storage is too full to be kept', async function (t) {
+  const project = await webProject(t, pageWith('(window as any).fill = (n: number) => localStorage.setItem("a", "x".repeat(n))\n'))
+  const set = sessionStorage.setItem
+  t.stub(sessionStorage, 'setItem', function (key, value) { if (value.length > 5000) throw new Error('QuotaExceededError'); return set.call(sessionStorage, key, value) })
+  const got = await gocoder.web.show({ project: project, check: 'fill(9000); return localStorage.getItem("a").length' })
+  t.equal(got.check.value, 9000)
+  webPage.storage.save()
+  webPage.storage.save()
+  const said = async function () { return (await gocoder.web.console({ grep: 'the browser has no room for it' })).found }
+  t.equal(await said(), 1)
+  t.match((await gocoder.web.console({ grep: 'no room for it' })).lines[0].text, /goes on with what was saved at 20/)
+  // built again without emptying it: the new page is told too, once
+  await gocoder.web.show({ project: project, check: 'return localStorage.getItem("a").length' })
+  webPage.storage.save()
+  t.equal(await said(), 1)
+  await gocoder.web.show({ project: project, check: 'fill(10)' })
+  webPage.storage.save()
+  await gocoder.web.show({ project: project })
+  t.equal(await said(), 0, 'it fits again')
+})

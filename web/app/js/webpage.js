@@ -605,13 +605,7 @@ function inBackend(config) {
     if (typeof value === 'string') return value
     try { return JSON.stringify(value) || String(value) } catch (err) { return String(value) }
   }
-  ;['log', 'info', 'warn', 'error'].forEach(function (level) {
-    const was = console[level]
-    console[level] = function () {
-      was.apply(console, arguments)
-      tell({ console: { level: level, text: Array.from(arguments, show).join(' ') } })
-    }
-  })
+  gocoderConsole(tell, show)
   addEventListener('unhandledrejection', function (event) { console.error(event.reason) })
   // An answer that comes in parts (stream) is a body that grows with each part: see the run below.
   const streams = new Map()
@@ -1192,7 +1186,7 @@ function pageText(page, script, styles, tailwind, site, config, before) {
     else parent.append(element)
   }
   if (before) add(page.head, 'script', { textContent: before.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '\\x3C!--') }, true)
-  add(page.head, 'script', { textContent: '(' + giveLocks + ')();\n(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
+  add(page.head, 'script', { textContent: '(' + giveLocks + ')();\n' + gocoderConsole + '\n(' + inPage + ')(' + JSON.stringify(config || {}).replace(/</g, '\\x3c') + ')' }, true)
   // Requests go only to https addresses: not to this computer, as for Go programs (wasm/network.js).
   const policy = page.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
@@ -1211,6 +1205,38 @@ function pageText(page, script, styles, tailwind, site, config, before) {
   return '<!DOCTYPE html>\n' + page.documentElement.outerHTML
 }
 
+// gocoderConsole runs in the page, and in the frame of its Supabase functions: it tells GoCoder all that the console prints.
+// show makes a text of a value.
+function gocoderConsole(tell, show) {
+  const counts = new Map(), times = new Map()
+  const words = function (values) { return Array.from(values, show).join(' ') }
+  const took = function (label, rest) { return times.has(label) ? [label + ': ' + (performance.now() - times.get(label)).toFixed(1) + ' ms'].concat(rest ? [rest] : []).join(' ') : 'there is no timer ' + label }
+  // What each prints: [level, text], or null when it prints nothing.
+  const prints = {
+    table: function (value) { return ['log', show(value)] },
+    dir: function (value) { return ['log', show(value)] },
+    dirxml: function () { return ['log', words(arguments)] },
+    group: function () { return arguments.length > 0 ? ['log', words(arguments)] : null },
+    groupCollapsed: function () { return arguments.length > 0 ? ['log', words(arguments)] : null },
+    trace: function () { return ['log', ('Trace: ' + words(arguments)).trim() + '\n' + String(new Error().stack).split('\n').slice(1).join('\n')] },
+    assert: function (holds) { return holds ? null : ['error', ('Assertion failed: ' + words(Array.from(arguments).slice(1))).trim().replace(/:$/, '')] },
+    count: function (label) { label = label === undefined ? 'default' : String(label); counts.set(label, (counts.get(label) || 0) + 1); return ['log', label + ': ' + counts.get(label)] },
+    countReset: function (label) { counts.delete(label === undefined ? 'default' : String(label)); return null },
+    time: function (label) { label = label === undefined ? 'default' : String(label); if (!times.has(label)) times.set(label, performance.now()); return null },
+    timeLog: function (label) { return ['log', took(label === undefined ? 'default' : String(label), words(Array.from(arguments).slice(1)))] },
+    timeEnd: function (label) { label = label === undefined ? 'default' : String(label); const text = took(label); times.delete(label); return ['log', text] },
+  }
+  for (const level of ['log', 'info', 'warn', 'error', 'debug']) prints[level] = function () { return [level, words(arguments)] }
+  Object.keys(prints).forEach(function (name) {
+    const was = console[name]
+    console[name] = function () {
+      if (was) was.apply(console, arguments)
+      const said = prints[name].apply(null, arguments)
+      if (said) tell({ console: { level: said[0], text: said[1] } })
+    }
+  })
+}
+
 // inPage runs in the page, before its own scripts: it tells GoCoder of errors and the console, and runs
 // the checks that GoCoder asks for. The page has no storage, as its origin is its own, so it gets one
 // that lasts until it is built again.
@@ -1221,13 +1247,7 @@ function inPage(config) {
     if (typeof value === 'string') return value
     try { return JSON.stringify(value) || String(value) } catch (err) { return String(value) }
   }
-  ;['log', 'info', 'warn', 'error'].forEach(function (level) {
-    const was = console[level]
-    console[level] = function () {
-      was.apply(console, arguments)
-      tell({ console: { level: level, text: Array.from(arguments, show).join(' ') } })
-    }
-  })
+  gocoderConsole(tell, show)
   addEventListener('error', function (event) {
     if (event.target && event.target !== window) {
       const from = event.target.src || event.target.href
@@ -1428,6 +1448,113 @@ function inPage(config) {
 }
 
 
+// ---- What a page prints ----
+
+const PAGE_LOG = 20000000   // characters that GoCoder keeps of what one page prints; each line counts for 100 more, for its place
+const PAGE_LINES = 200      // lines that an answer has when it is not said from where, the newest
+const PAGE_ANSWER = 100000  // characters in one answer
+const PAGE_LEVELS = ['log', 'info', 'warn', 'error', 'debug']
+
+// pageLog keeps all that a page prints, and its errors, whole and with their times. Over most characters the oldest lines
+// go, and it says how many. A line is { n, at, level, text, thrown }: n counts up from 1, and thrown is of an error that
+// nothing caught.
+function pageLog(most) {
+  let lines = [], head = 0 // the first that is still there
+  let size = 0, made = 0, thrown = 0, firstError = ''
+  const gone = { lines: 0, errors: 0, until: 0 }
+  const isError = function (line) { return line.level === 'error' || !!line.thrown }
+  const told = function (line, from, to) {
+    const text = from > 0 || to < line.text.length ? line.text.slice(from, to) : line.text
+    return Object.assign({ n: line.n, time: new Date(line.at).toISOString(), level: line.level, text: text }, line.thrown ? { thrown: true } : {},
+      text.length < line.text.length ? { from: from, length: line.text.length } : {}, line.cut ? { cut: line.cut } : {})
+  }
+  return {
+    add: function (level, text, isThrown) {
+      // The level comes from the page, which can send any.
+      const line = { n: ++made, at: Date.now(), level: PAGE_LEVELS.includes(level) ? level : 'log', text: text }
+      if (text.length > most) { line.text = text.slice(0, most); line.cut = text.length }
+      if (isThrown) { line.thrown = true; thrown++; if (thrown === 1) firstError = line.text }
+      lines.push(line)
+      size += line.text.length + 100
+      while (size > most && lines.length - head > 1) {
+        const old = lines[head]
+        lines[head++] = undefined
+        size -= old.text.length + 100
+        gone.lines++
+        if (isError(old)) gone.errors++
+        gone.until = old.at
+      }
+      if (head > 1000 && head > lines.length / 2) { lines = lines.slice(head); head = 0 }
+      return line
+    },
+    get count() { return made },
+    get thrown() { return thrown },
+    get firstError() { return firstError },
+    someThrown: function (test) { for (let i = head; i < lines.length; i++) if (lines[i].thrown && test(lines[i].text)) return true; return false },
+    // read gives { count, found, lines, gone, next }: the lines that fit options.level, options.grep and options.fit, from the
+    // line options.from on, or else the newest. next is where to go on: { from, at }, with at the place in a long line.
+    read: function (options) {
+      const fits = function (line) { return (!options.level || (options.level === 'error' ? isError(line) : line.level === options.level)) && (!options.grep || options.grep.test(line.text)) && (!options.fit || options.fit(line)) }
+      const result = { count: made, found: 0, lines: [] }
+      if (gone.lines > 0) result.gone = { lines: gone.lines, errors: gone.errors, until: new Date(gone.until).toISOString() }
+      const newest = options.from === undefined
+      const found = []
+      for (let i = head; i < lines.length; i++) if ((newest || lines[i].n >= options.from) && fits(lines[i])) found.push(lines[i])
+      result.found = found.length
+      let room = PAGE_ANSWER
+      if (newest) {
+        const list = []
+        for (let i = found.length - 1; i >= 0 && list.length < PAGE_LINES; i--) {
+          if (found[i].text.length > room && list.length > 0) break
+          list.unshift(told(found[i], 0, room))
+          if (found[i].text.length > room) { result.next = { from: found[i].n, at: room }; break }
+          room -= found[i].text.length
+        }
+        result.lines = list
+        return result
+      }
+      for (let i = 0; i < found.length; i++) {
+        const start = found[i].n === options.from ? options.at || 0 : 0
+        const left = found[i].text.length - start
+        if (i > 0 && left > room || result.lines.length >= 1000) { result.next = { from: found[i].n, at: 0 }; break }
+        result.lines.push(told(found[i], start, start + room))
+        if (left > room) { result.next = { from: found[i].n, at: start + room }; break }
+        room -= left
+      }
+      return result
+    },
+  }
+}
+
+// noteLines shows what a page prints in the output box with line, of outputLines: many at once, and the newest 1000. It
+// says how many came before. now shows those that wait.
+const NOTES_SHOWN = 1000, NOTE_LONG = 2000 // lines, and characters of one: all of it is in the log
+function noteLines(line) {
+  const output = document.querySelector('#output')
+  let waiting = [], shown = [], before = 0, banner = null, timer = null
+  const now = function () {
+    clearTimeout(timer)
+    timer = null
+    if (!line.current()) { waiting = []; return }
+    if (waiting.length > NOTES_SHOWN) { before += waiting.length - NOTES_SHOWN; waiting = waiting.slice(-NOTES_SHOWN) }
+    for (const note of waiting) {
+      line(note.text.length > NOTE_LONG ? note.text.slice(0, NOTE_LONG) + ' … (' + note.text.length + ' characters)' : note.text, note.level === 'error' ? '#b00020' : note.level === 'warn' ? '#8a6100' : '')
+      shown.push(output.lastElementChild)
+    }
+    waiting = []
+    while (shown.length > NOTES_SHOWN) { shown.shift().remove(); before++ }
+    if (before === 0) return
+    if (!banner) { banner = document.createElement('div'); banner.style.cssText = 'flex-basis: 100%; color: #8a6100' }
+    banner.textContent = before.toLocaleString('en-US') + ' earlier lines of the page are not shown here. Agents can read them with gocoder.web.console.'
+    if (banner.nextSibling !== shown[0]) output.insertBefore(banner, shown[0])
+  }
+  return {
+    add: function (text, level) { waiting.push({ text: text, level: level }); if (timer === null) timer = setTimeout(now, 100) },
+    clear: function () { waiting = []; shown = []; before = 0; banner = null; output.textContent = '' },
+    now: now,
+  }
+}
+
 // What GoCoder says of a page whose script sent it to another address: see inPage.
 const LEFT_PAGE = 'the page went to another address, which a page here cannot do, as it has no address of its own: a sign-in at another site, such as with Apple or Google, does not work here'
 
@@ -1541,6 +1668,14 @@ const webPage = (function () {
   const STORED = 'gocoder.pageStorage'
   const keptStorage = new Map()
   let keepTimer = null
+  let lastKept = 0, notKept = 0 // when it was last saved, and since then how many characters did not fit, or 0
+  // sayFull tells the page that shows, once, that its storage does not outlast a load of GoCoder.
+  function sayFull() {
+    if (!notKept || !shown || shown.toldFull) return
+    shown.toldFull = true
+    noteOf(shown, 'GoCoder: the storage of the pages of this tab has ' + notKept + ' characters, and the browser has no room for it. This page has all of its storage now. When GoCoder loads again, the page goes on with ' +
+      (lastKept ? 'what was saved at ' + new Date(lastKept).toISOString() + ', which is older.' : 'none of it, or with what was saved before GoCoder last loaded.'), 'warn')
+  }
   function loadKept() {
     keptStorage.clear()
     try {
@@ -1554,9 +1689,18 @@ const webPage = (function () {
     try {
       const all = {}
       keptStorage.forEach(function (store, dir) { all[dir] = { localStorage: Array.from(store.localStorage), sessionStorage: Array.from(store.sessionStorage) } })
-      if (keptStorage.size > 0) sessionStorage.setItem(STORED, JSON.stringify(all))
-      else sessionStorage.removeItem(STORED)
-    } catch (err) {} // too much for the browser: it stays in memory
+      const text = keptStorage.size > 0 ? JSON.stringify(all) : ''
+      try {
+        if (text) sessionStorage.setItem(STORED, text)
+        else sessionStorage.removeItem(STORED)
+        lastKept = Date.now()
+        notKept = 0
+        if (shown) shown.toldFull = false
+      } catch (err) { // too much for the browser: it stays in memory
+        notKept = text.length
+        sayFull()
+      }
+    } catch (err) {}
   }
   function keepSoon() {
     if (keepTimer === null) keepTimer = setTimeout(saveKept, 200)
@@ -1583,7 +1727,8 @@ const webPage = (function () {
     },
   }
   const windows = new Map() // the windows of Wails apps, by the folder of their page: { title, script, receive }
-  let shown = null // the page that shows: { frame, find, errors, console, loaded, answers, onNote }
+  let shown = null // the page that shows: { frame, find, log, loaded, answers, onNote }
+  let pageBefore = null // { dir, log } of the one that showed before it, or was closed
 
   const style = document.createElement('style')
   style.textContent = [
@@ -1604,10 +1749,13 @@ const webPage = (function () {
   // made at the first request, beside the page's, and each function is built at its first request.
   const BACKEND_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: blob:; connect-src https: wss:; worker-src https: blob:"
   function noteOf(page, text, level) {
-    if (page.console.length >= 200) return
-    const line = { level: level, text: page.find(String(text)).slice(0, 2000) }
-    page.console.push(line)
+    const line = page.log.add(level, page.find(String(text)))
     if (page.onNote) page.onNote(line.text, line.level)
+  }
+  // failedOf notes an error of the page that nothing caught.
+  function failedOf(page, text) {
+    page.log.add('error', text, true)
+    if (page.onNote) page.onNote(text, 'error')
   }
   function startBackend(page) {
     const edge = page.edge
@@ -1620,7 +1768,7 @@ const webPage = (function () {
     // In view, though not seen: the timers of a frame out of view are slowed.
     frame.style.cssText = 'position: absolute; left: 0; top: 0; width: 10px; height: 10px; flex: none; border: 0; opacity: 0; pointer-events: none'
     edge.ready = new Promise(function (resolve) { edge.isReady = resolve })
-    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + supabaseAddress + '\n' + denoRead + '\n' + edgeAsksFirst + '\n' + edgeOutside + '\n' + siteRequest + '\n(' + inBackend + ')(' +
+    frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + BACKEND_POLICY + '"><script>(' + giveLocks + ')();\n' + gocoderConsole + '\n' + supabaseAddress + '\n' + denoRead + '\n' + edgeAsksFirst + '\n' + edgeOutside + '\n' + siteRequest + '\n(' + inBackend + ')(' +
       JSON.stringify({ env: edge.env, base: edge.base, names: edge.names, site: edge.base.slice(0, -'/functions/v1/'.length), proxy: typeof PROXY === 'string' ? PROXY : '' }).replace(/</g, '\\x3c') + ')</' + 'script>'
     edge.frame = frame
     panel.appendChild(frame)
@@ -1691,18 +1839,10 @@ const webPage = (function () {
       appendLog(page.dir, ask.file, ask.data).then(function () { return { id: ask.id } }, function (err) { return { id: ask.id, failed: err.message, code: err.code } })
         .then(function (answer) { if (shown === page && !page.left) page.frame.contentWindow.postMessage({ appended: answer }, '*') })
     }
-    if (data.error && shown.errors.length < 50) {
-      const text = shown.find(String(data.error)).slice(0, 2000)
-      shown.errors.push(text)
-      if (shown.onNote) shown.onNote(text, 'error')
-    }
+    if (data.error !== undefined) failedOf(shown, shown.find(String(data.error)) || 'an error without a text')
     // Tailwind's script (see tailwindOf) warns that it is not for production, which a page here is not.
     if (data.console && /^cdn\.tailwindcss\.com should not be used in production/.test(String(data.console.text))) return
-    if (data.console && shown.console.length < 200) {
-      const line = { level: String(data.console.level), text: shown.find(String(data.console.text)).slice(0, 2000) }
-      shown.console.push(line)
-      if (shown.onNote) shown.onNote(line.text, line.level)
-    }
+    if (data.console) noteOf(shown, data.console.text, String(data.console.level))
     if (data.loaded) shown.loaded()
     if (shown.window && !shown.left) {
       if (data.loaded) shown.window.receive('DomReady')
@@ -1724,8 +1864,7 @@ const webPage = (function () {
     if (data.leaving && !shown.left) {
       // Its frame would be blank, or show what another site answers: it says what happened instead.
       shown.left = true
-      shown.errors.push(LEFT_PAGE)
-      if (shown.onNote) shown.onNote(LEFT_PAGE, 'error')
+      failedOf(shown, LEFT_PAGE)
       Array.from(shown.answers.values()).forEach(function (answer) { answer({ failed: LEFT_PAGE }) })
       shown.frame.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><body style="font: 15px/1.5 system-ui, sans-serif; padding: 2em; color: #333; max-width: 34em">' +
         '<p><b>The page went to another address.</b></p><p>A page in GoCoder has no address of its own, so it cannot go to another site and come back: a sign-in at another site, such as with Apple or Google, does not work here.</p>' +
@@ -1810,6 +1949,7 @@ const webPage = (function () {
     tabs.remove()
     panel.remove()
     const win = shown && shown.window
+    if (shown) pageBefore = { dir: shown.dir, log: shown.log }
     panel = tabs = shown = null
     if (win) leaveWindow(win)
     document.body.classList.remove('wpPageShown')
@@ -1909,8 +2049,10 @@ const webPage = (function () {
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
-    const page = shown = { dir: dir, frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote, window: win || null,
+    if (shown && !again) pageBefore = { dir: shown.dir, log: shown.log }
+    const page = shown = { dir: dir, frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, log: pageLog(PAGE_LOG), answers: new Map(), onNote: onNote, window: win || null,
       edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map(), parts: new Map() }, built.edge) : null }
+    sayFull() // it is still so for a page that was built again
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
       page.loaded = function () { clearTimeout(timer); resolve(true) }
@@ -1918,14 +2060,14 @@ const webPage = (function () {
     frame.srcdoc = built.html
     panel.querySelectorAll('iframe').forEach(function (old) { old.remove() }) // the page before, and the frame of its functions
     panel.appendChild(frame)
-    const result = { ok: false, error: null, packages: built.packages, warnings: built.warnings, errors: page.errors, console: page.console, timing: timing }
+    const result = { ok: false, error: null, packages: built.packages, warnings: built.warnings, errors: [], console: [], timing: timing }
     const inTime = await loaded
     if (shown !== page) throw new ApiError('stopped', 'the page was closed, or built again, while it loaded')
-    if (!inTime) page.errors.push('the page did not load in 30 s')
+    if (!inTime) failedOf(page, 'the page did not load in 30 s')
     timing.load = Math.round(performance.now() - began) - timing.build
     // A package written for Node needs require, which esm.sh leaves in unless it bundles it, as Vite
     // would. Each package is loaded by itself in the page to find those, which are then bundled.
-    if (!again && page.errors.some(function (e) { return /require is not defined/.test(e) })) {
+    if (!again && page.log.someThrown(function (e) { return /require is not defined/.test(e) })) {
       const addresses = built.packages.filter(function (a) { return !a.includes('?bundle') })
       const found = await ask(page, 'const out = []\nfor (const a of ' + JSON.stringify(addresses) + ') { try { await import(a) } catch (e) { if (/require is not defined/.test(String(e && e.message))) out.push(a) } }\nreturn out', 60000)
       const names = (found.value || []).map(function (a) { return decodeURIComponent(a.slice(PACKAGE_SITE.length)).replace(/^((?:@[^/]+\/)?[^@/]+)@.*$/, '$1') })
@@ -1947,7 +2089,14 @@ const webPage = (function () {
       result.check = answer.failed === undefined ? { ok: true, value: answer.value } : { ok: false, error: { kind: 'check', message: answer.failed } }
     }
     timing.total = Math.round(performance.now() - began)
-    if (page.errors.length > 0) result.error = { kind: 'page', message: page.errors[0] }
+    // The newest of each, and how many there are: read gives the rest, also those that come later.
+    const printed = page.log.read({ fit: function (line) { return !line.thrown } }), failed = page.log.read({ fit: function (line) { return !!line.thrown } })
+    result.console = printed.lines
+    result.consoleCount = page.log.count - page.log.thrown
+    result.errors = failed.lines.map(function (line) { return line.text })
+    result.errorCount = page.log.thrown
+    if (result.consoleCount > printed.lines.length || result.errorCount > failed.lines.length || printed.next || failed.next) result.hint = 'console and errors have the newest ones only: gocoder.web.console({ from: 1 }) reads all of them.'
+    if (page.log.thrown > 0) result.error = { kind: 'page', message: page.log.firstError.slice(0, 2000) }
     else if (result.check && !result.check.ok) result.error = result.check.error
     result.ok = result.error === null
     return result
@@ -1972,6 +2121,25 @@ const webPage = (function () {
     return showFolder(appPage || dir, options)
   }
 
+  // consoleOf is gocoder.web.console: what the page printed that shows now, or, with before, the one before it, or that was
+  // closed. It is there for as long as the page is, however long ago it was printed.
+  async function consoleOf(options) {
+    options = options || {}
+    checkOptions('gocoder.web.console', options, ['project', 'from', 'at', 'grep', 'level', 'before'])
+    const whole = function (value, least) { return value === undefined || Number.isSafeInteger(value) && value >= least }
+    if (!whole(options.from, 1) || !whole(options.at, 0) || options.at !== undefined && options.from === undefined) throw new TypeError('gocoder.web.console: from is the number of a line, from 1, and at a place in that line')
+    if (options.level !== undefined && !PAGE_LEVELS.includes(options.level)) throw new TypeError('gocoder.web.console: level is log, info, warn, error or debug')
+    if (options.grep !== undefined && typeof options.grep !== 'string') throw new TypeError('gocoder.web.console: grep is the text of a regular expression')
+    let grep
+    try { grep = options.grep === undefined ? undefined : new RegExp(options.grep) } catch (err) { throw new TypeError('gocoder.web.console: ' + err.message) }
+    const isOpen = !options.before && shown !== null
+    const page = isOpen ? shown : pageBefore
+    if (!page) throw new ApiError('missing', options.before ? 'there was no page before this one' : 'no page shows, and none was closed', 'gocoder.web.show({ project }) shows one.')
+    const project = page.dir.startsWith(PROJECTS + '/') ? page.dir.slice(PROJECTS.length + 1).split('/')[0] : null
+    if (options.project !== undefined && options.project !== project) throw new ApiError('missing', 'the page is of ' + (project || '/' + page.dir) + ', and not of ' + options.project, options.before ? undefined : 'before: true gives the page before it.')
+    return Object.assign({ ok: true, error: null, project: project, open: isOpen }, page.log.read({ from: options.from, at: options.at, grep: grep, level: options.level }))
+  }
+
   // folderOf gives the folder of the page that the file path belongs to: the nearest one with an
   // index.html, for any file under it, also one that is no script of the page, such as its settings
   // or a function of its site: Run then shows the page, where it said "no main.go file found". It
@@ -1992,16 +2160,19 @@ const webPage = (function () {
     const output = document.querySelector('#output')
     const status = document.querySelector('#status')
     const line = outputLines(dir)
+    const notes = noteLines(line)
     status.textContent = esbuildReady ? '' : 'Getting the TypeScript compiler, about 4 MB …'
     const began = performance.now()
     try {
       const result = await showFolder(dir, {}, function (text, level) {
-        if (level === 'again') output.textContent = '' // a page that was built again: not the first one's errors
-        line(text, level === 'error' ? '#b00020' : level === 'warn' ? '#8a6100' : '')
+        if (level === 'again') notes.clear() // a page that was built again: not the first one's errors
+        notes.add(text, level)
       })
+      notes.now()
       result.warnings.forEach(function (w) { line(problemText(w), '#8a6100') })
       if (output.textContent === '') line('The page is at the right.')
     } catch (err) {
+      notes.now()
       if (err.kind === 'stopped') return // a newer one shows
       const errors = err.details && err.details.errors
       if (errors) errors.forEach(function (e) { line(problemText(e), '#b00020') })
@@ -2018,7 +2189,7 @@ const webPage = (function () {
     return { files: built.files, warnings: built.warnings }
   }
 
-  return { api: function () { return { show: apiCall(show), close: close } }, forApp: forApp, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
+  return { api: function () { return { show: apiCall(show), close: close, console: apiCall(consoleOf) } }, forApp: forApp, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
     storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 
