@@ -245,6 +245,18 @@ test('passing tests do not reset repeated type errors in finish', async function
   t.match((await api.status()).session.retry.reason,/unknown identifier/)
 })
 
+test('source guidance and partial coverage survive an untracked change', async function(t) {
+  const tools = {}
+  registerGoCoderTools({registerTool:tool=>{tools[tool.name]=tool}})
+  t.match(tools.start_round.description,/must use GoCoder/)
+  t.ok(AGENT_RULES.some(rule=>rule.includes('read and write all project source through GoCoder')))
+  await openReview(t)
+  const r = rounds.currentRound()
+  t.ok(r.estimate.partial)
+  t.equal(r.estimate.reads,0)
+  t.equal(r.estimate.outputTokens,0)
+})
+
 test('test_round shares checks, invalidates edits and delivers a pending failure once', async function (t) {
   let tool
   registerGoCoderTools({ registerTool: function (entry) { if (entry.name === 'test_round') tool = entry } })

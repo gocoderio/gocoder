@@ -283,7 +283,7 @@ function registerGoCoderTools(context) {
     },
     {
       name: 'start_round', title: 'Start a round of work',
-      description: 'Starts a round: the person sees in the page that the agent works on goal, and can take over. Next submit plan_round and wait for approval with round_answer before editing. Finish with review_round.',
+      description: 'Agents must use GoCoder tools for all source reads and writes. Starts a round: the person sees in the page that the agent works on goal, and can take over. Next submit plan_round and wait for approval with round_answer before editing. Finish with review_round.',
       inputSchema: { type: 'object', properties: { goal: text('What this round is to do, in a few words.') }, required: ['goal'] },
       execute: function (input) { return gocoder.rounds.start(input.goal) },
     },

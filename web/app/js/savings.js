@@ -205,9 +205,53 @@ const savings = (function () {
   // the review is busy. To discard a round it reads the files that it puts back, and no AI gets them.
   const ownCall = function () { return !!document.querySelector('.rvBar button[aria-busy]') }
 
+  // Measure the exchange at the shared JS/WebMCP boundary. Keep only totals.
+  const writes = CHANGE.concat('projects.write','projects.create','projects.remove')
+  const extra = ['projects.write','projects.create','projects.remove','repo.diff','self.diff','web.show','rounds.test','rounds.finish','rounds.review','rounds.plan','self.sync','repo.sync','wait']
+  function exchange(name, args, parents) {
+    let first = args[0], options = args[1]
+    const run = name === 'run' || name === 'test'
+    // Match run(files, options) and run({project, files, edits}) in index.html.
+    if (run && first && typeof first === 'object' && ('project' in first || 'files' in first) && !Object.keys(first).some(k=>k.endsWith('.go'))) {
+      options = {...options,...first}
+      first = typeof first.files === 'boolean' ? undefined : first.files
+    }
+    const web = name.startsWith('web.')
+    const project = name.startsWith('projects.') || name.startsWith('repo.') || name === 'code.uses' ? first
+      : name.startsWith('self.') ? 'gocoder' : web ? first?.project : options?.project
+    const write = writes.includes(name)
+    const nestedWrite = write && options !== undefined && parents.some(({input:p})=>p.files === options || p.edits === options || p.patch === options)
+    const inside = method => parents.some(p=>p.name === method)
+    if (name.endsWith('.diff') && inside('rounds.review') && (options || first)?.max === 2000000) return
+    if (['self.jsTest','self.goTest'].includes(name) && first && Object.hasOwn(first,'onTestProgress')) return
+    if (name === 'self.build' && inside('self.try') && first?.wait === 300000) return
+    if (inside('rounds.test') || inside('rounds.finish')) {
+      if (name === 'test' && options?.timeout === 120000 && options.compiled !== undefined && !first && !options.edits) return
+      if (['web.check','web.test'].includes(name) && first?.project && Object.keys(first).length === 1) return
+    }
+    const files = run ? first : web ? first?.files : null
+    const edits = run ? options?.edits : web ? first?.edits : null
+    const hasFiles = files && Object.keys(files).length > 0
+    const submitted = write || hasFiles || edits?.length > 0
+    const attempts = write ? (name === 'projects.edit' && Array.isArray(options) ? options.length : 1)
+      : (hasFiles ? 1 : 0) + (edits?.length || 0)
+    const output = write ? JSON.stringify(options || '').length : (hasFiles ? JSON.stringify(files).length : 0) + (edits?.length ? JSON.stringify(edits).length : 0)
+    const finish = rounds.measure(project)
+    if (!finish) return
+    return result => {
+      const read = FIND.includes(name) || READ.includes(name) || name.endsWith('.diff')
+      const failed = !result || result.ok === false
+      let input = 0
+      try { if (!nestedWrite) input = JSON.stringify(result ?? '').length } catch { result = null }
+      finish({input, output, attempts, rejected:failed && write ? attempts : 0,
+        read:read && !failed, running:result?.running, partial:!result || result.truncated === true || (failed && submitted && !write)})
+    }
+  }
+
   // count makes the calls of gocoder that save, or cost, count.
   function count(api) {
-    for (const name of FIND.concat(READ, CHANGE, RUN)) {
+    const parents = []
+    for (const name of FIND.concat(READ, CHANGE, RUN, extra)) {
       const path = name.split('.')
       const owner = path.length === 1 ? api : api[path[0]]
       const key = path[path.length - 1]
@@ -216,9 +260,19 @@ const savings = (function () {
       owner[key] = async function () {
         const began = performance.now()
         const own = ownCall()
-        const result = await fn.apply(this, arguments)
-        if (!own) try { note(name, Array.from(arguments), result, performance.now() - began) } catch (err) {} // counting never stops a call
-        return result
+        let finish, result
+        if (!own) try { finish = exchange(name, arguments, parents) } catch {}
+        const composite = ['rounds.test','rounds.finish','rounds.review','self.try'].includes(name)
+        const parent = {name,input:arguments[0] || {}}
+        if (composite) parents.push(parent)
+        try {
+          result = await fn.apply(this, arguments)
+          if (!own && !extra.includes(name)) try { note(name, Array.from(arguments), result, performance.now() - began) } catch {}
+          return result
+        } finally {
+          if (composite) parents.splice(parents.indexOf(parent),1)
+          try { finish?.(result) } catch {} // estimates must never change a tool result
+        }
       }
     }
   }

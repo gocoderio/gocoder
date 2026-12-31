@@ -325,6 +325,7 @@ const rounds = (function () {
     const round = list.find(function (r) { return r.id === id })
     if (!round || !reviewProto.isOf(round, me)) return null // that of another tab is not for this one to change
     if (round.state === 'paused' || 'goal' in change || 'objective' in change) return null
+    if (change.plan || change.state) lastCall = null
     Object.assign(round, change, { rev: (round.rev || 0) + 1 })
     if (SHARED) {
       records(localStorage).write(round)
@@ -898,6 +899,7 @@ const rounds = (function () {
       button.onclick = function () {
         const live = current()
         if (live?.state === 'review') return
+        lastCall = null
         paused = !paused
         showStrip()
       }
@@ -1232,6 +1234,12 @@ const rounds = (function () {
       if (!active && there && round.state === 'working') resumeControl(card, round)
       const heading = element('div', round.objective || round.goal, 'rdGoal')
       card.appendChild(heading)
+      const m = round.estimate
+      if (m) {
+        const stats = element('div','Estimated · '+m.inputTokens.toLocaleString()+' input tokens · '+m.outputTokens.toLocaleString()+' output tokens · '+(m.agentMs/1000).toFixed(1)+' s agent time · '+m.rejected+' rejected edits'+(m.partial ? ' · Partial coverage' : ''),'rdMeta')
+        stats.title = 'GoCoder calls only. About four characters per token. Time between calls excludes waits and gaps over one minute. No billing data.'
+        card.append(stats)
+      }
       listControls(card, round, list)
       if (round.state === 'working' && reviewProto.isOf(round,me) && round.retry?.paused) {
         const button = element('button','Retry checks')
@@ -1371,6 +1379,33 @@ const rounds = (function () {
       if (!drawer.hidden) backlog = null
     }
     showDrawer()
+  }
+
+  // A clock belongs to this page only. Reload, handoff and pauses break the interval.
+  const emptyEstimate = () => ({inputTokens:0,outputTokens:0,agentMs:0,edits:0,rejected:0,reads:0})
+  let lastCall = null, activeCalls = 0
+  function measure(project) {
+    const r = current()
+    if (paused || r?.state !== 'working' || waits(r) || (project && project !== roundProject(r))) return
+    const now = Date.now()
+    const gap = !activeCalls && lastCall?.id === r.id ? now-lastCall.end : 0
+    activeCalls++
+    lastCall = null
+    return ({input,output,attempts,rejected,read,running,partial}) => {
+      activeCalls--
+      const live = current()
+      if (paused || live?.id !== r.id || live.state !== 'working' || waits(live) || live.tab !== r.tab) return
+      const m = live.estimate || emptyEstimate()
+      m.inputTokens += Math.ceil(input/4)
+      m.outputTokens += Math.ceil(output/4)
+      m.edits += attempts
+      m.rejected += rejected
+      if (read) m.reads++
+      if (gap > 0 && gap <= 60000) m.agentMs += gap
+      if (partial || gap > 60000 || gap < 0) m.partial = true
+      lastCall = running || activeCalls ? null : {id:r.id,end:Date.now()}
+      update(r.id,{estimate:m})
+    }
   }
 
   // note takes what a call of a round gave: what it changed, and how its checks went.
@@ -2272,7 +2307,7 @@ const rounds = (function () {
     if (r.state === 'checkpoint' || staged) next = 'verify-push'
     if (r.state === 'committed') next = 'done'
     if (next === 'work' && r.retry?.paused) next = 'correct-or-retry'
-    return { usage:r.usage, tokenCap:r.tokenCap, costCap:r.costCap, retry:r.retry, task:r.id, revision:r.revision, attempt:r.attempt || 0, checkpoint:staged || r.checkpoint,
+    return { estimate:r.estimate, usage:r.usage, tokenCap:r.tokenCap, costCap:r.costCap, retry:r.retry, task:r.id, revision:r.revision, attempt:r.attempt || 0, checkpoint:staged || r.checkpoint,
       pending:next === 'verify-push' ? 'push' : null, next, commit:r.commit,
       hint:r.plan?.series && ['recovered','needs-review'].includes(next) ? verifyList : undefined }
   }
@@ -2416,7 +2451,7 @@ const rounds = (function () {
       try { localStorage.setItem(countSince, String(at)) } catch (_) { return }
       showDrawer()
     },
-    note: note,
+    measure, note: note,
     restore: restore,
     tell: tell,
     reviewStarted: function () {
@@ -2618,7 +2653,11 @@ const rounds = (function () {
           if (limit) return limit
           const stop = retryBlock(live,changes.version)
           if (stop) return stop
-          const submitted = update(round.id, { state: 'review', retry:null, revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
+          const estimate = live.estimate || emptyEstimate()
+          if (changes.files.length && (!estimate?.reads || estimate.edits === estimate.rejected)) {
+            estimate.partial = true
+          }
+          const submitted = update(round.id, { state: 'review', estimate, retry:null, revision: changes.version, attempt: (round.attempt || 0) + 1, wake: wakeOf(options), project: options.project || null, repo: repo, branch: options.project ? options.branch : 'test',
             message: typeof options.message === 'string' ? options.message : round.goal, summary: ((round.issue ? 'Reviewer: independently verify this issue is still open and reproduce or confirm the gap in the pre-change code. Send back if already fixed, stale or unverifiable. ' : '') + (typeof options.summary === 'string' ? options.summary : '')).slice(0, 500), shownAt: Math.max(Date.now(), (round.shownAt || 0) + 1), acknowledgedAt: null, why: '',
             // rules: start
             // What the person chose for themselves stays so. A reason is of this review.

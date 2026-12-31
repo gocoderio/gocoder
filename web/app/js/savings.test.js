@@ -1,5 +1,130 @@
 // Tests of web/app/js/savings.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('round estimates measure both directions, rejected batches and active gaps only', async function(t) {
+  const api = gocoder.rounds
+  t.stub(rounds.after,'chime',()=>{})
+  t.stub(projectBar,'active',()=> 'meter-test')
+  const {id} = await api.start('Measure calls')
+  t.after(()=>api.end())
+  let now = Date.now()
+  t.stub(Date,'now',()=>now)
+  const mock = {run:async()=>({ok:false,exitCode:1}),projects:{
+    read:async()=>{ now += 9000; return {ok:true,text:'abcdefgh'} },
+    edit:async()=>({ok:false,error:{message:'no match'}}),
+    write:async()=>({ok:true})
+  },rounds:{test:async()=>({running:true}),finish:async()=>mock.projects.write('meter-test',{'a.js':'nested'})}}
+  savings.count(mock)
+  const totals = async()=> (await api.status()).session.estimate
+  const result = await mock.projects.read('meter-test','a.js')
+  t.equal((await totals()).inputTokens, Math.ceil(JSON.stringify(result).length/4))
+  now += 2000
+  const batch = [{file:'a.js',old:'a',new:'b'},{file:'b.js',old:'z',new:'q'}]
+  await mock.projects.edit('meter-test',batch)
+  await mock.projects.edit('meter-test',batch)
+  const m = await totals()
+  t.equal(m.agentMs,2000)
+  t.equal(m.outputTokens,2*Math.ceil(JSON.stringify(batch).length/4))
+  t.equal(m.rejected,4)
+  t.equal(m.edits,4)
+  await mock.rounds.test()
+  now += 30000
+  await mock.rounds.finish()
+  t.equal((await totals()).agentMs,2000)
+  t.equal((await totals()).edits,5)
+  await mock.run({'main.go':'broken'}, {project:'meter-test'})
+  t.equal((await totals()).rejected,4)
+  await mock.projects.read('other','a.js')
+  now += 61000
+  await mock.projects.read('meter-test','a.js')
+  t.equal((await totals()).reads,2)
+  t.equal((await totals()).agentMs,2000)
+  t.ok((await totals()).partial)
+  const stored = JSON.parse(localStorage.getItem('gocoder.rounds')).find(r=>r.id===id)
+  t.deepEqual(stored.estimate,await totals())
+  t.ok(!stored.usage && !JSON.stringify(stored.estimate).includes('nested'))
+})
+
+test('WebMCP reads and writes reach the same round and rejected code stays out of its totals', async function(t) {
+  const project = 'jstest-meter-'+Date.now(), file = 'a.js', tools = {}
+  registerGoCoderTools({registerTool:tool=>{tools[tool.name]=tool}})
+  t.ok((await gocoder.projects.create(project,{[file]:'one'})).ok)
+  t.stub(projectBar,'active',()=>project)
+  t.stub(rounds.after,'chime',()=>{})
+  t.after(async()=>{await gocoder.rounds.end(); await gocoder.projects.remove(project)})
+  t.ok((await tools.start_round.execute({goal:'Measure real edits'})).ok)
+  t.ok((await tools.read_go_lines.execute({project,file,lines:[1,1]})).ok)
+  const edits = [{file,old:'missing',new:'rejected sample'}]
+  t.ok(!(await tools.edit_go_project.execute({project,edits})).ok)
+  t.ok((await tools.write_go_project.execute({project,files:{[file]:'two'}})).ok)
+  const m = rounds.currentRound().estimate
+  t.equal(m.reads,1)
+  t.equal(m.edits,2)
+  t.equal(m.rejected,1)
+  t.ok(m.inputTokens > 0 && m.outputTokens > 0)
+  t.ok(!JSON.stringify(m).includes('rejected sample'))
+})
+
+test('internal suites contribute only the public summary while parallel reads still count', async function(t) {
+  t.stub(projectBar,'active',()=> 'gocoder')
+  await gocoder.rounds.start('Measure public results')
+  t.after(()=>gocoder.rounds.end())
+  let now = Date.now(), release
+  t.stub(Date,'now',()=>now)
+  const hidden = async()=>({ok:true,log:'x'.repeat(8000)})
+  const files = {'a.js':'one'}, small = {ok:true}, read = {ok:true,text:'source'}
+  const mock = {
+    projects:{read:async()=>read,write:hidden},
+    self:{jsTest:hidden,goTest:hidden},
+    rounds:{finish:async options=>{
+      await mock.projects.write('gocoder',options.files)
+      now += 3000
+      await mock.self.jsTest({onTestProgress:()=>{}})
+      await new Promise(resolve=>{release=resolve})
+      now += 9000
+      await mock.self.goTest({onTestProgress:()=>{}})
+      return small
+    }}
+  }
+  savings.count(mock)
+  const job = mock.rounds.finish({files})
+  await t.until(()=>!!release,1000,'nested test started')
+  now += 5000
+  await Promise.all([mock.projects.read('gocoder','a.js'),mock.projects.read('gocoder','b.js')])
+  release()
+  await job
+  now += 1200
+  await mock.projects.read('gocoder','a.js')
+  const m = rounds.currentRound().estimate
+  const tokens = value => Math.ceil(JSON.stringify(value).length/4)
+  t.equal(m.inputTokens,tokens(small)+3*tokens(read))
+  t.equal(m.outputTokens,tokens(files))
+  t.equal(m.agentMs,1200)
+  t.equal(m.edits,1)
+  t.equal(m.reads,3)
+})
+
+test('running saved programs is not an edit and other projects do not count', async function(t) {
+  t.stub(projectBar,'active',()=> 'demo')
+  await gocoder.rounds.start('Run saved code')
+  t.after(()=>gocoder.rounds.end())
+  const ok = async()=>({ok:true}), mock = {run:ok,test:ok}
+  savings.count(mock)
+  const totals = () => rounds.currentRound().estimate
+  await mock.run({project:'demo'})
+  await mock.test({project:'demo',files:true})
+  await mock.run({}, {project:'demo'})
+  t.equal(totals().outputTokens,0)
+  t.equal(totals().edits,0)
+  const before = totals(), files = {'main.go':'package main'}
+  await mock.run({project:'elsewhere',files})
+  await mock.test(files,{project:'elsewhere'})
+  t.deepEqual(totals(),before)
+  await mock.run({project:'demo',files})
+  await mock.test(files,{project:'demo'})
+  t.equal(totals().edits,2)
+  t.equal(totals().outputTokens,2*Math.ceil(JSON.stringify(files).length/4))
+})
+
 test('looking code up counts against reading the files whole, once for each file, and what costs more counts too', async function (t) {
   const name = 'jstest-savings'
   if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
