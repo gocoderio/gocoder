@@ -70,3 +70,16 @@ test('reviewer pairing tools bind one encrypted handoff to one document', async 
   t.equal((await pending).ok, false)
   t.equal(calls, 1)
 })
+
+test('the tools for files, runs and searches pass on what they are asked, and nothing else', async function (t) {
+  const asked = []
+  const client = {}
+  for (const op of ['files', 'run', 'grep']) client[op] = async function () { asked.push([op].concat(Array.from(arguments))); return { ok: true } }
+  const tools = reviewerTools(function () { return client })
+  const run = function (name, input) { return tools.find(function (one) { return one.name === 'review_' + name }).execute(input) }
+  await run('files', { logs: true, from: 5 })
+  await run('run', { level: 'error' })
+  await run('grep', { pattern: 'a', files: ['web'], max: 500 })
+  await run('grep', { pattern: 'b' })
+  t.deepEqual(asked, [['files', { logs: true, from: 5 }], ['run', { level: 'error' }], ['grep', 'a', { files: ['web'], max: 500 }], ['grep', 'b', {}]])
+})

@@ -1463,10 +1463,10 @@ function pageLog(most) {
   let size = 0, made = 0, thrown = 0, firstError = ''
   const gone = { lines: 0, errors: 0, until: 0 }
   const isError = function (line) { return line.level === 'error' || !!line.thrown }
-  const told = function (line, from, to) {
-    const text = from > 0 || to < line.text.length ? line.text.slice(from, to) : line.text
+  const told = function (line, whole, from, to) {
+    const text = from > 0 || to < whole.length ? whole.slice(from, to) : whole
     return Object.assign({ n: line.n, time: new Date(line.at).toISOString(), level: line.level, text: text }, line.thrown ? { thrown: true } : {},
-      text.length < line.text.length ? { from: from, length: line.text.length } : {}, line.cut ? { cut: line.cut } : {})
+      text.length < whole.length ? { from: from, length: whole.length } : {}, line.cut ? { cut: line.cut } : {})
   }
   return {
     add: function (level, text, isThrown) {
@@ -1493,31 +1493,39 @@ function pageLog(most) {
     someThrown: function (test) { for (let i = head; i < lines.length; i++) if (lines[i].thrown && test(lines[i].text)) return true; return false },
     // read gives { count, found, lines, gone, next }: the lines that fit options.level, options.grep and options.fit, from the
     // line options.from on, or else the newest. next is where to go on: { from, at }, with at the place in a long line.
+    // options.hide changes the text of each line before anything is searched or cut: from, at and length are of that text.
     read: function (options) {
-      const fits = function (line) { return (!options.level || (options.level === 'error' ? isError(line) : line.level === options.level)) && (!options.grep || options.grep.test(line.text)) && (!options.fit || options.fit(line)) }
+      const hidden = new Map()
+      const textOf = function (line) {
+        if (!options.hide) return line.text
+        if (!hidden.has(line)) hidden.set(line, options.hide(line.text))
+        return hidden.get(line)
+      }
+      const fits = function (line) { return (!options.level || (options.level === 'error' ? isError(line) : line.level === options.level)) && (!options.grep || options.grep.test(textOf(line))) && (!options.fit || options.fit(line)) }
       const result = { count: made, found: 0, lines: [] }
       if (gone.lines > 0) result.gone = { lines: gone.lines, errors: gone.errors, until: new Date(gone.until).toISOString() }
       const newest = options.from === undefined
       const found = []
       for (let i = head; i < lines.length; i++) if ((newest || lines[i].n >= options.from) && fits(lines[i])) found.push(lines[i])
       result.found = found.length
-      let room = PAGE_ANSWER
+      let room = options.room || PAGE_ANSWER
       if (newest) {
         const list = []
         for (let i = found.length - 1; i >= 0 && list.length < PAGE_LINES; i--) {
-          if (found[i].text.length > room && list.length > 0) break
-          list.unshift(told(found[i], 0, room))
-          if (found[i].text.length > room) { result.next = { from: found[i].n, at: room }; break }
-          room -= found[i].text.length
+          const text = textOf(found[i])
+          if (text.length > room && list.length > 0) break
+          list.unshift(told(found[i], text, 0, room))
+          if (text.length > room) { result.next = { from: found[i].n, at: room }; break }
+          room -= text.length
         }
         result.lines = list
         return result
       }
       for (let i = 0; i < found.length; i++) {
         const start = found[i].n === options.from ? options.at || 0 : 0
-        const left = found[i].text.length - start
+        const text = textOf(found[i]), left = text.length - start
         if (i > 0 && left > room || result.lines.length >= 1000) { result.next = { from: found[i].n, at: 0 }; break }
-        result.lines.push(told(found[i], start, start + room))
+        result.lines.push(told(found[i], text, start, start + room))
         if (left > room) { result.next = { from: found[i].n, at: start + room }; break }
         room -= left
       }
@@ -1949,7 +1957,7 @@ const webPage = (function () {
     tabs.remove()
     panel.remove()
     const win = shown && shown.window
-    if (shown) pageBefore = { dir: shown.dir, log: shown.log }
+    if (shown) pageBefore = { dir: shown.dir, log: shown.log, built: shown.built }
     panel = tabs = shown = null
     if (win) leaveWindow(win)
     document.body.classList.remove('wpPageShown')
@@ -2049,8 +2057,8 @@ const webPage = (function () {
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
-    if (shown && !again) pageBefore = { dir: shown.dir, log: shown.log }
-    const page = shown = { dir: dir, frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, log: pageLog(PAGE_LOG), answers: new Map(), onNote: onNote, window: win || null,
+    if (shown && !again) pageBefore = { dir: shown.dir, log: shown.log, built: shown.built }
+    const page = shown = { dir: dir, built: Date.now(), frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, log: pageLog(PAGE_LOG), answers: new Map(), onNote: onNote, window: win || null,
       edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map(), parts: new Map() }, built.edge) : null }
     sayFull() // it is still so for a page that was built again
     const loaded = new Promise(function (resolve) {
@@ -2123,7 +2131,9 @@ const webPage = (function () {
 
   // consoleOf is gocoder.web.console: what the page printed that shows now, or, with before, the one before it, or that was
   // closed. It is there for as long as the page is, however long ago it was printed.
-  async function consoleOf(options) {
+  // For the second chat (js/reviewer.js): room is how many characters an answer has, PAGE_ANSWER without it, and hide
+  // changes the text of each line, to cover keys.
+  async function consoleOf(options, room, hide) {
     options = options || {}
     checkOptions('gocoder.web.console', options, ['project', 'from', 'at', 'grep', 'level', 'before'])
     const whole = function (value, least) { return value === undefined || Number.isSafeInteger(value) && value >= least }
@@ -2137,7 +2147,7 @@ const webPage = (function () {
     if (!page) throw new ApiError('missing', options.before ? 'there was no page before this one' : 'no page shows, and none was closed', 'gocoder.web.show({ project }) shows one.')
     const project = page.dir.startsWith(PROJECTS + '/') ? page.dir.slice(PROJECTS.length + 1).split('/')[0] : null
     if (options.project !== undefined && options.project !== project) throw new ApiError('missing', 'the page is of ' + (project || '/' + page.dir) + ', and not of ' + options.project, options.before ? undefined : 'before: true gives the page before it.')
-    return Object.assign({ ok: true, error: null, project: project, open: isOpen }, page.log.read({ from: options.from, at: options.at, grep: grep, level: options.level }))
+    return Object.assign({ ok: true, error: null, project: project, open: isOpen, built: new Date(page.built).toISOString() }, page.log.read({ room: room, hide: hide, from: options.from, at: options.at, grep: grep, level: options.level }))
   }
 
   // folderOf gives the folder of the page that the file path belongs to: the nearest one with an
@@ -2189,7 +2199,9 @@ const webPage = (function () {
     return { files: built.files, warnings: built.warnings }
   }
 
-  return { api: function () { return { show: apiCall(show), close: close, console: apiCall(consoleOf) } }, forApp: forApp, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
+  return { api: function () { return { show: apiCall(show), close: close, console: apiCall(function (options) { return consoleOf(options) }) } }, forApp: forApp, folderOf: folderOf, run: runPage, reopen: reopen, window: appWindow,
+    // what the second chat sees of a page: what it printed, and its text as it is now, or null. It cannot do anything there.
+    printed: apiCall(consoleOf), text: async function () { return shown && !shown.left ? (await ask(shown, 'return document.body.innerText', 5000)).value : null },
     storage: { load: loadKept, save: saveKept } } // for its tests
 })()
 

@@ -314,7 +314,7 @@ function outlineOf(file, text) {
 
 // codeFiles is the text files of a project that options.files takes, or all, for grep, outline and where.
 function codeFiles(call, name, dir, files) {
-  const only = files === undefined ? null : fileMatcher([].concat(files))
+  const only = files === undefined ? null : typeof files === 'function' ? files : fileMatcher([].concat(files))
   const all = projectFiles(dir).filter(function (file) { return isText('/' + dir + '/' + file) })
   const chosen = only ? all.filter(only) : all
   if (only && chosen.length === 0) {
@@ -739,7 +739,7 @@ function projectsApi(isBusy) {
     grep: api(function (name, pattern, options) {
       const dir = ownProject(name)
       options = options || {}
-      checkOptions('gocoder.projects.grep', options, ['files', 'context', 'max', 'project', 'pattern'])
+      checkOptions('gocoder.projects.grep', options, ['files', 'context', 'max', 'project', 'pattern', 'text']) // text: see js/reviewer.js
       const isRegExp = Object.prototype.toString.call(pattern) === '[object RegExp]'
       if (typeof pattern !== 'string' && !isRegExp) throw new TypeError('gocoder.projects.grep: pattern is a regular expression, or its text, such as "func \\w+Test"')
       let re
@@ -756,12 +756,14 @@ function projectsApi(isBusy) {
       const matches = []
       let count = 0
       for (const file of files) {
-        const lines = easyfs.readTextFile('/' + dir + '/' + file).split('\n')
+        const source = easyfs.readTextFile('/' + dir + '/' + file)
+        const lines = (options.text ? options.text(file, source) : source).split('\n')
         lines.forEach(function (text, i) {
           if (!re.test(text)) return
           count++
           if (matches.length >= max) return
           const match = { file: file, line: i + 1, text: text.slice(0, 500) }
+          if (text.length > 500) match.length = text.length // of the whole line
           if (context > 0) {
             match.before = lines.slice(Math.max(0, i - context), i)
             match.after = lines.slice(i + 1, i + 1 + context)
@@ -837,7 +839,7 @@ function projectsApi(isBusy) {
     read: api(function (name, files, options) {
       const dir = ownProject(name)
       options = options || {}
-      checkOptions('gocoder.projects.read', options, ['lines', 'around', 'context', 'project', 'file'])
+      checkOptions('gocoder.projects.read', options, ['lines', 'around', 'context', 'project', 'file', 'text']) // text: see js/reviewer.js
       // Several files in one call (Doug 2026-12-19): each call costs an agent a round trip. Each file is
       // read with the same options; one that cannot be read has ok: false and its error, and the rest are read.
       if (Array.isArray(files)) {
@@ -855,7 +857,7 @@ function projectsApi(isBusy) {
       }
       if (!isText(path)) throw new TypeError('gocoder.projects.read: ' + file + ' is not text')
       fileStore.saveEditor()
-      const source = easyfs.readTextFile(path)
+      const source = options.text ? options.text(file, easyfs.readTextFile(path)) : easyfs.readTextFile(path)
       const lines = source.split('\n')
       const total = lines.length
       const context = options.context === undefined ? 20 : options.context

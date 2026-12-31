@@ -2208,3 +2208,220 @@ test('the person and the reviewer see what is taken away, and what is too long t
 test('a change to what finds the limits is the person\'s to commit', function (t) {
   t.deepEqual(reviewer.rules(['web/app/js/limits.js', 'web/app/js/links.js'], []), ['web/app/js/limits.js'])
 })
+
+// ---- What the second chat sees beside the changes ----
+
+// openProject shows a review of the project jstest-seen with files, of which main.ts was changed last.
+async function openProject(t, files, more) {
+  const name = 'jstest-seen', dir = '/' + PROJECTS + '/' + name
+  if (easyfs.exists(dir)) { if (easyfs.exists(dir + '/.gocoder')) easyfs.remove(dir + '/.gocoder'); await gocoder.projects.remove(name) }
+  t.ok((await gocoder.projects.create(name, files)).ok)
+  const set = function (file, time) { fs.utimes(dir + '/' + file, time, time, function () {}) }
+  Object.keys(files).forEach(function (file) { set(file, 1000) })
+  set('main.ts', 2000)
+  for (const [file, time] of Object.entries(more || {})) set(file, time)
+  const o = await openRound(t, 'web/app/js/links.js')
+  const mine = Object.assign({}, rounds.currentRound(), { project: name, repo: 'a/b', branch: 'gocoder/x' })
+  t.stub(rounds, 'currentRound', function () { return mine })
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'main.ts', status: 'changed' }], diff: '+a', version: 'v1', truncated: false } })
+  t.after(function () { gocoder.web.close(); return gocoder.projects.remove(name) })
+  const ask = function (op, args) { return reviewer.handle(op, args || {}, { id: 'x', round: null }) }
+  return { name: name, dir: dir, ask: ask, round: mine, o: o }
+}
+const HIDDEN = 'Zq7-very-hidden-value'
+const SEEN = {
+  '.gitignore': '*.log\n.env\n', 'main.ts': 'console.log(1)\n', 'index.html': '<p id="p">hi</p><script type="module" src="/main.ts"></script>',
+  '.env': 'TOKEN_OF_X=' + HIDDEN + '\nMODE=development\n', '.env.example': 'TOKEN_OF_X=\n', 'config/Server.PEM': 'x', 'config/secrets.json': '{"a": "' + HIDDEN + '2"}', 'src/secrets.ts': 'export const readable = 1\n',
+  'errors.log': 'ERROR seller skipped\nused ' + HIDDEN + '\npassword=hunter2hunter2\n', 'old.log': 'ERROR from before\n',
+}
+
+test('review.files lists all files, with what git leaves out, the logs, and which are older than the code', async function (t) {
+  const s = await openProject(t, SEEN, { 'errors.log': 3000 })
+  const got = await s.ask('files')
+  const of = function (file) { return got.files.find(function (f) { return f.file === file }) }
+  t.deepEqual([got.ok, got.count, got.next, got.lastChange], [true, 10, undefined, new Date(2000000).toISOString()])
+  t.deepEqual(of('errors.log'), { file: 'errors.log', size: SEEN['errors.log'].length, written: new Date(3000000).toISOString(), ignored: true, log: true, beforeLastChange: false })
+  t.equal(of('old.log').beforeLastChange, true)
+  t.deepEqual([of('main.ts').status, of('main.ts').log, of('index.html').status], ['changed', undefined, undefined])
+  t.deepEqual(got.files.filter(function (f) { return f.secret }).map(function (f) { return f.file }), ['.env', 'config/Server.PEM', 'config/secrets.json'])
+  t.deepEqual((await s.ask('files', { logs: true })).files.map(function (f) { return f.file }), ['errors.log', 'old.log'])
+  t.ok(!JSON.stringify(got).includes(HIDDEN))
+  // many come in parts
+  t.stub(window, 'projectFiles', function () { return Array.from({ length: 2300 }, function (_, i) { return 'main.ts' }) })
+  let all = 0, parts = 0
+  for (let from = 0; from !== undefined; parts++) { const part = await s.ask('files', { from: from }); all += part.files.length; t.ok(JSON.stringify(part.files).length <= 55000); from = part.next }
+  t.equal(all, 2300)
+  t.ok(parts > 2)
+})
+
+test('the second chat cannot read files for secrets, in any way, and keys in logs are covered', async function (t) {
+  const s = await openProject(t, SEEN)
+  for (const file of ['.env', './.env', './/.env', '.env/', '.env/.', 'config/Server.PEM', 'config/secrets.json']) {
+    const got = await s.ask('read', { file: file })
+    t.deepEqual([file, got.ok, got.error && got.error.kind], [file, false, 'protected'])
+  }
+  t.equal((await s.ask('read', { file: 'config/../.env' })).ok, false)
+  t.equal((await s.ask('grep', { pattern: 'very-hidden' })).matches.every(function (m) { return m.file === 'errors.log' }), true)
+  for (const files of [['.env'], ['*'], ['.*'], ['config']]) {
+    const got = await s.ask('grep', { pattern: 'hidden|TOKEN_OF_X=Z|^x$', options: { files: files, context: 3 } })
+    t.ok(!JSON.stringify(got).includes(HIDDEN), JSON.stringify([files, got]))
+    t.ok(!(got.matches || []).some(function (m) { return /\.env$|secrets\.json|PEM/.test(m.file) }), JSON.stringify([files, got]))
+  }
+  t.equal((await s.ask('uses', { name: 'x', options: { file: '.env' } })).error.kind, 'protected')
+  t.ok(!JSON.stringify(await s.ask('limits')).includes('.env"'))
+  const log = await s.ask('read', { file: 'errors.log' })
+  t.match(log.text, /seller skipped/)
+  t.match(log.text, /used \[covered\]/)
+  t.match(log.text, /password=\[covered\]/)
+  t.ok(!log.text.includes(HIDDEN) && !log.text.includes('hunter2'))
+  // code is code, whatever its name: nothing of it can be hidden so
+  t.match((await s.ask('read', { file: 'src/secrets.ts' })).text, /readable/)
+  t.equal((await s.ask('read', { file: '.env.example' })).ok, true)
+})
+
+test('files for secrets are known by many names, and code and logs of code never count as one', async function (t) {
+  const s = await openProject(t, SEEN)
+  const secret = ['.env', '.envrc', '.env.local', '.env2', 'prod.env', 'config/app.env', '.env-old', '.env~', '.env copy', 'secrets.env', 'prod.env.local', '.dev.vars', 'terraform.tfvars', 'a.tfvars.json', 'firebase-adminsdk-x1.json', 'google-credentials.json', 'googleCredentials.json', 'my-secrets.json', 'aws_secret.txt', 'token.txt', 'credentials', 'service-account.json', 'id_rsa', 'a.key', '.aws/config', '.npmrc']
+  const open = ['.env.example', 'a.env.sample', 'env.ts', '.environment.md', 'src/secrets.ts', 'token.go', 'src/log/writer.ts', 'web/logs/index.ts', 'internal/log/log.go', 'secretary.json', 'tokenizer.json', 'package.json', 'id_rsa.pub', 'environment.txt', 'main.ts']
+  const all = {}
+  secret.concat(open).forEach(function (file) { all[file] = 'const token = readToken(user)\n' })
+  t.stub(gocoder.projects, 'read', async function (name, file, options) { return { ok: true, text: options.text ? options.text(file, all[file]) : all[file] } })
+  for (const file of secret) t.equal((await s.ask('read', { file: file })).error && 'refused', 'refused', file)
+  for (const file of open) t.equal((await s.ask('read', { file: file })).text, all[file], file)
+})
+
+test('no piece of a value from a file for secrets shows, however it stands there and wherever an answer is cut', async function (t) {
+  const keys = Array.from({ length: 9 }, function (_, i) { return 'Zq' + i + 'VeryHiddenValue' + i + '99' })
+  const pem = '-----BEGIN KEY OF OURS-----\nMIIabcdefghijklmnop1\nMIIabcdefghijklmnop2\n-----END KEY OF OURS-----'
+  const log = keys.map(function (key, i) { return 'line ' + i + ' ' + key + ' end' }).concat('x'.repeat(490) + ' ' + keys[0] + ' ' + 'y'.repeat(40), pem, JSON.stringify(pem), 'last ERROR').join('\n')
+  const s = await openProject(t, Object.assign({}, SEEN, {
+    '.env': 'A=' + keys[0] + ' # the live one\nB="' + keys[1] + '" # live\nexport C=\'' + keys[2] + '\'\nD: ' + keys[3] + ',\n',
+    'config/secrets.json': JSON.stringify({ a: keys[4], b: 'other', c: [keys[5]], key: pem }), 'my-secrets.yaml': '- ' + keys[6] + '\n- "' + keys[7] + '"\n', 'token.txt': keys[8] + '\n',
+    'errors.log': log, 'main.ts': 'const all = ' + JSON.stringify(log) + '\nfor (const line of all.split("\\n")) console.log(line)\nconsole.log("z".repeat(49995) + " ' + keys[0] + ' " + "z".repeat(60000))\ndocument.querySelector("#p")!.textContent = all\n' }))
+  await gocoder.web.show({ project: s.name })
+  const answers = [await s.ask('read', { file: 'errors.log' }), await s.ask('grep', { pattern: '.', options: { max: 500, context: 1 } }), await s.ask('run')]
+  for (let line = 1; line <= 14; line++) answers.push(await s.ask('read', { file: 'errors.log', options: { lines: [line, line] } }))
+  let whole = ''
+  for (let next = { from: 1 }; next;) { const part = (await s.ask('run', next)).page; answers.push(part); whole += part.lines.map(function (l) { return l.text }).join(''); next = part.next }
+  answers.push(whole)
+  const pieces = keys.map(function (key) { return key.slice(0, 8) }).concat(keys.map(function (key) { return key.slice(-9) }), 'MIIabcd', 'mnop')
+  for (const answer of answers) for (const piece of pieces) {
+    // main.ts is code, where a key has to be seen: it would be committed
+    const text = typeof answer === 'string' ? answer : JSON.stringify(answer.matches ? answer.matches.filter(function (m) { return m.file !== 'main.ts' }) : answer)
+    t.ok(!text.includes(piece), piece + ' in ' + text.slice(Math.max(0, text.indexOf(piece) - 60), text.indexOf(piece) + 60))
+  }
+  // a search does not tell whether a key is there, and the lines have their numbers
+  t.equal((await s.ask('grep', { pattern: 'Zq3Very', options: { files: ['*.log'] } })).count, 0)
+  t.equal((await s.ask('grep', { pattern: 'last ERROR', options: { files: ['*.log'] } })).matches[0].line, log.split('\n').length)
+  t.equal((await s.ask('run', { grep: 'Zq3Very' })).page.found, 0)
+})
+
+test('no random key from a file for secrets shows in a log, in any of the forms that such files have', async function (t) {
+  const s = await openProject(t, SEEN)
+  let seed = 20261231
+  const random = function (n) { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n) }
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+/=.'
+  const key = function () { return Array.from({ length: 10 + random(41) }, function () { return LETTERS[random(LETTERS.length)] }).join('') }
+  // the name of the file, and how a list of keys stands in it
+  const forms = [
+    ['.env', function (k, i) { return 'NAME_OF_' + i + '=' + k }], ['a.env', function (k, i) { return 'export N' + i + '="' + k + '" # the live one' }], ['b.env', function (k, i) { return 'N' + i + '=' + k + ' # live' }], ['c.env', function (k, i) { return 'N' + i + " = '" + k + "'" }],
+    ['token.txt', function (k) { return k }], ['secrets.yaml', function (k) { return '- ' + k }], ['credentials.yml', function (k, i) { return '  long_name_' + i + ': "' + k + '"' }], ['my-secrets.yml', function (k, i) { return 'long_name_' + i + ': ' + k + ' # live' }],
+    ['server.pem', function (k) { return k }], ['.netrc', function (k, i) { return 'machine h' + i + '.com login me password ' + k }], ['.npmrc', function (k) { return '//registry.npmjs.org/:_authToken=' + k }], ['.pgpass', function (k, i) { return 'host' + i + ':5432:db:me:' + k }],
+    ['prod.tfvars', function (k, i) { return 'n' + i + ' = "' + k + '"' }], ['secrets.json', function (k, i) { return '{"n' + i + '": "' + k + '", "other": 1},' }], ['db.env', function (k, i) { return 'URL_' + i + '=postgres://me:' + k.replaceAll('/', 'x') + '@host/db' }],
+  ]
+  let tried = 0
+  for (const end of ['\n', '\r\n']) for (const [file, form] of forms) {
+    const keys = Array.from({ length: 40 }, key)
+    easyfs.writeFile(s.dir + '/' + file, keys.map(form).join(end) + end)
+    const values = reviewer.secretValues(s.dir.slice(1))
+    const shown = keys.map(function (k) { return file === 'db.env' ? k.replaceAll('/', 'x') : k }).filter(function (k) { tried++; return reviewer.cover('used ' + k + ' now', values).includes(k) })
+    t.deepEqual(shown, [], file + JSON.stringify(end))
+    easyfs.remove(s.dir + '/' + file)
+  }
+  t.equal(tried, 1200)
+  // JSON as such, and the names of settings stay readable
+  easyfs.writeFile(s.dir + '/secrets.json', JSON.stringify({ deep: [{ connection_string_name: 'postgres://me:Abcdefgh123@host/db' }] }))
+  easyfs.writeFile(s.dir + '/a.env', 'NAME_OF_SETTING=Abcdefgh456\r\nother_setting_name: Abcdefgh789\r\nthird_setting = "Abcdefgh000"\r\n')
+  const values = reviewer.secretValues(s.dir.slice(1))
+  t.equal(reviewer.cover('Abcdefgh123 Abcdefgh456 Abcdefgh789 Abcdefgh000', values), '[covered] [covered] [covered] [covered]')
+  const names = 'NAME_OF_SETTING other_setting_name third_setting connection_string_name are missing, password too'
+  t.equal(reviewer.cover(names, values), names)
+})
+
+test('the status says in plain words when a round would commit a file for secrets', async function (t) {
+  const s = await openProject(t, SEEN)
+  t.stub(gocoder.repo, 'diff', async function () { return { ok: true, error: null, files: [{ file: 'main.ts', status: 'changed' }, { file: 'prod.env', status: 'added' }, { file: '.env', status: 'deleted' }], diff: '+a', version: 'v2', truncated: false } })
+  t.stub(reviewer, 'version', async function () { return 'v2' })
+  s.round.plan = Object.assign({}, s.round.plan, { project: s.name, files: ['main.ts', 'prod.env', '.env'] })
+  const status = await s.ask('status')
+  t.match(status.round.evidence.stop, /would commit files for secrets.*: prod\.env\. Send it back/)
+})
+
+test('cover finds keys of the usual kinds, and leaves other words', function (t) {
+  const covered = function (text) { return reviewer.cover(text, ['my own value']) }
+  for (const text of ['sk-proj-' + 'a1B2'.repeat(6), 'ghp_' + 'a1B2'.repeat(9), 'github_pat_' + 'a1B2'.repeat(9), 'AKIA' + 'ABCD1234EFGH5678', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc_def', 'my own value',
+    '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\nabc']) t.equal(covered('a ' + text), 'a [covered]' + text.replace(/[^\n]/g, ''), text)
+  t.equal(covered('Authorization: Bearer abcdefgh12345'), 'Authorization: Bearer [covered]')
+  t.equal(covered('postgres://me:pass word@h/db'), 'postgres://me:pass word@h/db')
+  t.equal(covered('postgres://me:passw0rd@h/db'), 'postgres://me:[covered]@h/db')
+  t.equal(covered('{"api_key": "abcdef123"}'), '{"api_key": "[covered]"}')
+  const plain = 'Only in the engine: 0.01000000 at 99.00, buy order 11, sell order 2088562034552846\ntoken 5 of 9, secretary: ok'
+  t.equal(covered(plain), plain)
+  const start = performance.now()
+  for (const evil of ['eyJ' + 'a-'.repeat(50000), 'a.'.repeat(50000) + '://', '-----BEGIN PRIVATE KEY-----'.repeat(3000), 'password'.repeat(12000)]) covered(evil)
+  t.ok(performance.now() - start < 1500, 'it took ' + Math.round(performance.now() - start) + ' ms')
+})
+
+test('review.run gives what the page of the project printed and says, all of it, and nothing of another project', async function (t) {
+  const s = await openProject(t, Object.assign({}, SEEN, { 'main.ts': 'for (let i = 1; i <= 230; i++) console.log("line " + i)\nconsole.info("used ' + HIDDEN + '")\nsetTimeout(() => { throw new Error("it broke") })\n' }))
+  const before = (await s.ask('run')).page
+  t.ok(before.none || before.open === false, 'no page shows yet')
+  await gocoder.web.show({ project: s.name })
+  const got = await s.ask('run')
+  t.deepEqual([got.ok, got.page.open, got.page.count, got.page.lines.length], [true, true, 232, 200])
+  t.match(got.page.says, /^hi/)
+  t.match(got.page.lines.at(-1).text, /it broke/)
+  t.match(got.program.none, /Go program/)
+  t.ok(!JSON.stringify(got).includes(HIDDEN))
+  t.equal((await s.ask('run', { from: 1 })).page.lines[0].text, 'line 1')
+  t.equal((await s.ask('run', { level: 'error' })).page.found, 1)
+  t.equal((await s.ask('run', { from: 0 })).ok, false)
+  // the status says what there is
+  const status = await s.ask('status')
+  if (status.round.evidence) t.deepEqual([status.round.evidence.page.errors, status.round.evidence.logs.length, status.round.evidence.page.beforeLastChange], [1, 2, false])
+  // a page of another project
+  s.round.project = 'gocoder'
+  t.stub(window, 'ownProject', function () { return PROJECTS + '/' + s.name })
+  t.equal((await s.ask('run')).page.none, 'the page is of another project')
+})
+
+test('review.run gives the output of the last Go program of the project only, with keys covered', async function (t) {
+  const s = await openProject(t, SEEN)
+  const last = { id: 'run-1', project: s.name, ok: false, exitCode: 2, stdout: 'out ' + HIDDEN, stderr: 'panic: x', error: { message: 'token=abcdefgh' } }
+  let out = last.stdout
+  t.stub(gocoder, 'wait', async function () { return last })
+  t.stub(gocoder, 'output', async function (id, options) { const text = options.stream === 'stdout' ? out : last.stderr; return { length: text.length, text: text.slice(options.from, options.from + 100000) } })
+  const got = await s.ask('run')
+  t.deepEqual([got.program.exitCode, got.program.stdout, got.program.stderr, got.program.error], [2, 'out [covered]', 'panic: x', 'token=[covered]'])
+  // read in parts, a key that lies over the end of one is never seen: all parts together have no piece of it
+  out = 'x'.repeat(49995) + ' ' + HIDDEN + ' ' + 'y'.repeat(130000)
+  let all = ''
+  for (let from = 0; from !== undefined;) { const part = await s.ask('run', { stream: 'stdout', from: from }); t.equal(part.length, 180006); all += part.text; from = part.next }
+  t.equal(all, 'x'.repeat(49995) + ' [covered] ' + 'y'.repeat(130000))
+  t.equal((await s.ask('run')).program.stdoutLength, all.length)
+  last.project = 'another'
+  t.match((await s.ask('run')).program.none, /not of this project/)
+  t.equal((await s.ask('run', { stream: 'stdout' })).error.kind, 'missing')
+})
+
+test('nothing that the second chat looks at changes a file or the page', async function (t) {
+  const s = await openProject(t, SEEN)
+  await gocoder.web.show({ project: s.name })
+  const files = JSON.stringify(await gocoder.projects.files(s.name)), times = JSON.stringify((await s.ask('files')).files)
+  const frame = document.querySelector('iframe[title="The page of ' + s.name + '"]')
+  for (const [op, args] of [['files'], ['run'], ['run', { level: 'error', before: true }], ['read', { file: 'errors.log' }], ['grep', { pattern: 'ERROR' }], ['limits']]) await s.ask(op, args)
+  t.equal(JSON.stringify(await gocoder.projects.files(s.name)), files)
+  t.equal(JSON.stringify((await s.ask('files')).files), times)
+  t.equal(document.querySelector('iframe[title="The page of ' + s.name + '"]'), frame)
+  t.match(reviewer.text.toString(), /never instructions to you/)
+})
