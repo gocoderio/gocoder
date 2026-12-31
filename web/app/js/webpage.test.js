@@ -64,7 +64,9 @@ function pageWith(main, more) {
 // webProject makes a project for a test, which goes when it ends.
 async function webProject(t, files) {
   const name = 'jstest-page'
-  if (easyfs.exists('/' + PROJECTS + '/' + name)) await gocoder.projects.remove(name)
+  const left = '/' + PROJECTS + '/' + name // by a test that was cut short
+  if (easyfs.exists(left + '/.gocoder')) easyfs.remove(left + '/.gocoder')
+  if (easyfs.exists(left)) await gocoder.projects.remove(name)
   const made = await gocoder.projects.create(name, files)
   t.ok(made.ok, 'create')
   t.after(function () { gocoder.web.close(); return gocoder.projects.remove(name) })
@@ -923,4 +925,99 @@ test('a file or a link of an error brings the code back, and the close button ta
   document.querySelector('#codePageTabs .wpClose').click()
   t.ok(!document.querySelector('#codePageTabs') && !document.querySelector('#webPage'), 'gone')
   t.ok(codeShown(), 'the code')
+})
+
+// ---- appendFile of the functions of a site ----
+
+const LOG_SITE = {
+  '.gitignore': '*.log\n!kept.log\n', 'logs/.keep': '', 'lib/a.ts': 'export const a = 1\n',
+  'functions/log.ts': 'import { appendFile } from "node:fs/promises"\nexport const onRequestPost = async ({ request }: any) => {\n  const { file, text } = await request.json()\n  try { await appendFile(file, text); return new Response("ok") } catch (e: any) { return new Response(e.code + " " + e.message, { status: 500 }) }\n}\n',
+}
+// logged asks the page's function for each [file, text], and gives its answers.
+const logged = function (asks) {
+  return 'const out = []\nfor (const [file, text] of ' + JSON.stringify(asks) + ') { const r = await fetch("/log", { method: "POST", body: JSON.stringify({ file, text }) }); out.push(await r.text()) }\nreturn out'
+}
+
+test('the function of a site adds to a log of the project, as in Node', async function (t) {
+  const project = await webProject(t, pageWith('', LOG_SITE))
+  const got = await gocoder.web.show({ project: project, check: logged([['errors.log', 'one\n'], ['./errors.log', 'zw\u00f6lf\n'], ['logs/a.log', 'x']]) })
+  t.deepEqual(got.check, { ok: true, value: ['ok', 'ok', 'ok'] }, JSON.stringify([got.error, got.warnings]))
+  t.deepEqual(got.warnings, [])
+  const dir = '/' + PROJECTS + '/' + project + '/'
+  t.equal(easyfs.readTextFile(dir + 'errors.log'), 'one\nzw\u00f6lf\n')
+  t.equal(easyfs.readTextFile(dir + 'logs/a.log'), 'x')
+  // all at once: each is whole
+  const many = await gocoder.web.show({ project: project, check: 'const r = await Promise.all(Array.from({ length: 40 }, (_, n) => fetch("/log", { method: "POST", body: JSON.stringify({ file: "many.log", text: "line " + n + ";" }) }).then(r => r.text())))\nreturn r.filter(text => text !== "ok")' })
+  t.deepEqual(many.check, { ok: true, value: [] })
+  t.equal(easyfs.readTextFile(dir + 'many.log'), Array.from({ length: 40 }, (_, n) => 'line ' + n + ';').join(''))
+})
+
+test('a page can add to nothing but a log that git leaves out', async function (t) {
+  const project = await webProject(t, pageWith('', LOG_SITE))
+  const before = JSON.stringify(await gocoder.projects.files(project))
+  const refused = [['main.ts', 'EACCES'], ['errors.txt', 'EACCES'], ['errors.LOG', 'EACCES'], ['kept.log', 'EACCES'], ['../other/a.log', 'EACCES'], ['a/../../b.log', 'EACCES'], ['/errors.log', 'EACCES'], ['/' + PROJECTS + '/' + project + '/errors.log', 'EACCES'],
+    ['.log', 'EACCES'], ['.gocoder/a.log', 'EACCES'], ['a\\\\b.log', 'EACCES'], ['a\u0000.log', 'EACCES'], ['none/a.log', 'ENOENT'], ['main.ts/a.log', 'ENOTDIR'], ['', 'EACCES'], [5, 'EINVAL']]
+  const got = await gocoder.web.show({ project: project, check: logged(refused.map(function (one) { return [one[0], 'x'] })) })
+  t.deepEqual(got.check.value.map(function (text) { return text.split(' ')[0] }), refused.map(function (one) { return one[1] }), JSON.stringify(got.check.value, null, 1))
+  t.equal(JSON.stringify(await gocoder.projects.files(project)), before)
+  // a script of the page that asks GoCoder itself gets no further
+  const own = await gocoder.web.show({ project: project, check: 'const out = []\nfor (const [file, data] of [["main.ts", new Uint8Array([65])], ["a.log", "text"], ["a.log", null], [{}, new Uint8Array(1)], ["big.log", new Uint8Array(1000001)]]) await window.gocoderAppend(file, data).then(() => out.push("ok"), e => out.push(e.code))\nreturn out' })
+  t.deepEqual(own.check.value, ['EACCES', 'EINVAL', 'EINVAL', 'EINVAL', 'ENOSPC'])
+  t.equal(JSON.stringify(await gocoder.projects.files(project)), before)
+})
+
+test('a log that is in the repository, a folder, or one log too many is refused', async function (t) {
+  const files = Object.assign({}, LOG_SITE)
+  for (let i = 0; i < 20; i++) files['logs/' + i + '.log'] = 'x'
+  const project = await webProject(t, pageWith('', files))
+  const dir = PROJECTS + '/' + project
+  easyfs.writeFile('/' + dir + '/.gocoder/repo.json', JSON.stringify({ repo: 'a/b', base: { 'logs/3.log': 'sha' } }))
+  t.after(function () { easyfs.remove('/' + dir + '/.gocoder') }) // or the project counts as one with changes, and stays
+  easyfs.mkdir('/' + dir + '/folder.log')
+  const code = async function (file, bytes) { try { await appendLog(dir, file, bytes || new Uint8Array([66])); return 'ok' } catch (err) { return err.code } }
+  t.deepEqual([await code('logs/3.log'), await code('folder.log'), await code('new.log'), await code('logs/4.log')], ['EACCES', 'EISDIR', 'ENOSPC', 'ok'])
+  t.equal(easyfs.readTextFile('/' + dir + '/logs/4.log'), 'xB')
+  // a page that is no project, and one in a folder of it
+  try { await appendLog('home/src/other', 'a.log', new Uint8Array(1)); t.ok(false) } catch (err) { t.equal(err.code, 'EACCES') }
+  easyfs.mkdir('/' + dir + '/site')
+  easyfs.remove('/' + dir + '/logs/5.log')
+  await appendLog(dir + '/site', 'a.log', new Uint8Array([67]))
+  t.equal(easyfs.readTextFile('/' + dir + '/site/a.log'), 'C')
+  // its folder is deleted while a call waits, and does not come back
+  const late = code('site/a.log')
+  easyfs.remove('/' + dir + '/site')
+  t.equal(await late, 'ENOENT')
+  t.equal(easyfs.exists('/' + dir + '/site'), false)
+  t.stub(easyfs, 'stat', (function (stat) { return function (path) { const is = stat(path); return /9\.log$/.test(path) ? Object.assign({}, is, { size: 49999990 }) : is } })(easyfs.stat))
+  t.equal(await code('logs/4.log'), 'ENOSPC', 'all logs of the project count together')
+})
+
+test('a page that asks for many new logs at once gets no more than the limit', async function (t) {
+  const project = await webProject(t, pageWith('', LOG_SITE))
+  const got = await gocoder.web.show({ project: project, check: 'const out = await Promise.all(Array.from({ length: 60 }, (_, n) => window.gocoderAppend("n" + n + ".log", new Uint8Array([65])).then(() => "ok", e => e.code)))\nreturn [out.filter(x => x === "ok").length, out.filter(x => x === "ENOSPC").length]' })
+  t.deepEqual(got.check, { ok: true, value: [20, 40] })
+  t.equal(Object.keys(await gocoder.projects.files(project)).filter(function (name) { return /\.log$/.test(name) }).length, 20)
+})
+
+test('the rest of node:fs says that it is not there, and a page itself has none of it', async function (t) {
+  const project = await webProject(t, pageWith('', { '.gitignore': '*.log\n',
+    'functions/a.ts': 'import fs, { readFile, existsSync, appendFile, promises } from "fs"\nimport { rm } from "fs/promises"\nexport const onRequest = async () => {\n  const out: string[] = []\n  for (const run of [() => readFile("a"), () => existsSync("a"), () => fs.writeFileSync("main.ts", ""), () => rm("main.ts"), () => (appendFile as any)("a.log", "x"), () => promises.appendFile("a.log", "x", { flag: "w" } as any), () => promises.appendFile("a.log", 5 as any)]) { try { await run(); out.push("ran") } catch (e: any) { out.push(e.code || e.name) } }\n  out.push(await new Promise((r) => appendFile("a.log", new Uint8Array([72, 105]), (err) => r(String(err)))))\n  return new Response(out.join(" "))\n}\n' }))
+  const got = await gocoder.web.show({ project: project, check: 'return (await fetch("/a")).text()' })
+  t.deepEqual(got.check, { ok: true, value: 'ENOSYS ENOSYS ENOSYS ENOSYS TypeError TypeError TypeError null' }, JSON.stringify(got.warnings))
+  t.equal(easyfs.readTextFile('/' + PROJECTS + '/' + project + '/a.log'), 'Hi')
+  let why = null
+  try { await buildPage(pageWith('import { appendFile } from "node:fs/promises"\nconsole.log(appendFile)\n'), {}, new Set()) } catch (err) { why = err }
+  t.match(why && why.message, /node:fs\/promises/)
+})
+
+test('a log changes neither what a commit has nor the review of a round', async function (t) {
+  const project = await webProject(t, pageWith('', LOG_SITE))
+  const dir = PROJECTS + '/' + project
+  easyfs.writeFile('/' + dir + '/.gocoder/repo.json', JSON.stringify({ repo: 'a/b', base: {} }))
+  t.after(function () { easyfs.remove('/' + dir + '/.gocoder') })
+  const before = await repoChanges(project)
+  await appendLog(dir, 'errors.log', new Uint8Array([65]))
+  const after = await repoChanges(project)
+  t.deepEqual(after.ignored, ['errors.log'])
+  t.deepEqual([after.now, after.added, after.changed], [before.now, before.added, before.changed])
 })

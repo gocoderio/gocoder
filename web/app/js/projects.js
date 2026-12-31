@@ -502,6 +502,54 @@ function writeProject(dir, files) {
   fileStore.changed()
 }
 
+const LOG_TEXT = 1000000  // bytes that one appendFile of a page's functions adds at most
+const LOG_SPACE = 50000000 // bytes of all such logs of a project together: all files are in memory while GoCoder is open
+const LOG_COUNT = 20      // such logs that a page may begin in one project
+
+// appendLog adds data, bytes, to the log file of the page in the folder dir, for appendFile in the functions of its site.
+// Any script in the page can ask for it, and a page can talk to other sites, so this is all that it can do: add to a
+// file .log that .gitignore leaves out, so that it is in no commit and no review. It throws with the code of Node.
+async function appendLog(dir, file, data) {
+  const refuse = function (code, why) { throw Object.assign(new Error(code + ': ' + why + ', appendFile ' + JSON.stringify(String(file)).slice(0, 200)), { code: code }) }
+  const place = new RegExp('^' + PROJECTS + '/([^/]+)(?:/(.+))?$').exec(dir)
+  const root = place && PROJECTS + '/' + place[1]
+  if (!place || !fileStore.isApiFolder('/' + root)) refuse('EACCES', 'a page can only add to a log of its project')
+  if (typeof file !== 'string' || !(data instanceof Uint8Array)) refuse('EINVAL', 'it takes the name of a file, and text or bytes')
+  const parts = file.replace(/^(\.\/)+/, '').split('/')
+  if (/[\\\x00-\x1f]/.test(file) || parts.some(function (part) { return part === '' || part.startsWith('.') })) refuse('EACCES', 'the file has to be in the folder of the page, and no part of its name may begin with a dot')
+  if (!/\.log$/.test(file)) refuse('EACCES', 'in GoCoder a page can only add to a file whose name ends in .log')
+  const name = (place[2] ? [place[2]] : []).concat(parts).join('/')
+  const path = '/' + root + '/' + name
+  const folder = getPath(path)
+  if (!easyfs.exists(folder)) refuse('ENOENT', 'there is no folder ' + folder.slice(root.length + 2))
+  if (!easyfs.stat(folder).isDirectory) refuse('ENOTDIR', 'the folder is a file')
+  const isNew = !easyfs.exists(path)
+  if (!isNew && easyfs.stat(path).isDirectory) refuse('EISDIR', 'it is a folder')
+  const text = function (name) { return easyfs.readTextFile('/' + root + '/' + name) }
+  // rules gives the files of the project, and what .gitignore leaves out of them.
+  const rules = function () {
+    const files = projectFiles(root)
+    return { files: files, leftOut: gitignoreOf(Object.fromEntries(files.filter(function (name) { return /(^|\/)\.gitignore$/.test(name) }).map(function (name) { return [name, text(name)] }))) }
+  }
+  const { files, leftOut } = rules()
+  if (files.includes(REPO_META) && Object.hasOwn(JSON.parse(text(REPO_META)).base, name)) refuse('EACCES', 'the file is in the repository, and a log may not change what is')
+  if (!leftOut(name)) refuse('EACCES', 'in GoCoder .gitignore has to leave the log out, so that it is in no commit: add the line ' + name)
+  if (data.length > LOG_TEXT) refuse('ENOSPC', 'it is ' + data.length + ' bytes, and one call may add ' + LOG_TEXT)
+  if (data.length === 0) return
+  fileStore.saveEditor() // the person may be changing it
+  // allow counts what there is when it is the turn of this call: many can come at once.
+  const allow = function (size, isThere) {
+    const now = rules()
+    const others = now.files.filter(function (other) { return other !== name && /\.log$/.test(other) && now.leftOut(other) })
+    const space = others.reduce(function (sum, other) { return sum + easyfs.stat('/' + root + '/' + other).size }, size)
+    if (!easyfs.exists(folder)) throw Object.assign(new Error('its folder was deleted'), { code: 'ENOENT' })
+    if (!isThere && others.length >= LOG_COUNT) throw Object.assign(new Error('the project has ' + others.length + ' logs, and a page can begin one only while it has fewer than ' + LOG_COUNT), { code: 'ENOSPC' })
+    if (space + data.length > LOG_SPACE) throw Object.assign(new Error('the logs of the project have ' + space + ' bytes, and may have ' + LOG_SPACE + ' together'), { code: 'ENOSPC' })
+  }
+  try { await fileStore.append(path, data, allow) } catch (err) { refuse(err.code || 'EIO', err.message) }
+  if (isNew || '/' + trimSlashes(document.querySelector('#fileName').title) === path) showWritten(root, [name])
+}
+
 // keepFiles remembers the files of a project that written, the files of a call, will replace. It
 // returns a function that puts them back when the run failed, for the option saveOnlyIfOk. A file that
 // the user or the program has changed meanwhile is left as it is, and returned in a list. made is what the program made: a

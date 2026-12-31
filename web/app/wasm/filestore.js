@@ -92,6 +92,102 @@ const fileStore = (function () {
     for (const [key, data] of saved) if (key.startsWith(protectedFile) && versions.has(rootOf(key.slice(protectedFile.length)))) records.set(key.slice(protectedFile.length), data)
     return records
   }
+  // A log can grow all night, and to save all of it for each line would write it thousands of times over. So append saves
+  // only what it adds, as a part: PART, the path, a zero and where in the file it begins. start puts the parts in the
+  // file, and a save of the whole file, once it was changed in another way, deletes them.
+  const PART = 'part:'
+  const MOST_PARTS = 2000 // of one file: with more, the next load puts them in the file in the database too
+  const partKey = (path, at) => PART + path + '\0' + String(at).padStart(12, '0')
+  const partsFrom = (path, at = 0) => IDBKeyRange.bound(partKey(path, at), PART + path + '\x01', false, true)
+  const placeOfPart = key => Number(key.slice(key.indexOf('\0') + 1))
+  // withParts gives the bytes of a file with its parts, [{ at, data }] in order. One that does not begin where the file
+  // ends is left out: only a version of GoCoder without parts, in another tab, can leave such ones.
+  function withParts(start, parts) {
+    let size = start.length
+    const fit = parts.filter(part => part.at === size && (size += part.data.length))
+    const all = new Uint8Array(size)
+    all.set(start)
+    fit.forEach(part => all.set(part.data, part.at))
+    return all
+  }
+  // joinParts adds the parts to the files in records, and gives the paths of those with many. A log that cannot be put
+  // together, such as when there is no memory for it, is left out and stays in the database: the other files go on.
+  function joinParts(records, saved, join = withParts) {
+    const parts = new Map()
+    for (const [key, data] of saved) {
+      if (!key.startsWith(PART)) continue
+      const path = key.slice(PART.length, key.indexOf('\0'))
+      if (!parts.has(path)) parts.set(path, [])
+      parts.get(path).push({ at: placeOfPart(key), data })
+    }
+    const many = []
+    for (const [path, list] of parts) {
+      if (!records.get(path)) continue
+      try {
+        records.set(path, join(records.get(path), list.sort((a, b) => a.at - b.at)))
+        if (list.length > MOST_PARTS) many.push(path)
+      } catch (err) {
+        records.delete(path)
+        console.error('GoCoder could not put together ' + path + ', which stays as it was saved:', err)
+      }
+    }
+    return many
+  }
+  // mayWrite is whether this tab may still save the files of a project: not once its round moved to another tab.
+  const mayWrite = (root, snapshot, versions, legacy) => versions.get(root) === snapshot.get(root) &&
+    (!(versions.has(root) || legacy?.has(root)) || !rounds.revoked(root.split('/').pop()))
+  // logIn opens the database for the log path, in one transaction: what other tabs have added to it counts too. all gives
+  // its bytes, or null when it is not there.
+  async function logIn(db, snapshot, path, current) {
+    const transaction = db.transaction(['files', 'state'], 'readwrite')
+    const finished = done(transaction)
+    finished.catch(() => {}) // who waits for it gets the error
+    const store = transaction.objectStore('files'), state = transaction.objectStore('state')
+    const legacy = await done(state.get(generations)), versions = current(), root = rootOf(path)
+    if (!mayWrite(root, snapshot, versions, legacy)) throw new Error('its round moved to another tab')
+    const safe = versions.has(root) || legacy?.has(root)
+    const start = () => done(safe ? state.get(protectedFile + path) : store.get(path))
+    return {
+      state, finished, start,
+      all: async function () {
+        const [file, keys, parts] = await Promise.all([start(), done(state.getAllKeys(partsFrom(path))), done(state.getAll(partsFrom(path)))])
+        return file ? withParts(file, keys.map((key, i) => ({ at: placeOfPart(key), data: parts[i] }))) : null
+      },
+      put: function (data) {
+        if (safe) state.put(data, protectedFile + path)
+        store.put(data, path)
+      },
+    }
+  }
+  // writePart adds data at the end of the log as the database has it. at is how long this tab has it: when another tab
+  // has added to it, or deleted it, that is not its end, and what the file was before data is in the result. allow(size,
+  // isThere) throws when the log may not grow.
+  async function writePart(db, snapshot, path, at, data, time, allow = () => {}, current = rounds.fileVersions) {
+    const log = await logIn(db, snapshot, path, current)
+    const last = await done(log.state.openCursor(partsFrom(path), 'prev'))
+    const file = last ? true : await log.start()
+    let end = last ? placeOfPart(last.key) + last.value.length : file ? file.length : 0
+    let before = null
+    if (end !== at) {
+      before = await log.all() || new Uint8Array(0)
+      end = before.length
+    }
+    allow(end, !!file)
+    if (!file) log.put(new Uint8Array(0))
+    log.state.put(data, partKey(path, end))
+    log.state.put(time, 'time:' + path)
+    await log.finished
+    return before
+  }
+  // mergeParts puts the parts of a log in its file in the database, which leaves the log as it is, also for other tabs.
+  async function mergeParts(db, snapshot, path, current = rounds.fileVersions) {
+    const log = await logIn(db, snapshot, path, current)
+    const all = await log.all()
+    if (!all) return
+    log.put(all)
+    log.state.delete(partsFrom(path))
+    await log.finished
+  }
   async function writeBatch(db, snapshot, previous, {put,remove,add,drop,now,open}, current = rounds.fileVersions) {
     const transaction = db.transaction(['files', 'state'], 'readwrite')
     const finished = done(transaction)
@@ -103,8 +199,7 @@ const fileStore = (function () {
     // Only advance the saved baseline for paths this tab may still write.
     for (const group of [put,remove,add,drop]) for (const path of group.keys()) {
       const root = rootOf(path)
-      if (versions.get(root) === snapshot.get(root) &&
-          (!(versions.has(root) || legacy?.has(root)) || !rounds.revoked(root.split('/').pop()))) continue
+      if (mayWrite(root, snapshot, versions, legacy)) continue
       group.delete(path)
       if (previous.has(path)) now.set(path,previous.get(path))
       else now.delete(path)
@@ -114,11 +209,13 @@ const fileStore = (function () {
     put.forEach(function (data, path) {
       if (protectedPath(path)) state.put(data, protectedFile + path)
       store.put(data, path)
+      state.delete(partsFrom(path)) // they are in data
       if (data !== null) state.put(now.get(path).time, 'time:' + path)
     })
     remove.forEach(function (path) {
       if (protectedPath(path)) state.delete(protectedFile + path)
       store.delete(path)
+      state.delete(partsFrom(path))
       state.delete('time:' + path)
     })
     add.forEach(function (run, path) { state.put(run, 'api:' + path) })
@@ -200,6 +297,56 @@ const fileStore = (function () {
     failure = blocked
     seen = now
     showState()
+  }
+
+  // inTurn does work after the saves that wait, and before those that come later.
+  function inTurn(work) {
+    pendingSaves++
+    const mine = saving.then(work)
+    saving = mine.catch(() => {}).finally(() => { pendingSaves-- })
+    return mine
+  }
+
+  // append adds data, bytes, to the end of the log path, and resolves once that is saved. When other tabs of GoCoder add to
+  // it too, all is there, and this tab then has theirs. allow: see writePart. When it fails, nothing was added.
+  function append(path, data, allow) {
+    return inTurn(() => appendNow(path, data, allow))
+  }
+
+  async function appendNow(path, data, allow) {
+    if (paused || !db) throw new Error('GoCoder cannot save files now')
+    const sizeAndTime = function () { const stat = easyfs.stat(path); return { size: stat.size, time: stat.modified.getTime() } }
+    // isSaved is whether nothing but append changed the file here since the last save.
+    const isSaved = function () {
+      const was = seen.get(path)
+      if (!easyfs.exists(path)) return !was
+      const is = sizeAndTime()
+      return !!was && stored.has(path) && was.size === is.size && was.time === is.time
+    }
+    const saveChange = async function () {
+      await saveNow()
+      if (!isSaved()) throw failure || new Error('the file changed while it was saved')
+    }
+    if (!isSaved()) await saveChange()
+    const time = Date.now()
+    const before = await writePart(db, loaded, path, easyfs.exists(path) ? easyfs.stat(path).size : 0, data, time, allow)
+    const same = isSaved()
+    goOwnWrite(true) // or a Go program that runs now, and may write only in its own folder, would keep GoCoder out too
+    try {
+      if (same && before) easyfs.writeFile(path, before)
+      if (!easyfs.exists(path)) easyfs.writeFile(path, '')
+      let file
+      fs.open(path, fs.constants.O_WRONLY | fs.constants.O_APPEND, 0, function (err, fd) { if (err) throw err; file = fd })
+      fs.writeSync(file, data)
+      fs.close(file, function () {})
+      fs.utimes(path, time / 1000, time / 1000, function () {})
+    } finally { goOwnWrite(false) }
+    if (!same) { // it changed while the part was written: that is saved, with what was added
+      seen.delete(path)
+      return saveChange()
+    }
+    stored.add(path)
+    seen.set(path, sizeAndTime())
   }
 
   function showState() {
@@ -343,6 +490,7 @@ const fileStore = (function () {
         files(ROOT, function (path) { base.set(path, easyfs.readFile(path)) })
       }
       let open = null
+      let many = []
       try {
         db = db || await openDatabase()
         loaded = rounds.fileVersions()
@@ -355,6 +503,7 @@ const fileStore = (function () {
         // Existing trial workspaces may already have protected copies.
         const protectedRoots = new Map([...(saved.get(generations) || []), ...loaded])
         const records = savedFiles(new Map(paths.map((path,i) => [path,contents[i]])), saved, protectedRoots)
+        many = joinParts(records, saved)
         records.forEach(function (data, path) {
           try {
             if (data !== null) {
@@ -397,6 +546,7 @@ const fileStore = (function () {
       seen = new Map()
       files(ROOT, function (path, stat) { seen.set(path, { size: stat.size, time: stat.modified.getTime() }) })
       paused = false
+      many.forEach(function (path) { inTurn(() => mergeParts(db, loaded, path)).catch(function (err) { console.error('GoCoder could not tidy ' + path + ':', err) }) })
       showState()
       return open
     },
@@ -415,6 +565,7 @@ const fileStore = (function () {
     saveEditor: saveEditor,
 
     save: save,
+    append: append,
     whatIsOpen: whatIsOpen,
     placeOf: placeOf,
 
@@ -451,7 +602,7 @@ const fileStore = (function () {
     // writes queued by the filesystem and saves still waiting for IndexedDB.
     protectProject: (name, publish) => protectProject(db, '/' + PROJECTS + '/' + name, rounds.fileVersions(), publish),
     // Exercise the same transaction on disposable databases in preview tests.
-    ...(window !== top ? {testStorage: {openDatabase, copy, protectProject, savedFiles, writeBatch}} : {}),
+    ...(window !== top ? {testStorage: {openDatabase, copy, protectProject, savedFiles, writeBatch, writePart, joinParts, mergeParts, MOST_PARTS}} : {}),
     readyForRecovery: function () {
       if (!db || paused || failure || typed || timer !== null || pendingSaves) return false
       if (apiStored.size !== apiFolders.size) return false

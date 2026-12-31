@@ -926,6 +926,7 @@ async function buildPage(files, env, bundled, path, remote, first, app, program)
   versions = locked.versions
   const aliases = aliasesOf(files)
   const packages = new Set()
+  let inFunctions = false // whether the functions of the site are built, and not the page
   // outside is what is not in the project: the page gets it from its address, and that of an app has it in itself.
   const outside = function (address) { return app ? { path: address, namespace: 'web' } : { path: address, external: true } }
   const plugin = {
@@ -950,6 +951,8 @@ async function buildPage(files, env, bundled, path, remote, first, app, program)
         const wanted = ending ? args.path.slice(0, -ending.length - 1) : args.path
         const alias = aliases.find(function (a) { return wanted.startsWith(a.start) })
         const local = alias || /^[./]/.test(wanted)
+        const node = /^(?:node:)?fs(\/promises)?$/.exec(wanted)
+        if (inFunctions && node) return { path: node[1] ? 'promises' : 'fs', namespace: 'node-fs' }
         if (!local) {
           let address = packageAddress(wanted, versions, bundled, locked.pins)
           // A package's entry for browsers, when it has one: "rehype-mathjax" is rehype-mathjax/browser.js.
@@ -981,6 +984,7 @@ async function buildPage(files, env, bundled, path, remote, first, app, program)
         return { path: found, namespace: 'project' }
       })
       build.onLoad({ filter: /.*/, namespace: 'web' }, function (args) { return webFile(args.path) })
+      build.onLoad({ filter: /.*/, namespace: 'node-fs' }, function (args) { return { contents: nodeFs(args.path === 'promises'), loader: 'js' } })
       build.onLoad({ filter: /.*/, namespace: 'raw' }, function (args) { return { contents: files[args.path], loader: 'text' } })
       build.onLoad({ filter: /.*/, namespace: 'package-require' }, function (args) {
         return { contents: 'module.exports = require(' + JSON.stringify('gocoder-default:' + args.path) + ').default\n', loader: 'js' }
@@ -1065,6 +1069,7 @@ async function buildPage(files, env, bundled, path, remote, first, app, program)
   if (routes.length + middleware.length > 0) {
     const all = routes.concat(middleware)
     const listed = function (from) { return '[' + from.map(function (one) { return '{ file: ' + JSON.stringify(one.file) + ', path: ' + JSON.stringify(one.path) + ', parts: ' + JSON.stringify(one.parts) + ', module: f' + all.indexOf(one) + ' }' }).join(', ') + ']' }
+    inFunctions = true
     try {
       const made = await tool.build({
         stdin: {
@@ -1147,6 +1152,25 @@ function routerModule(name, path) {
     'function start(basename) { return [basename && basename !== "/" && !path.startsWith(basename) ? basename.replace(/\\/$/, "") + path : path] }\n' +
     'export function createBrowserRouter(routes, options) { return real.createMemoryRouter(routes, Object.assign({}, options, { initialEntries: start(options && options.basename) })) }\n' +
     'export function BrowserRouter(props) { return real.MemoryRouter({ basename: props.basename, children: props.children, future: props.future, initialEntries: start(props.basename) }) }\n'
+}
+
+// nodeFs is node:fs, or node:fs/promises, for the functions of a site: as in Node, but only appendFile works, and only
+// for a log. See appendLog. The rest is there, so that a function that has it still builds, and says so when it is called.
+function nodeFs(promises) {
+  const names = ['access', 'chmod', 'copyFile', 'cp', 'lstat', 'mkdir', 'mkdtemp', 'open', 'readdir', 'readFile', 'readlink', 'realpath', 'rename', 'rm', 'rmdir', 'stat', 'truncate', 'unlink', 'utimes', 'watch', 'writeFile']
+  const others = promises ? names : names.concat(names.map(function (name) { return name + 'Sync' }), ['appendFileSync', 'existsSync', 'createReadStream', 'createWriteStream'])
+  const all = others.concat('appendFile', promises ? [] : 'promises')
+  return 'const no = (name) => ' + (promises ? 'async ' : '') + '() => { throw Object.assign(new Error("ENOSYS: in GoCoder the functions of a page have only appendFile of node:fs, to add to a log, and not " + name), { code: "ENOSYS" }) }\n' +
+    'const add = async (file, data, options) => {\n' +
+    '  const encoding = typeof options === "string" ? options : options && options.encoding, flag = options && options.flag\n' +
+    '  if (encoding && !/^utf-?8$/i.test(encoding) || flag && flag !== "a") throw new TypeError("appendFile in GoCoder writes UTF-8, with the flag a")\n' +
+    '  if (typeof data !== "string" && !ArrayBuffer.isView(data)) throw new TypeError("appendFile takes text or bytes")\n' +
+    '  return window.gocoderAppend(file, typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice())\n}\n' +
+    others.map(function (name) { return 'export const ' + name + ' = no("' + name + '")\n' }).join('') +
+    (promises ? 'export const appendFile = add\n'
+      : 'export const appendFile = (file, data, options, done) => { if (typeof options === "function") done = options, options = undefined; if (typeof done !== "function") throw new TypeError("appendFile takes a callback: node:fs/promises gives a promise"); add(file, data, options).then(() => done(null), done) }\n' +
+        'import * as promises from "node:fs/promises"\nexport { promises }\n') +
+    'export default { ' + all.join(', ') + ' }\n'
 }
 
 // problem describes an error or warning of esbuild, as the errors of gocoder.run are.
@@ -1329,6 +1353,23 @@ function inPage(config) {
     if (path !== null) throw new TypeError(refuse(path))
     return realOpen.apply(this, [method, fromOrigin(String(address))].concat(Array.prototype.slice.call(arguments, 2)))
   }
+  // appendFile of the functions of the site: GoCoder adds to the file, and answers. See nodeFs and appendLog.
+  const appends = new Map()
+  window.gocoderAppend = function (file, data) {
+    return new Promise(function (resolve, reject) {
+      const id = String(Math.random())
+      appends.set(id, { resolve: resolve, reject: reject })
+      tell({ append: { id: id, file: file, data: data } })
+    })
+  }
+  addEventListener('message', function (event) {
+    const got = event.source === parent && event.data && event.data.appended
+    const waits = got && appends.get(got.id)
+    if (!waits) return
+    appends.delete(got.id)
+    if (got.failed) waits.reject(Object.assign(new Error(got.failed), { code: got.code }))
+    else waits.resolve()
+  })
   // The storage of the page: GoCoder keeps what the page puts in it while the page is open, and gives
   // it back when the page is built again, so that it shows as it was, such as signed in. The page's
   // own scripts wait for that: see gocoderPageReady in pageText.
@@ -1645,6 +1686,11 @@ const webPage = (function () {
     const data = event.data
     if (data.siteAnswer && shown.edge && shown.edge.frame) shown.edge.frame.contentWindow.postMessage({ siteAnswer: data.siteAnswer }, '*')
     if (data.edge && !shown.left) { const page = shown; serveEdge(page, data.edge, function (answer) { if (shown === page && !page.left) page.frame.contentWindow.postMessage({ edgeAnswer: answer }, '*') }) }
+    if (data.append && !shown.left) {
+      const page = shown, ask = data.append
+      appendLog(page.dir, ask.file, ask.data).then(function () { return { id: ask.id } }, function (err) { return { id: ask.id, failed: err.message, code: err.code } })
+        .then(function (answer) { if (shown === page && !page.left) page.frame.contentWindow.postMessage({ appended: answer }, '*') })
+    }
     if (data.error && shown.errors.length < 50) {
       const text = shown.find(String(data.error)).slice(0, 2000)
       shown.errors.push(text)
@@ -1863,7 +1909,7 @@ const webPage = (function () {
     frame.title = 'The page of ' + dir.split('/').pop()
     frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals') // without allow-same-origin: see above
     if (!keptStorage.has(dir)) keptStorage.set(dir, { localStorage: new Map(), sessionStorage: new Map() })
-    const page = shown = { frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote, window: win || null,
+    const page = shown = { dir: dir, frame: frame, html: built.html, left: false, greeted: false, store: keptStorage.get(dir), find: built.find, errors: [], console: [], answers: new Map(), onNote: onNote, window: win || null,
       edge: built.edge ? Object.assign({ files: files, frame: null, built: new Map(), sent: new Set(), waiting: new Map(), parts: new Map() }, built.edge) : null }
     const loaded = new Promise(function (resolve) {
       const timer = setTimeout(function () { resolve(false) }, 30000)
