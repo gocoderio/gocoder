@@ -608,6 +608,47 @@ function onlyHere(dir, base, coming) {
   }
 }
 
+// Keep originals only in this tab, for the current project and commit. Never trust a cache hit without checking its bytes.
+const diffOriginals = {
+  key: '', blobs: new Map(), limit: 4 * 1024 * 1024,
+  clear() { this.key = ''; this.blobs.clear() },
+  async read(c, want) {
+    const {repo, commit, base} = c.meta
+    const key = JSON.stringify([c.dir, repo, commit])
+    if (key !== this.key) { this.clear(); this.key = key }
+    const files = Object.create(null), missing = []
+    const valid = async (file, value) => {
+      if (!value || !base[file] || (value.text !== undefined ? typeof value.text !== 'string' : typeof value.base64 !== 'string')) return false
+      try {
+        const bytes = typeof value.text === 'string' ? new TextEncoder().encode(value.text) : bytesOf(value.base64)
+        return await blobSha(bytes) === base[file]
+      } catch { return false }
+    }
+    for (const file of want) {
+      const hit = this.blobs.get(base[file])
+      if (await valid(file, hit)) files[file] = hit
+      else missing.push(file)
+    }
+    if (!missing.length) return files
+    const got = await github('read', {repo, ref:commit, only:missing}, 120000)
+    for (const file of missing) {
+      const value = files[file] = got.files[file]
+      if (!value || !base[file]) continue
+      const size = (value.text ?? value.base64)?.length * 2
+      if (!(size <= this.limit) || !(await valid(file, value)) || this.key !== key) continue
+      let used = size
+      for (const entry of this.blobs.values()) used += entry.size
+      while (used > this.limit || this.blobs.size >= 256) {
+        const oldest = this.blobs.keys().next().value
+        used -= this.blobs.get(oldest).size
+        this.blobs.delete(oldest)
+      }
+      this.blobs.set(base[file], value.text !== undefined ? {text:value.text, size} : {base64:value.base64, size})
+    }
+    return files
+  },
+}
+
 // repoApi makes gocoder.repo.
 function repoApi() {
   return {
@@ -680,6 +721,7 @@ function repoApi() {
         makeProject(name)
       }
       writeProject(dir, files)
+      diffOriginals.clear()
       closeRemoved()
       showProjectList()
       return savedTo({ ok: true, error: null, project: name, path: '/' + dir, repo: got.repo, ref: got.ref, commit: got.commit, files: Object.keys(base).length, fetched: Object.keys(base).length - same.size, skipped: skipped, kept: kept,
@@ -702,11 +744,11 @@ function repoApi() {
       const here = {} // as they are now: they can change while GitHub answers
       c.changed.concat(c.added).filter(options.wanted).forEach(function (file) { here[file] = textOf(easyfs.readFile('/' + c.dir + '/' + file)) })
       const began = performance.now()
-      const got = want.length ? await github('read', { repo: c.meta.repo, ref: c.meta.commit, only: want }, 120000) : { files: {} }
+      const originals = await diffOriginals.read(c, want)
       const fromGitHub = performance.now() - began
       const before = function (file) {
         if (c.added.includes(file)) return null
-        const f = got.files[file]
+        const f = originals[file]
         return f === undefined ? undefined : f.text !== undefined ? f.text : false
       }
       const after = function (file) { return c.deleted.includes(file) ? null : here[file] }
@@ -769,6 +811,7 @@ function repoApi() {
       write[REPO_META] = JSON.stringify(Object.assign({}, c.meta, { ref: ref, commit: got.commit, base: base, local: local }), null, 1) + '\n'
       fileStore.saveEditor()
       writeProject(c.dir, write)
+      diffOriginals.clear()
       remove.forEach(function (file) { removeFile(c.dir, file) })
       if (remove.length) closeRemoved()
       showProjectList()
@@ -832,6 +875,7 @@ function repoApi() {
       }
       c.deleted.forEach(function (file) { delete meta.base[file]; delete meta.local[file] })
       writeProject(c.dir, { [REPO_META]: JSON.stringify(meta, null, 1) + '\n' })
+      diffOriginals.clear()
       if (typeof checkout !== 'undefined' && checkout.moved(name)) document.querySelector('#repositoryLink').textContent = 'github.com/' + c.meta.repo + ' · ' + branch
       return savedTo(Object.assign({ ok: true, error: null, project: name }, made, { timing: { github: Math.round(performance.now() - began) } },
         toDeploy ? { toDeploy: toDeploy, hint: toDeployNote(toDeploy) + ' Tell the person: until then they try the code from before.' } : {}))

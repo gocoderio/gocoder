@@ -303,6 +303,38 @@ test('only the person commits: an agent\'s own gocoder.repo.commit and gocoder.s
   t.deepEqual(sent, [], 'nothing went to GitHub')
 })
 
+test('diff verifies cached originals, refetches corrupt entries and falls back without space', async function (t) {
+  const name = 'jstest-originals-' + crypto.randomUUID()
+  const dir = '/' + PROJECTS + '/' + name
+  t.ok((await gocoder.projects.create(name, {'a.txt':'edited','b.txt':'edited'})).ok)
+  t.after(() => { diffOriginals.clear(); easyfs.remove(dir) })
+  const sha = await blobSha(new TextEncoder().encode('original'))
+  const other = await blobSha(new TextEncoder().encode('other'))
+  const base = {'a.txt':sha,'b.txt':other}
+  const set = commit => easyfs.writeFile(dir + '/.gocoder/repo.json', JSON.stringify({repo:'o/r',ref:'test',commit,base}))
+  set('first')
+  const requests = []
+  t.stub(window,'github',async (op, args) => {
+    requests.push([args.ref,...args.only])
+    return {files:{'a.txt':{text:'original'},'b.txt':{text:'other'}}}
+  })
+  const diff = () => gocoder.repo.diff(name)
+  const first = await diff()
+  t.match(first.diff,/original/)
+  t.equal((await diff()).diff,first.diff)
+  t.equal(requests.length,1)
+  diffOriginals.blobs.get(sha).text = 'wrong'
+  t.equal((await diff()).diff,first.diff)
+  t.deepEqual(requests[1],['first','a.txt'])
+  set('second')
+  t.stub(diffOriginals,'limit',1)
+  t.equal((await diff()).diff,first.diff)
+  t.equal(requests[2][0],'second')
+  t.equal(diffOriginals.blobs.size,0)
+  t.equal((await diff()).diff,first.diff)
+  t.equal(requests.length,4)
+})
+
 test('a commit takes only the changes that the review showed, and nothing goes to GitHub otherwise', async function (t) {
   const name = 'jstest-commitshown' + '-' + crypto.randomUUID()
   const dir = '/' + PROJECTS + '/' + name
