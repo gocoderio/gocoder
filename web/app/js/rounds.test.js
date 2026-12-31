@@ -713,7 +713,13 @@ test('Only clean rounds pause and resume with the original goal', async t => {
   const save = rows => localStorage.setItem(key, JSON.stringify(rows))
   save([r])
   let dirty = true
-  t.stub(gocoder.self, 'diff', async () => ({ ok:true, files:dirty ? [{file:'a'}] : [], diff:'' }))
+  t.stub(window, 'selfBase', async () => ({}))
+  t.stub(window, 'selfFiles', () => dirty ? { a:'changed' } : {})
+  t.stub(gocoder.self, 'diff', async () => {
+    const result = { ok:true, files:dirty ? [{file:'a'}] : [], diff:'' }
+    rounds.note('self.diff', result)
+    return result
+  })
   t.stub(window, 'checkoutIdentity', name => ({ name })) // the real one asks Go, which may not be there in a test
   const plan = await gocoder.rounds.plan({ goal:'Other work', files:['a'], changes:'Change a' })
   t.equal(plan.error.kind, 'objective')
@@ -721,20 +727,34 @@ test('Only clean rounds pause and resume with the original goal', async t => {
   const pause = document.querySelector('.rdPauseRound')
   await pause.onclick()
   t.equal(rounds.currentRound().goal, goal)
+  const tools = {}
+  registerGoCoderTools({ registerTool: entry => { tools[entry.name] = entry } })
+  const pauseTool = id => tools.pause_round.execute({ id })
+  const resumeTool = id => tools.resume_round.execute({ id })
+  t.equal((await pauseTool(r.id)).ok, false)
   dirty = false
-  await pause.onclick()
+  t.equal((await pauseTool('wrong')).ok, false)
+  let now = 10
+  t.stub(Date, 'now', () => now)
+  t.equal((await pauseTool(r.id)).state, 'paused')
+  t.equal((await resumeTool('wrong')).ok, false)
+  t.equal((await resumeTool(r.id)).state, 'working')
+  t.equal(rounds.currentRound().goal, goal)
+  await document.querySelector('.rdPauseRound').onclick()
   const saved = JSON.parse(localStorage.getItem(key))[0]
   t.equal(saved.state, 'paused')
   t.equal(rounds.currentRound(), null)
   const resume = document.querySelector('.rdResumeRound')
   save([saved, {...r, id:'elsewhere', tab:'other'}])
+  t.equal((await resumeTool(r.id)).ok, false)
   await resume.onclick()
   t.equal(JSON.parse(localStorage.getItem(key))[0].state, 'paused')
-  const other = { ...r, id:'later', started:2, state:'committed', commit:'other' }
+  const other = { ...r, id:'later', started:++now, state:'committed', commit:'other' }
   const recover = () => window.dispatchEvent(new StorageEvent('storage', { key }))
   save([saved, other])
   recover()
   t.equal(rounds.saved().commit, 'other')
+  now++
   await resume.onclick()
   t.equal(rounds.currentRound().plan.state, 'draft')
   t.equal(rounds.currentRound().plan.changes, 'Original work')

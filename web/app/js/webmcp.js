@@ -287,6 +287,12 @@ function registerGoCoderTools(context) {
       inputSchema: { type: 'object', properties: { goal: text('What this round is to do, in a few words.') }, required: ['goal'] },
       execute: function (input) { return gocoder.rounds.start(input.goal) },
     },
+    ...['pause', 'resume'].map(action => ({
+      name: action + '_round', title: action === 'pause' ? 'Pause a clean round' : 'Resume a paused round',
+      description: action === 'pause' ? 'Pause this tab’s clean working round. Keep the returned id for resume_round.' : 'Resume by id with no other active round. Submit a fresh plan before editing.',
+      inputSchema: { type:'object', properties:{ id:text('Exact ID returned by start_round or pause_round.') }, required:['id'], additionalProperties:false },
+      execute: input => gocoder.rounds[action](input.id),
+    })),
     {
       name: 'create_issue', title: 'Draft a GitHub issue',
       description: 'Prepare a short issue for the selected GitHub repository. Never include secrets. The user edits in GoCoder and confirms posting on commit.gocoder.io. Success only means the draft was shown.',

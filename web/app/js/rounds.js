@@ -1044,12 +1044,23 @@ const rounds = (function () {
     box.ontoggle = () => { if (box.open && !rows.children.length) loadPage(1) }
     return box
   }
+  async function setPaused(id, resume) {
+    await settled
+    const round = load().find(r => r.id === id)
+    if (!round || round.state !== (resume ? 'paused' : 'working'))
+      return fail('changed', 'Check the round ID and state in Rounds.')
+    const problem = await switchRound(round)
+    if (problem) return fail('blocked', problem)
+    return { ok:true, id, goal:round.goal, state:resume ? 'working' : 'paused' }
+  }
   async function switchRound(round) {
     const resume = round.state === 'paused'
     const name = roundProject(round)
     const change = async () => {
-      const diff = name === 'gocoder' ? await gocoder.self.diff({ max: 2000000 }) : await gocoder.repo.diff(name, { max: 2000000 })
-      if (!diff.ok || diff.truncated || diff.files?.length !== 0 || diff.diff || fileStore.problem() || (SHARED && !fileStore.readyForRecovery()))
+      // A tracked diff writes to this round and invalidates its own revision check.
+      const dirty = name === 'gocoder' ? changedFrom(await selfBase(), selfFiles()).length :
+        await repoChanges(name).then(c => c.changed.length + c.added.length + c.deleted.length)
+      if (dirty || fileStore.problem() || (SHARED && !fileStore.readyForRecovery()))
         return 'Resolve pending file changes before switching rounds.'
       const list = load(), saved = list.find(r => r.id === round.id)
       if (!saved || saved.rev !== round.rev || saved.state !== round.state || saved.tab !== round.tab ||
@@ -2224,6 +2235,8 @@ const rounds = (function () {
     projectMap: () => new Map(load().map(r => [r.id, r.project || r.plan?.project || (r.plan ? 'gocoder' : r.scope) || 'gocoder'])),
     api: function () {
       return {
+        pause: id => setPaused(id, false),
+        resume: id => setPaused(id, true),
         start: async function (goal, issue) {
           if (typeof goal !== 'string' || goal.trim() === '') return { ok: false, error: { kind: 'input', message: 'gocoder.rounds.start: give the goal of the round, in a few words' } }
           await settled
