@@ -80,9 +80,22 @@ function goPackageName(text) {
   return m ? m[1] : null
 }
 
-// goFuncs gives the names of the functions of a file whose signature matches re, such as the tests.
-function goFuncs(text, re) {
-  return Array.from(text.matchAll(re), function (m) { return m[1] })
+// Find declarations, not examples inside comments or literals. Only a free
+// function has a name directly after func. Let Go type-check the references
+// in the generated test table instead of assuming gofmt spacing or import names.
+function compiledDeclarations(files) {
+  const tests = [], fuzz = []
+  let main = false
+  for (const source of Object.values(files)) {
+    const code = source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|\x60[^\x60]*\x60|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
+    for (const match of code.matchAll(/(?<![\p{L}\p{Nd}_])func\s+((?:Test|Fuzz)(?!\p{Ll})[\p{L}\p{Nd}_]*)\s*\(([^)]*)\)/gu)) {
+      const [, name, params] = match
+      if (name === 'TestMain' && /\*\s*(?:[\p{L}\p{Nd}_]+\s*\.\s*)?M\s*,?\s*$/u.test(params)) main = true
+      else if (name.startsWith('Fuzz')) fuzz.push(name)
+      else tests.push(name)
+    }
+  }
+  return { tests, fuzz, main }
 }
 
 let compiledPackages = null // the packages that the compiler has compiled already, from /self/build.json
@@ -166,15 +179,8 @@ async function compiledTest(name, options) {
       'Without compiled, yaegi runs the tests.')
   }
   if (embeds.length) throw new ApiError('unsupported', 'compiled tests do not take //go:embed yet, which ' + embeds.join(', ') + ' have', 'Without compiled, yaegi runs the tests.')
-  const testRe = /^func (Test[^a-z]\w*|Test)\(\w+ \*testing\.T\) \{/gm
-  const fuzzRe = /^func (Fuzz[^a-z]\w*|Fuzz)\(\w+ \*testing\.F\) \{/gm
-  const named = function (files, re) { return Object.values(files).flatMap(function (text) { return goFuncs(text, re) }) }
-  const inNames = named(inTests, testRe)
-  const exNames = named(exTests, testRe)
-  const inFuzz = named(inTests, fuzzRe)
-  const exFuzz = named(exTests, fuzzRe)
-  const mainIn = named(inTests, /^func (TestMain)\(\w+ \*testing\.M\) \{/gm).length > 0
-  const mainEx = named(exTests, /^func (TestMain)\(\w+ \*testing\.M\) \{/gm).length > 0
+  const { tests: inNames, fuzz: inFuzz, main: mainIn } = compiledDeclarations(inTests)
+  const { tests: exNames, fuzz: exFuzz, main: mainEx } = compiledDeclarations(exTests)
   const usesIn = inNames.length + inFuzz.length > 0 || mainIn
   const usesEx = exNames.length + exFuzz.length > 0 || mainEx
   const hasEx = Object.keys(exTests).length > 0
@@ -265,11 +271,22 @@ async function compiledTest(name, options) {
   const output = await runTestWorker(made.wasm, all, options.timeout || 120000, { files: files, cwd: where })
   timing.run = Math.round(performance.now() - lap)
   timing.total = Math.round(performance.now() - began)
-  const results = Array.from(output.text.matchAll(/^\s*--- (PASS|FAIL|SKIP): (\S+) \((\d+\.\d+)s\)$/gm), function (m) {
+  const results = Array.from(output.text.matchAll(/--- (PASS|FAIL|SKIP): (\S+) \((\d+\.\d+)s\)$/gm), function (m) {
     return { name: m[2], result: m[1].toLowerCase(), ms: Math.round(Number(m[3]) * 1000) }
   })
   const failed = results.filter(function (t) { return t.result === 'fail' }).map(function (t) { return t.name })
-  const ok = output.exit === 0 && failed.length === 0
+  // Go exits successfully even when no tests matched. Do not report that as a pass.
+  // TestMain and tests can print without a newline before Go's verbose markers.
+  const ran = /=== RUN   \S/.test(output.text)
+  if (output.exit === 0 && !output.error && (!ran || results.length === 0)) {
+    const missing = !usesIn && !usesEx && !runFlag
+    const message = missing ? 'No compiled tests found. Benchmarks and examples are not run.'
+      : runFlag ? 'No compiled tests ran with -run ' + runFlag : 'No compiled tests ran. Check the test declarations and TestMain.'
+    return { ok: false, running: false, compiled: true, tests: [], steps, timing, exitCode: 1,
+      stdout: output.text.replace(/^PASS\s*$/gm, '').trimEnd() + '\nFAIL: ' + message + '\n', stderr: message,
+      error: { kind: missing ? 'missing' : 'test', message } }
+  }
+  const ok = output.exit === 0 && !output.error && failed.length === 0
   const result = { ok: ok, running: false, compiled: true, error: null, stdout: output.text, stderr: '', exitCode: output.exit === null ? 2 : output.exit,
     tests: results, steps: steps, timing: timing }
   if (!ok) result.error = output.error ? { kind: 'timeout', message: output.error } : { kind: 'test', message: failed.length ? 'failed: ' + failed.join(', ') : 'exit status ' + output.exit }
