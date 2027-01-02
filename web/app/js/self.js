@@ -224,14 +224,58 @@ async function isSiteProgram(wasm) {
   return own.length === wasm.length && own.every(function (byte, i) { return byte === wasm[i] })
 }
 
+function verifyBuild(diff, version, commit) {
+  if (!diff.ok || diff.truncated || !version || diff.version !== version || !commit || diff.commit !== commit || diff.repo !== 'gocoderio/gocoder') {
+    throw new ApiError('changed', 'Cannot verify this GoCoder build. Check the revision and complete diff.')
+  }
+}
+async function checkoutSource({ project, version: expected, commit, go }) {
+  const diff = await gocoder.repo.diff(project, { max: 2000000 })
+  const checkout = await repoChanges(project)
+  const version = await repoVersion(checkout)
+  verifyBuild(diff, expected, commit)
+  verifyBuild(diff, version, checkout.meta.commit)
+  const assets = {}
+  const changed = new Set([...checkout.changed, ...checkout.added])
+  const files = {}
+  for (const [file, sha] of Object.entries(checkout.now)) {
+    if (!/^(web\/app\/|web\/llms\.txt$|scripts\/check-projects\.js$|[^/]+\.go$|commit\/(worker\.js|relay\.js|page\.html|contributions\/worker\.mjs)$)/.test(file)) continue
+    const bytes = easyfs.readFile('/' + checkout.dir + '/' + file).slice()
+    if (await blobSha(bytes) !== sha) throw new ApiError('changed', file + ' changed during the build')
+    if (/\.(html|go|js|mjs|css|txt)$/.test(file)) {
+      const source = textOf(bytes)
+      if (typeof source !== 'string') throw new Error('Cannot read build source ' + file)
+      files[file] = source
+    } else if (changed.has(file)) assets[file] = bytes
+  }
+  const outside = Object.keys(checkout.now).filter(path =>
+    !(go && /^[^/]+_test\.go$/.test(path)) && !/^web\/app\/js\/[^/]+\.test\.js$/.test(path) &&
+    /(?:_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?)$/.test(path)).sort()
+  return { files, diff, outside, assets, deleted: checkout.deleted }
+}
+
+// Record deletions explicitly so the preview cannot fall back to deployed bytes.
+async function previewAssets(cache, { assets = {}, deleted = [] }) {
+  const types = { png: 'image/png', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', ico: 'image/x-icon', webp: 'image/webp', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', json: 'application/json', wasm: 'application/wasm', md: 'text/plain' }
+  for (const [file, bytes] of Object.entries(assets)) {
+    const type = types[file.split('.').pop().toLowerCase()] || 'application/octet-stream'
+    await cache.put('/preview/' + file.slice(4), new Response(bytes, { headers: { 'Content-Type': type } }))
+  }
+  for (const file of deleted) {
+    if (file.startsWith('web/app/') || file === 'web/llms.txt' || file === 'scripts/check-projects.js') {
+      await cache.put('/preview/' + file.slice(file.indexOf('/') + 1), new Response('Deleted in checkout', { status: 404 }))
+    }
+  }
+}
+
 // buildSelf makes the preview. With compile it also compiles Go files that are those of the site, and
 // then the result has same: whether that gives the same program as the site has.
-async function buildSelf(onProgress, compile) {
+async function buildSelf(onProgress, compile, build) {
   const began = performance.now()
-  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
-  const files = selfFiles()
+  if (!build && !isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  const files = build ? build.files : selfFiles()
   const site = await siteSource()
-  const result = { ok: false, error: null, changed: changedFrom(await selfBase(), files), compiled: false }
+  const result = { ok: false, error: null, changed: build ? build.diff.files.map(f => f.file) : changedFrom(await selfBase(), files), compiled: false }
   const fail = function (kind, message, errors) {
     result.error = { kind: kind, message: message, errors: errors }
     result.ms = Math.round(performance.now() - began)
@@ -241,17 +285,17 @@ async function buildSelf(onProgress, compile) {
   const broken = await scriptErrors(files)
   if (broken.length > 0) return fail('script', broken[0].file + ': ' + broken[0].message, broken)
 
-  const preview = await caches.open('gocoder-preview')
   const WASM = '/preview/app/wasm/gocoder.wasm.gz'
-  const goFiles = goFilesOf(files)
+  const goFiles = build ? Object.fromEntries(Object.entries(goFilesOf(files)).filter(([, text]) => isBrowserGo(text))) : goFilesOf(files)
   let wasm = null // the program, when it is a new one
   let keep = false // whether the one of the last build is still right
   const goChanged = changedFrom(goFilesOf(site), goFiles).length > 0
   if (goChanged || compile) {
     const key = await hashOf(JSON.stringify(goFiles) + await (await fetch('/self/build.json', { cache: 'no-cache' })).text())
-    const last = await preview.match(WASM)
+    const last = await (await caches.open('gocoder-preview')).match(WASM)
     keep = goChanged && Boolean(last) && last.headers.get('X-Source') === key
-    if (!keep) {
+    if (keep) wasm = last
+    else {
       const made = await compileSelf(goFiles, onProgress)
       result.steps = made.steps
       if (!made.wasm) {
@@ -267,13 +311,17 @@ async function buildSelf(onProgress, compile) {
   }
 
   onProgress('making the preview')
-  result.version = 'preview-' + await hashOf(JSON.stringify(files))
-  for (const request of await preview.keys()) {
-    if (!(keep && new URL(request.url).pathname === WASM)) await preview.delete(request)
-  }
+  // Reuse the original cache name. A previous run can clean its own handle
+  // without deleting entries in the replacement cache.
+  result.version = 'preview-' + (build ? crypto.randomUUID() : await hashOf(JSON.stringify(files)))
+  await caches.delete('gocoder-preview')
+  const preview = await caches.open('gocoder-preview')
+  if (build) build.preview = { cache: preview, version: result.version }
   if (wasm) await preview.put(WASM, wasm)
   // What it was built from: the bar of a build with the person's files tells from it whether it is deployed.
-  await preview.put('/preview/source.json', new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } }))
+  const headers = { 'Content-Type': 'application/json' }
+  if (build) headers['X-Checkout'] = result.version
+  await preview.put('/preview/source.json', new Response(JSON.stringify(files), { headers }))
   await preview.put('/preview/site.json', new Response(JSON.stringify(site), { headers: { 'Content-Type': 'application/json' } })) // see compareSite
   const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', txt: 'text/plain', md: 'text/plain' }
   for (const [name, text] of Object.entries(files)) {
@@ -282,6 +330,7 @@ async function buildSelf(onProgress, compile) {
     const body = name === 'web/app/index.html' ? text.replace("const GOCODER_VERSION = 'not built'", "const GOCODER_VERSION = '" + result.version + "'") : text
     await preview.put('/preview/' + path, new Response(body, { headers: { 'Content-Type': (types[path.split('.').pop()] || 'text/plain') + '; charset=utf-8', 'Cache-Control': 'no-store' } }))
   }
+  if (build) await previewAssets(preview, build)
   await previewReady()
   result.ok = true
   result.url = location.origin + '/preview/app/'
@@ -291,14 +340,14 @@ async function buildSelf(onProgress, compile) {
 }
 
 // startSelfBuild starts a build, after the one that runs, if any.
-function startSelfBuild(compile) {
+function startSelfBuild(compile, checkout) {
   const before = selfBuild && !selfBuild.result ? selfBuild.done : Promise.resolve()
   const build = { began: performance.now(), result: null, progress: 'starting', onProgress: null }
   build.done = before.then(function () {
     return buildSelf(function (text) {
       build.progress = text
       if (build.onProgress) build.onProgress(text)
-    }, compile)
+    }, compile, checkout)
   }).catch(failure).then(function (result) { return build.result = result })
   selfBuild = build
   return build
@@ -444,7 +493,10 @@ function previewFrame() {
 }
 
 // openPreview resolves to a frame of this page with the preview in it, once its gocoder is there.
-function openPreview(ms) {
+function previewChanged() {
+  return new ApiError('preview_changed', 'Another build replaced the preview. Retry the checks.')
+}
+function openPreview(ms, expected) {
   return new Promise(function (resolve, reject) {
     const frame = previewFrame()
     frame.src = '/preview/app/?' + Date.now()
@@ -460,7 +512,11 @@ function openPreview(ms) {
       let api = null
       // Not before the page is all there: js/agentview.js puts itself around the calls once it is.
       try { api = frame.contentDocument.readyState === 'complete' && frame.contentWindow.gocoder } catch (err) {}
-      if (api && String(api.version).startsWith('preview-')) {
+      if (expected && api?.version && api.version !== expected) {
+        clearInterval(poll)
+        frame.remove()
+        reject(previewChanged())
+      } else if (api && String(api.version).startsWith('preview-')) {
         clearInterval(poll)
         resolve(frame)
       } else if (Date.now() - began > ms) {
@@ -712,22 +768,48 @@ async function visibleTests(suite, options, run) {
   }
 }
 function jsTestSelf(options) { return visibleTests('Browser', options, runBrowserChecks) }
-async function runBrowserChecks(options, showProgress) {
+async function checkoutStillCurrent(version) {
+  const cache = await caches.open('gocoder-preview')
+  const source = await cache.match('/preview/source.json')
+  if (source?.headers.get('X-Checkout') !== version) throw previewChanged()
+}
+
+async function clearCheckout(build) {
+  if (!build.preview) return
+  const { cache, version } = build.preview
+  const source = await cache.match('/preview/source.json')
+  if (source && source.headers.get('X-Checkout') !== version) return
+  await Promise.all((await cache.keys()).map(key => cache.delete(key)))
+}
+
+async function runBrowserChecks(options, showProgress, build) {
+  if (!build) return checkPages(options, showProgress)
+  try {
+    return await checkPages(options, showProgress, build)
+  } finally {
+    // A timed-out build may still be publishing files.
+    if (build.job && !build.job.result) build.job.done.then(() => clearCheckout(build)).catch(console.error)
+    else await clearCheckout(build)
+  }
+}
+async function checkPages(options, showProgress, build) {
   options = options || {}
   notInPreview()
-  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  if (!build && !isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const timing = {}
-  const files = selfFiles()
-  const patch = await diffSelf({ max: 2000000 })
+  const files = build ? build.files : selfFiles()
+  const patch = build ? build.diff : await diffSelf({ max: 2000000 })
   const sleepFile = fixedTestWait(patch.diff || '')
   if (sleepFile) throw new ApiError('test', sleepFile + ' adds a fixed wait. Use a controlled clock or wait for an event.')
   const progress = testsNow = { what: 'page', done: 0, total: 0 }
   const names = Object.keys(files).filter(function (f) { return /^web\/app\/js\/[^/]+\.test\.js$/.test(f) }).sort()
   if (names.length === 0) throw new ApiError('missing', 'there are no JavaScript tests', 'They are files web/app/js/name.test.js in the project "gocoder": see jsTestSelf in web/app/js/self.js.')
   const run = options.run === undefined ? null : new RegExp(options.run)
-  if (options.build !== false) {
-    const built = await waitForSelf(startSelfBuild(false), 300000)
+  if (build || options.build !== false) {
+    const job = startSelfBuild(false, build)
+    if (build) build.job = job
+    const built = await waitForSelf(job, 300000)
     if (!built.ok) return built
     timing.build = Math.round(performance.now() - began)
   }
@@ -745,7 +827,7 @@ async function runBrowserChecks(options, showProgress) {
   }
   // Each page has its own DOM, test stubs, undo stack and storage. Keep each file together.
   async function lane(group) {
-  const frame = await openPreview(60000)
+  const frame = await openPreview(60000, build?.preview.version)
   if (timing.preview === undefined) {
     timing.preview = Math.round(performance.now() - lap)
     lap = performance.now()
@@ -867,7 +949,9 @@ async function runBrowserChecks(options, showProgress) {
     frame.remove()
   }
   }
+  if (build) await checkoutStillCurrent(build.preview.version)
   const lanes = await Promise.allSettled(pageTestGroups(names, parallel).map(lane))
+  if (build) await checkoutStillCurrent(build.preview.version)
   for (const result of lanes) if (result.status === 'rejected') throw result.reason
   timing.run = Math.round(performance.now() - lap)
   timing.total = Math.round(performance.now() - began)
@@ -889,17 +973,26 @@ function slowestTests(results, n) {
 // useSelf makes the preview the GoCoder that this browser uses, with the person's own files, so that
 // a change can be used, and worked on further, before it is deployed. A backup of the saved files is
 // made first, which gocoder.self.restore() puts back. /app/ stays the deployed GoCoder.
+async function verifyTrial() {
+  const cache = await caches.open('gocoder-preview')
+  const source = await cache.match('/preview/source.json')
+  if (!source || source.headers.has('X-Checkout') || !isSelf(SELF) ||
+      changedFrom(await source.json(), selfFiles()).length || !await cache.match('/preview/app/index.html')) {
+    throw new ApiError('missing', 'Rebuild the current GoCoder project before using real files.')
+  }
+}
 async function useSelf(options) {
   options = options || {}
   notInPreview()
-  if (!(await (await caches.open('gocoder-preview')).match('/preview/app/index.html'))) {
-    throw new ApiError('missing', 'there is no build to use', 'gocoder.self.build() makes one.')
-  }
+  await verifyTrial()
   const files = await fileStore.backup()
   const at = new Date().toISOString()
   localStorage.setItem('gocoder-backup', at)
   const url = '/preview/app/?files=real'
-  if (options.go) setTimeout(function () { location.assign(url) }, 100)
+  if (options.go) {
+    await verifyTrial()
+    location.assign(url)
+  }
   return { ok: true, error: null, url: url, backup: { files: files, at: at },
     hint: (options.go ? 'This tab opens ' + url + ' now.' : 'Open ' + url + ' in this tab, or pass { go: true }.') +
       ' Use one tab at a time with these files. /app/ is the deployed GoCoder, and gocoder.self.restore() puts back the files as they were at ' + at + '.' }
@@ -1039,14 +1132,17 @@ async function goTestSources(showProgress) {
 // page. A browser cannot start a web server, so tests that use httptest are left out and listed in
 // skipped; requests to this computer or a local network fail, as in the page. The tests come from the local project.
 function goTestSelf(options) { return visibleTests('Go', options, runLocalGoChecks) }
-async function runLocalGoChecks(options, showProgress) {
+async function runLocalGoChecks(options, showProgress, build) {
   options = options || {}
   notInPreview()
-  if (!isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
+  if (!build && !isSelf(SELF)) throw new ApiError('missing', 'there is no project with the source of GoCoder', 'gocoder.self.open() makes it.')
   const began = performance.now()
   const timing = {}
   testsNow = { what: 'Go' }
-  const { files, tests } = await goTestSources(showProgress)
+  const { files, tests } = build ? {
+    files: build.files,
+    tests: Object.fromEntries(Object.entries(build.files).filter(([name]) => /^[^/]+_test\.go$/.test(name)))
+  } : await goTestSources(showProgress)
   const testsFrom = 'project'
   timing.local = Math.round(performance.now() - began)
   // The files of GoCoder for the browser: not those for other systems, such as gocoder_native.go.

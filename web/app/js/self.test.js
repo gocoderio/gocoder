@@ -1,5 +1,94 @@
 // Tests of web/app/js/self.js and github.js: gocoder.self.jsTest() runs them in a preview of GoCoder.
 
+test('checkout frames reject a different preview before testing', async t => {
+  const frame = document.createElement('iframe')
+  Object.defineProperties(frame, {
+    src: { writable: true, value: '' },
+    contentDocument: { value: { readyState: 'complete' } },
+    contentWindow: { value: { gocoder: { version: 'preview-other' } } }
+  })
+  t.stub(window, 'previewFrame', () => frame)
+  const result = await openPreview(60000, 'preview-mine').catch(failure)
+  t.equal(result.error.kind, 'preview_changed')
+  t.ok(!frame.isConnected)
+})
+
+test('checkout replacement invalidates completed results and preserves newer files', async t => {
+  const name = 'checkout-test-' + crypto.randomUUID()
+  const open = caches.open.bind(caches)
+  t.after(() => caches.delete(name))
+  const old = await open(name)
+  const key = '/preview/source.json'
+  const put = (cache, version) => cache.put(key, new Response('{}', { headers: { 'X-Checkout': version } }))
+  await put(old, 'mine')
+  t.stub(caches, 'open', () => open(name))
+  await checkoutStillCurrent('mine')
+  await caches.delete(name)
+  const next = await open(name)
+  await put(next, 'other')
+  const stale = await checkoutStillCurrent('mine').catch(failure)
+  t.equal(stale.error.kind, 'preview_changed')
+  await clearCheckout({ preview: { cache: old, version: 'mine' } })
+  await checkoutStillCurrent('other')
+  t.equal((await old.keys()).length, 0)
+})
+
+test('checkout cleanup runs on success and exceptions', async t => {
+  let cleared = 0
+  const cache = { match: async () => null, keys: async () => ['asset'], delete: async () => { cleared++ } }
+  t.stub(window, 'checkPages', async options => {
+    if (options.fail) throw new Error('test exception')
+    return { ok: true }
+  })
+  const build = { preview: { cache, version: 'mine' } }
+  t.ok((await runBrowserChecks({}, () => {}, build)).ok)
+  const failed = await runBrowserChecks({ fail: true }, () => {}, build).catch(failure)
+  t.match(failed.error.message, /test exception/)
+  t.equal(cleared, 2)
+})
+
+test('real files require a matching non-checkout source before backup', async t => {
+  let files = { a: 'old' }, headers = {}, backups = 0
+  t.stub(window, 'notInPreview', () => {})
+  t.stub(window, 'isSelf', () => true)
+  t.stub(window, 'selfFiles', () => ({ a: 'current' }))
+  t.stub(fileStore, 'backup', async () => { backups++ })
+  t.stub(caches, 'open', async () => ({ match: async () => new Response(JSON.stringify(files), { headers }) }))
+  const stale = await useSelf({}).catch(failure)
+  t.equal(stale.error.kind, 'missing')
+  files = { a: 'current' }
+  await verifyTrial()
+  headers = { 'X-Checkout': 'test' }
+  const checkout = await useSelf({}).catch(failure)
+  t.equal(checkout.error.kind, 'missing')
+  t.equal(backups, 0)
+})
+
+test('checkout assets preserve bytes and shadow deleted site files', async t => {
+  const entries = new Map()
+  const cache = { put: (key, value) => entries.set(key, value) }
+  await previewAssets(cache, { assets: { 'web/app/logo.png': new Uint8Array([0, 255]) }, deleted: ['web/app/old.js', 'web/llms.txt'] })
+  const image = entries.get('/preview/app/logo.png')
+  t.equal(image.headers.get('Content-Type'), 'image/png')
+  t.deepEqual(Array.from(new Uint8Array(await image.arrayBuffer())), [0, 255])
+  t.equal(entries.get('/preview/app/old.js').status, 404)
+  t.equal(entries.get('/preview/llms.txt').status, 404)
+})
+
+test('build verification rejects stale and incomplete snapshots', t => {
+  const diff = { ok: true, repo: 'gocoderio/gocoder', version: 'v', commit: 'head' }
+  verifyBuild(diff, 'v', 'head')
+  for (const changes of [{ truncated: true }, { version: 'other' }, { commit: 'old' }, { ok: false }]) {
+    t.throws(() => verifyBuild({ ...diff, ...changes }, 'v', 'head'), /Cannot verify/)
+  }
+})
+
+test('the shared preview serves the checkout help asset', async t => {
+  const cache = await caches.open('gocoder-preview')
+  const files = await (await cache.match('/preview/source.json')).json()
+  t.ok(files['web/llms.txt'])
+  t.equal(await (await cache.match('/preview/llms.txt')).text(), files['web/llms.txt'])
+})
 // jsTestSelf has already built and opened this preview. Never recursively start a suite.
 test('Build GoCoder in GoCoder produces a working preview', async t => {
   t.ok(IN_PREVIEW)

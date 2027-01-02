@@ -290,17 +290,24 @@ const reviewer = (function () {
 
   // changesOf gives the changes of the round's project, or of one file. Those of another project it keeps for as long
   // as they stay the same: GitHub is asked for the text before, and a second chat that waits asks every 2 seconds.
-  let kept = null // { project, version, files: Map }
+  function checkoutCommit(project) {
+    const path = '/' + ownProject(project) + '/' + REPO_META
+    return easyfs.exists(path) ? JSON.parse(easyfs.readTextFile(path)).commit : undefined
+  }
+  let kept = null // { project, version, commit, files: Map }
   async function changesOf(project, file) {
     const options = file ? { files: [file], max: 2000000 } : { max: 2000000 }
     if (!project) return gocoder.self.diff(options)
     const now = await self.version(project)
-    if (!kept || kept.project !== project || kept.version !== now) kept = { project: project, version: now, files: new Map() }
+    const commit = checkoutCommit(project)
+    if (!commit || !kept || kept.project !== project || kept.version !== now || kept.commit !== commit) {
+      kept = { project, version: now, commit, files: new Map() }
+    }
     const mine = kept
     if (mine.files.has(file || '')) return mine.files.get(file || '')
     const diff = await gocoder.repo.diff(project, options)
     if (!diff.ok) throw Object.assign(new Error(diff.error.message), { kind: diff.error.kind, hint: diff.error.hint || diff.hint })
-    if (diff.version !== now) throw Object.assign(new Error('the changes changed while they were read'), { kind: 'changed', hint: 'Ask again.' })
+    if (diff.version !== now || diff.commit !== commit || checkoutCommit(project) !== commit) throw Object.assign(new Error('the changes changed while they were read'), { kind: 'changed', hint: 'Ask again.' })
     mine.files.set(file || '', diff)
     return diff
   }
@@ -322,7 +329,14 @@ const reviewer = (function () {
   const NEAR = 2 // the most steps from a changed function to a test that runs without being asked for
   // Those of another project all run, each time: nothing else runs them before it goes live.
   async function planTests(now, pick, project) {
-    if (project) return { only: null, go: true, project: project }
+    if (project) {
+      const identity = checkoutIdentity(project)
+      if (identity.repo !== 'gocoderio/gocoder' || identity.ref !== 'test') return { only: null, go: true, project }
+      const diff = await changesOf(project)
+      verifyBuild(diff, now, (await repoChanges(project)).meta.commit)
+      const go = !!pick?.go || diff.files.some(({ file }) => /\.go$|(^|\/)go\.(mod|sum)$/.test(file))
+      return { only: null, go, project, browser: true, version: now, commit: diff.commit }
+    }
     const diff = await changesOf()
     const files = diff.files.map(function (f) { return f.file })
     const go = files.some(function (f) { return /\.go$/.test(f) }) || !!(pick && pick.go)
@@ -345,7 +359,8 @@ const reviewer = (function () {
   const checkSlot = window === top ? 'gocoder.roundChecks.v1' : 'gocoder.test.roundChecks.v1'
   const fresh = at => Date.now() >= at && Date.now() - at < 30 * 60 * 1000
   async function inputsOf(passed) {
-    if (passed.project || !passed.id || !passed.version) return ''
+    if (passed.project) return checkoutCommit(passed.project)
+    if (!passed.id || !passed.version) return ''
     try {
       const files = selfFiles()
       return await versionOf([passed.id, passed.version, localStorage.getItem('gocoder.selfCommit'),
@@ -398,19 +413,26 @@ const reviewer = (function () {
 
   async function runSuites(plan, passed, stats = { failed: 0 }) {
     plan = plan || { only: null, go: true }
-    if (plan.project) return projectTests(plan.project, stats)
+    if (!plan.project) return checkSuites(plan, passed, stats)
+    if (!plan.browser) return projectTests(plan.project, stats)
+    return checkSuites(plan, {}, stats, await checkoutSource(plan))
+  }
+
+  async function checkSuites(plan, passed, stats, build) {
     const problems = []
     let only = plan.only
     const selection = JSON.stringify(only)
     let js = passed.page && (passed.selection === selection || passed.selection === 'null') ? passed.page : null
     if (js && passed.selection === 'null') only = null
     async function pages() {
-      if (!js) js = await gocoder.self.jsTest({ ...(only ? { only } : {}), onTestProgress: stats.progress })
+      if (build) js = await runBrowserChecks({}, detail => stats.progress?.('Browser', detail), build)
+      else if (!js) js = await gocoder.self.jsTest({ ...(only ? { only } : {}), onTestProgress: stats.progress })
       if (only && js.ok && js.passed === 0 && only.files.length > 0) {
         only = null
         js = await gocoder.self.jsTest({ onTestProgress: stats.progress })
       }
       if (js.running) return
+      if (build && js.ok && !(js.passed > 0)) problems.push('No browser tests ran')
       if (only && js.missing) problems.push('there are no tests with these names: ' + js.missing.join(', '))
       if (!js.ok) problems.push('page tests: ' + ((js.failed || []).map(function (f) { return f.name + ': ' + f.message }).join('; ') || js.error && js.error.message || 'they did not run'))
       if (!problems.length && js.passed > 0) {
@@ -419,11 +441,18 @@ const reviewer = (function () {
       }
     }
     // Let both suites finish so an interrupted check never loses the other pass.
-    async function runGo() { return plan.go && (passed.go || gocoder.self.goTest({ onTestProgress: stats.progress })) }
+    async function runGo() {
+      if (!plan.go) return false
+      const options = { onTestProgress: stats.progress }
+      return build ? runLocalGoChecks({}, detail => stats.progress?.('Go', detail), build) : passed.go || gocoder.self.goTest(options)
+    }
     const [pageResult, goResult] = await Promise.allSettled([pages(), runGo()])
     const go = goResult.value || {}
     const count = what => (go.tests || []).filter(t => t.result === what)
     if (plan.go && !go.running && go.ok && count('pass').length && !count('fail').length) passed.go = go
+    if (pageResult.status === 'rejected' && pageResult.reason?.kind === 'preview_changed') {
+      return { ok: false, retry: true, problems: [pageResult.reason.message] }
+    }
     if (pageResult.status === 'rejected') throw pageResult.reason
     if (goResult.status === 'rejected') throw goResult.reason
     if (js.running || go.running) return { ok: false, retry: true, problems: [js.running ? 'page tests still running' : 'Go tests still running'] }
@@ -432,6 +461,15 @@ const reviewer = (function () {
     stats.failures = js.failed || []
     stats.failed = stats.failures.length + count('fail').length
     const result = { ok: !problems.length, all: !only, page: js.passed || 0, go: count('pass').length, skipped: (go.skipped || []).length, problems }
+    // all tracks page selection. Omitted files do not make a complete page run partial.
+    const skipped = (go.skipped || []).map(item => typeof item === 'string' ? item : item.test + (item.why ? ' (' + item.why + ')' : ''))
+    const omitted = [...(build?.outside || []), ...skipped]
+    if (omitted.length) {
+      result.omitted = omitted
+      result.skipped = omitted.length
+      result.notes = omitted.map(name => 'Not run in this browser build: ' + name)
+      if (result.ok && result.all) result.words = result.page + ' browser and ' + result.go + ' Go tests passed. Not run: ' + omitted.join(', ')
+    }
     return Object.defineProperty(result, 'report', { value: { durations: js.durations, timing: js.timing, goTiming: go.timing, goDurations: (go.tests || []).filter(t => Number.isFinite(t.ms)).map(t => ({ name: t.name, file: 'Go', ms: t.ms })) } })
   }
 
@@ -504,7 +542,7 @@ const reviewer = (function () {
   // Sync can change the checkout without changing the diff. Both pickup and tests use this guard.
   function matchingChecks(id, version, project, inputs) {
     return checks && checks.id === id && checks.version === version && checks.project === project &&
-      (project || (inputs && checks.inputs === inputs && fresh(checks.at)))
+      inputs && checks.inputs === inputs && (project || fresh(checks.at))
   }
   async function validGo() {
     try { await localGoTests(selfFiles()); return true } catch { return false }
@@ -563,7 +601,7 @@ const reviewer = (function () {
       let current
       try {
         current = await self.version(project)
-        if (inputs && inputs !== await inputsOf(owner)) current = null
+        if ((project || inputs) && inputs !== await inputsOf(owner)) current = null
       } finally { if (testing === mine) testing = null }
       if (window === top) requireTestCheckout(project)
       if (current !== now || checks !== owner) return { ok: false, page: 0, go: 0, skipped: 0, problems: ['the changes changed while the tests ran'] }
@@ -1061,7 +1099,7 @@ const reviewer = (function () {
     }
     if (op === 'test') {
       if (args.run !== undefined && !(Array.isArray(args.run) && args.run.every(function (name) { return typeof name === 'string' }))) return fail('input', 'run is a list of the names of tests')
-      const pick = !project && (args.run || args.go) ? { run: args.run || [], go: !!args.go } : null
+      const pick = (!project && args.run) || args.go ? { run: args.run || [], go: !!args.go } : null
       const prior = tested?.result
       const request = testsOf(now, pick, project)
       if (!prior || tested?.result !== prior || !covers(tested, pick)) step(round, 'Waiting for test results.')
@@ -1111,7 +1149,7 @@ const reviewer = (function () {
         if (!state) return fail('off', 'the person turned the review off')
         if (!still || still.id !== round.id) return fail('missing', 'the round was answered already')
         const latest = await changesOf(project)
-        if (still.goal !== round.goal || still.shownAt !== round.shownAt || state.code !== pairing || protectedDiff(still, latest) !== protectedChange) return fail('changed', 'Review the current submission again.')
+        if (latest.commit !== diff.commit || still.goal !== round.goal || still.shownAt !== round.shownAt || state.code !== pairing || protectedDiff(still, latest) !== protectedChange) return fail('changed', 'Review the current submission again.')
         const later = whyNot(still, latest, true)
         if (later) return fail('person', later)
         if (await self.version(project) !== now) return fail('changed', 'the changes changed while the tests ran, so nothing was committed')

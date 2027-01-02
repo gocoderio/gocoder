@@ -1,6 +1,29 @@
 // Tests of web/app/js/reviewer.js: gocoder.self.jsTest() runs them in a preview of GoCoder. The second
 // chat is its own client, here in the same page, and no test commits or runs GoCoder's tests.
 
+test('a replaced checkout is retryable and cannot count as a pass', async t => {
+  t.stub(window, 'checkoutSource', async () => ({}))
+  t.stub(window, 'runBrowserChecks', async () => { throw previewChanged() })
+  const result = await reviewer.runTests({ project: 'checkout', browser: true, go: false, only: null })
+  t.ok(result.retry && !result.ok)
+  t.match(result.problems[0], /replaced/)
+})
+
+test('an explicit Go request cannot replace failed or empty browser checks', async t => {
+  let pages = 0, go = 0
+  const plan = { project: 'checkout', browser: true, only: null, go: true }
+  t.stub(window, 'checkoutSource', async () => ({}))
+  t.stub(window, 'runBrowserChecks', async () => ({ ok: pages !== 1, passed: pages++, failed: [] }))
+  t.stub(window, 'runLocalGoChecks', async () => { go++; return { ok: true, tests: [{ result: 'pass' }] } })
+  const passed = { page: { ok: true, passed: 100 }, selection: 'null' }
+  t.ok(!(await reviewer.runTests(plan, passed)).ok)
+  t.ok(!(await reviewer.runTests(plan, passed)).ok)
+  const both = await reviewer.runTests(plan, passed)
+  t.deepEqual([both.ok, both.page, both.go, go], [true, 2, 1, 3])
+  const browser = await reviewer.runTests({ ...plan, go: false })
+  t.deepEqual([browser.ok, browser.page, browser.go, go], [true, 3, 0, 3])
+})
+
 // openRound shows a review of a change to file, whose plan the person approved, with the reviewer on.
 async function openRound(t, file, more) {
   const o = Object.assign({ files: [file], line: 'b', commits: [], version: 'v1', tests: { ok: true, page: 3, go: 4, skipped: 1, problems: [] }, ran: 0 }, more)
@@ -1085,8 +1108,93 @@ async function otherProject(t, o, files) {
   return name
 }
 
-test('full GoCoder repository requires a recommendation before the human decision', async function (t) {
+async function checkoutReview(t) {
   const o = await openRound(t, 'a.js')
+  t.after(clearNotices)
+  await gocoder.rounds.end()
+  const name = await otherProject(t, o)
+  const path = '/' + PROJECTS + '/' + name + '/.gocoder/repo.json'
+  const meta = JSON.parse(easyfs.readTextFile(path))
+  meta.repo = 'gocoderio/gocoder'
+  easyfs.writeFile(path, JSON.stringify(meta))
+  t.stub(reviewer, 'version', async () => repoVersion(await repoChanges(name)))
+  await gocoder.rounds.start('Review a full checkout')
+  await gocoder.rounds.plan({ project: name, files: ['a.js'], changes: 'Change a.' })
+  press(document.querySelector('#planPanel .rvMain'))
+  const submit = () => gocoder.rounds.review({ project: name, branch: 'test', message: 'Change a' })
+  t.ok((await submit()).reviewer)
+  await window.review.status()
+  await window.review.diff()
+  const sync = () => easyfs.writeFile(path, JSON.stringify({ ...meta, commit: 'new-base' }))
+  return { name, o, sync }
+}
+
+test('Get latest refreshes the checkout diff even with unchanged edits', async t => {
+  const { name, sync } = await checkoutReview(t)
+  const version = await reviewer.version(name)
+  t.equal((await reviewer.planTests(version, null, name)).commit, 'c')
+  sync()
+  t.equal(await reviewer.version(name), version)
+  t.equal((await reviewer.planTests(version, null, name)).commit, 'new-base')
+})
+
+test('Get latest invalidates passing checks even with unchanged edits', async t => {
+  const { o, sync } = await checkoutReview(t)
+  t.ok((await window.review.test()).tests?.ok)
+  t.ok((await window.review.test()).reused)
+  t.equal(o.ran, 1)
+  sync()
+  o.tests = { ...o.tests } // a new run returns a distinct result
+  const again = await window.review.test()
+  t.ok(again.tests?.ok && !again.reused)
+  t.equal(o.ran, 2)
+  t.equal(o.plan.commit, 'new-base')
+})
+
+test('checkout review selects browsers and passes an explicit Go request through handle', async t => {
+  const { o } = await checkoutReview(t)
+  const first = await window.review.test()
+  t.ok(first.tests?.ok && o.plan.browser && !o.plan.go)
+  const second = await window.review.test({ go: true })
+  t.ok(second.tests?.ok && o.plan.browser && o.plan.go)
+  t.equal(o.sent.length, 0)
+})
+
+async function checkoutCoverage(t) {
+  const outside = ['mac/wails/a_test.go', 'commit/page.test.mjs', 'proxy/worker.test.mjs']
+  t.stub(window, 'checkoutSource', async () => ({ outside }))
+  t.stub(window, 'runBrowserChecks', async () => ({ ok: true, passed: 1 }))
+  t.stub(window, 'runLocalGoChecks', async () => ({ ok: true, tests: [{result:'pass'}], skipped: [{test:'native_test.go', why:'requires cgo'}] }))
+  return reviewer.runTests({ project:'checkout', browser:true, go:true, only:null })
+}
+
+test('checkout review lists omitted files and skipped Go reasons separately from page selection', async t => {
+  const result = await checkoutCoverage(t)
+  t.ok(result.ok && result.all)
+  t.equal(result.skipped, 4)
+  t.deepEqual(result.omitted, ['mac/wails/a_test.go', 'commit/page.test.mjs', 'proxy/worker.test.mjs', 'native_test.go (requires cgo)'])
+  for (const file of result.omitted) {
+    t.ok(result.words.includes(file))
+    t.ok(result.notes.some(note => note.includes(file)))
+  }
+})
+
+test('partial page checks cannot sign off a protected change', async t => {
+  const file = 'web/app/js/rounds.js'
+  const o = await openRound(t, file, { rules:[file], tests:{ ok:true, all:false, page:1, go:0, problems:[] } })
+  t.after(clearNotices)
+  await window.review.status()
+  await window.review.diff()
+  const result = await window.review.approve('Checked only part of the suite.', rounds.currentRound().goal)
+  t.equal(result.error?.kind, 'tests')
+  t.match(result.error.message, /Passing checks required before sign-off/)
+  t.equal(o.commits.length, 0)
+})
+
+test('full GoCoder checkout with omitted tests permits sign-off and reserves commit for the person', async function (t) {
+  const tests = await checkoutCoverage(t)
+  t.ok(tests.ok && tests.all && tests.omitted.length)
+  const o = await openRound(t, 'a.js', { tests })
   t.after(clearNotices)
   await gocoder.rounds.end()
   const name = await otherProject(t, o)
